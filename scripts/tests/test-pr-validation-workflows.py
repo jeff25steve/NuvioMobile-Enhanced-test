@@ -3,6 +3,7 @@
 
 import os
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
@@ -67,6 +68,11 @@ class PrValidationWorkflowTests(unittest.TestCase):
         ):
             workflow = read(relative_path)
             self.assertIn("path: trusted", workflow, relative_path)
+            checkout = workflow.split("path: trusted", 1)[1].split("- name:", 1)[0]
+            self.assertIn("fetch-depth: 0", checkout)
+            self.assertIn("sparse-checkout: scripts/ci/pr-validation-plan.py", checkout)
+            self.assertIn("sparse-checkout-cone-mode: false", checkout)
+            self.assertIn("git fetch --filter=blob:none --no-tags origin", workflow)
             self.assertIn("ref: main-build-testing", workflow, relative_path)
             self.assertNotIn("ref: ${{ github.event.pull_request.base.sha || github.sha }}", workflow, relative_path)
             self.assertIn("refs/pull/", workflow, relative_path)
@@ -158,6 +164,33 @@ class PrValidationWorkflowTests(unittest.TestCase):
             self.assertIn("actions/checkout@v7", workflow, relative_path)
             self.assertNotIn("actions/checkout@v6", workflow, relative_path)
 
+    def test_actionlint_knows_the_repository_custom_runner_labels(self):
+        config = read(".github/actionlint.yaml")
+        self.assertIn("self-hosted-runner:", config)
+        self.assertRegex(config, r"(?m)^\s+- xcode-27\s*$")
+
+    def test_all_workflow_checkout_tags_use_current_major(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        workflow_files = sorted(workflow_dir.glob("*.yml")) + sorted(workflow_dir.glob("*.yaml"))
+        self.assertTrue(workflow_files, "No GitHub Actions workflow files were found.")
+
+        for workflow_path in workflow_files:
+            for line_number, line in enumerate(
+                workflow_path.read_text(encoding="utf-8").splitlines(), start=1
+            ):
+                # Full-SHA pins intentionally bypass this major-tag policy check.
+                match = re.search(
+                    r"^\s*uses:\s*actions/checkout@v(\d+)(?=[.\s]|$)",
+                    line,
+                )
+                if match:
+                    self.assertEqual(
+                        match.group(1),
+                        "7",
+                        f"{workflow_path.relative_to(ROOT)}:{line_number} "
+                        f"uses unsupported checkout major v{match.group(1)}.",
+                    )
+
     def test_affected_test_analysis_is_pinned_and_non_blocking(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
         self.assertIn("KT_AFFECTED_SHA: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
@@ -218,6 +251,73 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("publish-verified-aar-family:", workflow)
         self.assertNotIn("git push", workflow)
         self.assertIn("Upload the complete verified custom AAR family and provenance", workflow)
+
+
+    def test_android_gradle_launcher_and_media3_are_separate(self):
+        for workflow_name in ("pr-full-debug-build", "pr-playstore-debug-build",
+                              "android-startup-profile-benchmark", "android-startup-profile-benchmark-ci",
+                              "android-host-regression"):
+            with self.subTest(workflow=workflow_name):
+                workflow = read(f".github/workflows/{workflow_name}.yml")
+                before, after = workflow.split("run: sh tools/media3/prepare-patched-ui-for-app-build.sh", 1)
+                self.assertIn("java-version: '21'", before)
+                self.assertIn("java-version: '27'", after)
+                self.assertNotIn("java-version: '17'", after)
+                self.assertNotIn("java-version: '21'", after)
+                self.assertNotIn("Gradle 9.9.3", after)
+                if workflow_name == "android-host-regression":
+                    self.assertLess(after.index("java-version: '27'"), after.index(":composeApp:testAndroidHostTest"))
+                if "Verify Java and Gradle toolchains" in after:
+                    self.assertIn("java.specification.version = 27", after)
+                    self.assertIn("Launcher JVM:[[:space:]]+27", after)
+
+    def test_debug_jobs_reuse_native_tools_without_writing_pr_caches(self):
+        for flavor in ("full", "playstore"):
+            workflow = read(f".github/workflows/pr-{flavor}-debug-build.yml")
+            self.assertIn("uses: ./.github/actions/android-rust", workflow)
+        action = read(".github/actions/android-rust/action.yml")
+        self.assertEqual(action.count("uses: actions/cache/restore@v6"), 2)
+        self.assertNotIn("actions/cache/save", action)
+        self.assertNotIn("native/target", action)
+        self.assertIn("hashFiles('native/Cargo.lock')", action)
+        producer = read(".github/workflows/android-startup-profile-benchmark.yml")
+        self.assertIn("- id: full-profile-capture", producer)
+        for key in re.findall(r"^ +key: (.+)$", action, re.MULTILINE):
+            self.assertIn("key: " + key, producer.replace("${{ matrix.id }}", "full-profile-capture"))
+        self.assertIn("rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android", action)
+        self.assertIn("bash scripts/ci/ensure-cargo-ndk.sh", action)
+
+    def test_full_debug_build_verifies_provenance_before_upload(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("name: Verify generated APK provenance against built files", workflow)
+        self.assertIn("scripts/ci/verify_apk_provenance.py", workflow)
+        self.assertIn('--manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json"', workflow)
+        self.assertLess(
+            workflow.index("Verify generated APK provenance against built files"),
+            workflow.index("Upload APK provenance manifest"),
+        )
+
+    def test_full_debug_build_uploads_a_separate_exact_build_apk_provenance_manifest(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("name: Generate APK provenance manifest", workflow)
+        self.assertIn("scripts/ci/apk_provenance.py", workflow)
+        self.assertIn("PR_HEAD_SHA:", workflow)
+        self.assertIn("PR_BASE_SHA:", workflow)
+        self.assertIn("name: Upload APK provenance manifest", workflow)
+        self.assertIn("nuvio-apk-provenance-", workflow)
+        self.assertIn("github.run_id", workflow)
+        self.assertIn("github.run_attempt", workflow)
+        self.assertIn("retention-days: 14", workflow)
+        self.assertIn("if-no-files-found: error", workflow)
+
+    def test_startup_profile_benchmark_reuses_or_repairs_restored_cargo_ndk(self):
+        workflow = read(".github/workflows/android-startup-profile-benchmark.yml")
+        self.assertIn("run: bash scripts/ci/ensure-cargo-ndk.sh", workflow)
+        install_step = read("scripts/ci/ensure-cargo-ndk.sh")
+        self.assertIn('version=$(cargo ndk --version)', install_step)
+        self.assertIn("cargo install cargo-ndk --version 4.1.2 --locked --force", install_step)
+        self.assertIn("cargo install cargo-ndk --version 4.1.2 --locked", install_step)
+        self.assertNotIn("steps.cargo-ndk.outputs.cache-hit", install_step)
 
 
 if __name__ == "__main__":

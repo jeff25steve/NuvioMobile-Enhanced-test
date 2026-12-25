@@ -55,6 +55,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.NetworkTypeObserver
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
@@ -69,6 +70,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ForwardingRenderer
@@ -851,6 +853,9 @@ private fun ExoPlayerSurface(
         liveStream,
     ) { Any() }
 
+    // Each concrete player gets a fresh meter-maturity window; the session key changes on rebuild.
+    val bandwidthSampleMaturity = remember(audioSyncSessionKey) { BandwidthSampleMaturity() }
+
     val exoPlayer = remember(
         audioSyncSessionKey,
         sourceUrl,
@@ -998,9 +1003,23 @@ private fun ExoPlayerSurface(
                 "animeEffects=${animeVideoEffects.isNotEmpty()}",
         )
 
+        // Seed adaptive playback from recent, confidence-gated measurements for this exact
+        // network type. TIME_UNSET preserves Media3's built-in defaults when history is missing,
+        // stale, or too weak.
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
+            .setInitialBitrateSupplier { networkType ->
+                bandwidthSampleMaturity.onInitialBitrateEstimateRequested(networkType)
+                PlaybackBandwidthHistory.initialBitrateEstimate(
+                    networkType = networkType,
+                    nowMs = SystemClock.elapsedRealtime(),
+                ) ?: C.TIME_UNSET
+            }
+            .build()
+
         // Audio focus is handled by PlayerAudioFocus, so a denied request (e.g. during a call)
         // doesn't stop playback.
         val playerBuilder = ExoPlayer.Builder(context)
+            .setBandwidthMeter(bandwidthMeter)
             .setAudioAttributes(playbackAudioAttributes, false)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
@@ -1552,6 +1571,16 @@ private fun ExoPlayerSurface(
         }
 
         val listener = object : Player.Listener {
+            // Media3 delivers onEvents after the individual callbacks in this looper turn.
+            // Keep their side effects immediate, then read the combined player state once.
+            private var snapshotPending = false
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (!snapshotPending) return
+                snapshotPending = false
+                if (!exoPlayerReleased.get()) dispatchExoPlayerSnapshot()
+            }
+
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
@@ -1573,12 +1602,12 @@ private fun ExoPlayerSurface(
                         )
                     }
                 }
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 updateAlwaysFrameRateState()
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -1761,7 +1790,7 @@ private fun ExoPlayerSurface(
                     exoPlayer.logSelectedPlaybackDetails("STATE_READY")
                 }
                 syncPlayerViewKeepScreenOn()
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -1780,7 +1809,7 @@ private fun ExoPlayerSurface(
                         "positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)}",
                 )
                 syncPlayerViewKeepScreenOn()
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onRenderedFirstFrame() {
@@ -1805,7 +1834,7 @@ private fun ExoPlayerSurface(
                     "ExoPlayer/Android",
                     "playbackSpeed=${playbackParameters.speed} pitch=${playbackParameters.pitch}",
                 )
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1824,7 +1853,7 @@ private fun ExoPlayerSurface(
                         exoPlayer.getAssHandlerCompat()?.setVideoSize(sourceFormat.width, sourceFormat.height)
                     }
                 }
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
                 playerViewRef?.post {
                     playerViewRef?.syncLibassOverlayGeometry()
                 }
@@ -1915,7 +1944,7 @@ private fun ExoPlayerSurface(
                         videoEffectsNeeded = true
                     }
                 }
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
         }
 
@@ -2183,6 +2212,24 @@ private fun ExoPlayerSurface(
                 totalBytesLoaded: Long,
                 bitrateEstimate: Long,
             ) {
+                // DefaultBandwidthMeter excludes transfers that are not backed by full-speed
+                // network I/O. Retain only the network type and estimate, never source URLs.
+                val networkType = NetworkTypeObserver.getInstance(context.applicationContext).networkType
+                if (
+                    bandwidthSampleMaturity.observe(
+                        observedNetworkType = networkType,
+                        bytesLoaded = totalBytesLoaded,
+                        loadTimeMs = totalLoadTimeMs,
+                    )
+                ) {
+                    PlaybackBandwidthHistory.record(
+                        networkType = networkType,
+                        bitrateEstimateBps = bitrateEstimate,
+                        bytesLoaded = totalBytesLoaded,
+                        loadTimeMs = totalLoadTimeMs,
+                        nowMs = SystemClock.elapsedRealtime(),
+                    )
+                }
                 val now = SystemClock.uptimeMillis()
                 if (now - lastBandwidthLogUptimeMs < 5_000L) return
                 lastBandwidthLogUptimeMs = now

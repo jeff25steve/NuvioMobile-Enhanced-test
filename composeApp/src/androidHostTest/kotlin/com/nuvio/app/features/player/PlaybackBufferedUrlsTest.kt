@@ -10,6 +10,19 @@ import kotlin.test.assertEquals
 @Config(sdk = [34])
 class PlaybackBufferedUrlsTest {
     @Test
+    fun nativeBlockReleaseContinuesAfterAnIndividualReleaseFails() {
+        val attempted = mutableListOf<Int>()
+
+        val failures = releaseResourcesSafely(listOf(1, 2, 3)) { value ->
+            attempted += value
+            if (value == 2) error("simulated unmap failure")
+        }
+
+        assertEquals(listOf(1, 2, 3), attempted)
+        assertEquals(1, failures)
+    }
+
+    @Test
     fun progressiveAudioIsBufferedWhenVideoIsHls() {
         assertEquals(
             setOf("https://cdn.example/audio.mp4"),

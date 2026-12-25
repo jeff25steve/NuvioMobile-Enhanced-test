@@ -12,6 +12,56 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SeriesPlaybackResolverTest {
+    private val pilot = MetaVideo("one", "Pilot", season = 1, episode = 1)
+    private val show = MetaDetails("show", "series", "Show", videos = listOf(
+        pilot, pilot.copy(id = "two", season = 2), pilot.copy(id = "three", season = 3),
+    ))
+    private val progress = WatchProgressEntry(
+        contentType = "series", parentMetaId = "show", parentMetaType = "series",
+        videoId = "one", title = "Show", seasonNumber = 1, episodeNumber = 1,
+        lastPositionMs = 10_000L, durationMs = 600_000L, lastUpdatedEpochMs = 100L,
+    )
+
+    @Test
+    fun seriesActionReadsHistoryOnceRegardlessOfEpisodeCount() {
+        var reads = 0
+        val entries = object : AbstractList<WatchProgressEntry>() {
+            override val size = 200
+            override fun get(index: Int): WatchProgressEntry {
+                reads++
+                return progress.copy(parentMetaId = "other-$index", excludedNextUpSeasons = setOf(1))
+            }
+        }
+        val action = show.seriesPrimaryAction(entries, emptyList(), "2026-01-01")
+        assertEquals("show:1:1", action?.videoId)
+        assertEquals(entries.size, reads)
+    }
+
+    @Test
+    fun exclusionsUnionOnlyExactIdsAndCaseInsensitiveMatchingTypes() {
+        val other = progress.copy(parentMetaType = "movie", excludedNextUpSeasons = setOf(3))
+        val action = show.seriesPrimaryAction(
+            entries = listOf(
+                progress.copy(parentMetaType = "SERIES", isCompleted = true, excludedNextUpSeasons = setOf(1)),
+                progress.copy(parentMetaType = "Series", isCompleted = true, excludedNextUpSeasons = setOf(2)),
+                other, other.copy(parentMetaType = "series", parentMetaId = " show ", isCompleted = true),
+            ),
+            watchedItems = emptyList(),
+            todayIsoDate = "2026-01-01",
+        )
+        assertEquals("show:3:1", action?.videoId)
+    }
+
+    @Test
+    fun resumeStillMatchesPaddedSeriesAliases() {
+        val action = show.seriesPrimaryAction(
+            entries = listOf(progress.copy(parentMetaId = " show ", parentMetaType = "tv")),
+            watchedItems = emptyList(),
+            todayIsoDate = "2026-01-01",
+        )
+        assertEquals(10_000L, action?.resumePositionMs)
+    }
+
     @Test
     fun seriesPrimaryAction_restarts_at_first_episode_when_series_is_marked_watched() {
         val meta = MetaDetails(

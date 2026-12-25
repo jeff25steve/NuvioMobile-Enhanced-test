@@ -43,6 +43,8 @@ data class MetaDetails(
     val links: List<MetaLink> = emptyList(),
     val seasonPosters: Map<Int, String> = emptyMap(),
     val videos: List<MetaVideo> = emptyList(),
+    val tvMazeShowId: Int? = null,
+    val imageCredits: List<DetailImageCredit> = emptyList(),
 )
 
 enum class MoreLikeThisSource {
@@ -84,12 +86,15 @@ data class MetaPerson(
     val role: String? = null,
     val photo: String? = null,
     val tmdbId: Int? = null,
+    val wikiId: String? = null,
+    val mazeId: Int? = null,
 )
 
 data class MetaCompany(
     val name: String,
     val logo: String? = null,
     val tmdbId: Int? = null,
+    val wikiId: String? = null,
 )
 
 data class MetaLink(
@@ -122,4 +127,12 @@ data class MetaDetailsUiState(
     val isLoading: Boolean = false,
     val meta: MetaDetails? = null,
     val errorMessage: String? = null,
+)
+
+data class DetailImageCredit(
+    val title: String,
+    val author: String,
+    val source: String,
+    val license: String,
+    val licenseUrl: String?,
 )

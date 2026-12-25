@@ -8,14 +8,14 @@ import com.nuvio.app.features.tmdb.buildTmdbUrl
 import io.ktor.http.encodeURLParameter
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -113,29 +113,24 @@ object CloudMetadataRepository {
         scope.launch {
             val pending = lock.withLock { wanted.filter { inFlight.add(it.lookupKey) } }
             try {
-                val batch = mutableMapOf<String, CloudTitleMeta>()
-                var lastFlushMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
                 cloudMetadataLookupResults(
                     items = pending,
                     maxConcurrent = if (isIos) 1 else CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS,
                 ) { parsed ->
                     lookupPermits.withPermit { lookup(parsed) }
-                }.collect { (parsed, result) ->
-                    val meta = result
-                        ?: CloudTitleMeta(checkedAtMs = kotlin.time.Clock.System.now().toEpochMilliseconds())
-                    batch[parsed.lookupKey] = meta
-                    val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                    if (batch.size >= FlushBatchSize || nowMs - lastFlushMs >= FlushIntervalMs) {
-                        publish(batch)
-                        batch.clear()
-                        persist()
-                        lastFlushMs = nowMs
-                    }
+                }.collectCloudMetadataBatches(FlushBatchSize, FlushIntervalMs) { results ->
+                    publish(results.associate { (parsed, result) ->
+                        parsed.lookupKey to (result ?: CloudTitleMeta(
+                            checkedAtMs = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                        ))
+                    })
+                    persist()
                 }
-                publish(batch)
-                persist()
             } finally {
-                lock.withLock { inFlight.removeAll(pending.map { it.lookupKey }.toSet()) }
+                // Release reservation keys even when a provider cancelled while the lock was busy.
+                withContext(NonCancellable) {
+                    lock.withLock { inFlight.removeAll(pending.map { it.lookupKey }.toSet()) }
+                }
             }
         }
     }

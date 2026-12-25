@@ -7,6 +7,11 @@ package com.nuvio.app.features.streams
  */
 object FilenameEpisodeMatcher {
 
+    internal fun target(filename: String, season: Int?, episode: Int?): String {
+        val (currentSeason, currentEpisode) = extractSeasonEpisode(filename) ?: return filename
+        return buildNextFilename(filename, currentSeason, currentEpisode, season, episode ?: 0) ?: filename
+    }
+
     fun buildNextFilename(
         filename: String,
         currentSeason: Int?,
@@ -95,4 +100,29 @@ object FilenameEpisodeMatcher {
     }
 
     private val patterns = listOf(sXeY, seasonXepisode, episodeOnly)
+}
+
+internal fun List<AddonStreamGroup>.preferredEpisodeStream(
+    bingeGroup: String,
+    expectedFilename: String?,
+    infoHash: String?,
+): StreamItem? {
+    if (expectedFilename == null && infoHash == null) return null
+    var firstHashMatch: StreamItem? = null
+    for (group in this) {
+        for (stream in group.streams) {
+            if (stream.behaviorHints.bingeGroup != bingeGroup) continue
+            if (expectedFilename != null &&
+                FilenameEpisodeMatcher.matches(stream.behaviorHints.filename, expectedFilename)
+            ) return stream
+            // A later filename match outranks even the first matching torrent.
+            if (firstHashMatch == null && infoHash != null &&
+                stream.infoHash?.equals(infoHash, ignoreCase = true) == true
+            ) {
+                if (expectedFilename == null) return stream
+                firstHashMatch = stream
+            }
+        }
+    }
+    return firstHashMatch
 }

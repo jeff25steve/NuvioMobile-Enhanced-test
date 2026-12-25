@@ -4,6 +4,39 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class LibraryDisplaySettingsTest {
+    @Test
+    fun providerRanksAreReadOncePerItemAndBreakTiesById() {
+        val items = (0 until 100).map { item(it.toString(), name = "The Title $it") }
+        val ranks = items.take(80).associate { libraryDisplayItemKey(it) to (it.id.toInt() % 7) }
+        val expected = items.sortedWith(compareBy<LibraryItem> { ranks[libraryDisplayItemKey(it)] ?: Int.MAX_VALUE }
+            .thenBy { it.id })
+        for (sort in listOf(LibrarySortOption.ADDED_DESC, LibrarySortOption.RELEASED_ASC)) {
+            var reads = 0
+            val countingRanks = object : Map<String, Int> by ranks {
+                override fun get(key: String): Int? {
+                    reads++
+                    return ranks[key]
+                }
+            }
+            assertEquals(expected, sortLibraryItems(items, sort, LibrarySourceMode.MDBLIST, providerOrder = countingRanks))
+            assertEquals(items.size, reads)
+        }
+    }
+
+    @Test
+    fun equalSortKeysPreserveIdTieBreaksAndDuplicateRows() {
+        val b = item("b", name = "The Film", releaseInfo = "2019–2022")
+        val a = item("a", name = "Film", releaseInfo = "2019")
+        val other = b.copy(savedAtEpochMs = 22L)
+        val items = listOf(b, a, other)
+        for (sort in listOf(
+            LibrarySortOption.TITLE_ASC, LibrarySortOption.TITLE_DESC,
+            LibrarySortOption.RELEASED_ASC, LibrarySortOption.RELEASED_DESC,
+        )) {
+            assertEquals(listOf(a, b, other), sortLibraryItems(items, sort, LibrarySourceMode.MDBLIST))
+        }
+    }
+
 
     @Test
     fun `local default resolves to recently added while remote trackers preserve provider order`() {

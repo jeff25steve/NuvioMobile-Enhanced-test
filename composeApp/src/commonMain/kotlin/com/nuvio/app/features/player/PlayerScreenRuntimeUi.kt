@@ -27,7 +27,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -578,6 +580,21 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     modifier: Modifier,
 ) {
     val isInPip = rememberIsInPictureInPicture()
+    val scrubScope = rememberCoroutineScope()
+    val scrubController = playerController
+    val scrubSource = activePlaybackIdentity
+    val scrubSeeks = remember(this, scrubController, scrubSource) {
+        PlayerScrubSeeks(scrubScope, { withFrameNanos { Unit } }) { target ->
+            if (isScrubbingTimeline && isExoPlayerScrubbing && !isPartyControlLocked &&
+                playerController === scrubController && activePlaybackIdentity == scrubSource
+            ) {
+                scrubController?.seekTo(target)
+            }
+        }
+    }
+    DisposableEffect(scrubSeeks) {
+        onDispose { scrubSeeks.cancel() }
+    }
     val seekPreview = rememberSeekPreviewController(
         url = activePlaybackSourceUrl?.takeIf {
             playerSettingsUiState.seekPreviewEnabled &&
@@ -875,10 +892,11 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 if (isExoPlayerScrubbing && !isPartyControlLocked &&
                     playerController?.supportsInteractiveScrubbing == true
                 ) {
-                    playerController?.seekTo(positionMs)
+                    scrubSeeks.offer(positionMs)
                 }
             },
             onScrubFinished = { positionMs ->
+                scrubSeeks.cancel()
                 val targetMs = if (isPartyControlLocked) ownSeekTarget(positionMs) else positionMs
                 if (targetMs == null) {
                     isScrubbingTimeline = false
@@ -898,6 +916,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 isExoPlayerScrubbing = enabled &&
                     !isPartyControlLocked &&
                     playerController?.supportsInteractiveScrubbing == true
+                if (!isExoPlayerScrubbing) scrubSeeks.cancel()
                 playerController?.setScrubbingMode(
                     isExoPlayerScrubbing,
                     fractionalSeekTolerance.takeIf { isExoPlayerScrubbing },
@@ -1310,7 +1329,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         parentMetaId = parentMetaId,
         activeSeasonNumber = activeSeasonNumber,
         activeEpisodeNumber = activeEpisodeNumber,
-        watchProgressByVideoId = watchProgressUiState.byVideoIdForContent(parentMetaId),
+        watchProgressUiState = watchProgressUiState,
         watchedKeys = watchedUiState.watchedKeys,
         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
         episodeStreamsPanelState = episodeStreamsPanelState,

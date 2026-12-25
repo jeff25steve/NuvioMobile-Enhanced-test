@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
-import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 
 @Composable
@@ -28,15 +27,7 @@ internal actual fun NuvioAsyncImage(
     val request: ImageRequest = remember(context, imageRequestPolicyKey(activeUrl, animateIfPossible)) {
         ImageRequest.Builder(context)
             .data(activeUrl)
-            .memoryCacheKey(imageMemoryCacheKey(activeUrl, animateIfPossible))
-            .diskCacheKey(activeUrl)
-            .apply {
-                if (shouldUseStaticImageDecoder(activeUrl, animateIfPossible)) {
-                    // Coil's default animated decoders animate GIF/WebP even when the caller
-                    // requests a static image. Force BitmapFactory to decode only the first frame.
-                    decoderFactory(BitmapFactoryDecoder.Factory())
-                }
-            }
+            .configurePlatformPosterImageRequest(activeUrl, animateIfPossible)
             .build()
     }
 

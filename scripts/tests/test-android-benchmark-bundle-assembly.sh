@@ -105,6 +105,28 @@ grep -Fq './gradlew -p buildSrc test' "$HOST_WORKFLOW" || {
   echo "FAIL: shared Android host workflow must also test build logic." >&2
   exit 1
 }
+
+# The shared host workflow must install the checked-in Maven Central mirror
+# after Gradle setup and before resolving host-test dependencies.
+MIRROR_INIT_SCRIPT="$ROOT_DIR/.github/gradle/maven-central-mirror.init.gradle"
+[ -s "$MIRROR_INIT_SCRIPT" ] || {
+  echo "FAIL: trusted Maven Central mirror init script is missing or empty." >&2
+  exit 1
+}
+grep -Fq 'Route Maven Central through the existing trusted mirror' "$HOST_WORKFLOW" &&
+grep -Fq 'init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"' "$HOST_WORKFLOW" &&
+grep -Fq 'install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"' "$HOST_WORKFLOW" &&
+grep -Fq 'test -s "$init_dir/maven-central-mirror.init.gradle"' "$HOST_WORKFLOW" || {
+  echo "FAIL: Android host workflow must install and verify the trusted Maven Central init script." >&2
+  exit 1
+}
+gradle_setup_line="$(grep -n -F 'uses: gradle/actions/setup-gradle@v6' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
+mirror_install_line="$(grep -n -F 'Route Maven Central through the existing trusted mirror' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
+[ -n "$gradle_setup_line" ] && [ -n "$mirror_install_line" ] &&
+  [ "$gradle_setup_line" -lt "$mirror_install_line" ] || {
+  echo "FAIL: trusted Maven Central mirror must be installed after Gradle setup." >&2
+  exit 1
+}
 grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$WORKFLOW" || {
   echo "FAIL: parallel APK workflow must use the shared host regression workflow." >&2
   exit 1
@@ -282,8 +304,8 @@ grep -Fq 'validate-wrappers: true' "$WORKFLOW" || {
   echo "FAIL: Gradle wrapper checksum validation must remain enabled." >&2
   exit 1
 }
-grep -Fq "MIN_GRADLE_VERSION: '9.9.3'" "$WORKFLOW" || {
-  echo "FAIL: workflow must not allow the checked-in Gradle 9.9.3 wrapper to be downgraded." >&2
+grep -Fq "MIN_GRADLE_VERSION: '9.9.4'" "$WORKFLOW" || {
+  echo "FAIL: workflow must not allow the checked-in Gradle 9.9.4 wrapper to be downgraded." >&2
   exit 1
 }
 grep -Fq 'sort -V -C' "$WORKFLOW" || {
@@ -309,7 +331,7 @@ if grep -Eq 'rustup target add .* (armv7-linux-androideabi|i686-linux-android|x8
   echo "FAIL: phone-only benchmark CI must not install unused non-arm64 Rust targets." >&2
   exit 1
 fi
-grep -Fq 'cargo install cargo-ndk --version 4.1.2 --locked' "$WORKFLOW" || {
+grep -Fq 'bash scripts/ci/ensure-cargo-ndk.sh' "$WORKFLOW" || {
   echo "FAIL: cargo-ndk must be version-pinned and installed only on a cache miss." >&2
   exit 1
 }
@@ -433,18 +455,20 @@ provenance_create="$(line_of "cat > phone-benchmark/BUILD-PROVENANCE.txt <<EOF")
 provenance_check="$(line_of 'test -s phone-benchmark/BUILD-PROVENANCE.txt')"
 instructions_create="$(line_of "cat > phone-benchmark/START-HERE.txt <<'EOF'")"
 instructions_check="$(line_of 'test -s phone-benchmark/START-HERE.txt')"
-checksum_create="$(line_of 'xargs -0 sha256sum > SHA256SUMS.txt')"
+checksum_create="$(line_of 'find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > "$checksum_tmp"')"
+checksum_publish="$(line_of 'mv "$checksum_tmp" SHA256SUMS.txt')"
 checksum_verify="$(line_of 'sha256sum --check SHA256SUMS.txt')"
 bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt.')"
 upload_step="$(line_of '- name: Upload phone-ready benchmark APK bundle')"
-for value in "$provenance_create" "$provenance_check" "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
+for value in "$provenance_create" "$provenance_check" "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_publish" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
   [ -n "$value" ] || { echo "FAIL: phone bundle assembly/checksum/provenance/upload operation is missing." >&2; exit 1; }
 done
 [ "$provenance_create" -lt "$provenance_check" ] &&
 [ "$provenance_check" -lt "$instructions_create" ] &&
 [ "$instructions_create" -lt "$instructions_check" ] &&
 [ "$instructions_check" -lt "$checksum_create" ] &&
-[ "$checksum_create" -lt "$checksum_verify" ] &&
+[ "$checksum_create" -lt "$checksum_publish" ] &&
+[ "$checksum_publish" -lt "$checksum_verify" ] &&
 [ "$checksum_verify" -lt "$bundle_count_check" ] &&
 [ "$bundle_count_check" -lt "$upload_step" ] || {
   echo "FAIL: bundle creation, checksum validation and exact file-count checks must precede upload." >&2

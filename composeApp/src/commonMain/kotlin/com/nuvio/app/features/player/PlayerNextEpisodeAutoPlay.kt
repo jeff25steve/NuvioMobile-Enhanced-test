@@ -226,6 +226,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                     debridEnabled = debridSettings.canResolvePlayableLinks,
                     isEpisode = true,
                     preferredBingeGroup = currentStreamBingeGroup,
+                    runtimeMinutes = nextVideo.runtime,
+                    bestOnly = true,
                 ).ranked.firstOrNull()?.stream
             } else StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams,
@@ -262,40 +264,20 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
 
         val innerJob = launch {
             PlayerStreamsRepository.episodeStreamsState.collectLatest { state ->
-                if (state.groups.isEmpty() && state.isAnyLoading) return@collectLatest
+                if (autoSelectTriggered) return@collectLatest
+                val canMatchEarly = preferredBingeGroup != null && settings.streamAutoPlayPreferBingeGroup
+                if (state.isAnyLoading && !timeoutElapsed && !canMatchEarly) return@collectLatest
 
                 val allStreams = state.groups.flatMap { it.streams }
 
-                if (autoSelectTriggered) {
-                    // Already resolved.
-                } else if (timeoutElapsed) {
-                    if (allStreams.isNotEmpty()) {
-                        val candidate = trySelectStream(allStreams)
-                        if (candidate != null) {
-                            selectStream(candidate)
-                        }
-                    }
-                } else if (allStreams.isNotEmpty()) {
-                    val earlyMatch = tryBingeGroupOnly(allStreams)
-                    if (earlyMatch != null) {
-                        selectStream(earlyMatch)
-                    }
+                if (allStreams.isNotEmpty()) {
+                    val early = if (!timeoutElapsed) tryBingeGroupOnly(allStreams) else null
+                    val candidate = early ?: if (timeoutElapsed || !state.isAnyLoading) {
+                        trySelectStream(allStreams)
+                    } else null
+                    if (candidate != null) selectStream(candidate)
                 }
-
-                if (!autoSelectTriggered && !state.isAnyLoading) {
-                    if (allStreams.isNotEmpty()) {
-                        val candidate = trySelectStream(allStreams)
-                        if (candidate != null) {
-                            selectStream(candidate)
-                        }
-                    }
-                    if (!autoSelectTriggered) {
-                        finishWithoutSelection()
-                    }
-                    return@collectLatest
-                }
-
-                if (autoSelectTriggered) return@collectLatest
+                if (!autoSelectTriggered && !state.isAnyLoading) finishWithoutSelection()
             }
         }
 

@@ -40,7 +40,7 @@ defaults:
 env:
   CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
   # Gradle never goes below this version; newer wrapper versions are accepted.
-  MIN_GRADLE_VERSION: '9.9.3'
+  MIN_GRADLE_VERSION: '9.9.4'
   # Raise on larger runners. Heap budgets below were proven with 2 workers.
   GRADLE_MAX_WORKERS: '2'
   CARGO_TERM_COLOR: never
@@ -147,8 +147,28 @@ jobs:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
+      - name: Restore pinned Media3 UI candidate
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
       - name: Build and verify patched Media3 UI AAR
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Stage verified Media3 UI for the integration branch
+        if: steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != ''
+        run: install -m 0644 tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar "$RUNNER_TEMP/media3-ui.aar"
+
+      - name: Save verified Media3 UI
+        if: steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: ${{ steps.media3-ui-cache.outputs.cache-primary-key }}
 
       - name: Upload patched Media3 UI AAR
         uses: actions/upload-artifact@v7
@@ -223,7 +243,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '27'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -246,7 +266,7 @@ jobs:
           set -euo pipefail
           java_properties="$(java -XshowSettings:properties -version 2>&1)"
           printf '%s\n' "$java_properties"
-          grep -Fq 'java.specification.version = 17' <<< "$java_properties"
+          grep -Fq 'java.specification.version = 27' <<< "$java_properties"
           grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
 
           gradle_output="$(./gradlew --version)"
@@ -258,8 +278,8 @@ jobs:
             echo "Gradle $actual_gradle is older than the required minimum $MIN_GRADLE_VERSION." >&2
             exit 1
           }
-          grep -Eq '^Launcher JVM:[[:space:]]+17([.]|[[:space:]])' <<< "$gradle_output"
-          echo "Temurin 17 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$gradle_output"
+          echo "Temurin 27 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
 
       - name: Install shared benchmark signing key
         uses: actions/download-artifact@v8
@@ -427,9 +447,8 @@ jobs:
             ${{ runner.os }}-cargo-ndk-${{ matrix.id }}-
             ${{ runner.os }}-cargo-ndk-
 
-      - name: Install cargo-ndk
-        if: steps.cargo-ndk.outputs.cache-hit != 'true'
-        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Ensure cargo-ndk 4.1.2 is installed
+        run: bash scripts/ci/ensure-cargo-ndk.sh
 
       - name: Build ${{ matrix.title }}
         id: gradle
@@ -532,7 +551,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '27'
 
       # Checkout runs first on purpose: it cleans the workspace.
       - name: Download build outputs
@@ -620,10 +639,10 @@ jobs:
                 exit 1
               }
               manifest_xml="$("$apkanalyzer_bin" manifest print "$app_apk")"
-              grep -Fq '<profileable' <<<"$manifest_xml" && grep -Fq 'android:shell="true"' <<<"$manifest_xml" || {
+              if ! grep -Fq '<profileable' <<<"$manifest_xml" || ! grep -Fq 'android:shell="true"' <<<"$manifest_xml"; then
                 echo "$flavor/$variant app APK is missing android:profileable android:shell=true." >&2
                 exit 1
-              }
+              fi
 
               # Some AGP packaging paths can leave the app APK unsigned even though
               # the variant's signing validation task succeeds. Recover only that case
@@ -814,7 +833,11 @@ jobs:
 
           (
             cd phone-benchmark
-            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+            checksum_tmp="$(mktemp "$RUNNER_TEMP/phone-benchmark-sha256.XXXXXX")"
+            trap 'rm -f "$checksum_tmp"' EXIT
+            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > "$checksum_tmp"
+            mv "$checksum_tmp" SHA256SUMS.txt
+            trap - EXIT
             sha256sum --check SHA256SUMS.txt
           )
           test "$(find phone-benchmark -maxdepth 1 -type f | wc -l)" -eq 13 || {

@@ -85,6 +85,7 @@ internal fun rememberSmartStreams(
     allState: StreamsUiState,
     debridEnabled: Boolean,
     isEpisode: Boolean,
+    runtimeMinutes: Int? = null,
 ): SmartStreamsState {
     val settings by SmartStreamSettingsRepository.state.collectAsStateWithLifecycle()
     val onWifi by DownloadNetworkGuard.transportState.collectAsStateWithLifecycle()
@@ -94,7 +95,7 @@ internal fun rememberSmartStreams(
     }
     val result by produceState<SmartStreamsResult?>(
         initialValue = null,
-        listState, allState, settings, device, debridEnabled, isEpisode,
+        listState, allState, settings, device, debridEnabled, isEpisode, runtimeMinutes,
     ) {
         value = withContext(SmartStreamRanking.dispatcher) {
             SmartStreamRanking.compute(
@@ -104,6 +105,7 @@ internal fun rememberSmartStreams(
                 device = device,
                 debridEnabled = debridEnabled,
                 isEpisode = isEpisode,
+                runtimeMinutes = runtimeMinutes,
             )
         }
     }

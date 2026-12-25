@@ -293,6 +293,7 @@ internal fun nextSourceFallbackCandidate(
             device = currentSmartDeviceProfile(),
             debridEnabled = debridEnabled,
             isEpisode = isEpisode,
+            bestOnly = true,
         ).ranked.firstOrNull()?.stream
     }
     return StreamAutoPlaySelector.evaluateAutoPlayStream(

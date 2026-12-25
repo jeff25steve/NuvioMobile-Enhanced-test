@@ -5,8 +5,55 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class SmartStreamRankingTest {
+    @Test
+    fun bestOnlyMatchesFullRankingAcrossFallbacksFiltersAndTies() {
+        val device = SmartDeviceProfile(
+            SmartScreenInfo(1920, 1080, emptySet(), true, false, false, externalDisplay = false, isTablet = false),
+            onWifi = true,
+            memoryMb = 8192,
+        )
+        val random = kotlin.random.Random(412)
+        repeat(150) { trial ->
+            val rows = List(random.nextInt(35)) { index ->
+                stream(
+                    "Provider",
+                    listOf("1080p", "4K HEVC", "720p", "cam", "Unknown").random(random),
+                    if (index % 7 == 0) null else "https://example.com/$trial/$index",
+                    cacheState = listOf(null, StreamDebridCacheState.NOT_CACHED, StreamDebridCacheState.CACHED).random(random),
+                ).copy(behaviorHints = StreamBehaviorHints(bingeGroup = if (index % 3 == 0) "same" else null))
+            }
+            val settings = SmartStreamSettings(filters = SmartStreamFilters(instantOnly = trial % 4 == 0))
+            fun rank(bestOnly: Boolean) = SmartStreamRanking.rankForAutoPlay(
+                streams = rows,
+                settings = settings,
+                device = device,
+                debridEnabled = true,
+                isEpisode = true,
+                preferredBingeGroup = "same",
+                bestOnly = bestOnly,
+            )
+            val full = rank(false)
+            assertEquals(full.copy(ranked = full.ranked.take(1)), rank(true))
+        }
+    }
+
+
+    @Test
+    fun `known runtime metadata replaces the category fallback`() {
+        assertEquals(15 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = true, runtimeMinutes = 15))
+        assertEquals(90 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = false, runtimeMinutes = 90))
+    }
+
+    @Test
+    fun `missing or implausible runtime metadata preserves the category fallback`() {
+        assertEquals(45 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = true))
+        assertEquals(120 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = false))
+        assertEquals(45 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = true, runtimeMinutes = 0))
+        assertEquals(120 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = false, runtimeMinutes = 24 * 60 + 1))
+    }
 
     @Test
     fun `codec-specific 4k capability penalizes unsupported SDR codec too`() {
@@ -52,6 +99,89 @@ class SmartStreamRankingTest {
         )
 
         assertEquals(50.0, av1Score - hevcScore)
+    }
+
+    @Test
+    fun `H264 4K capability is independent from HEVC and AV1`() {
+        val screen = SmartScreenInfo(
+            longSidePx = 3840,
+            shortSidePx = 2160,
+            hdrFormats = emptySet(),
+            hevcHardware = false,
+            av1Hardware = false,
+            decodes4k = true,
+            h2644k = true,
+            hevc4k = false,
+            av1_4k = false,
+            externalDisplay = false,
+            isTablet = false,
+        )
+
+        assertTrue(screen.supports4k(SmartCodec.H264))
+        assertFalse(screen.supports4k(SmartCodec.HEVC))
+        assertFalse(screen.supports4k(SmartCodec.AV1))
+    }
+
+    @Test
+    fun `platforms without explicit H264 4K measurement keep legacy fallback`() {
+        val screen = SmartScreenInfo(
+            longSidePx = 3840,
+            shortSidePx = 2160,
+            hdrFormats = emptySet(),
+            hevcHardware = true,
+            av1Hardware = false,
+            decodes4k = true,
+            h2644k = null,
+            externalDisplay = false,
+            isTablet = false,
+        )
+
+        assertTrue(screen.supports4k(SmartCodec.H264))
+    }
+
+    @Test
+    fun `known unsupported H264 4K is penalized even if HEVC can decode 4K`() {
+        val screen = SmartScreenInfo(
+            longSidePx = 3840,
+            shortSidePx = 2160,
+            hdrFormats = emptySet(),
+            hevcHardware = true,
+            av1Hardware = true,
+            decodes4k = true,
+            h2644k = false,
+            hevc4k = true,
+            av1_4k = true,
+            externalDisplay = false,
+            isTablet = false,
+        )
+        val device = SmartDeviceProfile(screen = screen, onWifi = true, memoryMb = 8192)
+        val settings = SmartStreamSettings(resolutionLimit = SmartResolutionLimit.P4K)
+        val target = SmartStreamRanking.target(device, settings)
+        val stream = SmartStreamInfo(
+            resolution = SmartResolution.UHD4K,
+            hdr = null,
+            codec = SmartCodec.H264,
+            audio = emptySet(),
+            source = null,
+            sizeBytes = null,
+            instant = SmartInstant.UNKNOWN,
+            isLowQuality = false,
+        )
+
+        val unsupportedScore = SmartStreamRanking.score(
+            stream,
+            device,
+            target,
+            runtimeSeconds = 120 * 60,
+        )
+        val supportedScore = SmartStreamRanking.score(
+            stream,
+            device.copy(screen = screen.copy(h2644k = true)),
+            target,
+            runtimeSeconds = 120 * 60,
+        )
+
+        assertEquals(50.0, supportedScore - unsupportedScore)
     }
 
     @Test
@@ -137,6 +267,69 @@ class SmartStreamRankingTest {
 
         assertEquals(betterUnsearched, result.best?.stream)
         assertEquals(listOf(searched), result.listState.allStreams)
+    }
+
+    @Test
+    fun unchangedGroupsAreReusedAndTiesKeepProviderOrder() {
+        val first = stream("A", "1080p", "https://example.com/1.mkv")
+        val second = stream("A", "1080p", "https://example.com/2.mkv")
+        val hidden = stream("B", "4K", "https://example.com/3.mkv")
+        val state = stateOf(first, second, hidden).copy(selectedFilter = first.addonId)
+        val result = compute(state, state, SmartStreamFilters())
+        assertSame(state, result.listState)
+        assertEquals(2, result.shownCount)
+        assertEquals(2, result.totalCount)
+        assertEquals(listOf(first, second), result.sortedStreams)
+        assertEquals(first, result.best?.stream)
+    }
+
+    @Test
+    fun filteringRetainsOtherGroupsAndOnlyFallsBackToLowQualityWhenNecessary() {
+        val cam = stream("A", "4K cam", "https://example.com/1.mkv")
+        val good = stream("B", "720p", "https://example.com/2.mkv")
+        val state = stateOf(cam, good)
+        val filtered = compute(state, state, SmartStreamFilters())
+        assertSame(state.groups.last(), filtered.listState.groups.last())
+        assertEquals(1, filtered.shownCount)
+        assertEquals(2, filtered.totalCount)
+        val permissive = SmartStreamFilters(hideLowQuality = false)
+        assertEquals(good, compute(state, state, permissive).best?.stream)
+        val onlyCam = state.copy(selectedFilter = cam.addonId)
+        assertEquals(cam, compute(onlyCam, onlyCam, permissive).best?.stream)
+        assertTrue(compute(onlyCam, onlyCam, SmartStreamFilters()).emptyBecauseOfFilters)
+    }
+
+    @Test
+    fun autoplayPreservesSelectableIndicesAndFallsBackOnlyWhenAllMatchesAreUncached() {
+        val miss = stream("A", "1080p", "https://example.com/1", cacheState = StreamDebridCacheState.NOT_CACHED)
+        val hit = stream("A", "1080p", "https://example.com/2", cacheState = StreamDebridCacheState.CACHED)
+        val cam = stream("A", "cam", "https://example.com/3")
+        val device = SmartDeviceProfile(
+            SmartScreenInfo(1920, 1080, emptySet(), true, false, false, externalDisplay = false, isTablet = false),
+            onWifi = true,
+            memoryMb = 8192,
+        )
+        fun rank(vararg items: StreamItem) = SmartStreamRanking.rankForAutoPlay(
+            items.toList(), SmartStreamSettings(), device, debridEnabled = true, isEpisode = true,
+        )
+        val mixed = rank(miss, stream("B", "4K", null), cam, hit, miss)
+        assertEquals(hit, mixed.ranked.single().stream)
+        assertEquals(2, mixed.ranked.single().index)
+        assertTrue(mixed.goodEnough)
+        assertEquals(miss, rank(miss, cam).ranked.single().stream)
+    }
+
+    @Test
+    fun languageScoringPreservesFallbacksAndPreferenceOrder() {
+        val unknown = SmartStreamLanguages(emptySet(), multiAudio = false)
+        val french = SmartStreamLanguages(setOf("fr"), multiAudio = false)
+        val preferred = listOf("en", "ja", "fr")
+        assertEquals(30.0, SmartStreamRanking.languageScore(unknown, preferred))
+        assertEquals(8.0, SmartStreamRanking.languageScore(unknown.copy(multiAudio = true), preferred))
+        assertEquals(0.0, SmartStreamRanking.languageScore(unknown, listOf("fr")))
+        assertEquals(20.0, SmartStreamRanking.languageScore(french, preferred))
+        assertEquals(30.0, SmartStreamRanking.languageScore(french, listOf("fr", "en")))
+        assertEquals(-25.0, SmartStreamRanking.languageScore(french, listOf("en")))
     }
 
     private fun compute(

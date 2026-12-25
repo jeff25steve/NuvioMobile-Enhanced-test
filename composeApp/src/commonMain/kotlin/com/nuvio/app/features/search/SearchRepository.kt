@@ -32,14 +32,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -163,50 +161,21 @@ object SearchRepository {
         _uiState.value = SearchUiState(isLoading = true)
 
         activeJob = scope.launch {
-            val resultChannel = Channel<IndexedSearchResult>(Channel.UNLIMITED)
-            val jobs = loaders.mapIndexed { index, load ->
-                launch {
-                    runCatching { load() }
-                        .fold(
-                            onSuccess = { section ->
-                                resultChannel.trySend(
-                                    IndexedSearchResult(
-                                        index = index,
-                                        section = section,
-                                    ),
-                                )
-                            },
-                            onFailure = { error ->
-                                if (error is CancellationException) throw error
-                                resultChannel.trySend(
-                                    IndexedSearchResult(
-                                        index = index,
-                                        error = error,
-                                    ),
-                                )
-                            },
-                        )
-                }
-            }
-            val closeChannelJob = launch {
-                jobs.joinAll()
-                resultChannel.close()
-            }
             val progress = SearchProgressAccumulator(loaders.size)
 
-            try {
-                for (result in resultChannel) {
-                    val sections = progress.record(result) ?: continue
-                    searchGeneration.ifCurrent(requestGeneration) {
-                        _uiState.value = SearchUiState(
-                            isLoading = true,
-                            sections = sections,
-                        )
-                    }
+            searchCatalogFetchResults(loaders).collect { (index, result) ->
+                val indexedResult = IndexedSearchResult(
+                    index = index,
+                    section = result.getOrNull(),
+                    error = result.exceptionOrNull(),
+                )
+                val sections = progress.record(indexedResult) ?: return@collect
+                searchGeneration.ifCurrent(requestGeneration) {
+                    _uiState.value = SearchUiState(
+                        isLoading = true,
+                        sections = sections,
+                    )
                 }
-            } finally {
-                closeChannelJob.cancel()
-                resultChannel.close()
             }
 
             if (!searchGeneration.isCurrent(requestGeneration)) return@launch

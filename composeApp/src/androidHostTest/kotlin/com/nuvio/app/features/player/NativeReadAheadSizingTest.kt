@@ -21,11 +21,78 @@ class NativeReadAheadSizingTest {
     }
 
     @Test
+    fun healthyReadAheadKeepsTheExistingSixteenMiBBlockSize() {
+        assertEquals(
+            16 * 1024 * 1024,
+            readAheadBlockAllocationSizeBytes(
+                capacityBytes = 1_024L * 1024L * 1024L,
+                queuedBytes = 0L,
+                bytesAlreadyRead = 32 * 1024,
+            ),
+        )
+    }
+
+    @Test
+    fun pressureTransitionAllocatesOnlyTheAlreadyReadChunkBeyondTheReducedCapacity() {
+        val reducedCapacity = 128L * 1024L * 1024L
+        val queuedBytes = reducedCapacity - (16L * 1024L)
+
+        assertEquals(
+            32 * 1024,
+            readAheadBlockAllocationSizeBytes(
+                capacityBytes = reducedCapacity,
+                queuedBytes = queuedBytes,
+                bytesAlreadyRead = 32 * 1024,
+            ),
+        )
+    }
+
+    @Test
+    fun pressureSizedBlockDoesNotReserveMoreThanTheAlreadyReadScratchBytes() {
+        assertEquals(
+            32 * 1024,
+            readAheadBlockAllocationSizeBytes(
+                capacityBytes = 128L * 1024L * 1024L,
+                queuedBytes = 0L,
+                bytesAlreadyRead = 32 * 1024,
+                memoryConstrained = true,
+            ),
+        )
+    }
+
+    @Test
     fun rejectsRequestsWithoutRemainingCapacity() {
         assertFailsWith<IllegalArgumentException> {
             readAheadBlockSizeBytes(8L * 1024 * 1024, 8L * 1024 * 1024)
         }
     }
+
+    @Test
+    fun constrainedConsumedBlocksAreReleasedInsteadOfRecycled() {
+        assertEquals(
+            false,
+            shouldRecycleReadAheadBlock(
+                consumedBytes = 4096,
+                capacityBytes = 4096,
+                readerFinished = false,
+                memoryConstrained = true,
+            ),
+        )
+    }
+
+    @Test
+    fun healthyConsumedBlocksKeepTheExistingRecycleBehavior() {
+        assertEquals(
+            true,
+            shouldRecycleReadAheadBlock(
+                consumedBytes = 4096,
+                capacityBytes = 4096,
+                readerFinished = false,
+                memoryConstrained = false,
+            ),
+        )
+    }
+
     @Test
     fun releasesPartialBlockAfterReaderFinishes() {
         assertEquals(true, shouldReleaseReadAheadBlock(512, 512, 4096, readerFinished = true))

@@ -476,10 +476,8 @@ fun MetaDetailsScreen(
         uiState.isLoading,
         trackingSettingsUiState.moreLikeThisSource,
         traktAuthUiState.mode,
-        tmdbSettingsUiState.enabled,
-        tmdbSettingsUiState.useMoreLikeThis,
-        tmdbSettingsUiState.useEpisodeRatings,
-        tmdbSettingsUiState.language,
+        tmdbSettingsUiState,
+        playerSettingsUiState.privateViewingEnabled,
         mdbListSettings,
     ) {
         if (displayedMeta != null && !uiState.isLoading) {
@@ -1571,27 +1569,37 @@ fun MetaDetailsScreen(
                                                 isCommentsLoading = true
                                                 commentsError = null
                                                 try {
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
-                                                    comments = result.items
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (e: Exception) {
-                                                    commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+                                                    runCatchingUnlessCancelled {
+                                                        TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
+                                                    }.onSuccess { result ->
+                                                        comments = result.items
+                                                        commentsCurrentPage = result.currentPage
+                                                        commentsPageCount = result.pageCount
+                                                    }.onFailure { error ->
+                                                        commentsError = error.message ?: getString(Res.string.details_comments_load_failed)
+                                                    }
+                                                } finally {
+                                                    // Keep retry cancellation cooperative and always release its loading indicator.
+                                                    isCommentsLoading = false
                                                 }
-                                                isCommentsLoading = false
                                             }
                                         },
                                         onLoadMoreComments = {
                                             detailsScope.launch {
                                                 isCommentsLoadingMore = true
                                                 try {
-                                                    val nextPage = commentsCurrentPage + 1
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    comments = appendUniqueByKey(comments, result.items) { it.id }
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (_: Exception) { }
-                                                isCommentsLoadingMore = false
+                                                    runCatchingUnlessCancelled {
+                                                        val nextPage = commentsCurrentPage + 1
+                                                        TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                    }.onSuccess { result ->
+                                                        comments = appendUniqueByKey(comments, result.items) { it.id }
+                                                        commentsCurrentPage = result.currentPage
+                                                        commentsPageCount = result.pageCount
+                                                    }
+                                                } finally {
+                                                    // Do not swallow route/scope cancellation during pagination.
+                                                    isCommentsLoadingMore = false
+                                                }
                                             }
                                         },
                                         onCommentClick = { review -> selectedComment = review },
@@ -1651,6 +1659,17 @@ fun MetaDetailsScreen(
                                                         selectedEpisodeForActions = video
                                                     },
                                                 )
+                                            }
+                                        }
+                                    }
+
+                                    if (meta.tvMazeShowId != null || meta.imageCredits.isNotEmpty()) {
+                                        item(key = "detail-sources", contentType = "detail_sources") {
+                                            DetailSectionContainer(
+                                                horizontalPadding = contentHorizontalPadding,
+                                                contentMaxWidth = contentMaxWidth,
+                                            ) {
+                                                DetailSources(meta)
                                             }
                                         }
                                     }
@@ -2027,15 +2046,20 @@ fun MetaDetailsScreen(
                                         detailsScope.launch {
                                             isCommentsLoadingMore = true
                                             try {
-                                                val nextPage = commentsCurrentPage + 1
-                                                val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                val existingIds = comments.map { it.id }.toSet()
-                                                val newComments = result.items.filter { it.id !in existingIds }
-                                                comments = comments + newComments
-                                                commentsCurrentPage = result.currentPage
-                                                commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
-                                            isCommentsLoadingMore = false
+                                                runCatchingUnlessCancelled {
+                                                    val nextPage = commentsCurrentPage + 1
+                                                    TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                }.onSuccess { result ->
+                                                    val existingIds = comments.map { it.id }.toSet()
+                                                    val newComments = result.items.filter { it.id !in existingIds }
+                                                    comments = comments + newComments
+                                                    commentsCurrentPage = result.currentPage
+                                                    commentsPageCount = result.pageCount
+                                                }
+                                            } finally {
+                                                // Do not swallow route/scope cancellation during comment-sheet pagination.
+                                                isCommentsLoadingMore = false
+                                            }
                                         }
                                     }
                                 },

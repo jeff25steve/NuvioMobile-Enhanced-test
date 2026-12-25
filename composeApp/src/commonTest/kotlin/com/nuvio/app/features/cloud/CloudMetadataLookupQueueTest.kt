@@ -1,5 +1,7 @@
 package com.nuvio.app.features.cloud
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -7,6 +9,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -15,8 +19,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class CloudMetadataLookupQueueTest {
     @Test
     fun emitsFastMetadataBeforeAnEarlierSlowLookupFinishes() = runTest {
@@ -132,6 +138,90 @@ class CloudMetadataLookupQueueTest {
 
         collection.cancelAndJoin()
         assertTrue(lookupCancelled.isCompleted)
+    }
+
+    @Test
+    fun providerCancellationDoesNotLeaveProducerWaitingForADeadWorker() = runTest {
+        val cancelled = assertFailsWith<CancellationException> {
+            withTimeout(1_000) {
+                cloudMetadataLookupResults<Int, Int>((1..10).toList(), maxConcurrent = 1) {
+                    throw CancellationException("provider cancelled")
+                }.collect { }
+            }
+        }
+        assertEquals("provider cancelled", cancelled.message)
+    }
+
+    @Test
+    fun cancellationOfLastWorkerIsNotSilentlyReportedAsSuccessfulCompletion() = runTest {
+        val cancelled = assertFailsWith<CancellationException> {
+            cloudMetadataLookupResults<Int, Int>(listOf(1), maxConcurrent = 1) {
+                throw CancellationException("provider cancelled")
+            }.collect { }
+        }
+        assertEquals("provider cancelled", cancelled.message)
+    }
+
+    @Test
+    fun flushDeadlinePublishesFastResultEvenWhenNextLookupIsBlocked() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val batches = mutableListOf<List<Int>>()
+        val job = launch {
+            flow { emit(1); gate.await(); emit(2) }
+                .collectCloudMetadataBatches(24, 1_500) { batches += it }
+        }
+        runCurrent()
+        advanceTimeBy(1_499)
+        runCurrent()
+        assertTrue(batches.isEmpty())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(listOf(1)), batches)
+        assertTrue(job.isActive)
+        gate.complete(Unit)
+        job.join()
+        assertEquals(listOf(listOf(1), listOf(2)), batches)
+    }
+
+    @Test
+    fun flushBySizeAndCompletionRetainsEveryResultInOrder() = runTest {
+        val batches = mutableListOf<List<Int>>()
+        flow { (1..7).forEach { emit(it) } }
+            .collectCloudMetadataBatches(3, 1_500) { batches += it }
+        assertEquals(listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7)), batches)
+    }
+
+    @Test
+    fun expiredEmptyWindowImmediatelyPublishesFirstLateResult() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val batches = mutableListOf<List<Int>>()
+        val job = launch {
+            flow { gate.await(); emit(1); finish.await() }
+                .collectCloudMetadataBatches(24, 1_500) { batches += it }
+        }
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(batches.isEmpty())
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(listOf(1)), batches)
+        finish.complete(Unit)
+        job.join()
+        assertEquals(listOf(listOf(1)), batches)
+    }
+
+    @Test
+    fun parentCancellationDoesNotPublishAnAbandonedPartialBatch() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val batches = mutableListOf<List<Int>>()
+        val job = launch {
+            flow { emit(1); gate.complete(Unit); awaitCancellation() }
+                .collectCloudMetadataBatches(24, 1_500) { batches += it }
+        }
+        gate.await()
+        job.cancelAndJoin()
+        assertTrue(batches.isEmpty())
     }
 
     @Test
