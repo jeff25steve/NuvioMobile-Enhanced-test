@@ -2,6 +2,9 @@ package com.nuvio.app.features.player
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 
@@ -171,6 +174,9 @@ internal object PlayerQualityResolver {
     suspend fun resolve(
         sourceUrl: String,
         requestHeaders: Map<String, String> = emptyMap(),
+        loadPlaylist: suspend (String, Map<String, String>) -> String = { url, headers ->
+            if (headers.isEmpty()) httpGetText(url) else httpGetTextWithHeaders(url, headers)
+        },
     ): PlayerQualitySelectionState {
         val normalizedUrl = sourceUrl.trim()
         if (!looksLikeHlsPlaylist(normalizedUrl)) {
@@ -187,12 +193,11 @@ internal object PlayerQualityResolver {
                 "requestHeaders=${InAppLogger.headerKeys(requestHeaders)}",
         )
 
-        val playlistText = runCatching {
-            if (requestHeaders.isEmpty()) {
-                httpGetText(normalizedUrl)
-            } else {
-                httpGetTextWithHeaders(url = normalizedUrl, headers = requestHeaders)
-            }
+        val playlistText = runCatchingUnlessCancelled {
+            loadPlaylist(normalizedUrl, requestHeaders)
+        }.also {
+            // A transport may return normally (or report an ordinary error) after its caller is cancelled.
+            currentCoroutineContext().ensureActive()
         }.onFailure { error ->
             log.w(error) { "Failed to fetch HLS master playlist for quality detection" }
             InAppLogger.warn(
@@ -224,6 +229,7 @@ internal object PlayerQualityResolver {
         }
 
         val variants = parsed.variants.mapIndexedNotNull { index, variant ->
+            currentCoroutineContext().ensureActive()
             val sanitized = parsed.buildSanitizedMasterPlaylist(variant)
             val playbackUrl = writeTemporaryHlsPlaylist(sanitized)
             if (playbackUrl == null) {
@@ -239,6 +245,7 @@ internal object PlayerQualityResolver {
             }
         }
 
+        currentCoroutineContext().ensureActive()
         if (variants.isEmpty()) {
             InAppLogger.warn(
                 "Player/Quality",
