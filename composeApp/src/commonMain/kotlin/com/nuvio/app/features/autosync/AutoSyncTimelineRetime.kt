@@ -249,6 +249,22 @@ internal object AutoSyncTimelineRetimer {
             return finalized
         }
 
+        // Sparse forced subtitles intentionally omit most dialogue. Exact, globally unique
+        // cue-boundary evidence can prove their timing without weakening the ordinary DP gates.
+        val sparseMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
+        if (referenceEstimatedEndStartsMs.isEmpty()) {
+            val sparse = AutoSyncSparseTimelineEvidence.find(
+                reference, target, { activityScaleCandidates(reference, target) }, cancellationCheck,
+            )
+            if (sparse != null) {
+                val result = buildSparseExactResult(reference, target, sparse)
+                validationMs += elapsedMs(sparseMark)
+                reportTimings(result.alignmentSource)
+                return result
+            }
+        }
+        validationMs += elapsedMs(sparseMark)
+
         val prepareMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
         val referenceActivity =
             preparedReferenceActivity ?: prepareUnitActivity(reference) ?: return null
@@ -472,6 +488,62 @@ internal object AutoSyncTimelineRetimer {
         } else {
             finalized
         }
+    }
+
+    private fun buildSparseExactResult(
+        reference: List<SubtitleSyncCue>,
+        target: List<SubtitleSyncCue>,
+        match: AutoSyncSparseTimelineEvidence.Match,
+    ): AutoSyncTimelineRetimeResult {
+        val referenceStarts = DoubleArray(reference.size) { reference[it].startTimeMs.toDouble() }
+        val referenceEnds = DoubleArray(reference.size) { reference[it].endTimeMs.toDouble() }
+        val estimatedEndPrefix = IntArray(reference.size + 1)
+        val starts = DoubleArray(target.size) {
+            transformTimeDouble(target[it].startTimeMs, match.scale, match.offsetMs)
+        }
+        val ends = DoubleArray(target.size) {
+            transformTimeDouble(target[it].endTimeMs, match.scale, match.offsetMs)
+        }
+        val groups = target.indices.map { index ->
+            val referenceIndex = match.referenceIndices[index]
+            AutoSyncCueGroup(referenceIndex, 1, index, 1, groupCost(
+                referenceStarts, referenceEnds, estimatedEndPrefix, referenceIndex, 1,
+                starts, ends, index, 1,
+            ))
+        }
+        val residuals = DoubleArray(target.size) { index ->
+            abs(referenceStarts[match.referenceIndices[index]] - starts[index])
+        }.apply { sort() }
+        val cues = target.mapIndexed { index, cue ->
+            val start = starts[index].roundToLong().coerceAtLeast(0L)
+            AutoSyncRetimedCue(
+                cue.startTimeMs, cue.endTimeMs, start,
+                ends[index].roundToLong().coerceAtLeast(start + 1L),
+            )
+        }
+        return AutoSyncTimelineRetimeResult(
+            cues = cues,
+            groups = groups,
+            targetCoverage = 1.0,
+            referenceCoverage = target.size.toDouble() / reference.size,
+            skippedTargetCues = 0,
+            skippedReferenceCues = reference.size - target.size,
+            longestTargetSkipRun = 0,
+            averageGroupCost = groups.map { it.cost }.average(),
+            oneToOneGroups = target.size,
+            oneToTwoGroups = 0,
+            twoToOneGroups = 0,
+            oneToThreeGroups = 0,
+            threeToOneGroups = 0,
+            twoToTwoGroups = 0,
+            confident = true,
+            alignmentSource = if (match.scale == 1.0) "sparse-target-delay" else "sparse-target-affine",
+            alignmentScale = match.scale,
+            alignmentInterceptMs = match.offsetMs,
+            coverageSegmentsPassed = 3,
+            simpleGroupRatio = 1.0,
+            medianGroupResidualMs = residuals[residuals.size / 2],
+        )
     }
 
     private fun finalizeDiscoveredResult(
