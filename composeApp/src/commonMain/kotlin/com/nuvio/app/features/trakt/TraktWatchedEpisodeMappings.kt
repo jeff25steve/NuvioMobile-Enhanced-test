@@ -18,10 +18,10 @@ import kotlinx.coroutines.sync.withPermit
 internal object TraktWatchedEpisodeMappings {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = SynchronizedObject()
-    private val resolved = mutableMapOf<String, Set<Pair<Int, Int>>>()
+    private class MappingAttempt(val episodes: Set<Pair<Int, Int>>)
+    private val resolved = mutableMapOf<String, MappingAttempt>()
     private val semaphore = Semaphore(MAPPING_CONCURRENCY)
     private val mutableRemapped = MutableStateFlow<Map<String, Map<Pair<Int, Int>, EpisodeMappingEntry>>>(emptyMap())
-    private var generation = 0L
 
     val remapped: StateFlow<Map<String, Map<Pair<Int, Int>, EpisodeMappingEntry>>> = mutableRemapped.asStateFlow()
 
@@ -38,17 +38,28 @@ internal object TraktWatchedEpisodeMappings {
         if (pending.isEmpty()) return
         val profileId = activeProfileId()
         val requestKey = "$profileId|${keys.sorted().joinToString(",")}"
-        val started = synchronized(lock) {
-            if (resolved[requestKey] == pending) return
-            resolved[requestKey] = pending
-            generation
+        val attempt = synchronized(lock) {
+            if (resolved[requestKey]?.episodes == pending) return
+            MappingAttempt(pending).also { resolved[requestKey] = it }
+        }
+        fun abandon() {
+            synchronized(lock) {
+                if (resolved[requestKey] === attempt) resolved.remove(requestKey)
+            }
         }
         val mapped = linkedMapOf<Pair<Int, Int>, EpisodeMappingEntry>()
         try {
             for (episode in pending) {
-                when (val resolution = semaphore.withPermit { resolveEpisode(contentId, episode.first, episode.second) }) {
+                val resolution = semaphore.withPermit {
+                    val current = synchronized(lock) {
+                        resolved[requestKey] === attempt && activeProfileId() == profileId
+                    }
+                    if (!current) null else resolveEpisode(contentId, episode.first, episode.second)
+                }
+                when (resolution) {
+                    null,
                     AddonEpisodeResolution.Unavailable -> {
-                        synchronized(lock) { resolved.remove(requestKey) }
+                        abandon()
                         return
                     }
                     AddonEpisodeResolution.Unchanged -> Unit
@@ -56,14 +67,18 @@ internal object TraktWatchedEpisodeMappings {
                 }
             }
         } catch (error: CancellationException) {
-            synchronized(lock) { resolved.remove(requestKey) }
+            abandon()
             throw error
         } catch (_: Exception) {
-            synchronized(lock) { resolved.remove(requestKey) }
+            abandon()
             return
         }
         synchronized(lock) {
-            if (generation != started || activeProfileId() != profileId) return
+            if (resolved[requestKey] !== attempt) return
+            if (activeProfileId() != profileId) {
+                resolved.remove(requestKey)
+                return
+            }
             mutableRemapped.update { current ->
                 val withoutShow = current - keys
                 if (mapped.isEmpty()) withoutShow else withoutShow + keys.associateWith { mapped.toMap() }
@@ -79,7 +94,6 @@ internal object TraktWatchedEpisodeMappings {
 
     fun clear() {
         synchronized(lock) {
-            generation += 1
             resolved.clear()
             mutableRemapped.value = emptyMap()
         }
