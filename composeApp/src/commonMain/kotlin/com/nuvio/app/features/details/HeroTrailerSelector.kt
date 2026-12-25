@@ -3,7 +3,7 @@ package com.nuvio.app.features.details
 internal fun selectHeroTrailer(trailers: List<MetaTrailer>): MetaTrailer? =
     trailers.asSequence()
         .filter { it.directUrlOrNull() != null || it.isPlayableYouTubeTrailerCandidate() }
-        .distinctBy { it.key }
+        // Rank every playable row: duplicates may contain better provider metadata.
         .maxWithOrNull(
             compareBy<MetaTrailer>(
                 { it.fromTmdb },

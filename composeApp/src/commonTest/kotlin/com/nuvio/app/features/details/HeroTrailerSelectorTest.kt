@@ -73,6 +73,30 @@ class HeroTrailerSelectorTest {
         assertEquals("tmdb", selectHeroTrailer(trailers)?.id)
     }
 
+    @Test
+    fun `better duplicate metadata is not masked by the first row`() {
+        val seasonVersion = trailer(id = "season", key = "same-video", seasonNumber = 2)
+        val officialVersion = trailer(id = "official", key = "same-video", official = true)
+        val unrelatedTeaser = trailer(id = "other", type = "Teaser", official = true)
+        assertEquals("official", selectHeroTrailer(listOf(seasonVersion, unrelatedTeaser, officialVersion))?.id)
+        assertEquals("official", selectHeroTrailer(listOf(officialVersion, unrelatedTeaser, seasonVersion))?.id)
+    }
+
+    @Test
+    fun `duplicate video retains authoritative provider priority`() {
+        val addon = trailer(id = "addon", key = "same-video")
+        val verified = trailer(id = "tmdb", key = "same-video", fromTmdb = true, official = true)
+        val direct = trailer(id = "direct", site = "Direct", url = "https://cdn.example.com/trailer.mp4")
+        assertEquals("tmdb", selectHeroTrailer(listOf(addon, direct, verified))?.id)
+    }
+
+    @Test
+    fun `identical ranked duplicate retains first row`() {
+        val first = trailer(id = "first", key = "same-video").copy(name = "Trailer")
+        val second = first.copy(id = "second")
+        assertEquals("first", selectHeroTrailer(listOf(first, second))?.id)
+    }
+
     private fun trailer(
         id: String,
         key: String = id,
