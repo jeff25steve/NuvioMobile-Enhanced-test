@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,7 @@ internal fun HomeHeroMetaRows(
     showMdbListRatings: Boolean,
     ratingOrder: List<String> = emptyList(),
     compact: Boolean = false,
+    inlineGenre: Boolean = true,
 ) {
     val type = item.type.trim().lowercase()
     val isSeries = type == "series" || type == "tv"
@@ -51,7 +53,7 @@ internal fun HomeHeroMetaRows(
         "series", "tv" -> stringResource(Res.string.media_series)
         else -> item.type.replaceFirstChar(Char::uppercase)
     }
-    val genre = item.genres.firstOrNull { it.isNotBlank() }?.trim()
+    val genre = if (inlineGenre) item.genres.firstOrNull { it.isNotBlank() }?.trim() else null
     val runtime = formatRuntimeForDisplay(item.runtime)?.takeIf { it.isNotBlank() }
     val release = item.releaseInfo?.takeIf { it.isNotBlank() }?.let(::formatReleaseDateForDisplay)
     val status = item.status?.trim()?.takeIf { it.isNotBlank() }
@@ -64,60 +66,58 @@ internal fun HomeHeroMetaRows(
         ?.toDoubleOrNull()
         ?.takeIf { it > 0.0 }
         ?.let(::formatOneDecimal)
-    val primaryImdbRating = imdbRating?.takeIf { !compact && !isSeries && badges.isEmpty() }
-    val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
-    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, horizontalAlignment)
+    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp, horizontalAlignment)
+    val separateRatings = compact || isSeries
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
+        // Keep separators inside their group so a wrap cannot strand a dot.
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = rowArrangement,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp, horizontalAlignment),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            maxItemsInEachRow = if (separateRatings) 1 else 2,
         ) {
-            HeroMetaText(text = typeLabel)
-            genre?.let {
-                HeroMetaDot()
-                HeroMetaText(text = it, modifier = Modifier.weight(1f, fill = false))
-            }
-            runtime?.let {
-                HeroMetaDot()
-                HeroMetaText(text = it)
-            }
-            release?.let {
-                HeroMetaDot()
-                HeroMetaText(text = it)
-            }
-            primaryImdbRating?.let {
-                HeroMetaDot()
-                HeroImdbRating(rating = it)
-            }
-        }
-
-        if (badges.isNotEmpty() || secondaryImdbRating != null || language != null) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = rowArrangement,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (badges.isNotEmpty()) {
-                    DetailHeroMetaBadge(
-                        text = badges.first(),
-                        secondaryText = badges.getOrNull(1),
-                        contentColor = MaterialTheme.colorScheme.onBackground,
-                    )
+                HeroMetaText(text = typeLabel)
+                genre?.let {
+                    HeroMetaDot()
+                    HeroMetaText(text = it, modifier = Modifier.weight(1f, fill = false))
                 }
-                secondaryImdbRating?.let {
-                    if (badges.isNotEmpty()) HeroMetaDot()
-                    HeroImdbRating(rating = it)
-                }
-                language?.let {
-                    if (badges.isNotEmpty() || secondaryImdbRating != null) HeroMetaDot()
+                release?.let {
+                    HeroMetaDot()
                     HeroMetaText(text = it)
+                }
+                runtime?.let {
+                    HeroMetaDot()
+                    HeroMetaText(text = it)
+                }
+            }
+            if (badges.isNotEmpty() || imdbRating != null || language != null) {
+                Row(
+                    horizontalArrangement = rowArrangement,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (badges.isNotEmpty()) {
+                        DetailHeroMetaBadge(
+                            text = badges.first(),
+                            secondaryText = badges.getOrNull(1),
+                            contentColor = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    imdbRating?.let { HeroImdbRating(rating = it) }
+                    language?.let {
+                        if (imdbRating != null) HeroMetaDot()
+                        HeroMetaText(text = it)
+                    }
                 }
             }
         }

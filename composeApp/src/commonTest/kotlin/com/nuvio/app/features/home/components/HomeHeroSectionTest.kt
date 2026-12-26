@@ -7,6 +7,40 @@ import kotlin.test.assertTrue
 
 class HomeHeroSectionTest {
     @Test
+    fun scrollZoomFollowsVisibleFractionAcrossDensities() {
+        assertEquals(1f, heroBackgroundScrollScale(0f, 0f))
+        assertEquals(1f, heroBackgroundScrollScale(0f, 600f))
+        assertEquals(heroBackgroundScrollScale(300f, 600f), heroBackgroundScrollScale(900f, 1800f))
+        assertTrue(heroBackgroundScrollScale(1000f, 600f) <= 1.08f)
+    }
+
+    @Test
+    fun genreLinePreservesProviderSpellingAndSkipsRepeats() {
+        assertEquals(listOf("Sci-Fi", "Drama"), heroGenres(listOf(" ", " Sci-Fi ", "sci-fi", "Drama", "Mystery")))
+        assertEquals(emptyList(), heroGenres(listOf("", " ")))
+    }
+
+    @Test
+    fun titleRemainsReadableUntilHandoffAndNeverOverprintsItsNeighbour() {
+        assertEquals(1f, heroTitleOpacity(0f))
+        assertTrue(heroTitleOpacity(0.25f) > 0.75f)
+        assertEquals(0f, heroTitleOpacity(0.5f))
+        for (step in 0..100) {
+            val position = step / 100f
+            assertEquals(0f, heroTitleOpacity(position) * heroTitleOpacity(position - 1f))
+            assertEquals(heroTitleOpacity(position), heroTitleOpacity(-position))
+        }
+    }
+
+    @Test
+    fun wideLogosReleaseUnusedSpaceWhileTallMarksKeepTheirFullBox() {
+        assertEquals(40, heroLogoHeight(240, 92, 6f))
+        assertEquals(92, heroLogoHeight(240, 92, 1f))
+        assertEquals(92, heroLogoHeight(240, 92, Float.NaN))
+        assertEquals(92, heroLogoHeight(240, 92, 0f))
+    }
+
+    @Test
     fun fullBleedOnlyZoomsEnoughToCoverSwipeTravel() {
         assertEquals(1f, heroSwipeScale(0f))
         for (i in -100..100) {

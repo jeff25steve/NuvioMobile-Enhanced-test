@@ -1,11 +1,11 @@
 package com.nuvio.app.features.home.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.stopScroll
@@ -14,13 +14,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -45,9 +45,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,17 +61,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -79,7 +79,10 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -91,15 +94,17 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundColor
-import com.nuvio.app.core.ui.platformPhysicalTopInset
-import com.nuvio.app.core.ui.rememberDynamicArtworkBackgroundEnabled
-import com.nuvio.app.core.ui.PrefetchArtworkDominantColors
-import com.nuvio.app.core.ui.focusedAlignment
-import com.nuvio.app.core.ui.rememberBackdropFocusState
-import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
+import com.nuvio.app.core.ui.PrefetchArtworkDominantColors
 import com.nuvio.app.core.ui.ScreenActivityEffect
+import com.nuvio.app.core.ui.centeredVerticalBarPadding
+import com.nuvio.app.core.ui.focusedAlignment
+import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.heroStretchZoom
+import com.nuvio.app.core.ui.platformPhysicalTopInset
+import com.nuvio.app.core.ui.rememberBackdropFocusState
+import com.nuvio.app.core.ui.rememberDynamicArtworkBackgroundEnabled
+import com.nuvio.app.core.ui.withVerticalBar
 import com.nuvio.app.features.details.HeroTrailerAudioState
 import com.nuvio.app.features.details.HeroTrailerSurface
 import com.nuvio.app.features.details.MetaDetailsRepository
@@ -111,12 +116,10 @@ import com.nuvio.app.features.home.HomeHeroArtworkSource
 import com.nuvio.app.features.home.HomeHeroMetaLoadEffect
 import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.player.MiniPlayerController
 import com.nuvio.app.features.trailer.TrailerPlaybackResolver
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
-import com.nuvio.app.core.ui.centeredVerticalBarPadding
-import com.nuvio.app.core.ui.withVerticalBar
-import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -126,6 +129,7 @@ import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal const val HERO_BACKGROUND_PARALLAX = 0.04f
 
@@ -135,9 +139,6 @@ internal fun heroSwipeScale(offset: Float): Float =
 
 private const val HERO_CONTENT_PARALLAX = 0.09f
 private const val HERO_SCROLL_PARALLAX = 0.3f
-private const val HERO_SCROLL_DOWN_SCALE_MULTIPLIER = 0.0001f
-private const val HERO_SCROLL_UP_SCALE_MULTIPLIER = 0.002f
-private const val HERO_SCROLL_MAX_SCALE = 1.3f
 private const val HERO_SWIPE_THRESHOLD_FRACTION = 0.16f
 private const val HERO_SWIPE_VELOCITY_THRESHOLD = 300f
 private const val HERO_AUTO_SCROLL_INTERVAL_MS = 8_000L
@@ -276,7 +277,7 @@ internal fun HomeHeroSection(
         }
 
         val nextPage = pagerState.currentPage + 1
-        pagerState.animateScrollToPage(nextPage)
+        pagerState.animateScrollToPage(nextPage, animationSpec = tween(durationMillis = 720))
     }
 
     val isCardStyle = heroStyle == HomeHeroStyle.CARD
@@ -585,7 +586,7 @@ internal fun HomeHeroSection(
                                             }
                                             translationX = -offset * heroWidthPx * artworkParallax
                                             translationY = if (isCardStyle) 0f else heroBackgroundScrollTranslationY(scrollOffsetPx)
-                                            scaleX = if (isCardStyle) 1f else heroSwipeScale(offset) * heroBackgroundScrollScale(scrollOffsetPx)
+                                            scaleX = if (isCardStyle) 1f else heroSwipeScale(offset) * heroBackgroundScrollScale(scrollOffsetPx, heroHeightPx)
                                             scaleY = scaleX
                                         },
                                     alignment = backdropFocus.focusedAlignment(
@@ -622,7 +623,7 @@ internal fun HomeHeroSection(
                                         alpha = trailerReadyAlpha * currentPageVisibility
                                         translationX = -currentPageOffset * heroWidthPx * artworkParallax
                                         translationY = if (isCardStyle) 0f else heroBackgroundScrollTranslationY(scrollOffsetPx)
-                                        scaleX = if (isCardStyle) 1f else heroSwipeScale(currentPageOffset) * heroBackgroundScrollScale(scrollOffsetPx)
+                                        scaleX = if (isCardStyle) 1f else heroSwipeScale(currentPageOffset) * heroBackgroundScrollScale(scrollOffsetPx, heroHeightPx)
                                         scaleY = scaleX
                                     },
                                 onReady = {
@@ -669,25 +670,54 @@ internal fun HomeHeroSection(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .drawWithCache {
-                                    // Anchor contrast to the actual title stack, even with large fonts
-                                    // or extra ratings. Leave the upper part of the photograph clear.
-                                    val feather = layout.bottomFadeHeight.toPx() * 0.72f
                                     val backdrop = heroFadeColorState?.value ?: themeBackground
-                                    val scrim = Brush.verticalGradient(
-                                        0f to themeBackground.copy(alpha = 0f),
-                                        0.58f to themeBackground.copy(alpha = 0.32f),
-                                        1f to themeBackground.copy(alpha = 0.72f),
-                                        startY = -feather,
-                                        endY = 0f,
-                                    )
-                                    val base = Brush.verticalGradient(
-                                        0f to themeBackground.copy(alpha = 0.72f),
-                                        0.65f to themeBackground.copy(alpha = 0.89f),
-                                        1f to backdrop,
-                                    )
-                                    onDrawBehind {
-                                        drawRect(scrim, Offset(0f, -feather), Size(size.width, feather))
-                                        drawRect(base)
+                                    val feather = minOf(layout.bottomFadeHeight.toPx() * 0.8f, heroHeightPx * 0.26f)
+                                    val clear = themeBackground.copy(alpha = 0f)
+                                    val top = -feather
+                                    val area = Size(size.width, size.height + feather)
+                                    if (layout.isTablet) {
+                                        // An elliptical pool of contrast follows the reading edge.
+                                        // Leave the opposite side open for faces and scenery.
+                                        val anchor = Offset(
+                                            if (layoutDirection == LayoutDirection.Ltr) 0f else size.width,
+                                            size.height,
+                                        )
+                                        val radius = size.width * 1.06f
+                                        val shade = Brush.radialGradient(
+                                            0f to themeBackground.copy(alpha = 0.96f),
+                                            0.54f to themeBackground.copy(alpha = 0.82f),
+                                            0.76f to themeBackground.copy(alpha = 0.56f),
+                                            1f to clear,
+                                            center = anchor,
+                                            radius = radius,
+                                        )
+                                        val base = Brush.verticalGradient(
+                                            colors = listOf(backdrop.copy(alpha = 0f), backdrop),
+                                            startY = size.height - feather * 0.72f,
+                                        )
+                                        onDrawBehind {
+                                            scale(1f, area.height / radius, anchor) {
+                                                drawRect(shade, Offset(0f, size.height - radius), Size(size.width, radius))
+                                            }
+                                            drawRect(base)
+                                        }
+                                    } else {
+                                        val shade = Brush.verticalGradient(
+                                            0f to clear,
+                                            0.48f to themeBackground.copy(alpha = 0.24f),
+                                            1f to themeBackground.copy(alpha = 0.72f),
+                                            startY = top,
+                                            endY = 0f,
+                                        )
+                                        val base = Brush.verticalGradient(
+                                            0f to themeBackground.copy(alpha = 0.72f),
+                                            0.65f to themeBackground.copy(alpha = 0.89f),
+                                            1f to backdrop,
+                                        )
+                                        onDrawBehind {
+                                            drawRect(shade, Offset(0f, top), Size(size.width, feather))
+                                            drawRect(base)
+                                        }
                                     }
                                 }
                                 .padding(
@@ -715,8 +745,7 @@ internal fun HomeHeroSection(
                                                 .then(if (active) Modifier else Modifier.clearAndSetSemantics {})
                                                 .graphicsLayer {
                                                     val offset = heroPageOffset(pagerState, layer.page)
-                                                    val visibility = (1f - abs(offset)).coerceIn(0f, 1f)
-                                                    alpha = ((visibility - 0.5f) * 2f).coerceIn(0f, 1f)
+                                                    alpha = heroTitleOpacity(offset)
                                                     translationX = -offset * heroWidthPx * HERO_CONTENT_PARALLAX
                                                 },
                                         ) {
@@ -935,6 +964,27 @@ internal fun HomeHeroReservedSpace(
     }
 }
 
+internal fun heroTitleOpacity(offset: Float): Float {
+    // Smooth only the handoff. Two competing titles should never overlap.
+    val t = ((0.5f - abs(offset)) / 0.32f).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+internal fun heroLogoHeight(width: Int, height: Int, ratio: Float): Int =
+    if (ratio.isFinite() && ratio > 0f && height > 0) {
+        (width / ratio).roundToInt().coerceIn(1, height)
+    } else {
+        height
+    }
+
+internal fun heroGenres(genres: List<String>): List<String> = buildList {
+    for (raw in genres) {
+        val genre = raw.trim()
+        if (genre.isNotEmpty() && none { it.equals(genre, ignoreCase = true) }) add(genre)
+        if (size == 2) break
+    }
+}
+
 @Composable
 private fun HeroContentBlock(
     item: MetaPreview,
@@ -950,13 +1000,30 @@ private fun HeroContentBlock(
     }
     val logoUrl = item.logo?.takeIf { it.isNotBlank() }
     var logoReady by remember(logoUrl) { mutableStateOf(false) }
+    var logoRatio by remember(logoUrl) { mutableFloatStateOf(0f) }
+    val inlineGenre = layout.heroHeight < 420.dp
+    val genres = remember(item.genres, inlineGenre) {
+        if (inlineGenre) emptyList() else heroGenres(item.genres)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .animateContentSize(alignment = Alignment.BottomCenter),
         horizontalAlignment = if (layout.isTablet) Alignment.Start else Alignment.CenterHorizontally,
     ) {
+        if (genres.isNotEmpty()) {
+            Text(
+                text = remember(genres) { genres.joinToString("   ·   ").uppercase() },
+                style = MaterialTheme.typography.labelSmall,
+                letterSpacing = 0.17.em,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(9.dp))
+        }
         Box(
             modifier = Modifier.fillMaxWidth().then(
                 if (onItemClick == null) Modifier else Modifier.clickable { onItemClick(item) },
@@ -969,10 +1036,21 @@ private fun HeroContentBlock(
                     contentDescription = if (logoReady) item.name else null,
                     modifier = Modifier
                         .fillMaxWidth(layout.logoWidthFraction)
+                        // Keep Coil and lookahead at the same bounded decode size. Trim only
+                        // the empty space above a bottom-aligned, very wide title treatment.
+                        .layout { measurable, constraints ->
+                            val mark = measurable.measure(constraints)
+                            val visible = heroLogoHeight(mark.width, mark.height, logoRatio)
+                            layout(mark.width, visible) { mark.place(0, visible - mark.height) }
+                        }
                         .aspectRatio(2.6f),
                     alignment = if (layout.isTablet) Alignment.BottomStart else Alignment.BottomCenter,
                     contentScale = ContentScale.Fit,
-                    onSuccess = { logoReady = true },
+                    onSuccess = { state ->
+                        val image = state.result.image
+                        logoRatio = image.width.toFloat() / image.height
+                        logoReady = true
+                    },
                     onError = { logoLoadError = true },
                 )
             }
@@ -988,7 +1066,11 @@ private fun HeroContentBlock(
                     ),
                     autoSize = TextAutoSize.StepBased(
                         minFontSize = 23.sp,
-                        maxFontSize = if (layout.isTablet) 44.sp else 38.sp,
+                        maxFontSize = when {
+                            layout.isTablet -> 52.sp
+                            layout.heroHeight < 500.dp -> 36.sp
+                            else -> 42.sp
+                        },
                         stepSize = 1.sp,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
@@ -1009,6 +1091,7 @@ private fun HeroContentBlock(
             item = item,
             isTablet = layout.isTablet,
             compact = compactMeta,
+            inlineGenre = inlineGenre,
             showImdbRating = showImdbRating,
             showMdbListRatings = showMdbListRatings,
             ratingOrder = ratingOrder,
@@ -1019,7 +1102,11 @@ private fun HeroContentBlock(
             Text(
                 text = synopsis,
                 modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (layout.isTablet) {
+                    MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading)
+                } else {
+                    MaterialTheme.typography.bodyMedium
+                },
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.86f),
                 textAlign = if (layout.isTablet) TextAlign.Start else TextAlign.Center,
                 maxLines = 2,
@@ -1138,14 +1225,10 @@ private fun mobileHeroHeight(
     return cappedHeight.coerceIn(minHeight, MOBILE_HERO_MAX_HEIGHT_DP.dp)
 }
 
-private fun heroBackgroundScrollScale(scrollOffsetPx: Float): Float {
-    val scaleIncrease = if (scrollOffsetPx < 0f) {
-        abs(scrollOffsetPx) * HERO_SCROLL_UP_SCALE_MULTIPLIER
-    } else {
-        scrollOffsetPx * HERO_SCROLL_DOWN_SCALE_MULTIPLIER
-    }
-    return (1f + scaleIncrease).coerceAtMost(HERO_SCROLL_MAX_SCALE)
-}
+// Scroll is in physical pixels. Use the same movement at every density, with
+// overscroll handled separately by heroStretchZoom on the parent.
+internal fun heroBackgroundScrollScale(scrollOffsetPx: Float, heightPx: Float): Float =
+    1f + 0.08f * (scrollOffsetPx / heightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
 private fun heroBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
     return scrollOffsetPx * HERO_SCROLL_PARALLAX
