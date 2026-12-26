@@ -126,6 +126,16 @@ def restore_boundary(root):
     shutil.rmtree(mod)
 
 
+# KotlinPoet wraps declarations at a character limit: switching from
+# internal to public changes line breaks even when all other tokens agree.
+# Retain literal contents and token boundaries; never strip whitespace inside
+# resource strings. Class and prepared-asset identity remain separate gates.
+TOKEN=re.compile('"""[\\s\\S]*?"""|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|//[^\\n]*|/\\*[\\s\\S]*?\\*/|[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\\s]')
+def generated_token_digest(data):
+    normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",r"\1",data)
+    tokens=TOKEN.findall(normalized)
+    return hashlib.sha256(json.dumps(tokens,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+
 def generated_sources(module):
     folder=module/"build/generated/compose/resourceGenerator/kotlin"
     if not folder.is_dir():raise QualificationError("Expected generated resource accessor source tree")
@@ -140,8 +150,7 @@ def generated_sources(module):
         published_api+=len(re.findall(r"(?m)^\s*@PublishedApi\b",data))
         # Ignore formatting-only blank lines; all nonblank generated code and
         # resource identities still compare after declaration visibility normalization.
-        normalized="\n".join(line for line in normalized.splitlines() if line.strip())
-        result[p.relative_to(folder).as_posix()]=hashlib.sha256(normalized.encode()).hexdigest()
+        result[p.relative_to(folder).as_posix()]=generated_token_digest(data)
     if len(result)<10:raise QualificationError("Incomplete generated accessor source tree")
     return result,{"generated_source_files":len(result),"generated_source_bytes":size,"generated_source_lines":lines,"blank_lines":blank_lines,"declaration_visibility_lines":visibility_lines,"published_api_lines":published_api}
 
@@ -191,6 +200,29 @@ def build(root,label,tasks):
     return elapsed,after.pop().read_text()
 
 
+def generate_only(root,module):
+    # The exact generator tasks observed in the actual Android compile graph
+    # (52011680900), not a whole compiler invocation just to inspect source.
+    tasks=[f":{module}:"+name for name in (
+        "generateResourceAccessorsForAndroidMain","generateResourceAccessorsForCommonMain",
+        "generateActualResourceCollectorsForAndroidMain","generateComposeResClass",
+        "generateExpectResourceCollectorsForCommonMain","generateAndroidMainEmptyResourceFiles")]
+    build(root,"generator_only_"+module,tasks)
+    return generated_sources(root/module),manifest(root/module/"build/generated/compose/resourceGenerator/preparedResources")
+
+def check_generator_boundary(root):
+    (base,base_metrics),assets=generate_only(root,"composeApp")
+    try:
+        install_boundary(root)
+        (candidate,new_metrics),new_assets=generate_only(root,MODULE)
+        result={"stage":"generator_token_preflight","generated_token_identity":base==candidate,
+            "prepared_resource_identity":assets==new_assets,"token_difference_files":sum(base[k]!=candidate[k] for k in set(base)&set(candidate)),
+            "path_delta":len(set(base)^set(candidate)),"original_lines":base_metrics["generated_source_lines"],"candidate_lines":new_metrics["generated_source_lines"]}
+        print(json.dumps(result,sort_keys=True),flush=True)
+        if base!=candidate or assets!=new_assets:raise QualificationError("Actual generated token or resource identity not qualified; no cold compile")
+    finally:
+        if (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
+
 def execute(root, diagnose=False):
     if os.environ.get("GITHUB_ACTIONS")!="true" or (root/"local.properties").exists() or (root/"local.properties").is_symlink():
         raise QualificationError("Expected fresh isolated synthetic Actions checkout")
@@ -213,6 +245,7 @@ def execute(root, diagnose=False):
             if (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
             (root/"local.properties").unlink(missing_ok=True)
         return
+    check_generator_boundary(root)
     base_ms,base_profile=build(root,"original_monolith",[":composeApp:compileAndroidMain"])
     base_task=profile_duration(base_profile,":composeApp:compileAndroidMain")
     base_gen,base_metrics=generated_sources(root/"composeApp")
@@ -233,7 +266,7 @@ def execute(root, diagnose=False):
                "resource_class_inventory_equal":set(base_resource)==set(new_resource),
                "resource_class_bytes_equal":base_resource==new_resource,
                "generated_path_delta":len(set(base_gen)^set(new_gen)),
-               "generated_nonblank_source_differences":sum(base_gen[k]!=new_gen[k] for k in set(base_gen)&set(new_gen))}
+               "generated_token_differences":sum(base_gen[k]!=new_gen[k] for k in set(base_gen)&set(new_gen))}
         print(json.dumps({"stage":"resource_module_metrics","kotlin_task_ms":module_task,"resource_classes":len(new_resource),
                           "prepared_files":len(new_assets),**new_metrics,**flags},sort_keys=True),flush=True)
         if other or not all(flags[k] for k in ("generated_source_identity","prepared_resource_identity","resource_class_inventory_equal")):
@@ -329,10 +362,11 @@ class Tests(unittest.TestCase):
                 (folder/f"res{i}.kt").write_text(f"internal val item{i} = {i}\n\n")
             original,_=generated_sources(module)
             for i in range(10):
-                (folder/f"res{i}.kt").write_text(f"public val item{i} = {i}\n")
+                (folder/f"res{i}.kt").write_text(f"public val item{i} =\n {i}\n")
             self.assertEqual(original,generated_sources(module)[0])
             (folder/"res0.kt").write_text("public val item0 = 5\n")
             self.assertNotEqual(original,generated_sources(module)[0])
+        self.assertNotEqual(generated_token_digest('internal val x = "a b"'),generated_token_digest('public val x = "ab"'))
 
     def test_exact_source_boundary_moves_both_resource_source_sets(self):
         root=pathlib.Path(__file__).resolve().parents[2]
