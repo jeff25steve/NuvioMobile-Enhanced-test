@@ -176,13 +176,15 @@ def build(root,label,tasks):
            "unresolved_reference":"Unresolved reference" in log,"missing_resource":"MissingResourceException" in log,
            "compiler_ir_failure":"EXPECT_ACTUAL_IR_MISMATCH" in log,"oom":"OutOfMemoryError" in log,
            "dependency_failure":"Could not resolve" in log},sort_keys=True),flush=True)
-        if run.returncode:raise QualificationError("Actual boundary build failed")
+        if run.returncode:
+            print(json.dumps({"stage":label,**failure_shape(log)},sort_keys=True),flush=True)
+            raise QualificationError("Actual boundary build failed")
     after=set(profiles.glob("profile-*.html"))-before
     if len(after)!=1:raise QualificationError("Expected exact new Gradle profile")
     return elapsed,after.pop().read_text()
 
 
-def execute(root):
+def execute(root, diagnose=False):
     if os.environ.get("GITHUB_ACTIONS")!="true" or (root/"local.properties").exists() or (root/"local.properties").is_symlink():
         raise QualificationError("Expected fresh isolated synthetic Actions checkout")
     if subprocess.check_output(["git","status","--porcelain","--untracked-files=no"],cwd=root):
@@ -190,6 +192,20 @@ def execute(root):
     subprocess.run(["python3","scripts/ci/prepare-host-runtime-properties.py"],cwd=root,check=True)
     old=source_resources(root/"composeApp")
     print(json.dumps({"exact_resource_source_files":len(old)}),flush=True)
+    if diagnose:
+        try:
+            install_boundary(root)
+            elapsed,profile=build(root,"isolated_module_first",[":appResources:compileAndroidMain"])
+            task_ms=profile_duration(profile,":appResources:compileAndroidMain")
+            generated,metrics=generated_sources(root/MODULE)
+            app,resource=compiler_classes(root/MODULE)
+            if app or not resource:raise QualificationError("Unexpected isolated resource compiler output")
+            print(json.dumps({"stage":"isolated_module_first","resource_task_ms":task_ms,
+                "resource_classes":len(resource),**metrics,"invocation_ms":elapsed},sort_keys=True),flush=True)
+        finally:
+            if (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
+            (root/"local.properties").unlink(missing_ok=True)
+        return
     base_ms,base_profile=build(root,"original_monolith",[":composeApp:compileAndroidMain"])
     base_task=profile_duration(base_profile,":composeApp:compileAndroidMain")
     base_gen,base_metrics=generated_sources(root/"composeApp")
@@ -229,7 +245,47 @@ def execute(root):
         if installed or (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
         (root/"local.properties").unlink(missing_ok=True)
 
+def failure_shape(log):
+    # Synthetic compilation only. Publish fixed diagnostic categories and
+    # build-script coordinates, never raw compiler text or property values.
+    tags = {
+        "script_compilation": "Script compilation error",
+        "plugin_application": "Failed to apply plugin",
+        "task_not_found": "Cannot locate tasks that match",
+        "task_execution": "Execution failed for task",
+        "configuration_cache": "Configuration cache problems found",
+        "daemon_disappeared": "Gradle build daemon disappeared",
+        "compiler_daemon": "Could not connect to Kotlin compile daemon",
+        "compiler_error": "Compilation error",
+        "duplicate_resource": "Duplicate resource",
+        "jvm_target_mismatch": "Inconsistent JVM-target compatibility",
+        "configuration_failure": "A problem occurred configuring project",
+        "project_accessors": "Type-safe project accessors",
+        "resource_generation": "generateResourceAccessors",
+        "missing_sdk": "SDK location not found",
+        "missing_dependency": "No matching variant",
+        "cannot_infer": "Cannot infer a type",
+        "unresolved_reference": "Unresolved reference",
+        "expect_actual": "has no actual declaration",
+    }
+    coords = sorted(set((int(line), int(col)) for line,col in re.findall(
+        r"appResources/build\.gradle\.kts:(\d+):(\d+)",log)))[:20]
+    tasks = sorted(set(re.findall(r"Execution failed for task '(:appResources:[A-Za-z0-9_]+|:composeApp:clean)'",log)))[:20]
+    # Exact fixed public API identifiers only; useful when DSL compilation failed.
+    identifiers = [name for name in ("publicResClass", "packageOfResClass", "generateResClass", "androidResources",
+        "minorApiLevel", "compilerOptions", "jvmTarget", "iosArm64", "iosSimulatorArm64")
+        if re.search(r"Unresolved reference[.: ]+['\"]?"+re.escape(name)+r"\b",log)]
+    return {"failure_categories":[k for k,v in tags.items() if v.lower() in log.lower()],
+        "module_script_coordinates":coords,"failed_module_tasks":tasks,"unresolved_fixed_api":identifiers}
+
 class Tests(unittest.TestCase):
+    def test_failure_shape_is_bounded_and_never_echoes_arbitrary_diagnostics(self):
+        value=failure_shape("e: /tmp/appResources/build.gradle.kts:12:8 Unresolved reference: publicResClass\nExecution failed for task ':appResources:compileAndroidMain'\nsecret arbitrary text")
+        self.assertEqual(value["module_script_coordinates"],[(12,8)])
+        self.assertEqual(value["failed_module_tasks"],[":appResources:compileAndroidMain"])
+        self.assertEqual(value["unresolved_fixed_api"],["publicResClass"])
+        self.assertNotIn("secret",json.dumps(value))
+
     def test_exact_source_boundary_moves_both_resource_source_sets(self):
         root=pathlib.Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as tmp:
@@ -267,9 +323,10 @@ if __name__=="__main__":
     modes=parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--self-test",action="store_true")
     modes.add_argument("--run",action="store_true")
+    modes.add_argument("--diagnose-module",action="store_true")
     args=parser.parse_args()
     if args.self_test:unittest.main(argv=[__file__])
     else:
-        try:execute(pathlib.Path(__file__).resolve().parents[2])
+        try:execute(pathlib.Path(__file__).resolve().parents[2],diagnose=args.diagnose_module)
         except (QualificationError,OSError,subprocess.SubprocessError,ValueError) as error:
             parser.exit(1,"Resource boundary qualification failed: "+(str(error) if isinstance(error,QualificationError) else "command failed")+"\n")

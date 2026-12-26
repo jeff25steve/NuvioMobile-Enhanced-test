@@ -80,5 +80,5 @@ jobs:
           distribution: temurin
           java-version: '27'
 
-      - name: Compare original cold compile and exact source resource boundary
-        run: python3 scripts/ci/qualify-compose-resource-boundary.py --run
+      - name: Isolate resource module first and diagnose actual failure
+        run: python3 scripts/ci/qualify-compose-resource-boundary.py --diagnose-module
