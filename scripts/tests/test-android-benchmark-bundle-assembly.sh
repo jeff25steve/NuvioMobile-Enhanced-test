@@ -159,13 +159,25 @@ grep -Fq 'needs: [preflight]' "$WORKFLOW" || {
   echo "FAIL: patched Media3 UI preparation must wait for preflight." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight, host-tests, patched-media3-ui]' "$WORKFLOW" || {
-  echo "FAIL: no APK matrix leg may start before preflight, host tests and patched Media3 UI preparation pass." >&2
+grep -Fq 'needs: [preflight, patched-media3-ui]' "$WORKFLOW" || {
+  echo "FAIL: no APK matrix leg may start before preflight and patched Media3 UI admission pass." >&2
+  exit 1
+}
+grep -Fq 'python3 scripts/ci/benchmark-host-admission.py start' "$WORKFLOW" || {
+  echo "FAIL: patched Media3 UI producer must wait for an exact cold host milestone or full host success." >&2
+  exit 1
+}
+grep -Fq 'python3 scripts/ci/benchmark-host-admission.py final' "$WORKFLOW" || {
+  echo "FAIL: every APK output must wait for exact full host success." >&2
   exit 1
 }
 
 line_of() {
   grep -n -F -- "$1" "$WORKFLOW" | head -n 1 | cut -d: -f1
+}
+[ "$(line_of 'python3 scripts/ci/benchmark-host-admission.py final')" -lt "$(line_of 'name: Upload build outputs')" ] || {
+  echo "FAIL: exact full host gate must precede matrix output publication." >&2
+  exit 1
 }
 
 # One signing certificate must be used for all four isolated runners and all eight APKs.
@@ -298,8 +310,8 @@ grep -Fq 'fail-fast: false' "$WORKFLOW" || {
   echo "FAIL: a failed matrix leg must not cancel diagnostics from other build legs." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight, build]' "$WORKFLOW" || {
-  echo "FAIL: bundle assembly must wait for preflight and all four build legs." >&2
+grep -Fq 'needs: [preflight, build, host-tests]' "$WORKFLOW" || {
+  echo "FAIL: bundle assembly must wait for preflight, all four build legs and native full host success." >&2
   exit 1
 }
 

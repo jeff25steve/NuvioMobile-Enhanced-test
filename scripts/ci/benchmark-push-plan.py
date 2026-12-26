@@ -303,8 +303,11 @@ class Tests(unittest.TestCase):
         for job in ("patched-media3-ui", "build", "bundle"):
             block = workflow.split(f"\n  {job}:\n", 1)[1].split("\n    steps:", 1)[0]
             self.assertIn("if: needs.preflight.outputs.apk_required != 'false'", block)
-        self.assertIn("needs: [preflight, host-tests, patched-media3-ui]", workflow)
-        self.assertIn("needs: [preflight, build]", workflow)
+        self.assertIn("needs: [preflight, patched-media3-ui]", workflow)
+        self.assertIn("python3 scripts/ci/benchmark-host-admission.py start", workflow)
+        self.assertIn("python3 scripts/ci/benchmark-host-admission.py final", workflow)
+        self.assertLess(workflow.index("python3 scripts/ci/benchmark-host-admission.py final"), workflow.index("name: Upload build outputs"))
+        self.assertIn("needs: [preflight, build, host-tests]", workflow)
 
     def test_actual_git_diff_and_exact_checkout_identity(self):
         with tempfile.TemporaryDirectory() as t:

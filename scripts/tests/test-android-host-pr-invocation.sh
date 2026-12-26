@@ -52,9 +52,8 @@ grep -Fq ':composeApp:testAndroidHostTest' "$HOST_WORKFLOW" || {
   exit 1
 }
 
-# The push-time four-way APK matrix must also wait for the same host gate.
-# This prevents expensive profile/benchmark artifacts from being produced
-# from a target revision whose Android host regression suite is red.
+# The push-time four-way APK matrix may compute at the exact cold milestone,
+# but must still reject all output if full fresh host validation does not pass.
 awk '
   /^  build:$/ { in_job=1; found=1; next }
   in_job && /^  [A-Za-z0-9_-]+:$/ { in_job=0 }
@@ -75,8 +74,24 @@ grep -Fq 'sh tools/media3/prepare-patched-ui-for-app-build.sh' "$patched_job" ||
   echo "FAIL: benchmark pipeline must build and verify the patched Media3 UI artifact before APK compilation." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight, host-tests, patched-media3-ui]' "$build_job" || {
-  echo "FAIL: profile/benchmark APK matrix must depend on preflight, host regression and patched Media3 UI preparation." >&2
+grep -Fq 'needs: [preflight, patched-media3-ui]' "$build_job" || {
+  echo "FAIL: profile/benchmark APK matrix must depend on preflight and patched Media3 UI admission." >&2
+  exit 1
+}
+grep -Fq 'python3 scripts/ci/benchmark-host-admission.py start' "$patched_job" || {
+  echo "FAIL: patched Media3 UI must wait for the exact cold host milestone or full host gate." >&2
+  exit 1
+}
+grep -Fq 'python3 scripts/ci/benchmark-host-admission.py final' "$build_job" || {
+  echo "FAIL: every build leg must enforce the exact full host gate before publishing." >&2
+  exit 1
+}
+[[ "$(grep -n -F 'python3 scripts/ci/benchmark-host-admission.py final' "$build_job" | cut -d: -f1)" -lt "$(grep -n -F 'name: Upload build outputs' "$build_job" | cut -d: -f1)" ]] || {
+  echo "FAIL: full host gate is not before APK output publication." >&2
+  exit 1
+}
+grep -Fq 'needs: [preflight, build, host-tests]' "$PUSH_BENCHMARK_WORKFLOW" || {
+  echo "FAIL: final bundle must have the native host dependency." >&2
   exit 1
 }
 grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$PUSH_BENCHMARK_WORKFLOW" || {
