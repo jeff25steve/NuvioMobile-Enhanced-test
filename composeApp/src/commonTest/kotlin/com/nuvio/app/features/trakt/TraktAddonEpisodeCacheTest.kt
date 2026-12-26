@@ -1,6 +1,8 @@
 package com.nuvio.app.features.trakt
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -96,6 +98,44 @@ class TraktAddonEpisodeCacheTest {
 
         assertEquals(2, requests.size)
         assertTrue(TraktAddonEpisodeCache.known("tt12343534", 1, 26)?.entry != null)
+    }
+
+    @Test
+    fun `a late mapping cannot replace a result after cache refresh`() = runTest {
+        val contentId = "tt12343534"
+        val firstStarted = CompletableDeferred<Unit>()
+        val finishFirst = CompletableDeferred<Unit>()
+        val old = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 1, title = "Old mapping"))
+        val fresh = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2, title = "Fresh mapping"))
+
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ ->
+            firstStarted.complete(Unit)
+            finishFirst.await()
+            old
+        }
+        val first = async { TraktAddonEpisodeCache.resolve(contentId, 1, 26) }
+        firstStarted.await()
+
+        TraktAddonEpisodeCache.clear()
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> fresh }
+        assertEquals(fresh, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+        awaitSaved(episodes = 1)
+
+        finishFirst.complete(Unit)
+        assertEquals(old, first.await())
+        assertEquals(fresh.entry, TraktAddonEpisodeCache.known(contentId, 1, 26)?.entry)
+        assertEquals(fresh, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+    }
+
+    @Test
+    fun `mappings expire in a running process without requiring a restart`() = runTest {
+        TraktAddonEpisodeCache.resolve("tt12343534", 1, 26)
+        awaitSaved(episodes = 1)
+        nowMs += 31L * 24L * 60L * 60L * 1_000L
+
+        assertNull(TraktAddonEpisodeCache.known("tt12343534", 1, 26))
+        TraktAddonEpisodeCache.resolve("tt12343534", 1, 26)
+        assertEquals(2, requests.size)
     }
 
     private suspend fun awaitSaved(episodes: Int) = withContext(Dispatchers.Default) {
