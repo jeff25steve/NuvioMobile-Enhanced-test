@@ -595,7 +595,9 @@ internal object AutoSyncTimelineRetimer {
                 center = centers[targetIndex],
             )
 
+            val matchingRowMin = if (targetIndex == 0) 0 else max(0, centers[targetIndex] - BAND_RADIUS_CUES)
             while (referenceIndex <= rowMax) {
+                if ((referenceIndex and 0xFF) == 0 && referenceIndex < matchingRowMin) cancellationCheck?.invoke()
                 val cellIndex = rows.indexOf(targetIndex, referenceIndex)
                 if (cellIndex >= 0 && rows.isReachable(cellIndex)) {
                     val cellCost = rows.costs[cellIndex]
@@ -616,8 +618,15 @@ internal object AutoSyncTimelineRetimer {
                         )
                     }
 
+                    // The widened prefix is solely a bridge for missing reference cues.
+                    // Matching and target skips remain confined to the ordinary time band.
+                    if (referenceIndex < matchingRowMin) {
+                        referenceIndex++
+                        continue
+                    }
+
                     if (targetIndex < target.size &&
-                        isWithinBand(referenceIndex, targetIndex + 1, centers, reference.size)
+                        rows.indexOf(targetIndex + 1, referenceIndex) >= 0
                     ) {
                         relax(
                             rows = rows,
@@ -638,7 +647,7 @@ internal object AutoSyncTimelineRetimer {
                         val nextReferenceIndex = referenceIndex + shape.referenceCount
                         val nextTargetIndex = targetIndex + shape.targetCount
                         if (nextReferenceIndex > reference.size || nextTargetIndex > target.size) continue
-                        if (!isWithinBand(nextReferenceIndex, nextTargetIndex, centers, reference.size)) continue
+                        if (rows.indexOf(nextTargetIndex, nextReferenceIndex) < 0) continue
 
                         val groupCost = groupCost(
                             referenceStarts = referenceStarts,
@@ -2191,17 +2200,6 @@ internal object AutoSyncTimelineRetimer {
         return min(referenceSize, center + BAND_RADIUS_CUES)
     }
 
-    private fun isWithinBand(
-        referenceIndex: Int,
-        targetIndex: Int,
-        centers: IntArray,
-        referenceSize: Int,
-    ): Boolean {
-        if (referenceIndex !in 0..referenceSize) return false
-        val center = centers[targetIndex.coerceIn(0, centers.lastIndex)]
-        return abs(referenceIndex - center) <= BAND_RADIUS_CUES || targetIndex == 0
-    }
-
     private fun lowerBoundReference(reference: List<SubtitleSyncCue>, timeMs: Long): Int {
         var low = 0
         var high = reference.size
@@ -2277,13 +2275,23 @@ internal object AutoSyncTimelineRetimer {
 
         init {
             var totalCells = 0
+            // A long section present only in the reference can make adjacent bands
+            // disjoint. Extend the next row backwards to the preceding center so
+            // normal reference-skip transitions can bridge the gap. A shared budget
+            // bounds total extra cells even for malformed, nonmonotone cue input.
+            var remainingBridgeCells = referenceSize
             for (targetIndex in 0..targetSize) {
-                val start =
+                val ordinaryStart =
                     if (targetIndex == 0) {
                         0
                     } else {
                         max(0, centers[targetIndex] - BAND_RADIUS_CUES)
                     }
+                val bridgeCells = if (targetIndex == 0) 0 else
+                    (ordinaryStart - centers[targetIndex - 1]).coerceAtLeast(0)
+                val extension = if (bridgeCells <= remainingBridgeCells) bridgeCells else 0
+                remainingBridgeCells -= extension
+                val start = ordinaryStart - extension
                 val end =
                     min(referenceSize, centers[targetIndex] + BAND_RADIUS_CUES)
 
