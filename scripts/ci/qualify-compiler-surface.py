@@ -137,7 +137,21 @@ def execute(root):
                     # No raw Gradle log values, paths or stack traces published.
                     markers=('Could not create task','Could not find method','No signature of method','No such property','unknown property','No matching variant','No variants exist','SDK location not found','NDK','cargo-ndk','cargo','Could not initialize class','Could not compile initialization script','Could not resolve','not found','not allowed','Cannot change','Cannot query','unable to resolve class','Missing fresh temporary inventory path','Unexpected artifact component','Expected resolvable Store runtime graph','Could not determine the dependencies','Unsupported class file major version','OutOfMemoryError','Killed')
                     exceptions=sorted(set(re.findall(r'(?m)^Caused by: ([A-Za-z0-9_.$]+):',text)))[:12]
-                    print(json.dumps({'stage':'bounded_failure_classification','markers':[m for m in markers if m in text],'exception_types':exceptions},sort_keys=True),flush=True)
+                    reason=[]
+                    # Scope to the conventional Gradle failure summary in the
+                    # synthetic run. Redact URLs, filesystem paths, credentials
+                    # and long opaque values; retain only a bounded error shape.
+                    lines=text.splitlines()
+                    start=next((i for i,line in enumerate(lines) if line.strip()=='* What went wrong:'),None)
+                    source=lines[start+1:start+5] if start is not None else [line for line in lines if line.lstrip().startswith(('Error:','FAILURE:','Unrecognized','Unknown command-line','Invalid','Exception','Task '))][-4:]
+                    for line in source:
+                        if not line.strip() or line.lstrip().startswith('* '):continue
+                        line=re.sub(r'(?i)\b(?:https?://|file:)[^\s]+','<url>',line)
+                        line=re.sub(r'(?i)(password|token|secret|authorization|dsn|api[_-]?key)\s*[:=]\s*[^\s]+',r'\1=<redacted>',line)
+                        line=re.sub(r'(?<![A-Za-z0-9])(?:/[^\s:]+|[A-Za-z]:\\[^\s]+)','<path>',line)
+                        line=re.sub(r'[A-Za-z0-9_+/=-]{48,}','<opaque>',line)
+                        reason.append(line.strip()[:250])
+                    print(json.dumps({'stage':'bounded_failure_classification','markers':[m for m in markers if m in text],'exception_types':exceptions,'sanitized_failure_summary':reason},sort_keys=True),flush=True)
                     raise ProofError('Actual artifact graph resolution failed')
             if not output.is_file() or output.stat().st_size>2*1024**2:raise ProofError('Missing or oversized local artifact graph')
             report(root,json.loads(output.read_text()))
