@@ -17,124 +17,10 @@ BASE_VERSION = "9.5.29"
 NEW_VERSION = "9.6.3"
 NEW_SHA256 = "1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac"
 R8_TASK = ":androidApp:minifyFullBenchmarkReleaseWithR8"
-MAX_TRACE_BYTES = 256 * 1024 * 1024
-MAX_PACKET_BYTES = 4 * 1024 * 1024
-PHASES = frozenset({
-    b"Run prelude", b"Read app", b"Create AppView", b"Set app services",
-    b"Collect synthetic inputs", b"Register references and more setup",
-    b"Strip unused code", b"Run center tasks", b"Post optimization code stripping",
-    b"Run postlude", b"LIR->IR->DEX", b"DexApplication.write",
-})
 
 
 class QualificationError(RuntimeError):
     pass
-
-
-def read_varint(data, index):
-    value = 0
-    for shift in range(0, 70, 7):
-        if index >= len(data):
-            raise QualificationError("Truncated trace integer")
-        byte = data[index]
-        index += 1
-        value |= (byte & 127) << shift
-        if byte < 128:
-            return value, index
-    raise QualificationError("Invalid trace integer")
-
-
-def fields(data):
-    index = 0
-    while index < len(data):
-        key, index = read_varint(data, index)
-        wire = key & 7
-        if key >> 3 == 0:
-            raise QualificationError("Invalid trace field")
-        if wire == 0:
-            value, index = read_varint(data, index)
-        else:
-            if wire == 2:
-                size, index = read_varint(data, index)
-            elif wire == 1:
-                size = 8
-            elif wire == 5:
-                size = 4
-            else:
-                raise QualificationError("Unsupported trace wire type")
-            if index + size > len(data):
-                raise QualificationError("Truncated trace field")
-            value = data[index:index + size]
-            index += size
-        yield key >> 3, value
-
-
-def packet_stream(path):
-    if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_TRACE_BYTES:
-        raise QualificationError("Trace missing or outside qualification bounds")
-    with path.open("rb") as stream:
-        while tag := stream.read(1):
-            # Perfetto Trace is a repeated length-delimited TracePacket (field 1).
-            if tag != b"\x0a":
-                raise QualificationError("Unknown trace packet type")
-            size = 0
-            for shift in range(0, 70, 7):
-                raw = stream.read(1)
-                if not raw:
-                    raise QualificationError("Truncated packet length")
-                size |= (raw[0] & 127) << shift
-                if raw[0] < 128:
-                    break
-            else:
-                raise QualificationError("Invalid packet length")
-            if size > MAX_PACKET_BYTES:
-                raise QualificationError("Trace packet exceeds qualification bounds")
-            payload = stream.read(size)
-            if len(payload) != size:
-                raise QualificationError("Truncated trace packet")
-            yield dict(fields(payload))
-
-
-def phase_summary(path, version):
-    root_name = ("R8 " + version).encode("ascii")
-    active = start = phase_start = phase = None
-    depth = 0
-    completed = []
-    phases = collections.Counter()
-    for packet in packet_stream(path):
-        if not isinstance(packet.get(8), int) or not isinstance(packet.get(11), bytes):
-            continue
-        stamp = packet[8]
-        e = dict(fields(packet[11]))
-        kind, track, name = e.get(9), e.get(11), e.get(23)
-        if not isinstance(track, int):
-            continue
-        if kind == 1 and name == root_name:
-            if active is not None or completed:
-                raise QualificationError("Ambiguous R8 phase trace")
-            active, start, depth = track, stamp, 1
-        elif track == active:
-            if kind == 1:
-                depth += 1
-                if depth == 2:
-                    phase_start = stamp
-                    phase = name.decode("ascii") if name in PHASES else "other"
-            elif kind == 2:
-                if depth == 2:
-                    elapsed = stamp - phase_start
-                    if elapsed < 0:
-                        raise QualificationError("Nonmonotonic trace phase")
-                    phases[phase] += elapsed
-                depth -= 1
-                if depth == 0:
-                    if stamp <= start:
-                        raise QualificationError("Invalid R8 duration")
-                    completed.append(stamp - start)
-                    active = None
-    if active is not None or len(completed) != 1 or sum(phases.values()) > completed[0]:
-        raise QualificationError("Incomplete or ambiguous R8 trace")
-    return {"compiler_ms": round(completed[0] / 1_000_000),
-            "phases_ms": {name: round(ns / 1_000_000) for name, ns in phases.items()}}
 
 
 def mapping_version(path):
@@ -290,25 +176,31 @@ def class_outputs(root):
     return files
 
 
-def run_trial(root, work, label, version, key):
-    trace = work / (label + ".perfetto")
-    profile_root = root / "build/reports/profile"
-    old_profiles = set(profile_root.glob("profile-*.html"))
-    # Fresh Gradle process; identical compiler/worker memory budget in both
-    # trials, no Gradle task cache and no APK publication.
-    options = f"-Dcom.android.tools.r8.dumptracetofile={trace} -Dcom.android.tools.r8.trace.threads=0"
-    env = os.environ.copy()
-    env["JAVA_TOOL_OPTIONS"] = options
-    command = [
+def timed_build_command():
+    # Match the ordinary benchmark JVM and worker limits. Instrumenting the
+    # compiler itself can dominate the measured task; use Gradle task timing.
+    return [
         "./gradlew", ":composeApp:clean", ":androidApp:clean", ":androidApp:assembleFullBenchmarkRelease",
         "-Pnuvio.android.distribution=full", "-Pnuvio.ios.distribution=appstore",
-        "--no-build-cache", "--no-configuration-cache", "--no-daemon", "--console=plain",
+        "--no-build-cache", "--configuration-cache", "--no-daemon", "--console=plain",
         "--profile", "--max-workers=2", "--stacktrace",
-        "-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC " + options,
+        "-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
         "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
     ]
+
+
+def run_trial(root, label, version, key):
+    profile_root = root / "build/reports/profile"
+    old_profiles = set(profile_root.glob("profile-*.html"))
+    command = timed_build_command()
+    env = os.environ.copy()
+    # Refuse inherited experimental R8 JVM options instead of silently
+    # measuring a different compiler configuration.
+    if any("com.android.tools.r8." in env.get(name, "") for name in
+           ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "GRADLE_OPTS")):
+        raise QualificationError("Unexpected inherited R8 JVM options")
     print(f"Qualifying {label}", flush=True)
-    subprocess.run(command, cwd=root, env=env, check=True)
+    subprocess.run(command, cwd=root, env=env, check=True, timeout=1200)
     new_profiles = set(profile_root.glob("profile-*.html")) - old_profiles
     if len(new_profiles) != 1:
         raise QualificationError("Expected one fresh Gradle profile")
@@ -330,12 +222,6 @@ def run_trial(root, work, label, version, key):
     classes = class_outputs(root)
     result = {"label": label, "r8_version": actual_version, "r8_task_ms": task_ms,
               "class_output_files": len(classes), "native_files": len(native), **metrics}
-    try:
-        result.update(phase_summary(trace, version))
-    except QualificationError:
-        # Exact measured Gradle task cost and verified APK remain useful when
-        # a compiler/worker does not expose a compatible trace.
-        result["phase_trace_available"] = False
     print(json.dumps(result, sort_keys=True), flush=True)
     return result, classes, native, facts
 
@@ -358,23 +244,21 @@ def execute(root, jar):
                      "NUVIO_SUPABASE_ANON_KEY=qualification-not-a-secret\n"
                      "NUVIO_SUPABASE_FALLBACK_URL=\nSENTRY_DSN=\nTMDB_API_KEY=\n")
     try:
-        with tempfile.TemporaryDirectory(prefix="nuvio-r8-qualification-") as directory:
-            work = pathlib.Path(directory)
-            key = debug_key()
-            base, base_classes, base_native, base_facts = run_trial(root, work, "embedded", BASE_VERSION, key)
-            settings.write_text(with_override(original.decode("utf-8"), jar), encoding="utf-8")
-            candidate, classes, native, facts = run_trial(root, work, "stable-candidate", NEW_VERSION, key)
-            matched = classes == base_classes
-            native_matched = native == base_native
-            manifest_matched = facts == base_facts
-            print(json.dumps({"class_outputs_equal": matched, "native_libraries_equal": native_matched,
-                              "manifest_and_signer_equal": manifest_matched,
-                              "r8_task_delta_ms": candidate["r8_task_ms"] - base["r8_task_ms"],
-                              "dex_delta_bytes": candidate["dex_bytes"] - base["dex_bytes"],
-                              "apk_delta_bytes": candidate["apk_bytes"] - base["apk_bytes"]},
-                             sort_keys=True), flush=True)
-            if not (matched and native_matched and manifest_matched):
-                raise QualificationError("Comparable application input/output invariants were not established")
+        key = debug_key()
+        base, base_classes, base_native, base_facts = run_trial(root, "embedded", BASE_VERSION, key)
+        settings.write_text(with_override(original.decode("utf-8"), jar), encoding="utf-8")
+        candidate, classes, native, facts = run_trial(root, "stable-candidate", NEW_VERSION, key)
+        matched = classes == base_classes
+        native_matched = native == base_native
+        manifest_matched = facts == base_facts
+        print(json.dumps({"class_outputs_equal": matched, "native_libraries_equal": native_matched,
+                          "manifest_and_signer_equal": manifest_matched,
+                          "r8_task_delta_ms": candidate["r8_task_ms"] - base["r8_task_ms"],
+                          "dex_delta_bytes": candidate["dex_bytes"] - base["dex_bytes"],
+                          "apk_delta_bytes": candidate["apk_bytes"] - base["apk_bytes"]},
+                         sort_keys=True), flush=True)
+        if not (matched and native_matched and manifest_matched):
+            raise QualificationError("Comparable application input/output invariants were not established")
     finally:
         settings.write_bytes(original)
         properties.unlink()
@@ -382,57 +266,15 @@ def execute(root, jar):
 
 
 
-def varint(value):
-    out = bytearray()
-    while value >= 128:
-        out.append((value & 127) | 128)
-        value >>= 7
-    out.append(value)
-    return bytes(out)
-
-
-def value_field(tag, value):
-    return varint(tag << 3) + varint(value)
-
-
-def bytes_field(tag, value):
-    return varint((tag << 3) | 2) + varint(len(value)) + value
-
-
-def event(timestamp, kind, track=17, name=None):
-    e = value_field(9, kind) + value_field(11, track)
-    if name is not None:
-        e += bytes_field(23, name)
-    return bytes_field(1, value_field(8, timestamp) + bytes_field(11, e))
-
-
 class Tests(unittest.TestCase):
-    def test_trace_projects_only_known_top_level_phases_and_ignores_nested_and_other_tracks(self):
-        ms = 1_000_000
-        raw = (event(0, 1, name=b"R8 9.5.29")
-               + event(1 * ms, 1, name=b"Read app")
-               + event(2 * ms, 1, name=b"SECRET_CANARY")
-               + event(3 * ms, 2)
-               + event(5 * ms, 2)
-               + event(5 * ms, 1, name=b"PRIVATE_PHASE")
-               + event(6 * ms, 1, track=99, name=b"Read app")
-               + event(9 * ms, 2, track=99)
-               + event(10 * ms, 2)
-               + event(11 * ms, 2))
-        with tempfile.TemporaryDirectory() as t:
-            path = pathlib.Path(t) / "trace"
-            path.write_bytes(raw)
-            self.assertEqual(phase_summary(path, "9.5.29"),
-                             {"compiler_ms": 11, "phases_ms": {"Read app": 4, "other": 5}})
-
-    def test_trace_rejects_truncation_wrong_compiler_and_multiple_roots(self):
-        with tempfile.TemporaryDirectory() as t:
-            p = pathlib.Path(t) / "trace"
-            one = event(0, 1, name=b"R8 9.6.3") + event(1_000_000, 2)
-            for raw in (one[:-1], one + one, event(0, 1, name=b"R8 9.5.29") + event(1000, 2)):
-                p.write_bytes(raw)
-                with self.assertRaises(QualificationError):
-                    phase_summary(p, "9.6.3")
+    def test_timed_command_has_no_compiler_instrumentation(self):
+        command = timed_build_command()
+        self.assertIn("--no-build-cache", command)
+        self.assertIn("--profile", command)
+        self.assertIn("--configuration-cache", command)
+        self.assertIn(":androidApp:assembleFullBenchmarkRelease", command)
+        self.assertNotIn("com.android.tools.r8.", " ".join(command))
+        self.assertNotIn("dumptrace", " ".join(command).lower())
 
     def test_mapping_requires_r8_version(self):
         with tempfile.TemporaryDirectory() as t:
@@ -488,7 +330,7 @@ if __name__ == "__main__":
     else:
         try:
             execute(pathlib.Path(__file__).resolve().parents[2], args.run.resolve())
-        except (QualificationError, subprocess.CalledProcessError, OSError, zipfile.BadZipFile) as exc:
+        except (QualificationError, subprocess.SubprocessError, OSError, zipfile.BadZipFile) as exc:
             # Paths and raw compiler records are not a diagnostic deliverable.
             message = str(exc) if isinstance(exc, QualificationError) else "Build or verification command failed"
             parser.exit(1, f"Qualification failed: {message}\n")

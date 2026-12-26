@@ -24,7 +24,7 @@ jobs:
     name: Compare embedded R8 to pinned stable R8 9.6.3
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - name: Checkout the exact qualification candidate
         uses: actions/checkout@v7
@@ -92,6 +92,13 @@ jobs:
           distribution: temurin
           java-version: '27'
 
+      - name: Prepare arm64 Rust toolchain identity
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          echo "cache-key=$(rustc --version | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
       - name: Restore existing Full R8 Cargo registry
         uses: actions/cache/restore@v6
         with:
@@ -101,17 +108,20 @@ jobs:
             ~/.cargo/git/db/
           key: ${{ runner.os }}-cargo-registry-full-r8-benchmark-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
 
+      - name: Restore existing Full R8 Cargo target
+        uses: actions/cache/restore@v6
+        with:
+          path: native/target/
+          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-full-r8-benchmark-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
+
       - name: Restore existing pinned cargo-ndk
         uses: actions/cache/restore@v6
         with:
           path: ~/.cargo/bin/cargo-ndk
           key: ${{ runner.os }}-cargo-ndk-full-r8-benchmark-4.1.2
 
-      - name: Prepare arm64 Rust target and exact cargo-ndk
-        run: |
-          set -euo pipefail
-          rustup target add aarch64-linux-android
-          bash scripts/ci/ensure-cargo-ndk.sh
+      - name: Verify cargo-ndk version
+        run: bash scripts/ci/ensure-cargo-ndk.sh
 
       - name: Fetch and verify the exact published stable R8 compiler
         shell: bash
