@@ -194,10 +194,11 @@ def cache_snapshot(home):
     return result
 
 
-def audit_changed_cache(home, before):
+def audit_changed_cache(home, before, *, require_task_entries=True, private_package=False):
     after = cache_snapshot(home)
     needles = tuple(value.encode("ascii") for pair in VALUES.values() for value in pair)
-    report = {"cache_entries": 0, "transform_files": 0, "members": 0, "bytes": 0}
+    report = {"cache_entries": 0, "transform_files": 0, "members": 0, "bytes": 0,
+              "synthetic_task_entries": 0, "synthetic_transform_entries": 0}
 
     def bounded_read(stream, size):
         if size > CACHE_FILE_LIMIT or report["bytes"] + size > CACHE_TOTAL_LIMIT:
@@ -212,8 +213,9 @@ def audit_changed_cache(home, before):
         report["members"] += 1
         if report["members"] > CACHE_PATH_LIMIT:
             raise QualificationError("Qualification cache audit exceeds member bounds")
-        if any(needle in data for needle in needles):
-            raise QualificationError("New cache output contains synthetic configuration")
+        found = any(needle in data for needle in needles)
+        if found and not private_package:
+            raise QualificationError("New shared cache output contains synthetic configuration")
         if data.startswith(b"PK\x03\x04"):
             if depth >= 3:
                 raise QualificationError("Qualification archive exceeds nesting bounds")
@@ -222,7 +224,8 @@ def audit_changed_cache(home, before):
                     if member.is_dir():
                         continue
                     with archive.open(member) as stream:
-                        inspect(bounded_read(stream, member.file_size), depth + 1)
+                        found = inspect(bounded_read(stream, member.file_size), depth + 1) or found
+        return found
 
     for relative, identity in after.items():
         if before.get(relative) == identity:
@@ -230,6 +233,7 @@ def audit_changed_cache(home, before):
         kind, size, _, _ = identity
         path = home / relative
         try:
+            found = False
             if kind == "cache":
                 report["cache_entries"] += 1
                 if size > CACHE_FILE_LIMIT:
@@ -241,17 +245,21 @@ def audit_changed_cache(home, before):
                         if not entry.isfile():
                             raise QualificationError("Unexpected task-cache archive member")
                         with archive.extractfile(entry) as stream:
-                            inspect(bounded_read(stream, entry.size))
+                            found = inspect(bounded_read(stream, entry.size)) or found
             else:
                 report["transform_files"] += 1
                 with path.open("rb") as stream:
-                    inspect(bounded_read(stream, size))
+                    found = inspect(bounded_read(stream, size))
+            if found:
+                report["synthetic_task_entries" if kind == "cache" else "synthetic_transform_entries"] += 1
         except (tarfile.TarError, zipfile.BadZipFile, OSError, RuntimeError) as exc:
             if isinstance(exc, QualificationError):
                 raise
             raise QualificationError("New qualification cache entry is unreadable") from None
-    if not report["cache_entries"] or not report["members"]:
+    if require_task_entries and (not report["cache_entries"] or not report["members"]):
         raise QualificationError("Qualification observed no newly written task-cache archives")
+    if not require_task_entries and report["cache_entries"]:
+        raise QualificationError("Unexpected task-cache write during cache-disabled packaging")
     return report
 
 
@@ -371,7 +379,7 @@ def package_content_identity(apk, expected):
     return identities
 
 
-def verify_minified_package(root, key, asset_value, require_execution):
+def verify_minified_package(root, key, asset_value, require_execution, package_home):
     # The previously qualified consumer remains in place. Do not write package
     # outputs to any task cache, publish APKs, or change optimization/keep rules.
     command = ["./gradlew", ":androidApp:assembleFullBenchmarkRelease",
@@ -382,7 +390,11 @@ def verify_minified_package(root, key, asset_value, require_execution):
                "--stacktrace"]
     observed = set()
     started = time.monotonic()
-    with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE,
+    # Do not change the setup-gradle action's own environment. The packaging
+    # process alone uses a private disposable home, never an exported cache.
+    env = os.environ.copy()
+    env["GRADLE_USER_HOME"] = str(package_home)
+    with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1) as process:
         for line in process.stdout:
             print(line, end="", flush=True)
@@ -442,14 +454,42 @@ def verify_minified_package(root, key, asset_value, require_execution):
     if len(certs) != 1:
         raise QualificationError("Expected one verified APK certificate")
     subprocess.run(["sh", "tools/media3/verify-apk-16k.sh", str(apk)], cwd=root, check=True)
-    result["consumer_task_status_during_packaging"] = next(
-        (line.removeprefix(f"> Task {APP_TASK}").strip() or "EXECUTED"
-         for line in observed if line.startswith(f"> Task {APP_TASK}")), "NOT_OBSERVED")
+    result["consumer_task_status_during_packaging"] = task_status(observed, APP_TASK) or "NOT_OBSERVED"
     result.update({"r8_task_status": r8_status, "package_invocation_ms": wall_ms})
     print(json.dumps({"minified_package_qualification": result}, sort_keys=True), flush=True)
     with mapping.open("rb") as stream:
         mapping_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     return result, (package_content_identity(apk, asset_value), mapping_hash, certs[0])
+
+
+def seed_fresh_home(source, target):
+    """Only dependency artifacts/metadata and the exact verified distribution.
+    No project history, transform/task caches, daemon files or properties.
+    """
+    if target.exists() or target.is_symlink():
+        raise QualificationError("Gradle home must be fresh")
+    roots = ("caches/modules-2", "wrapper/dists/gradle-9.9.4-bin")
+    total = 0
+    count = 0
+    for name in roots:
+        original = source / name
+        if not original.is_dir() or original.is_symlink():
+            raise QualificationError("Required dependency seed missing")
+        destination = target / name
+        destination.mkdir(parents=True, exist_ok=False)
+        for path in original.rglob("*"):
+            if path.is_symlink():
+                raise QualificationError("Unexpected symlink in dependency seed")
+            if not path.is_file() or path.name.endswith((".lock", ".lck", ".part")) or path.name == "gc.properties":
+                continue
+            total += path.stat().st_size
+            count += 1
+            if count > 100_000 or total > 5 * 1024 * 1024 * 1024:
+                raise QualificationError("Dependency seed exceeds qualification bounds")
+            copied = destination / path.relative_to(original)
+            copied.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, copied)
+    return {"dependency_seed_files": count, "dependency_seed_bytes": total}
 
 
 def qualify_packaged_data(root, home):
@@ -463,28 +503,52 @@ def qualify_packaged_data(root, home):
         # migration. No source, generated code or optimizer settings change.
         with path.open("xb") as file:
             file.write(DATA_VALUES[0])
+        # Close the initial Gradle daemon, then seed only dependency artifacts
+        # and the exact wrapper into a home outside the action-managed home.
+        subprocess.run(["./gradlew", "--gradle-user-home", str(home), "--stop"], cwd=root, check=True)
         before_package = cache_snapshot(home)
-        with tempfile.TemporaryDirectory(prefix="nuvio-abi-signing-") as t:
-            key = pathlib.Path(t) / "debug.keystore"
-            baseline, exact = verify_minified_package(root, key, DATA_VALUES[0], True)
-            audit = audit_changed_cache(home, before_package)
-            print(json.dumps({"post_package_cache_audit": audit, "synthetic_canary_hits": 0}, sort_keys=True), flush=True)
-            path.write_bytes(DATA_VALUES[1])
-            before_rotate = cache_snapshot(home)
-            second, changed = verify_minified_package(root, key, DATA_VALUES[1], False)
-            audit = audit_changed_cache(home, before_rotate)
-            print(json.dumps({"post_asset_rotation_cache_audit": audit, "synthetic_canary_hits": 0}, sort_keys=True), flush=True)
-            identical = exact == changed
-            print(json.dumps({"data_only_asset_qualification": {
-                "other_payload_entries_mapping_signer_exact": identical,
-                "payload_entries_compared": len(exact[0]),
-                "r8_status_after_asset_rotation": second["r8_task_status"],
-                "baseline_package_ms": baseline["package_invocation_ms"],
-                "rotated_package_ms": second["package_invocation_ms"],
-                "r8_eliminated": identical and second["r8_task_status"] == "UP-TO-DATE",
-            }}, sort_keys=True), flush=True)
-            if not identical:
-                raise QualificationError("Unrelated package content, mapping or signer changed")
+        with tempfile.TemporaryDirectory(prefix="nuvio-abi-private-package-") as t:
+            private = pathlib.Path(t).resolve()
+            package_home = private / "gradle-home"
+            if private.is_relative_to(home.resolve()) or private.is_relative_to(root.resolve()):
+                raise QualificationError("Private package home overlaps shared build state")
+            seed_started = time.monotonic()
+            seed = seed_fresh_home(home, package_home)
+            seed["dependency_seed_ms"] = round((time.monotonic() - seed_started) * 1000)
+            print(json.dumps({"isolated_package_seed": seed}, sort_keys=True), flush=True)
+            key = private / "debug.keystore"
+            try:
+                private_before = cache_snapshot(package_home)
+                baseline, exact = verify_minified_package(root, key, DATA_VALUES[0], True, package_home)
+                shared_audit = audit_changed_cache(home, before_package, require_task_entries=False)
+                if shared_audit["transform_files"]:
+                    raise QualificationError("Private package unexpectedly altered the shared transform cache")
+                private_audit = audit_changed_cache(package_home, private_before, require_task_entries=False, private_package=True)
+                print(json.dumps({"shared_post_package_cache_audit": shared_audit,
+                                  "private_post_package_cache_audit": private_audit}, sort_keys=True), flush=True)
+                path.write_bytes(DATA_VALUES[1])
+                private_before_rotate = cache_snapshot(package_home)
+                shared_before_rotate = cache_snapshot(home)
+                second, changed = verify_minified_package(root, key, DATA_VALUES[1], False, package_home)
+                shared_audit = audit_changed_cache(home, shared_before_rotate, require_task_entries=False)
+                if shared_audit["transform_files"]:
+                    raise QualificationError("Private data rotation unexpectedly altered the shared transform cache")
+                private_audit = audit_changed_cache(package_home, private_before_rotate, require_task_entries=False, private_package=True)
+                print(json.dumps({"shared_post_asset_cache_audit": shared_audit,
+                                  "private_post_asset_cache_audit": private_audit}, sort_keys=True), flush=True)
+                identical = exact == changed
+                print(json.dumps({"data_only_asset_qualification": {
+                    "other_payload_entries_mapping_signer_exact": identical,
+                    "payload_entries_compared": len(exact[0]),
+                    "r8_status_after_asset_rotation": second["r8_task_status"],
+                    "baseline_package_ms": baseline["package_invocation_ms"],
+                    "rotated_package_ms": second["package_invocation_ms"],
+                    "r8_eliminated": identical and second["r8_task_status"] == "UP-TO-DATE",
+                }}, sort_keys=True), flush=True)
+                if not identical:
+                    raise QualificationError("Unrelated package content, mapping or signer changed")
+            finally:
+                subprocess.run(["./gradlew", "--gradle-user-home", str(package_home), "--stop"], cwd=root, check=False)
     finally:
         path.unlink(missing_ok=True)
         if not existed:
@@ -556,6 +620,51 @@ def execute(root, package_check=False):
 
 
 class Tests(unittest.TestCase):
+    def test_seed_only_dependencies_and_pinned_wrapper_into_fresh_home(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            old, new = root / "old", root / "new"
+            fixtures = ("caches/modules-2/files-2.1/dependency.jar",
+                        "caches/modules-2/modules-2.lock",
+                        "caches/modules-2/gc.properties",
+                        "wrapper/dists/gradle-9.9.4-bin/hash/distribution.zip",
+                        "wrapper/dists/gradle-9.9.4-bin/hash/distribution.zip.lck",
+                        "wrapper/dists/gradle-9.9.4-bin/hash/distribution.zip.ok",
+                        "wrapper/dists/gradle-9.9.3-bin/unrelated.zip",
+                        "caches/build-cache-1/old-task", "caches/9.9.4/transforms/old",
+                        "daemon/old.pid", "gradle.properties")
+            for name in fixtures:
+                file = old / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(name.encode())
+            seed_fresh_home(old, new)
+            self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob("*") if p.is_file()},
+                             {fixtures[0], fixtures[3], fixtures[5]})
+            with self.assertRaises(QualificationError):
+                seed_fresh_home(old, new)
+
+    def test_isolated_package_transform_canary_never_qualifies_shared_home(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            shared, private = root / "shared", root / "private"
+            shared.mkdir()
+            private.mkdir()
+            shared_before = cache_snapshot(shared)
+            private_before = cache_snapshot(private)
+            transform = private / "caches/9.9.4/transforms/fixture/transformed"
+            transform.mkdir(parents=True)
+            (transform / "value.jar").write_bytes(VALUES["two"][1].encode())
+            self.assertEqual(audit_changed_cache(shared, shared_before, require_task_entries=False)["members"], 0)
+            with self.assertRaisesRegex(QualificationError, "synthetic configuration"):
+                audit_changed_cache(private, private_before, require_task_entries=False)
+            report = audit_changed_cache(private, private_before, require_task_entries=False, private_package=True)
+            self.assertEqual(report["synthetic_transform_entries"], 1)
+            self.assertEqual(report["synthetic_task_entries"], 0)
+            (shared / "caches/9.9.4/transforms/fixture").mkdir(parents=True)
+            (shared / "caches/9.9.4/transforms/fixture/value.jar").write_bytes(VALUES["two"][1].encode())
+            with self.assertRaisesRegex(QualificationError, "synthetic configuration"):
+                audit_changed_cache(shared, shared_before, require_task_entries=False)
+
     def test_asset_only_rotation_requires_exact_other_package_entries(self):
         with tempfile.TemporaryDirectory() as t:
             apk = pathlib.Path(t) / "benchmark.apk"
@@ -589,7 +698,12 @@ class Tests(unittest.TestCase):
                     entry.size = len(payload)
                     archive.addfile(entry, io.BytesIO(payload))
                 return {}, ({}, "", "")
-            with mock.patch(__name__ + ".verify_minified_package", side_effect=simulated_package) as verify:
+            def seed(_source, target):
+                target.mkdir()
+                return {"dependency_seed_files": 0, "dependency_seed_bytes": 0}
+            with mock.patch(__name__ + ".verify_minified_package", side_effect=simulated_package) as verify, \
+                    mock.patch(__name__ + ".seed_fresh_home", side_effect=seed), \
+                    mock.patch(__name__ + ".subprocess.run"):
                 with self.assertRaisesRegex(QualificationError, "synthetic configuration"):
                     qualify_packaged_data(root, home)
                 self.assertEqual(verify.call_count, 1)
