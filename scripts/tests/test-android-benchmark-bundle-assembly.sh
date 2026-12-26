@@ -431,12 +431,38 @@ printf '%s\n%s\n' "$minimum_gradle_version" "$wrapper_version" | sort -V -C || {
   exit 1
 }
 
+# Run the actual workflow fan-out and join with a failing child in every
+# position. No failure may reach provenance generation, even if the last
+# child succeeds. A missing pair is also a failure of this contract.
+python3 - "$WORKFLOW" <<'PYTHON'
+import pathlib, subprocess, sys, textwrap
+
+source = pathlib.Path(sys.argv[1]).read_text()
+start = source.index("          pair_pids=()")
+stop = source.index("          cp scripts/nuvio-phone-benchmark.sh", start)
+join = textwrap.dedent(source[start:stop])
+pairs = sorted(f"{flavor}/{variant}" for flavor in ("full", "playstore")
+               for variant in ("nonMinifiedRelease", "benchmarkRelease"))
+for failure in ["", *pairs]:
+    script = """set -euo pipefail
+verify_pair() {
+    echo "$1/$2"
+    [[ "$1/$2" != "$FAIL" ]]
+    true
+}
+""" + join + "echo publish\n"
+    check = subprocess.run(["bash", "-c", script], env={"FAIL": failure},
+                           capture_output=True, text=True)
+    expected = pairs if failure else [*pairs, "publish"]
+    if sorted(check.stdout.splitlines()) != sorted(expected) or bool(check.returncode) != bool(failure):
+        raise SystemExit(f"FAIL: APK verifier join failed for {failure!r}: {check}")
+PYTHON
+
 # The final job must fail closed on missing/ambiguous APKs and verify actual APK metadata.
 for required in \
   'manifest application-id' \
-  'manifest debuggable' \
+  'verify-sentry-environment.py --benchmark-app' \
   'manifest print' \
-  'android:shell="true"' \
   'outputs/mapping/' \
   'mapping.txt' \
   'must produce exactly one app APK' \
@@ -506,5 +532,7 @@ for script in \
     exit 1
   }
 done
+
+python3 "$ROOT_DIR/scripts/ci/benchmark-push-plan.py" --self-test
 
 printf 'PASS: four-way matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'

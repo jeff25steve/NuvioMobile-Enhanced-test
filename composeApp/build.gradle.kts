@@ -577,9 +577,13 @@ kotlin {
                 implementation("com.google.guava:guava:33.3.1-android")
                 implementation("androidx.annotation:annotation-experimental:1.3.1")
                 implementation(libs.mpv.android.lib)
-                implementation(fileTree("libs") {
+                // Gradle FileTree traversal order can vary between otherwise
+                // identical checkouts. Preserve the dynamic local AAR family,
+                // but normalize classpath root order before declaring it.
+                val localDecoderAars = fileTree("libs") {
                     include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")
-                })
+                }.files.sortedBy { it.name }
+                implementation(files(localDecoderAars))
                 if (androidDistribution == "full") {
                     implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
                     implementation(libs.ksoup)

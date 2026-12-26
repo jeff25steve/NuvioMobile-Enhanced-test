@@ -17,7 +17,7 @@ ENVIRONMENTS = ("debug", "benchmark", "production")
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 
 
-def verify(xml, expected):
+def verify(xml, expected, *, benchmark_app=False):
     if expected not in ENVIRONMENTS or len(xml) > MAX_MANIFEST_BYTES:
         return False
     try:
@@ -29,6 +29,17 @@ def verify(xml, expected):
     applications = root.findall("application")
     if len(applications) != 1:
         return False
+
+    if benchmark_app:
+        app = applications[0]
+        if root.get("package") != "com.nuvio.media.benchmark":
+            return False
+        # Android defaults debuggable to false. Reject unresolvable values.
+        if app.get(ANDROID + "debuggable", "false") != "false":
+            return False
+        profileable = app.findall("profileable")
+        if len(profileable) != 1 or profileable[0].get(ANDROID + "shell") != "true":
+            return False
 
     def values(name):
         return [
@@ -61,6 +72,20 @@ def self_test():
     assert not verify(b"<manifest><application/></manifest>", "production")
     assert not verify(b"<manifest>", "debug")
     assert not verify(b"x" * (MAX_MANIFEST_BYTES + 1), "debug")
+    app = manifest("benchmark").replace(
+        b"<manifest ", b'<manifest package="com.nuvio.media.benchmark" '
+    ).replace(b"<application>", b'<application><profileable android:shell="true"/>')
+    assert verify(app, "benchmark", benchmark_app=True)
+    assert verify(app.replace(b"<application>", b'<application android:debuggable="false">'),
+                  "benchmark", benchmark_app=True)
+    for invalid in (
+        app.replace(b"media.benchmark", b"media"),
+        app.replace(b"<application>", b'<application android:debuggable="true">'),
+        app.replace(b'android:shell="true"', b'android:shell="false"'),
+        app.replace(b"<profileable", b"<activity"),
+        app.replace(b"<profileable", b'<profileable android:shell="false"/><profileable'),
+    ):
+        assert not verify(invalid, "benchmark", benchmark_app=True)
     print("PASS: variant environment and disabled Sentry auto-init manifest checks")
 
 
@@ -96,6 +121,7 @@ def apk_manifest(apk):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("expected", choices=ENVIRONMENTS, nargs="?")
+    parser.add_argument("--benchmark-app", action="store_true", help="also verify benchmark app identity and profiling flags")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--apk", type=Path, help="read manifest from a local APK with apkanalyzer")
     args = parser.parse_args()
@@ -105,7 +131,9 @@ def main():
     if args.expected is None:
         parser.error("expected environment required")
     xml = apk_manifest(args.apk) if args.apk else sys.stdin.buffer.read(MAX_MANIFEST_BYTES + 1)
-    if not verify(xml, args.expected):
+    if not verify(xml, args.expected, benchmark_app=args.benchmark_app):
+        if args.benchmark_app:
+            sys.exit("Invalid benchmark package, debug/profile flags or diagnostics metadata.")
         sys.exit("APK manifest has an invalid diagnostics environment or Sentry auto-init value.")
     print(f"Verified Sentry environment {args.expected} and disabled auto-init.")
 

@@ -1042,7 +1042,6 @@ STUB
 # stamps and wait only until the *actual* filesystem observes a newer file.
 # Never move the marker into the past or change the runner's freshness checks.
 export FAKE_REAL_DATE="$(command -v date)" FAKE_REAL_SLEEP="$(command -v sleep)"
-export FAKE_RUN_CLOCK="$TMP/run-clock" FAKE_RUN_STAMP="$TMP/run-stamp"
 cat > "$TMP/bin/date" <<'STUB'
 #!/bin/sh
 set -eu
@@ -1081,12 +1080,16 @@ exit 1
 STUB
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH"
-export FAKE_COMMAND_LOG="$TMP/commands.log" FAKE_MEDIA_ROOT="$TMP/media"
-export FAKE_MEDIA_DIR="$FAKE_MEDIA_ROOT/com.nuvio.android.baselineprofile"
-export FAKE_INSTALLED_DIR="$TMP/installed"
-mkdir -p "$FAKE_INSTALLED_DIR"
-export NUVIO_PHONE_OUTPUT_DIR="$TMP/output" NUVIO_PHONE_MEDIA_ROOT="$FAKE_MEDIA_ROOT"
-export NUVIO_PHONE_STAGE_DIR="$TMP/staged"
+configure_fixture_device() {
+  export FAKE_RUN_CLOCK="$TMP/run-clock" FAKE_RUN_STAMP="$TMP/run-stamp"
+  export FAKE_COMMAND_LOG="$TMP/commands.log" FAKE_MEDIA_ROOT="$TMP/media"
+  export FAKE_MEDIA_DIR="$FAKE_MEDIA_ROOT/com.nuvio.android.baselineprofile"
+  export FAKE_INSTALLED_DIR="$TMP/installed"
+  mkdir -p "$FAKE_INSTALLED_DIR" "$FAKE_MEDIA_ROOT"
+  export NUVIO_PHONE_OUTPUT_DIR="$TMP/output" NUVIO_PHONE_MEDIA_ROOT="$FAKE_MEDIA_ROOT"
+  export NUVIO_PHONE_STAGE_DIR="$TMP/staged"
+}
+configure_fixture_device
 
 # Exercise the real staging helper: identical bundles must not be recopied,
 # changed inputs must replace the staged file, and missing cmp must stay safe.
@@ -1198,7 +1201,8 @@ if FAKE_ABI=x86_64 sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile full >/
 fi
 [ ! -s "$FAKE_COMMAND_LOG" ] || { echo 'FAIL: unsupported ABI invoked package manager.' >&2; exit 1; }
 
-for flavor in full playstore; do
+test_flavor() {
+  flavor="$1"
   sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile "$flavor" >/dev/null
   install_provenance="$TMP/output/current-install-provenance.txt"
   test -s "$install_provenance" || {
@@ -1795,10 +1799,28 @@ for flavor in full playstore; do
     cat "$TMP/$flavor-multiple-json-files.log" >&2
     exit 1
   }
-done
+}
+
+# Only the fake commands and bundle are shared, both read-only. Each
+# background shell has its own device, clock, staged files and result tree.
+# The Play Store device continues into the cross-flavor API 33 checks below.
+(
+  TMP="$TMP/full-device"
+  configure_fixture_device
+  test_flavor full
+) &
+full_pid=$!
+test_flavor playstore &
+store_pid=$!
+
+# Reap both before cleanup, even when either child fails under set -e.
+failed=0
+wait "$full_pid" || { echo "FAIL: Full phone fixtures" >&2; failed=1; }
+wait "$store_pid" || { echo "FAIL: Play Store phone fixtures" >&2; failed=1; }
+[ "$failed" -eq 0 ] || exit 1
 
 # Verify the API 33 report explicitly identifies its pre-34 ART verification caveat.
-# The preceding flavor loop leaves the Play Store variant installed. Restore Full
+# The Play Store fixture leaves the Play Store variant installed. Restore Full
 # explicitly because the phone runner correctly requires a matching installed variant.
 # API 33 profile capture and variant installation remain available without root.
 if ! FAKE_API=33 sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile full > "$TMP/api33-profile-install.log" 2>&1; then
