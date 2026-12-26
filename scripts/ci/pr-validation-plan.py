@@ -116,6 +116,17 @@ KNOWN_HOST_TEST_SCRIPTS = {
     "scripts/tests/test-android-host-regression-diagnostics.sh",
     "scripts/tests/test-android-pr-checkout-security.sh",
 }
+# These exact files are invoked by the integration branch's reusable host
+# regression workflow, never by an APK or Media3 compilation task. Keep the
+# full host suite/fresh result gate and contract checks; unknown scripts,
+# other target branches and mixed production changes still fail open.
+INTEGRATION_HOST_VALIDATION_FILES = {
+    "scripts/gradle/host-test-outcome.init.gradle",
+    "scripts/tests/test-host-task-outcome-init.sh",
+    "scripts/tests/check-host-test-baseline.py",
+    "scripts/tests/test-android-host-junit-summary.sh",
+    "scripts/summarize-android-host-test-results.py",
+}
 NON_ANDROID_PREFIXES = IOS_OR_DESKTOP_PREFIXES + (
     "docs/",
     ".github/ISSUE_TEMPLATE/",
@@ -355,6 +366,14 @@ def classify_paths(
             mark(
                 "run_benchmark_contracts",
                 reason="Android host/benchmark workflow contract changed; run workflow contracts without device/app builds.",
+            )
+            continue
+
+        if base_ref == "main-build-testing" and path in INTEGRATION_HOST_VALIDATION_FILES:
+            mark(
+                "run_host_regression",
+                "run_benchmark_contracts",
+                reason=f"Known host-only instrumentation or evidence validation changed ({path}); run the full fresh host suite and contracts.",
             )
             continue
 
