@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+import uuid
 import io
 import copy
 import time
@@ -55,6 +56,38 @@ def profile_task_ms(text, task=R8_TASK):
     seconds += decimal.Decimal(match[3].replace(",", ""))
     return round(seconds * 1000)
 
+
+# Sentry Gradle plugin 6.27.0 derives the UUID from the R8 mapping header's
+# SHA-256 hash (Files.kt and SentryGenerateProguardUuidTask.kt). Validate that
+# coupling; normalize only the single exact UUID value in its generated asset.
+SENTRY_ASSET="assets/sentry-debug-meta.properties"
+def verified_sentry_metadata(data,mapping):
+    if len(data)>65536:raise QualificationError("Oversized generated Sentry metadata")
+    with mapping.open(encoding="utf-8",errors="strict") as stream:
+        lines=[stream.readline() for _ in range(21)]
+    hashes=[m.group(1) for line in lines if (m:=re.fullmatch(r"# pg_map_hash: SHA-256 ([0-9a-f]{64})\n?",line))]
+    if len(hashes)!=1:raise QualificationError("Expected one exact R8 mapping hash for Sentry")
+    expected=str(uuid.UUID(bytes=hashlib.md5(hashes[0].encode(),usedforsecurity=False).digest(),version=3)).encode()
+    pattern=rb"(?m)^io\.sentry\.ProguardUuids=([0-9a-f-]{36})$"
+    if re.findall(pattern,data)!=[expected] or len(re.findall(rb"(?m)^io\.sentry\.ProguardUuids\s*[:=]",data))!=1 or len(re.findall(rb"(?m)^io\.sentry\.build-tool=gradle$",data))!=1:
+        raise QualificationError("Generated Sentry metadata does not match actual R8 mapping")
+    return re.sub(pattern,b"io.sentry.ProguardUuids=<verified-mapping-uuid>",data,count=1)
+
+
+def payload_difference_categories(first,second):
+    changed={n for n in set(first)|set(second) if first.get(n)!=second.get(n)}
+    categories=collections.Counter()
+    for name in changed:
+        if name=="resources.arsc":category="resource_table"
+        elif name=="AndroidManifest.xml":category="manifest"
+        elif name==SENTRY_ASSET:category="sentry_other_metadata"
+        elif name.startswith("assets/"):category="asset"
+        elif name.startswith("res/"):category="resource"
+        elif name.startswith("META-INF/"):category="meta_inf"
+        elif name.startswith("lib/"):category="native"
+        else:category="other"
+        categories[category]+=1
+    return dict(categories)
 
 def inspect_apk(path):
     with zipfile.ZipFile(path) as archive:
@@ -203,7 +236,7 @@ def run_trial(root, label, version, key, distribution, transformed=False):
         run=subprocess.run(command,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,check=False,timeout=1400)
         if log.tell()>64*1024**2:raise QualificationError("Build diagnostic exceeds bound")
         log.seek(0);text=log.read().decode("utf-8",errors="replace")
-        print(json.dumps({"label":label,"gradle_exit":run.returncode,"ir_mismatch":"EXPECT_ACTUAL_IR_MISMATCH" in text,"oom":"OutOfMemoryError" in text,"dependency_failure":"Could not resolve" in text},sort_keys=True),flush=True)
+        print(json.dumps({"label":label,"gradle_exit":run.returncode,"ir_mismatch":"EXPECT_ACTUAL_IR_MISMATCH" in text,"oom":"OutOfMemoryError" in text,"dependency_failure":"Could not resolve" in text,"unresolved_reference":"Unresolved reference" in text,"duplicate_class":"Duplicate class" in text,"missing_class":"Missing class" in text},sort_keys=True),flush=True)
         if run.returncode:raise QualificationError("Actual minified compatibility build failed")
     new_profiles = set(profile_root.glob("profile-*.html")) - old_profiles
     if len(new_profiles) != 1:
@@ -232,13 +265,18 @@ def run_trial(root, label, version, key, distribution, transformed=False):
     dex_hashes={}
     with zipfile.ZipFile(apk) as archive:
         payload={}
+        verified_sentry=False
         for entry in archive.infolist():
             name=entry.filename
             if re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex",name):
                 with archive.open(entry) as stream:dex_hashes[name]=hashlib.file_digest(stream,"sha256").hexdigest()
                 continue
             if entry.is_dir() or name in ("assets/dexopt/baseline.prof","assets/dexopt/baseline.profm") or re.fullmatch(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))",name,re.IGNORECASE):continue
-            with archive.open(entry) as stream:payload[name]=hashlib.file_digest(stream,"sha256").hexdigest()
+            if name==SENTRY_ASSET:
+                payload[name]=hashlib.sha256(verified_sentry_metadata(archive.read(entry),mapping)).hexdigest();verified_sentry=True
+            else:
+                with archive.open(entry) as stream:payload[name]=hashlib.file_digest(stream,"sha256").hexdigest()
+        if not verified_sentry:raise QualificationError("Expected mapping-bound Sentry debug metadata asset")
     return result, classes, native, facts, payload,dex_hashes,mapping
 
 
@@ -268,9 +306,11 @@ def actual_references(root,classes,mapping):
     for rel in classes:
         if rel.endswith(".class"):refs.update(class_references((root/rel).read_bytes()))
     # Mapping includes retained top-level icons and original inline origins.
-    if mapping.stat().st_size>64*1024**2:raise QualificationError("Mapping exceeds proof budget")
+    if mapping.stat().st_size>512*1024**2:raise QualificationError("Mapping exceeds bounded streaming proof budget")
     with mapping.open("rb") as stream:
-        for line in stream:refs.update(class_references(line))
+        while line:=stream.readline(1024**2+1):
+            if len(line)>1024**2:raise QualificationError("Mapping line exceeds proof budget")
+            refs.update(class_references(line))
     return refs
 
 def inventory(archive):
@@ -338,9 +378,9 @@ def execute(root,distribution):
         candidate,classes1,native1,facts1,payload1,dex1,mapping1=run_trial(root,'exact-material-icon-class-subset',BASE_VERSION,key,distribution)
         refs1=actual_references(root,classes1,mapping1)
         found={n for n in refs1 if n in chosen}
-        metrics={"distribution":distribution,"selected_icon_classes":len(chosen),"all_original_compiled_and_mapping_icon_references_preserved":refs==refs1,"candidate_selected_icon_refs":len(found),"native_libraries_exact":native0==native1,"manifest_and_signer_exact":facts0==facts1,"non_code_apk_payload_exact":payload0==payload1,"consumer_class_bytes_exact":{p:h for p,h in classes0.items() if p.endswith('.class')}=={p:h for p,h in classes1.items() if p.endswith('.class')},"dex_exact":dex0==dex1,"apk_delta_bytes":candidate['apk_bytes']-base['apk_bytes'],"dex_delta_bytes":candidate['dex_bytes']-base['dex_bytes'],"kotlin_task_delta_ms":candidate['kotlin_task_ms']-base['kotlin_task_ms'],"r8_task_delta_ms":candidate['r8_task_ms']-base['r8_task_ms'],"wall_delta_ms":candidate['build_wall_ms']-base['build_wall_ms'],"order_confounded_timings":True,"production_change":False}
+        metrics={"distribution":distribution,"selected_icon_classes":len(chosen),"all_original_compiled_and_mapping_icon_references_preserved":refs==refs1,"candidate_selected_icon_refs":len(found),"native_libraries_exact":native0==native1,"manifest_and_signer_exact":facts0==facts1,"non_code_apk_payload_equal_except_verified_sentry_uuid":payload0==payload1,"unexpected_payload_difference_categories":payload_difference_categories(payload0,payload1),"consumer_class_bytes_exact":{p:h for p,h in classes0.items() if p.endswith('.class')}=={p:h for p,h in classes1.items() if p.endswith('.class')},"dex_exact":dex0==dex1,"apk_delta_bytes":candidate['apk_bytes']-base['apk_bytes'],"dex_delta_bytes":candidate['dex_bytes']-base['dex_bytes'],"kotlin_task_delta_ms":candidate['kotlin_task_ms']-base['kotlin_task_ms'],"r8_task_delta_ms":candidate['r8_task_ms']-base['r8_task_ms'],"wall_delta_ms":candidate['build_wall_ms']-base['build_wall_ms'],"order_confounded_timings":True,"production_change":False}
         print(json.dumps(metrics,sort_keys=True),flush=True)
-        if not all(metrics[k] for k in ('all_original_compiled_and_mapping_icon_references_preserved','native_libraries_exact','manifest_and_signer_exact','non_code_apk_payload_exact','consumer_class_bytes_exact')):
+        if not all(metrics[k] for k in ('all_original_compiled_and_mapping_icon_references_preserved','native_libraries_exact','manifest_and_signer_exact','non_code_apk_payload_equal_except_verified_sentry_uuid','consumer_class_bytes_exact')):
             raise QualificationError("Actual icon subset APK or consumer invariant differed")
     finally:
         original_build.write_text(raw);subset.unlink(missing_ok=True);props.unlink(missing_ok=True)
@@ -366,6 +406,25 @@ class Tests(unittest.TestCase):
         row='<td>:androidApp:minifyFullBenchmarkReleaseWithR8</td><td class="numeric">348.540s</td><td></td>'
         self.assertEqual(profile_task_ms(row),348540)
         with self.assertRaises(QualificationError):profile_task_ms(row.replace('<td></td>','<td>FROM-CACHE</td>'))
+    def test_mapping_bound_sentry_uuid_normalization(self):
+        import uuid
+        digest="a"*64
+        expected=str(uuid.UUID(bytes=hashlib.md5(digest.encode(),usedforsecurity=False).digest(),version=3))
+        with tempfile.TemporaryDirectory() as d:
+            mapping=pathlib.Path(d)/"mapping.txt";mapping.write_text("# pg_map_hash: SHA-256 "+digest+"\nexample.A -> a:\n")
+            good=(f"# Generated by sentry-android-gradle-plugin\nio.sentry.ProguardUuids={expected}\nio.sentry.build-tool=gradle\n").encode()
+            normalized=verified_sentry_metadata(good,mapping)
+            self.assertIn(b"io.sentry.ProguardUuids=<verified-mapping-uuid>",normalized)
+            self.assertIn(b"io.sentry.build-tool=gradle",normalized)
+            for invalid in (good.replace(expected.encode(),b"00000000-0000-0000-0000-000000000000"),good+good,good.replace(b"io.sentry.build-tool=gradle",b"io.sentry.build-tool=other")):
+                with self.assertRaises(QualificationError):verified_sentry_metadata(invalid,mapping)
+    def test_stream_mapping_keeps_bound_and_exact_icon_reference(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d);mapping=root/'mapping.txt'
+            mapping.write_text('androidx.compose.material.icons.filled.AaKt -> a:\n')
+            self.assertEqual(actual_references(root,{},mapping),{'androidx/compose/material/icons/filled/AaKt.class'})
+            mapping.write_bytes(b'a'*(1024**2+1))
+            with self.assertRaises(QualificationError):actual_references(root,{},mapping)
     def test_import_shape(self):
         self.assertEqual(IMPORT.findall('import androidx.compose.material.icons.automirrored.rounded.OpenInNew as IconOpen\nimport androidx.compose.material.icons.filled.Add\n'),['androidx.compose.material.icons.automirrored.rounded.OpenInNew','androidx.compose.material.icons.filled.Add'])
     def test_rejects_bad_zip_inventory(self):
