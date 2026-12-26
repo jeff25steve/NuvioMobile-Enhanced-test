@@ -245,6 +245,10 @@ jobs:
           if [[ -d build/reports/profile ]]; then
             cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
           fi
+          # Kotlin's raw file report contains Gradle properties and compiler details.
+          # Retain only the fixed allowlist of timing/rebuild metrics.
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            > benchmark-diagnostics/host-tests/kotlin-compile-metrics.json
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
 
       - name: Summarize Android host test failures

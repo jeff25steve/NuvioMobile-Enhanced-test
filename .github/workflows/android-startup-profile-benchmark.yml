@@ -494,6 +494,9 @@ jobs:
             cp "$report" "benchmark-diagnostics/gradle-profiles/$destination_name"
           done < <(find . -type f -path '*/build/reports/profile/profile-*.html' -print0)
 
+          # Do not publish the raw report: it can contain Gradle property values.
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            > benchmark-diagnostics/kotlin-compile-metrics.json
           test -s benchmark-diagnostics/build-timings.txt || : > benchmark-diagnostics/build-timings.txt
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
 
