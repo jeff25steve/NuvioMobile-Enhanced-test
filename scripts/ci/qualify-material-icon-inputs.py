@@ -446,10 +446,12 @@ def verify_resolved_artifact(root, script, expected):
             def artifacts = p.configurations.getByName('fullBenchmarkReleaseRuntimeClasspath').incoming.artifactView {
                 componentFilter { id ->
                     id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
-                    id.group == 'androidx.compose.material' && id.module in ['material-icons-extended', 'material-icons-extended-android'] &&
+                    id.group == 'androidx.compose.material' && (id.module == 'material-icons-extended' || id.module == 'material-icons-extended-android') &&
                     id.version == '1.7.6'
                 }
+                attributes { attribute(org.gradle.api.artifacts.type.ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, 'aar') }
             }.artifacts.artifacts
+            println('QUALIFICATION_ICON_COUNT=' + artifacts.size())
             if (artifacts.size() != 1) throw new GradleException('Expected one exact icon artifact')
             def file = artifacts.iterator().next().file
             def sha = java.security.MessageDigest.getInstance('SHA-256')
@@ -470,6 +472,17 @@ def verify_resolved_artifact(root, script, expected):
                               cwd=root, check=False, capture_output=True, text=True, timeout=600)
     found = re.findall(r"(?m)^QUALIFICATION_ICON_SHA256=([0-9a-f]{64})$", response.stdout)
     if response.returncode or found != [expected]:
+        # Synthetic-only resolution check. Publish bounded error context, not
+        # raw Gradle reports or environment/property values.
+        combined = response.stdout + "\n" + response.stderr
+        counts = re.findall(r"(?m)^QUALIFICATION_ICON_COUNT=(\d+)$", combined)
+        print(json.dumps({"resolution_returncode": response.returncode,
+                          "observed_counts": counts, "observed_public_artifact_hashes": found,
+                          "expected_public_artifact_hash": expected}, sort_keys=True), flush=True)
+        for line in combined.splitlines():
+            if (re.search(r"(?i)(what went wrong|could not|cannot|no matching|not found|failed|expected one exact icon|startup failed|unknown property|syntax error)", line)
+                    and not re.search(r"(?i)(password|credential|secret|token|api.key|publishable|anon.key)", line)):
+                print(line[:280], flush=True)
         raise QualificationError("Exact resolved Android icon artifact was not verified")
 
 
