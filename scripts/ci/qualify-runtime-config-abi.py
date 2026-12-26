@@ -2,13 +2,17 @@
 """Isolated Android compiler-cache qualification for stable configuration ABI."""
 import argparse
 import hashlib
+import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
+import tarfile
 import unittest
+import zipfile
 
 APP_TASK = ":composeApp:compileAndroidMain"
 CONFIG_TASK = ":runtimeConfig:compileAndroidMain"
@@ -153,6 +157,100 @@ def snapshot(root, minimum_classes):
     return result, seen
 
 
+# Synthetic-only audit: never open an unrelated restored archive. These are
+# Gradle's ordinary local task-output cache and versioned artifact-transform
+# workspaces, not a scan of arbitrary user files or of real credentials.
+CACHE_ENTRY = re.compile(r"[0-9a-f]{32,64}")
+CACHE_FILE_LIMIT = 256 * 1024 * 1024
+CACHE_TOTAL_LIMIT = 8 * 1024 * 1024 * 1024
+CACHE_PATH_LIMIT = 200_000
+
+
+def cache_snapshot(home):
+    caches = home / "caches"
+    result = {}
+    roots = [(p, "cache") for p in caches.glob("build-cache-*")]
+    roots += [(p, "transform") for p in caches.glob("*/transforms")]
+    for directory, kind in roots:
+        if directory.is_symlink() or not directory.is_dir():
+            raise QualificationError("Unexpected cache directory")
+        for path in directory.rglob("*"):
+            if path.is_symlink():
+                raise QualificationError("Unexpected symlink in qualification cache")
+            if not path.is_file():
+                continue
+            if path.name.endswith(".lock") or path.name == "gc.properties":
+                continue
+            if kind == "cache" and not CACHE_ENTRY.fullmatch(path.name):
+                raise QualificationError("Unrecognized task-cache entry")
+            info = path.stat()
+            result[path.relative_to(home)] = (kind, info.st_size, info.st_mtime_ns, info.st_ino)
+            if len(result) > CACHE_PATH_LIMIT:
+                raise QualificationError("Qualification cache inventory exceeds bounds")
+    return result
+
+
+def audit_changed_cache(home, before):
+    after = cache_snapshot(home)
+    needles = tuple(value.encode("ascii") for pair in VALUES.values() for value in pair)
+    report = {"cache_entries": 0, "transform_files": 0, "members": 0, "bytes": 0}
+
+    def bounded_read(stream, size):
+        if size > CACHE_FILE_LIMIT or report["bytes"] + size > CACHE_TOTAL_LIMIT:
+            raise QualificationError("Qualification cache audit exceeds byte bounds")
+        data = stream.read(size + 1)
+        if len(data) != size:
+            raise QualificationError("Qualification cache entry changed during audit")
+        report["bytes"] += len(data)
+        return data
+
+    def inspect(data, depth=0):
+        report["members"] += 1
+        if report["members"] > CACHE_PATH_LIMIT:
+            raise QualificationError("Qualification cache audit exceeds member bounds")
+        if any(needle in data for needle in needles):
+            raise QualificationError("New cache output contains synthetic configuration")
+        if data.startswith(b"PK\x03\x04"):
+            if depth >= 3:
+                raise QualificationError("Qualification archive exceeds nesting bounds")
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for member in archive.infolist():
+                    if member.is_dir():
+                        continue
+                    with archive.open(member) as stream:
+                        inspect(bounded_read(stream, member.file_size), depth + 1)
+
+    for relative, identity in after.items():
+        if before.get(relative) == identity:
+            continue
+        kind, size, _, _ = identity
+        path = home / relative
+        try:
+            if kind == "cache":
+                report["cache_entries"] += 1
+                if size > CACHE_FILE_LIMIT:
+                    raise QualificationError("Qualification task-cache archive exceeds bounds")
+                with tarfile.open(path, "r:*") as archive:
+                    for entry in archive:
+                        if entry.isdir():
+                            continue
+                        if not entry.isfile():
+                            raise QualificationError("Unexpected task-cache archive member")
+                        with archive.extractfile(entry) as stream:
+                            inspect(bounded_read(stream, entry.size))
+            else:
+                report["transform_files"] += 1
+                with path.open("rb") as stream:
+                    inspect(bounded_read(stream, size))
+        except (tarfile.TarError, zipfile.BadZipFile, OSError, RuntimeError) as exc:
+            if isinstance(exc, QualificationError):
+                raise
+            raise QualificationError("New qualification cache entry is unreadable") from None
+    if not report["cache_entries"] or not report["members"]:
+        raise QualificationError("Qualification observed no newly written task-cache archives")
+    return report
+
+
 def write_properties(path, label):
     url, key = VALUES[label]
     path.write_text(f"NUVIO_SUPABASE_URL={url}\nNUVIO_SUPABASE_ANON_KEY={key}\n"
@@ -217,6 +315,8 @@ def execute(root):
         raise QualificationError("Qualification checkout must be clean")
     compose_before, settings_before = compose_path.read_bytes(), settings_path.read_bytes()
     app, settings, build = separate_config(compose_before.decode(), settings_before.decode())
+    home = pathlib.Path(os.environ.get("GRADLE_USER_HOME", pathlib.Path.home() / ".gradle")).resolve()
+    cache_before = cache_snapshot(home)
     module.mkdir()
     try:
         # Temporary experiment, not a production move. Restore tracked files
@@ -249,6 +349,10 @@ def execute(root):
         if second != ("FROM-CACHE", "EXECUTED") or not (exact and confined and rotated):
             raise QualificationError("Stable config ABI did not establish exact consumer cache reuse")
         verify_getters(root)
+        # Audit after both executions while all synthetic output is still
+        # present. Do not write, export or inspect old restored cache entries.
+        cache_report = audit_changed_cache(home, cache_before)
+        print(json.dumps({"new_cache_audit": cache_report, "synthetic_canary_hits": 0}, sort_keys=True), flush=True)
     finally:
         compose_path.write_bytes(compose_before)
         settings_path.write_bytes(settings_before)
@@ -303,6 +407,51 @@ class Tests(unittest.TestCase):
             self.assertEqual(seen, {("two", 1)})
             with self.assertRaises(QualificationError):
                 snapshot(root, 1000)
+
+    def test_cache_audit_reads_only_new_entries_and_detects_nested_canaries(self):
+        import io
+        import tarfile
+        import zipfile
+        with tempfile.TemporaryDirectory() as t:
+            home = pathlib.Path(t)
+            cache = home / "caches/build-cache-1"
+            transforms = home / "caches/9.9.4/transforms/fixture/transformed"
+            cache.mkdir(parents=True)
+            transforms.mkdir(parents=True)
+            # Never read unrelated restored entries, even if they contain a canary.
+            (cache / ("a" * 32)).write_bytes(VALUES["one"][0].encode())
+            before = cache_snapshot(home)
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("Value.class", VALUES["two"][1].encode())
+            with tarfile.open(cache / ("b" * 32), "w:gz") as archive:
+                entry = tarfile.TarInfo("fixture.jar")
+                entry.size = len(data.getvalue())
+                archive.addfile(entry, io.BytesIO(data.getvalue()))
+            (transforms / "value.jar").write_bytes(data.getvalue())
+            with self.assertRaisesRegex(QualificationError, "synthetic configuration"):
+                audit_changed_cache(home, before)
+            (cache / ("b" * 32)).unlink()
+            (transforms / "value.jar").unlink()
+            with tarfile.open(cache / ("c" * 32), "w:gz") as archive:
+                entry = tarfile.TarInfo("ordinary.class")
+                entry.size = 4
+                archive.addfile(entry, io.BytesIO(b"safe"))
+            (transforms / "ordinary.class").write_bytes(b"safe")
+            report = audit_changed_cache(home, before)
+            self.assertEqual(report["cache_entries"], 1)
+            self.assertEqual(report["transform_files"], 1)
+            self.assertGreaterEqual(report["members"], 2)
+
+    def test_cache_audit_fails_closed_for_unreadable_task_entry(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = pathlib.Path(t)
+            cache = home / "caches/build-cache-1"
+            cache.mkdir(parents=True)
+            before = cache_snapshot(home)
+            (cache / ("d" * 32)).write_bytes(b"not an archive")
+            with self.assertRaisesRegex(QualificationError, "unreadable"):
+                audit_changed_cache(home, before)
 
     def test_requires_exact_observed_task_status(self):
         task = ":composeApp:compileAndroidMain"
