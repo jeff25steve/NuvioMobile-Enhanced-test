@@ -83,24 +83,19 @@ internal fun MetaDetails.nextReleasedEpisodeAfter(
     showUnairedNextUp: Boolean,
 ): MetaVideo? {
     val sortedEpisodes = sortedPlayableEpisodes()
-    val watchedVideoId = buildPlaybackVideoId(
-        content = WatchingContentRef(type = type, id = id),
-        seasonNumber = seasonNumber,
-        episodeNumber = episodeNumber,
-    )
-    var watchedIndex = sortedEpisodes.indexOfFirst { episode ->
-        buildPlaybackVideoId(
-            content = WatchingContentRef(type = type, id = id),
-            seasonNumber = episode.season,
-            episodeNumber = episode.episode,
-            fallbackVideoId = episode.id,
-        ) == watchedVideoId
-    }
+    val content = WatchingContentRef(type = type, id = id)
+    fun playbackId(episode: MetaVideo): String =
+        buildPlaybackVideoId(content, episode.season, episode.episode, episode.id)
+
+    val watchedVideoId = buildPlaybackVideoId(content, seasonNumber, episodeNumber)
+    var watchedIndex = sortedEpisodes.indexOfFirst { playbackId(it) == watchedVideoId }
 
     // Fallback: if the seed wasn't found by season+episode (anime with absolute
     // numbering on Trakt vs multi-season on addon), try global index matching.
     if (watchedIndex < 0 && seasonNumber != null && episodeNumber != null) {
-        val mainEpisodes = sortedEpisodes.filter { episode -> normalizeSeasonNumber(episode.season) > 0 }
+        val mainEpisodes = sortedEpisodes
+            .filter { episode -> normalizeSeasonNumber(episode.season) > 0 }
+            .distinctBy(::playbackId)
         val addonSeasons = mainEpisodes.mapTo(mutableSetOf()) { episode ->
             normalizeSeasonNumber(episode.season)
         }
@@ -114,11 +109,13 @@ internal fun MetaDetails.nextReleasedEpisodeAfter(
 
     if (watchedIndex < 0) return null
 
-    val watchedEpisodeSeason = sortedEpisodes[watchedIndex].season
+    val watchedEpisode = sortedEpisodes[watchedIndex]
+    val watchedEpisodeSeason = watchedEpisode.season
+    val resolvedWatchedVideoId = playbackId(watchedEpisode)
     val candidates = sortedEpisodes
         .drop(watchedIndex + 1)
         .filter { episode ->
-            shouldSurfaceNextEpisode(
+            playbackId(episode) != resolvedWatchedVideoId && shouldSurfaceNextEpisode(
                 watchedSeasonNumber = watchedEpisodeSeason,
                 candidateSeasonNumber = episode.season,
                 todayIsoDate = todayIsoDate,
