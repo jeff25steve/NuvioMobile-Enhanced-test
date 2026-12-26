@@ -1,1 +1,10 @@
-{"phase":"baseline"}
+{
+  "phase": "edited",
+  "baseline_sha": "794a1d78aa8eca3136154dd422758ea44787e71a",
+  "fingerprint": "0340023a467126e5380e49b634b08dbc01c3386df0c2caad43ea69dcff718ab4",
+  "entry": {
+    "entry_bytes": 36409149,
+    "entry_name": "a5e9fdc4ff989e7fa49b7c753fad6fd2",
+    "entry_sha256": "fee67d04b14595a5e713da9f73caacaa0f9da6da21d6205c932c2864fa141d4d"
+  }
+}
