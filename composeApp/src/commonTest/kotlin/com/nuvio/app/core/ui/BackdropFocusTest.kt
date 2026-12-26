@@ -59,6 +59,20 @@ class BackdropFocusDownsampleTest {
     }
 
     @Test
+    fun samplesOnlyTheRequiredScanlinesOfLargeBackdrops() {
+        var reads = 0
+        val sample = requireNotNull(sampleArgbRows(3840, 2160, 96) { y, row ->
+            assertEquals(3840, row.size)
+            reads++
+            for (x in row.indices) row[x] = y * row.size + x
+        })
+        assertEquals(54, reads)
+        assertEquals(96 * 54, sample.pixels.size)
+        assertEquals(20 * 3840 + 20, sample.pixels.first())
+        assertEquals(2140 * 3840 + 3820, sample.pixels.last())
+    }
+
+    @Test
     fun downsampleRejectsInvalidDimensionsAndInsufficientPixels() {
         val pixels = IntArray(3)
 
