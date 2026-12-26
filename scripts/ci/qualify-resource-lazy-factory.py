@@ -186,7 +186,7 @@ private fun nuvioResourceItems(encoded: String, count: Int): Set<ResourceItem> {
 # Preserve the generated @delegate:ResourceContentHash and the exact Lazy<T>
 # contract. Share one statically typed closure body per accessor file instead
 # of generating one independent lambda body per large string resource.
-LAZY_PATTERN=re.compile(r'by lazy\s*\{\s*StringResource\(\s*"string:([A-Za-z0-9_]+)"\s*,\s*"([A-Za-z0-9_]+)"\s*,\s*nuvioResourceItems\("([A-Za-z0-9_-]+)", ([0-9]+)\)\s*\)\s*\}')
+LAZY_PATTERN=re.compile(r'by\s+lazy\s*\{\s*(?:org\.jetbrains\.compose\.resources\.)?StringResource\s*\(\s*"string:([A-Za-z0-9_]+)"\s*,\s*"([A-Za-z0-9_]+)"\s*,\s*nuvioResourceItems\("([A-Za-z0-9_-]+)", ([0-9]+)\)\s*,?\s*\)\s*\}')
 FACTORY_CALL=re.compile(r'by nuvioLazyStringResource\("string:[A-Za-z0-9_]+", "[A-Za-z0-9_]+", "[A-Za-z0-9_-]+", [0-9]+\)')
 FACTORY='''private fun nuvioLazyStringResource(id: String, key: String, encoded: String, count: Int): Lazy<StringResource> =
     lazy { StringResource(id, key, nuvioResourceItems(encoded, count)) }
@@ -196,7 +196,14 @@ def shared_lazy_factory(sources):
     for name,text in sorted(sources.items()):
         if 'nuvioLazyStringResource' in text:raise TrialError('Unexpected lazy factory name collision')
         calls=ENCODED_CALL.findall(text);matches=list(LAZY_PATTERN.finditer(text))
-        if len(calls)!=len(matches):raise TrialError('Unexpected actual generated lazy property grammar')
+        if len(calls)!=len(matches):
+            target=next((m for m in ENCODED_CALL.finditer(text) if not any(x.start()<=m.start()<x.end() for x in matches)),None)
+            if target:
+                before=text[max(0,target.start()-260):target.start()];after=text[target.end():target.end()+70]
+                shape=re.sub(r'"(?:\\.|[^"\\])*"',lambda m:f'<literal-{len(m.group())}>',before+'<encoded-call>'+after)
+                shape=re.sub(r'\b\d+\b','<number>',shape)
+                print(json.dumps({'stage':'lazy_shape','generated_file':name,'encoded_calls':len(calls),'matching_initializers':len(matches),'unmatched_shape':shape[:340]},sort_keys=True),flush=True)
+            raise TrialError('Unexpected actual generated lazy property grammar')
         originals={}
         def replace(m):
             id,key,encoded,count=m.groups()
@@ -458,6 +465,8 @@ class Tests(unittest.TestCase):
         self.assertNotIn('by lazy {\nStringResource',rewritten['a.kt'])
         self.assertEqual(metrics['shared_lazy_initializers'],1)
         self.assertTrue(metrics['delegate_source_inverse_exact'])
+        multi=encoded['a.kt'].replace('by lazy {','by\n    lazy {').replace('StringResource(','StringResource(\n  ',1)
+        self.assertEqual(shared_lazy_factory({'a.kt':multi})[1]['shared_lazy_initializers'],1)
         with self.assertRaises(TrialError):shared_lazy_factory({'a.kt':encoded['a.kt'].replace('by lazy {','by lazy(LazyThreadSafetyMode.NONE) {')})
     def test_small_descriptor_group_keeps_original_fast_path(self):
         small='StringResource("string:small", "small", setOf(ResourceItem(setOf(), "${MD}values/strings.commonMain.cvr", 1, 2), ))\n'
