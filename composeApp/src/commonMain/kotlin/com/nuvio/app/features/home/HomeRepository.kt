@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligenceRuntime
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -214,8 +215,10 @@ object HomeRepository {
             homeCatalogFetchResults(
                 requests = prioritizedRequests,
                 maxConcurrent = HOME_CATALOG_MAX_CONCURRENT_FETCHES,
+                intelligence = LocalAdaptiveIntelligenceRuntime.instance,
+                taskKind = { request -> homeCatalogTaskKind(request.type) },
             ) { request ->
-                withTimeoutOrNull(HOME_CATALOG_FETCH_TIMEOUT_MS) {
+                withTimeoutOrNull(HOME_CATALOG_FETCH_TIMEOUT_MILLIS) {
                     request.toSection(forceRefresh = force)
                 } ?: throw IllegalStateException("Catalog request timed out: ${request.defaultTitle}")
             }.collectHomeCatalogUpdates(
@@ -709,7 +712,6 @@ private const val HOME_HERO_ITEM_LIMIT = 8
 private const val HOME_COLLECTION_HERO_SOURCE_LIMIT = 6
 private const val HOME_COLLECTION_HERO_SOURCE_ITEM_LIMIT = 8
 private const val HOME_CATALOG_MAX_CONCURRENT_FETCHES = 6
-private const val HOME_CATALOG_FETCH_TIMEOUT_MS = 30_000L
 private const val HOME_CATALOG_PREVIEW_FETCH_LIMIT = 18
 private const val HOME_CATALOG_PUBLISH_THROTTLE_MS = 200L
 private const val HOME_SNAPSHOT_SAVE_DELAY_MS = 1_500L
