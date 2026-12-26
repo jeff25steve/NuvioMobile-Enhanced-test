@@ -52,3 +52,31 @@ internal fun mergeLibraryCalendarSeriesProgress(
             event.date.iso.take(7) in refreshedEpisodeMonths
     }.sortedLibraryCalendarEvents()
 }
+
+/**
+ * Keep the last known premiere when its metadata lookup fails, just as the calendar does.
+ * A successful empty result is authoritative and removes that series' previous episodes.
+ * Membership in the current target list is authoritative even when a lookup fails.
+ */
+internal fun LibraryReleaseCalendarPremiereState.mergeRefresh(
+    dueKeys: Set<String>,
+    freshEvents: List<LibraryCalendarEvent>,
+    failedKeys: Set<String>,
+    candidateIds: Set<String>,
+): LibraryReleaseCalendarPremiereState {
+    val refreshedKeys = dueKeys - failedKeys
+    val currentFreshEvents = freshEvents.filter { it.item.librarySeriesKey() in candidateIds }
+    val mergedEvents = (
+        events.filterNot { it.item.librarySeriesKey() in refreshedKeys } + currentFreshEvents
+    ).filter { it.item.librarySeriesKey() in candidateIds }.sortedLibraryCalendarEvents()
+    val updatedSeriesWithEpisodes = (
+        (seriesWithEpisodes - refreshedKeys) + currentFreshEvents.map { it.item.librarySeriesKey() }
+    ).intersect(candidateIds)
+    val updatedFailedKeys = ((failedSeriesKeys - dueKeys) + failedKeys).intersect(candidateIds)
+    return copy(
+        events = mergedEvents,
+        candidateIds = candidateIds,
+        seriesWithEpisodes = updatedSeriesWithEpisodes,
+        failedSeriesKeys = updatedFailedKeys,
+    )
+}
