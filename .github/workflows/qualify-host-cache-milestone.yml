@@ -1,0 +1,85 @@
+name: Qualify exact nonsecret host compiler milestone
+
+# Research only. No raw classfile, compiler cache or report is uploaded.
+# Simulate a fresh runner using a new checkout and isolated Gradle home.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-host-cache-milestone.yml'
+      - 'scripts/ci/qualify-host-cache-milestone.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-cache-milestone-qualification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    name: Verify completed compiler milestone and fresh relocated host suite
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/qualify-host-cache-milestone.py --self-test
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI for the host dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Qualify exact local compiler entry transfer and fresh host tests
+        # The approved host fixture helper rejects actual runtime configuration.
+        run: python3 scripts/ci/qualify-host-cache-milestone.py --run
