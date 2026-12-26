@@ -83,7 +83,7 @@ internal class OfflineMetadataStore {
     }
 
     /** Merges fresh details into the stored copy, keeping stored values the new copy lacks. */
-    fun merge(meta: MetaDetails): Boolean {
+    fun merge(meta: MetaDetails, retainedDownloads: List<DownloadItem> = emptyList()): Boolean {
         val existing = byShowId[meta.id]
         val updated = StoredOfflineMeta(
             showId = meta.id,
@@ -98,7 +98,14 @@ internal class OfflineMetadataStore {
             imdbRating = meta.imdbRating ?: existing?.imdbRating,
             genres = meta.genres.ifEmpty { existing?.genres.orEmpty() },
             seasonPosters = existing?.seasonPosters.orEmpty() + meta.seasonPosters,
-            videos = (meta.videos.map { it.toStored() }.ifEmpty { existing?.videos.orEmpty() }).take(MAX_STORED_VIDEOS),
+            videos = mergeOfflineVideos(
+                fresh = meta.videos,
+                existing = existing?.takeIf { it.type == meta.type }?.videos.orEmpty(),
+                retainedEpisodes = retainedDownloads.asSequence()
+                    .filter { it.parentMetaId == meta.id && it.parentMetaType == meta.type }
+                    .mapNotNull { item -> episodeCoordinates(item.seasonNumber, item.episodeNumber) }
+                    .toSet(),
+            ),
             cast = (meta.cast.map { it.toStored() }.ifEmpty { existing?.cast.orEmpty() }).take(MAX_STORED_CAST),
         )
         if (updated == existing) return false
@@ -129,6 +136,65 @@ internal class OfflineMetadataStore {
             )) else existing.videos).take(MAX_STORED_VIDEOS),
         )
     }
+}
+
+private fun episodeCoordinates(season: Int?, episode: Int?): Pair<Int, Int>? =
+    if (season != null && episode != null) season to episode else null
+
+private fun StoredDownloadedVideoMeta.coordinates() = episodeCoordinates(season, episode)
+
+/** Fresh values win, but an incomplete provider row must not erase saved offline details. */
+private fun StoredDownloadedVideoMeta.fillMissingFrom(previous: StoredDownloadedVideoMeta) = copy(
+    title = title.takeIf { it.isNotBlank() } ?: previous.title,
+    released = released?.takeIf { it.isNotBlank() } ?: previous.released,
+    thumbnail = thumbnail?.takeIf { it.isNotBlank() } ?: previous.thumbnail,
+    seasonPoster = seasonPoster?.takeIf { it.isNotBlank() } ?: previous.seasonPoster,
+    overview = overview?.takeIf { it.isNotBlank() } ?: previous.overview,
+    runtime = runtime ?: previous.runtime,
+    tmdbRating = tmdbRating ?: previous.tmdbRating,
+    imdbRating = imdbRating ?: previous.imdbRating,
+    rating = rating ?: previous.rating.takeIf { tmdbRating == null && imdbRating == null },
+)
+
+private fun mergeOfflineVideos(
+    fresh: List<MetaVideo>,
+    existing: List<StoredDownloadedVideoMeta>,
+    retainedEpisodes: Set<Pair<Int, Int>>,
+): List<StoredDownloadedVideoMeta> {
+    if (fresh.isEmpty()) return existing.take(MAX_STORED_VIDEOS)
+    if (retainedEpisodes.isEmpty()) return fresh.take(MAX_STORED_VIDEOS).map { it.toStored() }
+
+    val previousByEpisode = existing.mapNotNull { row ->
+        row.coordinates()?.takeIf { it in retainedEpisodes }?.let { it to row }
+    }.toMap()
+    val prefix = ArrayList<StoredDownloadedVideoMeta>(minOf(fresh.size, MAX_STORED_VIDEOS))
+    val retainedRows = linkedMapOf<Pair<Int, Int>, StoredDownloadedVideoMeta>()
+    for (video in fresh) {
+        val key = episodeCoordinates(video.season, video.episode)
+        if (key != null && key in retainedEpisodes) {
+            if (retainedRows.size >= MAX_STORED_VIDEOS || key in retainedRows) continue
+            val row = video.toStored().let { freshRow ->
+                previousByEpisode[key]?.let(freshRow::fillMissingFrom) ?: freshRow
+            }
+            retainedRows[key] = row
+            if (prefix.size < MAX_STORED_VIDEOS) prefix.add(row)
+        } else if (prefix.size < MAX_STORED_VIDEOS) {
+            prefix.add(video.toStored())
+        }
+    }
+
+    // Keep details for downloaded episodes omitted by a partial provider response.
+    // The existing cap remains in force, with downloaded rows taking precedence.
+    for ((key, row) in previousByEpisode) {
+        if (retainedRows.size >= MAX_STORED_VIDEOS) break
+        if (key !in retainedRows) retainedRows[key] = row
+    }
+    val prefixKeys = prefix.mapNotNullTo(mutableSetOf()) { it.coordinates() }
+    val missing = retainedRows.filterKeys { it !in prefixKeys }.values
+    if (missing.isEmpty()) return prefix
+    if (prefix.size + missing.size <= MAX_STORED_VIDEOS) return prefix + missing
+    return (retainedRows.values + prefix.filter { it.coordinates() !in retainedEpisodes })
+        .take(MAX_STORED_VIDEOS)
 }
 
 /** Persists offline title details independently from frequently updated download progress. */
@@ -222,7 +288,7 @@ internal object OfflineMetadataRepository {
     }
 
     private fun mergeLocked(meta: MetaDetails): Boolean {
-        if (!store.merge(meta)) return false
+        if (!store.merge(meta, downloads)) return false
         persistLocked()
         return true
     }
