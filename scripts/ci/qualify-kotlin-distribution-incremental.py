@@ -49,6 +49,30 @@ def digest_tree(directory, minimum_classes=1):
     return result
 
 
+def root_compile_report(directory):
+    # Gradle included builds also write into the requested report directory.
+    # The actual project's root name is Nuvio; buildSrc can contain duplicate
+    # parent task records and must not be used as the compiler evidence owner.
+    reports = [p for p in directory.rglob("*.txt") if p.is_file() and not p.is_symlink()]
+    if len(reports) > 16 or sum(p.stat().st_size for p in reports) > MAX_REPORT_BYTES:
+        raise QualificationError("Compiler reports exceed qualification bounds")
+    roots = [p for p in reports if re.fullmatch(r"Nuvio-build-[0-9-]+\.txt", p.name)]
+    if len(roots) != 1:
+        raise QualificationError(f"Expected one Nuvio root report (observed {len(roots)} root and {len(reports)} total)")
+    contents = roots[0].read_text(encoding="utf-8", errors="strict")
+    # Some Kotlin report versions omit the module prefix for an individual
+    # task. The Gradle console has independently verified the exact task.
+    exact = len(re.findall(r"(?m)^Task ':composeApp:compileAndroidMain' ", contents))
+    short = len(re.findall(r"(?m)^Task ':compileAndroidMain' ", contents))
+    if exact == 0 and short == 1:
+        contents = re.sub(r"(?m)^Task ':compileAndroidMain' ",
+                          "Task ':composeApp:compileAndroidMain' ", contents)
+        exact = 1
+    if exact != 1:
+        raise QualificationError(f"Expected one Android compiler task in root report (observed {exact} exact, {short} shortened)")
+    return contents
+
+
 def parse_compile_report(report):
     sections = re.split(r"(?m)(?=^Task '[^']+' (?:finished in|was skipped:))", report)
     matches = [
@@ -182,20 +206,11 @@ def execute(root):
                     raise QualificationError(f"{label}: Gradle compilation failed")
                 if not executed_task(status_lines):
                     raise QualificationError("Actual Kotlin task execution was not observed")
-                reports = [p for p in report_dir.rglob("*.txt") if p.is_file() and not p.is_symlink()]
-                if len(reports) > 16 or sum(p.stat().st_size for p in reports) > MAX_REPORT_BYTES:
-                    raise QualificationError("Compiler reports exceed qualification bounds")
-                matching = []
-                for report in reports:
-                    contents = report.read_text(encoding="utf-8", errors="strict")
-                    if f"Task '{TASK}' " in contents:
-                        matching.append(contents)
-                if len(matching) != 1:
-                    raise QualificationError("Expected one fresh compiler report")
-                metrics = parse_compile_report(matching[0])
+                report = root_compile_report(report_dir)
+                metrics = parse_compile_report(report)
                 # Read only the pinned compiler's declared output, never its
                 # cacheable/local-state directories or any generated config.
-                destination = class_destination(root, matching[0])
+                destination = class_destination(root, report)
                 return digest_tree(destination, minimum_classes=1000), metrics
             qualify(invoke, lambda row: print(json.dumps(row, sort_keys=True), flush=True))
     finally:
@@ -219,6 +234,20 @@ class QualificationTests(unittest.TestCase):
             (root / "pkg/Example.class").unlink()
             with self.assertRaises(QualificationError):
                 digest_tree(root)
+
+    def test_root_report_selection_ignores_duplicate_included_build_reports(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            header = "Task ':composeApp:compileAndroidMain' finished in 10.828 s\n"
+            (root / "buildSrc-build-2026-12-26-08-01-01-0.txt").write_text(header)
+            (root / "Nuvio-build-2026-12-26-08-01-01-0.txt").write_text(header + "root")
+            self.assertEqual(root_compile_report(root), header + "root")
+            root_report = root / "Nuvio-build-2026-12-26-08-01-01-0.txt"
+            root_report.write_text(header.replace(":composeApp:compileAndroidMain", ":compileAndroidMain"))
+            self.assertEqual(root_compile_report(root), header)
+            (root / "Nuvio-build-2026-12-26-08-01-02-0.txt").write_text(header)
+            with self.assertRaises(QualificationError):
+                root_compile_report(root)
 
     def test_digest_rejects_symlink(self):
         with tempfile.TemporaryDirectory() as t:
