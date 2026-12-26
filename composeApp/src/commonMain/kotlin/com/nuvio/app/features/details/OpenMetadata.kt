@@ -16,6 +16,8 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -124,14 +126,34 @@ internal object OpenMetadata {
             filled.withLocalRelated(catalog)
         } else filled
         val files = details.missingPictures(s, pictures)
-        if (files.isEmpty()) return@coroutineScope details
+        val galleryId = details.galleryId(s)
+        if (files.isEmpty() && galleryId == null) return@coroutineScope details
         onProgress(details)
+        if (galleryId == null) return@coroutineScope fetchCommons(details, files)
+
+        // Never hold the base page or attribution up for an optional artwork request.
+        val gallery = async {
+            val body = withTimeoutOrNull(2_200L) { maze.fetch("$MazeHost/shows/$galleryId/images") }
+            if (body == null) details else runCatching { details.withSeriesGallery(body, s) }.getOrDefault(details)
+        }
+        if (files.isEmpty()) return@coroutineScope gallery.await()
+        val portraits = async { fetchCommons(details, files) }
+        val first = select {
+            gallery.onAwait { it }
+            portraits.onAwait { it }
+        }
+        if (first != details && (!gallery.isCompleted || !portraits.isCompleted)) onProgress(first)
+        val artwork = gallery.await()
+        portraits.await().copy(background = artwork.background, poster = artwork.poster)
+    }
+
+    private suspend fun fetchCommons(details: MetaDetails, files: Map<Pair<String, String>, String>): MetaDetails {
         val titles = files.values.distinct().joinToString("|") { "File:$it" }.encodeURLParameter()
         val url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
             "&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=250" +
             "&iiextmetadatafilter=LicenseShortName%7CAttributionRequired%7CCopyrighted%7CArtist%7CLicenseUrl&titles=$titles"
-        val response = commons.fetch(url) ?: return@coroutineScope details
-        runCatching { details.withCommons(response, files) }.getOrDefault(details)
+        val response = commons.fetch(url) ?: return details
+        return runCatching { details.withCommons(response, files) }.getOrDefault(details)
     }
 
     suspend fun credits(source: CreditSource, kind: CreditKind): PublicCredits =
