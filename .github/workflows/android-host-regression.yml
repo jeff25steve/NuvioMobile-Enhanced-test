@@ -139,6 +139,7 @@ jobs:
           # project unconfigured for this fully qualified JVM test task.
           ./gradlew :composeApp:testAndroidHostTest \
             -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Pkotlin.jvm.enableIncrementalCompilationOfCommonSources=true \
             --configuration-cache \
             --init-script scripts/gradle/host-test-outcome.init.gradle \
             -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \

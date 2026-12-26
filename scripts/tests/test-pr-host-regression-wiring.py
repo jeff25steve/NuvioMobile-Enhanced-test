@@ -94,6 +94,21 @@ class PrHostRegressionWiringTests(unittest.TestCase):
         self.assertIn(":composeApp:testAndroidHostTest", host)
         self.assertIn("scripts/tests/check-host-test-baseline.py", host)
 
+    def test_beta_common_incremental_mode_is_confined_to_fixed_store_host(self):
+        # #610/#612 proved Full still fails; never enable this mode globally
+        # or on the mixed-distribution APK runner while the beta is in use.
+        catalog = read("gradle/libs.versions.toml")
+        self.assertIn('kotlin = "2.5.20-Beta1"', catalog, "Compiler version changed; requalify the scoped policy")
+        properties = read("gradle.properties")
+        self.assertIn("kotlin.jvm.enableIncrementalCompilationOfCommonSources=false", properties)
+        self.assertNotIn("kotlin.jvm.enableIncrementalCompilationOfCommonSources=true", properties)
+        host = read(".github/workflows/android-host-regression.yml")
+        self.assertEqual(host.count("-Pkotlin.jvm.enableIncrementalCompilationOfCommonSources=true"), 1)
+        self.assertIn("-Pnuvio.android.distribution=playstore", host)
+        for path in (".github/workflows/pr-full-debug-build.yml", ".github/workflows/pr-playstore-debug-build.yml",
+                     ".github/workflows/android-startup-profile-benchmark.yml", ".github/workflows/android-startup-profile-benchmark-ci.yml"):
+            self.assertNotIn("-Pkotlin.jvm.enableIncrementalCompilationOfCommonSources=true", read(path))
+
     def test_host_fixture_is_deterministic_and_never_overwrites_or_reads_runtime_values(self):
         helper = ROOT / "scripts/ci/prepare-host-runtime-properties.py"
         with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
