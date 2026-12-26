@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      mode: ${{ steps.validation-plan.outputs.mode }}
       run_host_regression: ${{ steps.validation-plan.outputs.run_host_regression }}
       run_benchmark_contracts: ${{ steps.validation-plan.outputs.run_benchmark_contracts }}
     steps:
@@ -121,6 +122,41 @@ jobs:
           set -euo pipefail
           bash -n scripts/run-android-startup-profile-benchmark.sh
           sh -n scripts/nuvio-phone-benchmark.sh
+
+      # The app consumes the AARs. Preserve every local check from the patch
+      # workflow. The pipeline contract itself runs in the next step.
+      - name: Set up Java 21 for Media3 inventory
+        if: needs.plan.outputs.mode == 'app-build'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python for Media3 contracts
+        if: needs.plan.outputs.mode == 'app-build'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.8'
+
+      - name: Validate app build against pinned Media3 contracts
+        if: needs.plan.outputs.mode == 'app-build'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-aar-provenance.sh
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
+          sh scripts/tests/test-media3-custom-aar-compatibility.sh
+          sh scripts/tests/test-media3-aar-inventory.sh
+          sh scripts/tests/test-media3-mp4-prefetch-patch.sh
+          sh -n tools/media3/apply-patches.sh
+          sh -n tools/media3/build-aar-family.sh
+          sh -n tools/media3/build-ffmpeg-9.1.sh
+          sh -n tools/media3/apply-ffmpeg-9.1-patches.sh
+          sh -n scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh
+          sh -n tools/media3/prepare-native-dependencies.sh
+          sh -n tools/media3/verify-apk-16k.sh
+          sh tools/media3/tests/test-downmix-math.sh
+          python3 scripts/ci/summarize-media3-junit.py --self-test
 
       - name: Run phone and benchmark contract tests
         run: |

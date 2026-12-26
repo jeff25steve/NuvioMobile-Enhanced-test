@@ -58,6 +58,58 @@ class ValidationPlanTests(unittest.TestCase):
             self.assertTrue(plan[lane], lane)
         self.assertEqual(plan["mode"], "broad")
 
+    def test_app_build_inputs_keep_all_app_checks_and_local_media_contracts(self):
+        for path in (
+            "composeApp/build.gradle.kts", "androidApp/build.gradle.kts",
+            "baselineProfile/build.gradle.kts", "gradle/wrapper/gradle-wrapper.properties",
+            "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
+            "buildSrc/build.gradle.kts", "buildSrc/settings.gradle.kts",
+        ):
+            with self.subTest(path=path):
+                for paths in ([path], [path, "scripts/tests/test-media3-build-pipeline-contract.sh"]):
+                    plan = planner.classify_paths(paths, base_ref="main-build-testing")
+                    self.assertEqual(plan["mode"], "app-build")
+                    self.assertEqual({k for k in planner.LANE_KEYS if not plan[k]},
+                                     {"run_media3_source_tests"})
+                for base in ("enhanced", ""):
+                    self.assertTrue(all(planner.classify_paths([path], base_ref=base)[k]
+                                        for k in planner.LANE_KEYS))
+
+    def test_app_build_route_is_closed_to_every_other_input(self):
+        app = "composeApp/build.gradle.kts"
+        for other in (
+            "gradle/libs.versions.toml", "settings.gradle.kts", "gradle.properties",
+            "gradle/wrapper/gradle-wrapper.jar", ".github/gradle/maven-central-mirror.init.gradle",
+            "tools/media3/patches/fix.patch", "tools/media3/manifest/1.11.1.json",
+            ".github/workflows/test-media3-source-patches.yml", "native/Cargo.lock",
+            "scripts/tests/test-media3-build-pipeline-contract.sh.bak",
+            "buildSrc/src/main/kotlin/com/nuvio/build/Unknown.kt", app + "\n",
+            "composeApp/src/commonMain/kotlin/Feature.kt", "unknown",
+        ):
+            with self.subTest(other=other):
+                plan = planner.classify_paths([app, other], base_ref="main-build-testing")
+                self.assertTrue(all(plan[k] for k in planner.LANE_KEYS))
+        for override in ({"diff_error": "missing"}, {"force_all": True}):
+            plan = planner.classify_paths([app], base_ref="main-build-testing", **override)
+            self.assertTrue(all(plan[k] for k in planner.LANE_KEYS))
+        contract = "scripts/tests/test-media3-build-pipeline-contract.sh"
+        contract_only = planner.classify_paths([contract], base_ref="main-build-testing")
+        self.assertTrue(contract_only["run_media3_source_tests"])
+
+    def test_app_build_route_executes_media3_local_contracts(self):
+        workflow = (ROOT / ".github/workflows/android-startup-benchmark-contract.yml").read_text()
+        self.assertIn("mode: ${{ steps.validation-plan.outputs.mode }}", workflow)
+        block = workflow.split("Validate app build against pinned Media3 contracts")[1].split("      - name:")[0]
+        self.assertIn("if: needs.plan.outputs.mode == 'app-build'", block)
+        self.assertIn("set -euo pipefail", block)
+        self.assertNotIn("continue-on-error", block)
+        source = (ROOT / ".github/workflows/test-media3-source-patches.yml").read_text()
+        before_checkout = source.split("Checkout pinned custom Media3 source")[0]
+        for line in before_checkout.splitlines():
+            if line.strip().startswith("sh "):
+                self.assertIn(line.strip(), block if "test-media3-build-pipeline-contract.sh" not in line else workflow)
+        self.assertIn("python3 scripts/ci/summarize-media3-junit.py --self-test", block)
+
     def test_baseline_profile_change_runs_profile_and_contract_checks_only(self):
         plan = planner.classify_paths([
             "baselineProfile/src/main/kotlin/com/nuvio/profile/NuvioBaselineProfile.kt"
