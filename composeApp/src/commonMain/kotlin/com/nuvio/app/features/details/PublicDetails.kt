@@ -102,6 +102,15 @@ internal fun MetaDetails.withMazeDetails(
     return withMazeDetails(show, expected, s, expectedShowId)
 }
 
+// A TVDB lookup can unlock IMDb-only sources, but the redirect alone is not proof.
+// The derived ID stays local to this request and never replaces an add-on route.
+internal fun MetaDetails.mazeImdbBridge(expected: String, number: Int, show: JsonObject): String? {
+    if (!tvdbSeries.matches(expected) || publicTvdbTitle(expected) != expected || show.number("id") != number) return null
+    val external = show.obj("externals") ?: return null
+    if (external.text("thetvdb") != expected.substringAfter(':')) return null
+    return external.text("imdb")?.takeIf(publicId::matches)
+}
+
 internal fun MetaDetails.withMazeDetails(
     show: JsonObject,
     expected: String,
