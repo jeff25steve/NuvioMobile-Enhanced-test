@@ -279,6 +279,43 @@ class LibraryReleaseCalendarProgressTest {
         assertEquals(setOf("episode:old-april", "item:series-a"), merged.map { it.key }.toSet())
     }
 
+    @Test
+    fun retryFinalizationRetainsPreviouslyLoadedMonthsOutsideWarmWindow() {
+        val recovered = calendarTestLibraryItem("recovered")
+        val failed = calendarTestLibraryItem("failed")
+        val unaffected = calendarTestLibraryItem("unaffected")
+        val priorOutside = calendarTestEvent(recovered, "episode:old-january", "2026-01-03")
+        val priorInside = calendarTestEvent(recovered, "episode:old-march", "2026-03-03")
+        val failedInside = calendarTestEvent(failed, "episode:failed-march", "2026-03-04")
+        val unaffectedInside = calendarTestEvent(unaffected, "episode:unaffected-march", "2026-03-05")
+        val freshInside = calendarTestEvent(recovered, "episode:new-march", "2026-03-06")
+        val fallbackInside = calendarTestEvent(recovered, "item:recovered-march", "2026-03-01")
+
+        val finalEvents = mergeLibraryCalendarRetryResults(
+            previousEvents = listOf(priorOutside, priorInside, failedInside, unaffectedInside, fallbackInside),
+            refreshedEvents = listOf(freshInside),
+            recoveredSeriesKeys = setOf(recovered.librarySeriesKey()),
+            targetMonthKeys = setOf("2026-03"),
+        )
+
+        assertEquals(listOf(priorOutside, failedInside, unaffectedInside, freshInside), finalEvents)
+    }
+
+    @Test
+    fun retryFinalizationClearsOnlyRefreshedMonthAfterSuccessfulEmptyLookup() {
+        val recovered = calendarTestLibraryItem("recovered")
+        val outside = calendarTestEvent(recovered, "episode:old-january", "2026-01-03")
+        val stale = calendarTestEvent(recovered, "episode:old-march", "2026-03-03")
+        val fallback = calendarTestEvent(recovered, "item:recovered-march", "2026-03-01")
+        val finalEvents = mergeLibraryCalendarRetryResults(
+            previousEvents = listOf(outside, stale, fallback),
+            refreshedEvents = emptyList(),
+            recoveredSeriesKeys = setOf(recovered.librarySeriesKey()),
+            targetMonthKeys = setOf("2026-03"),
+        )
+        assertEquals(listOf(outside, fallback), finalEvents)
+    }
+
     private fun calendarTestLibraryItem(id: String): LibraryItem = LibraryItem(
         id = id,
         type = "series",

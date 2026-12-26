@@ -80,3 +80,19 @@ internal fun LibraryReleaseCalendarPremiereState.mergeRefresh(
         failedSeriesKeys = updatedFailedKeys,
     )
 }
+
+/**
+ * Finalize a retry of failed series lookups without dropping episodes in separately
+ * loaded months. Those months remain marked loaded and were not part of this retry.
+ */
+internal fun mergeLibraryCalendarRetryResults(
+    previousEvents: List<LibraryCalendarEvent>,
+    refreshedEvents: List<LibraryCalendarEvent>,
+    recoveredSeriesKeys: Set<String>,
+    targetMonthKeys: Set<String>,
+): List<LibraryCalendarEvent> =
+    (previousEvents.filterNot { event ->
+        event.key.startsWith("episode:") &&
+            event.item.librarySeriesKey() in recoveredSeriesKeys &&
+            event.date.iso.take(7) in targetMonthKeys
+    } + refreshedEvents).withoutSupersededFallbacks(targetMonthKeys)
