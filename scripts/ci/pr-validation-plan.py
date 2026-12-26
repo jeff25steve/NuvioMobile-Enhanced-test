@@ -60,6 +60,17 @@ IOS_OR_DESKTOP_PREFIXES = (
     "composeApp/src/jsMain/",
     "composeApp/src/wasmJsMain/",
 )
+# The patch workflow checks out a separate pinned project with its own
+# wrapper, settings and build logic. These inputs affect only the consumer.
+APP_BUILD_INPUTS = {
+    "androidApp/build.gradle.kts",
+    "composeApp/build.gradle.kts",
+    "baselineProfile/build.gradle.kts",
+    "buildSrc/build.gradle.kts",
+    "buildSrc/settings.gradle.kts",
+    "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
+    "gradle/wrapper/gradle-wrapper.properties",
+}
 BUILD_CONFIG_FILES = {
     "build.gradle.kts",
     "settings.gradle.kts",
@@ -234,6 +245,22 @@ def classify_paths(
             _all_lanes(),
             mode="fail-open",
             reason="No changed paths were available; running every lane rather than assuming no impact.",
+            paths=normalized,
+        )
+
+    # Require the entire diff to be covered. Even a single other input must
+    # retain broad validation alongside an app build change. The static pipeline
+    # contract itself always runs in the integration benchmark contract job.
+    changed = set(normalized)
+    if (
+        base_ref == "main-build-testing"
+        and changed & APP_BUILD_INPUTS
+        and changed <= APP_BUILD_INPUTS | {"scripts/tests/test-media3-build-pipeline-contract.sh"}
+    ):
+        return _make_plan(
+            {**_all_lanes(), "run_media3_source_tests": False},
+            mode="app-build",
+            reason="App build inputs only. Validate all app variants, host tests and local Media3 contracts.",
             paths=normalized,
         )
 
