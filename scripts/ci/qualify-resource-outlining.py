@@ -22,6 +22,23 @@ ITEM=re.compile(r'ResourceItem\(\s*setOf\(\s*(?P<qual>(?:(?:'+QUAL+r')\s*,?\s*)*
 CALL=re.compile(r'nuvioResourceItem([0-9]+)\((-?\d+), (-?\d+)\)')
 class TrialError(RuntimeError):pass
 
+def grammar_diagnostic(name,text,matches):
+    start_positions={m.start() for m in matches}
+    unmatched=next((m.start() for m in re.finditer(r"\bResourceItem\s*\(",text) if m.start() not in start_positions),None)
+    if unmatched is None:return
+    excerpt=text[unmatched:unmatched+420]
+    def literal(m):
+        value=m.group()[1:-1]
+        if value.startswith("${MD}"):
+            return f"<MD-path length={len(value)} cvr={value.endswith('.cvr')} escaped={chr(92) in value}>"
+        return f"<literal-length={len(value)}>"
+    # Only public generator punctuation/identifiers and decimal widths;
+    # never log actual string literal contents or values from resource files.
+    excerpt=re.sub(r'"(?:\\.|[^"\\])*"',literal,excerpt)
+    excerpt=re.sub(r"\b[0-9]{2,}\b",lambda m:f"<digits-{len(m.group())}>",excerpt)
+    print(json.dumps({"generated_file":name,"matched_items":len(matches),
+        "constructor_count":len(re.findall(r"\bResourceItem\s*\(",text)),"unmatched_shape":excerpt[:360]},sort_keys=True),flush=True)
+
 def outline(sources):
     """Strictly factor repeated qualifier/path pairs, preserving all item values."""
     signatures={};qualifiers={};changes={};rewritten={};counts=collections.Counter();original_bytes=0
@@ -33,6 +50,7 @@ def outline(sources):
         # Every constructor in these generated String accessor files must be
         # recognized. Unsupported qualifiers/paths fail instead of being skipped.
         if not original_matches or len(original_matches)!=len(re.findall(r'\bResourceItem\s*\(',text)):
+            grammar_diagnostic(name,text,original_matches)
             raise TrialError('Unexpected generated string constructor grammar')
         by_call=collections.defaultdict(list);cursor=0;out=[]
         for m in original_matches:
