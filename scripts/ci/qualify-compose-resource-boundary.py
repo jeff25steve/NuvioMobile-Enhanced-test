@@ -98,6 +98,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(libs.compose.components.resources)
+            implementation(libs.compose.runtime)
         }
     }
 }
@@ -162,7 +163,7 @@ def profile_duration(text,task,expected_state=""):
 def build(root,label,tasks):
     profiles=root/"build/reports/profile";before=set(profiles.glob("profile-*.html"))
     command=["./gradlew",*tasks,"-Pnuvio.android.distribution=playstore","-Pnuvio.ios.distribution=appstore",
-        "--no-build-cache","--configuration-cache","--configure-on-demand","--max-workers=2","--console=plain","--profile",
+        "--no-build-cache","--configuration-cache","--configure-on-demand","--max-workers=2","--console=plain","--profile","--stacktrace",
         "-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
         "-Dorg.gradle.vfs.watch=false",
         "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC"]
@@ -267,6 +268,29 @@ def failure_shape(log):
         "cannot_infer": "Cannot infer a type",
         "unresolved_reference": "Unresolved reference",
         "expect_actual": "has no actual declaration",
+        "compose_runtime_missing": "Compose Runtime to be on the class path",
+        "compose_runtime_version": "IncompatibleComposeRuntimeVersionException",
+        "cannot_access_class": "Cannot access class",
+        "cannot_access_symbol": "Cannot access",
+        "compiler_backend_error": "Backend Internal error",
+        "method_too_large": "Method too large",
+        "code_too_large": "Code too large",
+        "incompatible_metadata": "incompatible version of Kotlin",
+        "kotlin_compiler_daemon_crash": "Daemon compilation failed",
+        "compilation_cancelled": "Compilation was canceled",
+        "kotlin_compiler_crash": "Internal compiler error",
+        "java_version": "Unsupported class file major version",
+        "missing_kotlin_stdlib": "Cannot access built-in declaration",
+        "bad_class_file": "Bad class file",
+        "jvm_target_not_supported": "Unknown JVM target",
+        "compiler_execution_failure": "CompilationErrorException",
+        "kotlin_daemon_connection": "DaemonCrashedException",
+        "generated_method_error": "too many parameters",
+        "inconsistent_module": "different module",
+        "illegal_access": "IllegalAccessError",
+        "no_class_def": "NoClassDefFoundError",
+        "unrecognized_plugin_option": "Unsupported plugin option",
+        "no_such_method": "NoSuchMethodError",
     }
     coords = sorted(set((int(line), int(col)) for line,col in re.findall(
         r"appResources/build\.gradle\.kts:(\d+):(\d+)",log)))[:20]
@@ -275,7 +299,9 @@ def failure_shape(log):
     identifiers = [name for name in ("publicResClass", "packageOfResClass", "generateResClass", "androidResources",
         "minorApiLevel", "compilerOptions", "jvmTarget", "iosArm64", "iosSimulatorArm64")
         if re.search(r"Unresolved reference[.: ]+['\"]?"+re.escape(name)+r"\b",log)]
-    return {"failure_categories":[k for k,v in tags.items() if v.lower() in log.lower()],
+    # Fixed public JVM/Kotlin/Gradle exception class names only, never messages.
+    exception_names=sorted(set(re.findall(r"(?:Caused by: |^e: |^\s*Caused by: )((?:java\.lang|org\.jetbrains\.kotlin|org\.gradle|org\.objectweb\.asm|androidx\.compose|com\.android)(?:\.[A-Za-z0-9_$]+)*\.(?:[A-Za-z0-9_$]*(?:Exception|Error)))\b",log,re.M)))[:30]
+    return {"failure_categories":[k for k,v in tags.items() if v.lower() in log.lower()],"public_exception_types":exception_names,
         "module_script_coordinates":coords,"failed_module_tasks":tasks,"unresolved_fixed_api":identifiers}
 
 class Tests(unittest.TestCase):
