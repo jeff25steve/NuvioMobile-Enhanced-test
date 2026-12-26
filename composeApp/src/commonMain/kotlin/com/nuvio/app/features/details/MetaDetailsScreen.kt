@@ -875,9 +875,7 @@ fun MetaDetailsScreen(
                 var trailerRequestToken by remember(meta.id) { mutableIntStateOf(0) }
                 var isLeavingDetails by remember(meta.id) { mutableStateOf(false) }
                 val heroTrailerCandidate = remember(meta.trailers, AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
-                    selectHeroTrailer(meta.trailers.filter {
-                        it.directUrlOrNull() != null || AppFeaturePolicy.youTubeTrailerPlaybackEnabled
-                    })
+                    selectHeroTrailer(meta.trailers, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
                 }
                 val heroTrailerPlaybackEnabled = AppFeaturePolicy.heroTrailerPlaybackSupported &&
                     inAppTrailerPlaybackEnabled &&
@@ -913,15 +911,7 @@ fun MetaDetailsScreen(
                         return@LaunchedEffect
                     }
                     val resolvedSource = async {
-                        val directUrl = heroTrailerCandidate.directUrlOrNull()
-                        when {
-                            directUrl != null -> TrailerPlaybackSource(videoUrl = directUrl)
-                            heroTrailerCandidate.url != null -> null
-                            AppFeaturePolicy.youTubeTrailerPlaybackEnabled -> runCatching {
-                                TrailerPlaybackResolver.resolveFromYouTubeUrl(heroTrailerCandidate.youtubePlaybackUrl())
-                            }.getOrNull()
-                            else -> null
-                        }
+                        resolveHeroTrailerPlayback(heroTrailerCandidate, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
                     }
                     if (heroTrailerStartDelaySeconds > 0) {
                         delay(heroTrailerStartDelaySeconds.toLong() * 1000L)

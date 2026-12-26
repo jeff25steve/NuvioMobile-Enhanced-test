@@ -1,8 +1,15 @@
 package com.nuvio.app.features.details
 
-internal fun selectHeroTrailer(trailers: List<MetaTrailer>): MetaTrailer? =
+import com.nuvio.app.features.trailer.TrailerPlaybackResolver
+import com.nuvio.app.features.trailer.TrailerPlaybackSource
+import kotlinx.coroutines.CancellationException
+
+internal fun selectHeroTrailer(
+    trailers: List<MetaTrailer>,
+    youTubePlaybackEnabled: Boolean = true,
+): MetaTrailer? =
     trailers.asSequence()
-        .filter { it.directUrlOrNull() != null || it.isPlayableYouTubeTrailerCandidate() }
+        .filter { it.directUrlOrNull() != null || (youTubePlaybackEnabled && it.isPlayableYouTubeTrailerCandidate()) }
         // Rank every playable row: duplicates may contain better provider metadata.
         .maxWithOrNull(
             compareBy<MetaTrailer>(
@@ -15,12 +22,29 @@ internal fun selectHeroTrailer(trailers: List<MetaTrailer>): MetaTrailer? =
             ),
         )
 
+/** Autoplay uses the same direct-media validation and build policy on Home and Details. */
+internal suspend fun resolveHeroTrailerPlayback(
+    trailer: MetaTrailer,
+    youTubePlaybackEnabled: Boolean,
+    resolveYouTube: suspend (String) -> TrailerPlaybackSource? = TrailerPlaybackResolver::resolveFromYouTubeUrl,
+): TrailerPlaybackSource? {
+    trailer.directUrlOrNull()?.let { return TrailerPlaybackSource(videoUrl = it) }
+    if (!youTubePlaybackEnabled || !trailer.isPlayableYouTubeTrailerCandidate()) return null
+    return try {
+        resolveYouTube(trailer.youtubePlaybackUrl())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 internal fun MetaTrailer.youtubePlaybackUrl(): String =
     key.takeIf { it.startsWith("http://") || it.startsWith("https://") }
         ?: "https://www.youtube.com/watch?v=$key"
 
 private fun MetaTrailer.isPlayableYouTubeTrailerCandidate(): Boolean =
-    key.isNotBlank() && site.equals("YouTube", ignoreCase = true)
+    url == null && key.isNotBlank() && site.equals("YouTube", ignoreCase = true)
 
 private fun MetaTrailer.heroTrailerPriority(): Int {
     val isSeriesTrailer = seasonNumber != null
