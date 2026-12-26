@@ -110,6 +110,31 @@ class HomeLibraryPremieresTest {
         assertEquals(6L * 60L * 60L * 1_000L, libraryPremiereRetryDelayMs(20))
     }
 
+    @Test
+    fun `premiere uses the episode title rather than the show name`() {
+        val calendar = event("show", "2026-12-11T12:00:00Z").copy(
+            title = "Show show",
+            subtitle = "S1E1 - The Pilot - Part One",
+        )
+        val premiere = libraryPremiereItems(
+            listOf(calendar), epoch("2026-12-06T12:00:00Z"), emptySet(), true,
+        ).getValue("show").second
+        assertEquals("Show show", premiere.title)
+        assertEquals("The Pilot - Part One", premiere.episodeTitle)
+    }
+
+    @Test
+    fun `premiere does not invent an episode title when calendar only has its number`() {
+        val calendar = event("show", "2026-12-11T12:00:00Z").copy(title = "Show show")
+        for (subtitle in listOf("S1E1", null, "S1E1 -  ", "S1E2 - Wrong slot")) {
+            val premiere = libraryPremiereItems(
+                listOf(calendar.copy(subtitle = subtitle)),
+                epoch("2026-12-06T12:00:00Z"), emptySet(), true,
+            ).getValue("show").second
+            assertEquals(null, premiere.episodeTitle, subtitle)
+        }
+    }
+
     private fun event(
         id: String,
         release: String,
