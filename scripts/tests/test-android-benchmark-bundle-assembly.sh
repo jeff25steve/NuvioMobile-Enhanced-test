@@ -487,4 +487,6 @@ for script in \
   }
 done
 
+python3 "$ROOT_DIR/scripts/ci/benchmark-push-plan.py" --self-test
+
 printf 'PASS: four-way matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'
