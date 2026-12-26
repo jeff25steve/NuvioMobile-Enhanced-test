@@ -306,6 +306,7 @@ class ValidationPlanTests(unittest.TestCase):
 
     def test_host_only_instrumentation_keeps_full_host_validation(self):
         for path in (
+            "scripts/ci/prepare-host-runtime-properties.py",
             "scripts/gradle/host-test-outcome.init.gradle",
             "scripts/tests/test-host-task-outcome-init.sh",
             "scripts/tests/check-host-test-baseline.py",
@@ -320,6 +321,17 @@ class ValidationPlanTests(unittest.TestCase):
                 for base_ref in ("enhanced", "", "another-branch"):
                     plan = planner.classify_paths([path], base_ref=base_ref)
                     self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
+    def test_host_runtime_helper_does_not_mask_other_inputs(self):
+        helper = "scripts/ci/prepare-host-runtime-properties.py"
+        plan = planner.classify_paths([helper, "composeApp/src/commonMain/kotlin/Foo.kt"],
+                                      base_ref="main-build-testing")
+        self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                         {"run_full_debug", "run_playstore_debug",
+                          "run_host_regression", "run_benchmark_contracts"})
+        plan = planner.classify_paths([helper, "native/Cargo.lock"],
+                                      base_ref="main-build-testing")
+        self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
 
     def test_host_instrumentation_does_not_mask_app_or_unknown_inputs(self):
         host = "scripts/gradle/host-test-outcome.init.gradle"
