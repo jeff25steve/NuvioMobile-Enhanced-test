@@ -67,8 +67,8 @@ internal fun HomeHeroMetaRows(
         ?.takeIf { it > 0.0 }
         ?.let(::formatOneDecimal)
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
-    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp, horizontalAlignment)
-    val separateRatings = compact || isSeries
+    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, horizontalAlignment)
+    val separateRatings = compact || isSeries || (inlineGenre && (badges.isNotEmpty() || language != null))
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -92,11 +92,11 @@ internal fun HomeHeroMetaRows(
                     HeroMetaDot()
                     HeroMetaText(text = it, modifier = Modifier.weight(1f, fill = false))
                 }
-                release?.let {
+                runtime?.let {
                     HeroMetaDot()
                     HeroMetaText(text = it)
                 }
-                runtime?.let {
+                release?.let {
                     HeroMetaDot()
                     HeroMetaText(text = it)
                 }
@@ -113,9 +113,12 @@ internal fun HomeHeroMetaRows(
                             contentColor = MaterialTheme.colorScheme.onBackground,
                         )
                     }
-                    imdbRating?.let { HeroImdbRating(rating = it) }
+                    imdbRating?.let {
+                        if (badges.isNotEmpty()) HeroMetaDot()
+                        HeroImdbRating(rating = it)
+                    }
                     language?.let {
-                        if (imdbRating != null) HeroMetaDot()
+                        if (badges.isNotEmpty() || imdbRating != null) HeroMetaDot()
                         HeroMetaText(text = it)
                     }
                 }

@@ -127,6 +127,19 @@ class HomeHeroMetaRowsTest {
         assertBelow(compose.onNodeWithText("7.8"), compose.onNodeWithText("Movie"))
     }
 
+    @Test
+    fun fullBleedMovieKeepsGenreAndRuntimeBeforeYearAndRatingsBelow() {
+        show(movie.copy(genres = listOf("Science Fiction"), ageRating = "PG-13", status = "Released", language = "en"))
+        val genre = compose.onNodeWithText("Science Fiction").assertIsDisplayed()
+        val runtime = compose.onNodeWithText("1h 49m")
+        val year = compose.onNodeWithText("2026")
+        assertSameRow(genre, year)
+        assertTrue(genre.fetchSemanticsNode().boundsInRoot.right <= runtime.fetchSemanticsNode().boundsInRoot.left)
+        assertTrue(runtime.fetchSemanticsNode().boundsInRoot.right <= year.fetchSemanticsNode().boundsInRoot.left)
+        assertBelow(compose.onNodeWithText("7.8"), year)
+        assertSameRow(compose.onNodeWithText("PG-13"), compose.onNodeWithText("EN"))
+    }
+
     private fun show(item: MetaPreview, showImdbRating: Boolean = true) {
         compose.setContent {
             MaterialTheme {

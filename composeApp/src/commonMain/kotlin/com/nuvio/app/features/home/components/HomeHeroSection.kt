@@ -702,21 +702,23 @@ internal fun HomeHeroSection(
                                             drawRect(base)
                                         }
                                     } else {
+                                        // Keep the photo clear to the title, then deepen the fade
+                                        // under the smaller metadata and synopsis.
+                                        val titleShade = 0.56f
+                                        val lift = feather * 0.68f
+                                        val transition = lift / (size.height + lift)
                                         val shade = Brush.verticalGradient(
                                             0f to clear,
-                                            0.48f to themeBackground.copy(alpha = 0.24f),
-                                            1f to themeBackground.copy(alpha = 0.72f),
-                                            startY = top,
-                                            endY = 0f,
-                                        )
-                                        val base = Brush.verticalGradient(
-                                            0f to themeBackground.copy(alpha = 0.72f),
-                                            0.65f to themeBackground.copy(alpha = 0.89f),
+                                            transition * 0.5f to themeBackground.copy(alpha = titleShade * 0.24f),
+                                            transition to themeBackground.copy(alpha = titleShade),
+                                            transition + (1f - transition) * 0.42f to themeBackground.copy(alpha = 0.80f),
+                                            0.89f to backdrop.copy(alpha = 0.98f),
                                             1f to backdrop,
+                                            startY = -lift,
+                                            endY = size.height,
                                         )
                                         onDrawBehind {
-                                            drawRect(shade, Offset(0f, top), Size(size.width, feather))
-                                            drawRect(base)
+                                            drawRect(shade, Offset(0f, -lift), Size(size.width, size.height + lift))
                                         }
                                     }
                                 }
@@ -845,15 +847,15 @@ private fun HeroPageIndicator(
                         }
                     }
                     .layout { measurable, constraints ->
-                        val width = (7.dp + 19.dp * activeFraction()).roundToPx().coerceIn(
+                        val width = (8.dp + 24.dp * activeFraction()).roundToPx().coerceIn(
                             constraints.minWidth, constraints.maxWidth,
                         )
                         val dot = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                         layout(dot.width, dot.height) { dot.place(0, 0) }
                     }
-                    .graphicsLayer { alpha = 0.36f + 0.64f * activeFraction() }
+                    .graphicsLayer { alpha = 0.68f + 0.32f * activeFraction() }
                     .background(MaterialTheme.colorScheme.onBackground, CircleShape)
-                    .height(7.dp),
+                    .height(8.dp),
             )
         }
     }
@@ -1001,7 +1003,7 @@ private fun HeroContentBlock(
     val logoUrl = item.logo?.takeIf { it.isNotBlank() }
     var logoReady by remember(logoUrl) { mutableStateOf(false) }
     var logoRatio by remember(logoUrl) { mutableFloatStateOf(0f) }
-    val inlineGenre = layout.heroHeight < 420.dp
+    val inlineGenre = !layout.isTablet || layout.heroHeight < 420.dp
     val genres = remember(item.genres, inlineGenre) {
         if (inlineGenre) emptyList() else heroGenres(item.genres)
     }
@@ -1086,7 +1088,7 @@ private fun HeroContentBlock(
         // Keep this composable presentation-only so adjacent pages do not start duplicate fetches.
         val synopsis = item.description?.trim()?.takeIf { it.isNotBlank() }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(if (logoReady && !layout.isTablet) 18.dp else 12.dp))
         HomeHeroMetaRows(
             item = item,
             isTablet = layout.isTablet,
@@ -1177,7 +1179,7 @@ internal fun homeHeroLayout(
             contentHorizontalPadding = 24.dp,
             contentVerticalPadding = 16.dp,
             bottomFadeHeight = 220.dp,
-            logoWidthFraction = 0.72f,
+            logoWidthFraction = 0.76f,
         )
     }
 }
