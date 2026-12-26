@@ -10,8 +10,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import tarfile
 import unittest
+from unittest import mock
 import zipfile
 
 APP_TASK = ":composeApp:compileAndroidMain"
@@ -125,6 +127,8 @@ def task_status(lines, task):
         return "EXECUTED"
     if observed == {target + " FROM-CACHE"}:
         return "FROM-CACHE"
+    if observed == {target + " UP-TO-DATE"}:
+        return "UP-TO-DATE"
     return None
 
 
@@ -300,6 +304,8 @@ def verify_getters(root):
 
 
 MINIFIED_TASK = ":androidApp:minifyFullBenchmarkReleaseWithR8"
+DATA_ASSET_ENTRY = "assets/nuvio-qualification-data.txt"
+DATA_VALUES = (b"nonsecret synthetic dataset revision one", b"nonsecret synthetic dataset revision two")
 
 
 def inspect_minified_apk(apk):
@@ -340,7 +346,32 @@ def inspect_minified_apk(apk):
                 "stale_values_in_dex": False}
 
 
-def verify_minified_package(root):
+def package_content_identity(apk, expected):
+    """Hash all APK payload entries except the verified data asset and signatures.
+    Only in-memory digests are retained; nothing is written or uploaded.
+    """
+    identities = {}
+    total = 0
+    with zipfile.ZipFile(apk) as archive:
+        entries = archive.infolist()
+        names = {entry.filename for entry in entries}
+        if len(entries) != len(names) or len(entries) > 100_000 or DATA_ASSET_ENTRY not in names:
+            raise QualificationError("Missing or ambiguous qualification asset")
+        if archive.getinfo(DATA_ASSET_ENTRY).file_size != len(expected) or archive.read(DATA_ASSET_ENTRY) != expected:
+            raise QualificationError("Packaged synthetic data does not match the current value")
+        for entry in entries:
+            if entry.is_dir() or entry.filename == DATA_ASSET_ENTRY or re.fullmatch(
+                    r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))", entry.filename, re.I):
+                continue
+            total += entry.file_size
+            if total > 1024 * 1024 * 1024:
+                raise QualificationError("APK payload exceeds qualification bounds")
+            with archive.open(entry) as stream:
+                identities[entry.filename] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return identities
+
+
+def verify_minified_package(root, key, asset_value, require_execution):
     # The previously qualified consumer remains in place. Do not write package
     # outputs to any task cache, publish APKs, or change optimization/keep rules.
     command = ["./gradlew", ":androidApp:assembleFullBenchmarkRelease",
@@ -350,6 +381,7 @@ def verify_minified_package(root):
                "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
                "--stacktrace"]
     observed = set()
+    started = time.monotonic()
     with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1) as process:
         for line in process.stdout:
@@ -358,8 +390,10 @@ def verify_minified_package(root):
                 observed.add(line.strip())
         if process.wait():
             raise QualificationError("Synthetic minified Android packaging failed")
-    if task_status(observed, MINIFIED_TASK) != "EXECUTED":
-        raise QualificationError("Expected genuine R8 execution in packaging qualification")
+    wall_ms = round((time.monotonic() - started) * 1000)
+    r8_status = task_status(observed, MINIFIED_TASK)
+    if r8_status not in {"EXECUTED", "UP-TO-DATE"} or require_execution and r8_status != "EXECUTED":
+        raise QualificationError("Expected observed R8 execution or exact up-to-date outcome")
     mapping = root / "androidApp/build/outputs/mapping/fullBenchmarkRelease/mapping.txt"
     if not mapping.is_file() or mapping.stat().st_size < 1000:
         raise QualificationError("Actual R8 mapping missing")
@@ -397,21 +431,64 @@ def verify_minified_package(root):
                                   input=signed.stdout + signed.stderr, text=True, capture_output=True)
         if unsigned.returncode:
             raise QualificationError("APK signature verification failed")
-        with tempfile.TemporaryDirectory(prefix="nuvio-abi-signing-") as t:
-            key = pathlib.Path(t) / "debug.keystore"
+        if not key.exists():
             subprocess.run(["keytool", "-genkeypair", "-noprompt", "-keystore", str(key),
                             "-storetype", "PKCS12", "-storepass", "android", "-keypass", "android",
                             "-alias", "AndroidDebugKey", "-keyalg", "RSA", "-keysize", "2048",
                             "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"], check=True)
-            subprocess.run([str(signer), "sign", "--ks", str(key), "--ks-key-alias", "AndroidDebugKey",
-                            "--ks-pass", "pass:android", "--key-pass", "pass:android", str(apk)], check=True)
-    if len(re.findall(r"certificate SHA-256 digest: ([0-9a-fA-F:]+)", capture(verify))) != 1:
+        subprocess.run([str(signer), "sign", "--ks", str(key), "--ks-key-alias", "AndroidDebugKey",
+                        "--ks-pass", "pass:android", "--key-pass", "pass:android", str(apk)], check=True)
+    certs = re.findall(r"certificate SHA-256 digest: ([0-9a-fA-F:]+)", capture(verify))
+    if len(certs) != 1:
         raise QualificationError("Expected one verified APK certificate")
     subprocess.run(["sh", "tools/media3/verify-apk-16k.sh", str(apk)], cwd=root, check=True)
     result["consumer_task_status_during_packaging"] = next(
         (line.removeprefix(f"> Task {APP_TASK}").strip() or "EXECUTED"
          for line in observed if line.startswith(f"> Task {APP_TASK}")), "NOT_OBSERVED")
+    result.update({"r8_task_status": r8_status, "package_invocation_ms": wall_ms})
     print(json.dumps({"minified_package_qualification": result}, sort_keys=True), flush=True)
+    with mapping.open("rb") as stream:
+        mapping_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    return result, (package_content_identity(apk, asset_value), mapping_hash, certs[0])
+
+
+def qualify_packaged_data(root, home):
+    path = root / "androidApp/src/main" / DATA_ASSET_ENTRY
+    if path.exists() or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        raise QualificationError("Unexpected qualification asset")
+    existed = path.parent.is_dir()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # Seed an explicitly nonsecret asset, not a production configuration
+        # migration. No source, generated code or optimizer settings change.
+        with path.open("xb") as file:
+            file.write(DATA_VALUES[0])
+        before_package = cache_snapshot(home)
+        with tempfile.TemporaryDirectory(prefix="nuvio-abi-signing-") as t:
+            key = pathlib.Path(t) / "debug.keystore"
+            baseline, exact = verify_minified_package(root, key, DATA_VALUES[0], True)
+            audit = audit_changed_cache(home, before_package)
+            print(json.dumps({"post_package_cache_audit": audit, "synthetic_canary_hits": 0}, sort_keys=True), flush=True)
+            path.write_bytes(DATA_VALUES[1])
+            before_rotate = cache_snapshot(home)
+            second, changed = verify_minified_package(root, key, DATA_VALUES[1], False)
+            audit = audit_changed_cache(home, before_rotate)
+            print(json.dumps({"post_asset_rotation_cache_audit": audit, "synthetic_canary_hits": 0}, sort_keys=True), flush=True)
+            identical = exact == changed
+            print(json.dumps({"data_only_asset_qualification": {
+                "other_payload_entries_mapping_signer_exact": identical,
+                "payload_entries_compared": len(exact[0]),
+                "r8_status_after_asset_rotation": second["r8_task_status"],
+                "baseline_package_ms": baseline["package_invocation_ms"],
+                "rotated_package_ms": second["package_invocation_ms"],
+                "r8_eliminated": identical and second["r8_task_status"] == "UP-TO-DATE",
+            }}, sort_keys=True), flush=True)
+            if not identical:
+                raise QualificationError("Unrelated package content, mapping or signer changed")
+    finally:
+        path.unlink(missing_ok=True)
+        if not existed:
+            path.parent.rmdir()
 
 
 def execute(root, package_check=False):
@@ -469,7 +546,7 @@ def execute(root, package_check=False):
         cache_report = audit_changed_cache(home, cache_before)
         print(json.dumps({"new_cache_audit": cache_report, "synthetic_canary_hits": 0}, sort_keys=True), flush=True)
         if package_check:
-            verify_minified_package(root)
+            qualify_packaged_data(root, home)
     finally:
         compose_path.write_bytes(compose_before)
         settings_path.write_bytes(settings_before)
@@ -479,6 +556,45 @@ def execute(root, package_check=False):
 
 
 class Tests(unittest.TestCase):
+    def test_asset_only_rotation_requires_exact_other_package_entries(self):
+        with tempfile.TemporaryDirectory() as t:
+            apk = pathlib.Path(t) / "benchmark.apk"
+            def write(asset, dex=b"dex"):
+                with zipfile.ZipFile(apk, "w", zipfile.ZIP_DEFLATED) as out:
+                    out.writestr("classes.dex", dex)
+                    out.writestr("AndroidManifest.xml", b"manifest")
+                    out.writestr(DATA_ASSET_ENTRY, asset)
+                    out.writestr("META-INF/SYNTHETIC.SF", asset)
+            write(DATA_VALUES[0])
+            first = package_content_identity(apk, DATA_VALUES[0])
+            write(DATA_VALUES[1])
+            self.assertEqual(first, package_content_identity(apk, DATA_VALUES[1]))
+            with self.assertRaises(QualificationError):
+                package_content_identity(apk, DATA_VALUES[0])
+            write(DATA_VALUES[1], dex=b"changed")
+            self.assertNotEqual(first, package_content_identity(apk, DATA_VALUES[1]))
+
+    def test_packaging_reaudits_new_cache_entries_before_trying_data_rotation(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t) / "checkout"
+            home = pathlib.Path(t) / "gradle-home"
+            root.mkdir()
+            home.mkdir()
+            def simulated_package(*args):
+                cache = home / "caches/build-cache-1"
+                cache.mkdir(parents=True)
+                payload = VALUES["two"][1].encode("ascii")
+                with tarfile.open(cache / ("f" * 32), "w:gz") as archive:
+                    entry = tarfile.TarInfo("synthetic.class")
+                    entry.size = len(payload)
+                    archive.addfile(entry, io.BytesIO(payload))
+                return {}, ({}, "", "")
+            with mock.patch(__name__ + ".verify_minified_package", side_effect=simulated_package) as verify:
+                with self.assertRaisesRegex(QualificationError, "synthetic configuration"):
+                    qualify_packaged_data(root, home)
+                self.assertEqual(verify.call_count, 1)
+            self.assertFalse((root / "androidApp/src/main" / DATA_ASSET_ENTRY).exists())
+
     def test_move_exact_generator_and_nonconstant_values_without_touching_other_logic(self):
         repo = pathlib.Path(__file__).resolve().parents[2]
         compose = (repo / "composeApp/build.gradle.kts").read_text()
@@ -595,6 +711,7 @@ class Tests(unittest.TestCase):
         task = ":composeApp:compileAndroidMain"
         self.assertEqual(task_status([f"> Task {task}"], task), "EXECUTED")
         self.assertEqual(task_status([f"> Task {task} FROM-CACHE"], task), "FROM-CACHE")
+        self.assertEqual(task_status([f"> Task {task} UP-TO-DATE"], task), "UP-TO-DATE")
         self.assertIsNone(task_status([f"> Task {task}", f"> Task {task} FAILED"], task))
 
 
