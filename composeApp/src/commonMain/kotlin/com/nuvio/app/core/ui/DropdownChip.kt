@@ -231,6 +231,7 @@ private fun NuvioDropdownOptionsSheet(
 ) {
     val tokens = MaterialTheme.nuvio
     NuvioModalBottomSheet(
+        scrollContent = false,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {

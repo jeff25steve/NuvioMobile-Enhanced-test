@@ -174,7 +174,11 @@ internal fun UsenetProviderSheet(
         if (saved) close() else invalid = true
     }
 
-    NuvioModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    NuvioModalBottomSheet(
+        scrollContent = false,
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -364,7 +368,11 @@ internal fun UsenetIndexerSheet(
         if (saved) close() else invalid = true
     }
 
-    NuvioModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    NuvioModalBottomSheet(
+        scrollContent = false,
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
