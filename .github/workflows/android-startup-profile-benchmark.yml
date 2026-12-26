@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           [[ "$PREVIOUS_BUNDLE_RUN" =~ ^[0-9]+$ ]]
           {
-            echo 'Only existing preflight test fixtures changed. Fresh preflight and host regression still run; no new APK bundle is built or relabelled.'
+            echo 'Only covered existing test inputs changed. Fresh preflight and host regression still run; no new APK bundle is built or relabelled.'
             echo "Verified existing predecessor bundle: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PREVIOUS_BUNDLE_RUN"
           } >> "$GITHUB_STEP_SUMMARY"
 

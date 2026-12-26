@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Route exact preflight-test-only integration pushes without publishing a new APK."""
+"""Route exact test-only integration pushes without publishing a new APK."""
 import argparse
 import datetime
 import json
@@ -22,6 +22,12 @@ TEST_ONLY_PATHS = frozenset({
     b"scripts/tests/test-android-benchmark-run-directory.sh",
 })
 
+
+# The reusable fresh host job executes the default Android host source set
+# and consumes the failure-baseline data. Keep Full-only tests, arbitrary
+# resources, scripts, build logic, additions and deletions outside this route.
+HOST_BASELINE_PATH = b"scripts/tests/known-host-test-failures.txt"
+HOST_KOTLIN_PATH = re.compile(rb"composeApp/src/androidHostTest/kotlin/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.kt")
 
 RAW_MODIFICATION = re.compile(rb":(100644|100755) (100644|100755) ([0-9a-f]{40}) ([0-9a-f]{40}) M")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -50,8 +56,11 @@ def classify_raw_diff(raw):
     seen = set()
     for header, path in zip(fields[::2], fields[1::2]):
         match = RAW_MODIFICATION.fullmatch(header)
-        if (match is None or match[1] != match[2] or match[3] == match[4]
-                or path not in TEST_ONLY_PATHS or path in seen):
+        if match is None or match[1] != match[2] or match[3] == match[4] or path in seen:
+            return False
+        host_only = (match[1] == b"100644" and
+                     (path == HOST_BASELINE_PATH or HOST_KOTLIN_PATH.fullmatch(path) is not None))
+        if path not in TEST_ONLY_PATHS and not host_only:
             return False
         seen.add(path)
     return bool(seen)
@@ -191,6 +200,29 @@ class Tests(unittest.TestCase):
         paths = sorted(TEST_ONLY_PATHS)
         self.assertTrue(classify_raw_diff(raw_record(paths[0]) + raw_record(paths[1])))
 
+    def test_existing_default_host_test_and_baseline_content_edits_are_test_only(self):
+        host = raw_record(b"composeApp/src/androidHostTest/kotlin/com/nuvio/app/HomeTest.kt")
+        baseline = raw_record(b"scripts/tests/known-host-test-failures.txt")
+        self.assertTrue(classify_raw_diff(host))
+        self.assertTrue(classify_raw_diff(baseline))
+        self.assertTrue(classify_raw_diff(host + baseline + raw_record(sorted(TEST_ONLY_PATHS)[0])))
+
+    def test_host_scope_exclusions_fail_open(self):
+        host = b"composeApp/src/androidHostTest/kotlin/com/nuvio/app/HomeTest.kt"
+        for raw in (
+            raw_record(host, b"A"), raw_record(host, b"D"), raw_record(host, b"R100"),
+            raw_record(host, old_mode=b"120000", new_mode=b"120000"),
+            raw_record(host, old_mode=b"100755", new_mode=b"100755"),
+            raw_record(b"composeApp/src/androidFullHostTest/kotlin/HomeTest.kt"),
+            raw_record(b"composeApp/src/androidHostTest/resources/file.json"),
+            raw_record(b"composeApp/src/androidHostTest/kotlin/../androidMain/App.kt"),
+            raw_record(b"composeApp/src/androidHostTest/kotlin/HomeTest.kts"),
+            raw_record(host) + raw_record(b"composeApp/build.gradle.kts"),
+            raw_record(host) + raw_record(b"composeApp/src/androidMain/kotlin/App.kt"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertFalse(classify_raw_diff(raw))
+
     def test_unknown_mixed_empty_rename_mode_and_malformed_diffs_fail_open(self):
         known = raw_record(sorted(TEST_ONLY_PATHS)[0])
         for raw in (
@@ -263,6 +295,11 @@ class Tests(unittest.TestCase):
         host = workflow.split("\n  host-tests:\n", 1)[1].split("\n  patched-media3-ui:\n", 1)[0]
         self.assertIn("uses: ./.github/workflows/android-host-regression.yml", host)
         self.assertNotIn("if:", host)
+        host_workflow = path.with_name("android-host-regression.yml").read_text(encoding="utf-8")
+        self.assertIn("./gradlew :composeApp:testAndroidHostTest", host_workflow)
+        self.assertIn("python3 scripts/tests/check-host-test-baseline.py", host_workflow)
+        checker = (path.parents[2] / "scripts/tests/check-host-test-baseline.py").read_text(encoding="utf-8")
+        self.assertIn("known-host-test-failures.txt", checker)
         for job in ("patched-media3-ui", "build", "bundle"):
             block = workflow.split(f"\n  {job}:\n", 1)[1].split("\n    steps:", 1)[0]
             self.assertIn("if: needs.preflight.outputs.apk_required != 'false'", block)
@@ -280,12 +317,19 @@ class Tests(unittest.TestCase):
             fixture = repo / sorted(TEST_ONLY_PATHS)[0].decode()
             fixture.parent.mkdir(parents=True)
             fixture.write_text("before")
+            host = repo / "composeApp/src/androidHostTest/kotlin/com/nuvio/HomeTest.kt"
+            host.parent.mkdir(parents=True)
+            host.write_text("before")
+            baseline = repo / HOST_BASELINE_PATH.decode()
+            baseline.write_text("before")
             app = repo / "App.kt"
             app.write_text("before")
             git("add", ".")
             git("commit", "-qm", "base")
             before = git("rev-parse", "HEAD")
             fixture.write_text("after")
+            host.write_text("after")
+            baseline.write_text("after")
             git("add", ".")
             git("commit", "-qm", "test-only")
             head = git("rev-parse", "HEAD")
@@ -303,7 +347,8 @@ class Tests(unittest.TestCase):
             app.write_text("after")
             git("add", ".")
             git("commit", "-qm", "mixed")
-            self.assertTrue(plan_push(repo, before, git("rev-parse", "HEAD"), "push", "refs/heads/main-build-testing", False))
+            self.assertTrue(plan_push(repo, before, git("rev-parse", "HEAD"), "push", "refs/heads/main-build-testing", False,
+                                      prior_bundle=lambda sha: 123 if sha == before else None))
 
 
 if __name__ == "__main__":
