@@ -321,6 +321,30 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android", action)
         self.assertIn("bash scripts/ci/ensure-cargo-ndk.sh", action)
 
+    def test_debug_apks_are_checked_and_uploaded_before_unrelated_work(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        for flavor, title, next_step in (
+            ("full", "Full", "Build Play Store debug APK on the shared runner"),
+            ("playstore", "Play Store", "Build Full Macrobenchmark instrumentation APK"),
+        ):
+            start = workflow.index(f"Build {title} debug APK")
+            upload = workflow.index(f"Upload {title} debug APK")
+            end = workflow.index(next_step)
+            self.assertLess(start, upload)
+            self.assertLess(upload, end)
+            apk = f"androidApp/build/outputs/apk/{flavor}/debug/androidApp-{flavor}-debug.apk"
+            self.assertIn(f'apk="{apk}"', workflow[start:upload])
+            self.assertIn('apksigner" verify "$apk"', workflow[start:upload])
+            self.assertIn('verify-sentry-environment.py debug --apk "$apk"', workflow[start:upload])
+            self.assertIn(f"path: {apk}", workflow[upload:end])
+            self.assertIn("archive: false", workflow[upload:end])
+            self.assertIn("if-no-files-found: error", workflow[upload:end])
+            self.assertIn(f"id: upload-{flavor}", workflow[upload:end])
+            self.assertIn(f"steps.upload-{flavor}.outputs.artifact-digest", workflow)
+        self.assertIn("--uploaded-sha256", workflow)
+        self.assertLess(workflow.index("Verify both Macrobenchmark instrumentation APK variants"),
+                        workflow.index("Generate APK provenance manifest"))
+
     def test_full_debug_build_verifies_provenance_before_upload(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
         self.assertIn("name: Verify generated APK provenance against built files", workflow)
