@@ -272,6 +272,20 @@ def classify_paths(
             lanes[key] = True
         reasons.append(reason)
 
+    # These are buildSrc test sources, never production plugin inputs. The
+    # integration host job executes their owning Gradle task. Keep the broad
+    # buildSrc fallback for every mixed diff and any new source path.
+    if base_ref == "main-build-testing" and set(normalized) <= {
+        "buildSrc/src/test/kotlin/com/nuvio/build/BuildLogicBytecodeTest.kt",
+        "buildSrc/src/test/kotlin/com/nuvio/build/KotlinStringLiteralTest.kt",
+    }:
+        return _make_plan(
+            {"run_host_regression": True, "run_benchmark_contracts": True},
+            mode="scoped",
+            reason="Only buildSrc test inputs changed. Run buildSrc tests, host regression and contracts.",
+            paths=normalized,
+        )
+
     for path in normalized:
         # Some workflow changes must execute the subsystem whose gate they define.
         # Keep these exceptions ahead of the generic CI-contract-only rule.
