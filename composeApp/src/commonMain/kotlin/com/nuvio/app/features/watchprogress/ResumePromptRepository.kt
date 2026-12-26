@@ -8,10 +8,16 @@ import com.nuvio.app.features.shuffle.shuffleEpisodeProgress
 import com.nuvio.app.features.shuffle.watchedShuffleEpisodes
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watched.WatchedRepository
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 
 object ResumePromptRepository {
+    // Keep ownership in memory; the durable marker still survives a process exit.
+    // Serialize the short ownership/storage transaction with account cleanup.
+    private val markerLock = SynchronizedObject()
+    private val markerOwnersByProfile = mutableMapOf<Int, Long>()
 
     fun markPlayerEntered(
         videoId: String,
@@ -19,21 +25,35 @@ object ResumePromptRepository {
         seasonNumber: Int? = null,
         episodeNumber: Int? = null,
         profileId: Int = ProfileRepository.activeProfileId,
+        launchId: Long,
     ) {
-        if (videoId.isBlank() || ProfileRepository.activeProfileId != profileId) return
-        ResumePromptStorage.savePendingPrompt(
-            profileId,
-            ResumePromptIdentity(videoId, parentMetaId?.takeIf(String::isNotBlank), seasonNumber, episodeNumber),
-        )
+        synchronized(markerLock) {
+            if (videoId.isBlank() || ProfileRepository.activeProfileId != profileId) return
+            markerOwnersByProfile[profileId] = launchId
+            ResumePromptStorage.savePendingPrompt(
+                profileId,
+                ResumePromptIdentity(videoId, parentMetaId?.takeIf(String::isNotBlank), seasonNumber, episodeNumber),
+            )
+        }
     }
 
-    fun markPlayerExitedNormally() {
-        ResumePromptStorage.savePendingPrompt(ProfileRepository.activeProfileId, null)
+    fun markPlayerExitedNormally(launchId: Long) {
+        synchronized(markerLock) {
+            val profileId = markerOwnersByProfile.entries.firstOrNull { it.value == launchId }?.key ?: return
+            markerOwnersByProfile.remove(profileId)
+            ResumePromptStorage.savePendingPrompt(profileId, null)
+        }
+    }
+
+    internal fun clearMarkerOwners() {
+        synchronized(markerLock) { markerOwnersByProfile.clear() }
     }
 
     suspend fun consumeResumePrompt(): ContinueWatchingItem? {
         val profileId = ProfileRepository.activeProfileId
-        val identity = ResumePromptStorage.consumePendingPrompt(profileId) ?: return null
+        val identity = synchronized(markerLock) {
+            if (profileId in markerOwnersByProfile) null else ResumePromptStorage.consumePendingPrompt(profileId)
+        } ?: return null
 
         WatchProgressRepository.ensureLoaded()
         if (ProfileRepository.activeProfileId != profileId) return null

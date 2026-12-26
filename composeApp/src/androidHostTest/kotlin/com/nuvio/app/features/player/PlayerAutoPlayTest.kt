@@ -14,6 +14,7 @@ import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watchprogress.ResumePromptIdentity
+import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.features.watchprogress.ResumePromptStorage
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
@@ -91,6 +92,7 @@ class PlayerAutoPlayTest {
                 assertNull(ResumePromptStorage.consumePendingPrompt(profile))
             }
         } finally {
+            ResumePromptRepository.markPlayerExitedNormally(99L)
             ResumePromptStorage.savePendingPrompt(profile, null)
         }
     }
