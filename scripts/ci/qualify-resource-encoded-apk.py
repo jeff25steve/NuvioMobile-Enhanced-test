@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Isolated actual Store minified app trial of encoded generated resource rows."""
+import argparse
+import collections
+import decimal
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+import tempfile
+import unittest
+import zipfile
+import importlib.util
+ORACLE_SPEC=importlib.util.spec_from_file_location("resource_encoded",pathlib.Path(__file__).with_name("qualify-resource-encoded.py"))
+ORACLE=importlib.util.module_from_spec(ORACLE_SPEC);ORACLE_SPEC.loader.exec_module(ORACLE)
+
+BASE_VERSION = "9.5.29"
+OUTLINE_PROOF = "5eff4e1bd0ce3b94464f963419109b1f7be54404"
+R8_TASK = ":androidApp:minifyFullBenchmarkReleaseWithR8"
+
+
+class QualificationError(RuntimeError):
+    pass
+
+
+def mapping_version(path):
+    if not path.is_file() or path.is_symlink() or path.stat().st_size == 0:
+        raise QualificationError("R8 mapping missing")
+    compiler = version = None
+    with path.open(encoding="utf-8", errors="strict") as stream:
+        for index, line in enumerate(stream):
+            if index >= 32 or not line.startswith("#"):
+                break
+            if line.strip() == "# compiler: R8":
+                compiler = "R8"
+            match = re.fullmatch(r"# compiler_version: (\d+\.\d+\.\d+)", line.strip())
+            if match:
+                version = match[1]
+    if compiler != "R8" or version is None:
+        raise QualificationError("Expected stable R8 mapping header")
+    return version
+
+
+def profile_task_ms(text, task=R8_TASK):
+    rows = re.findall(re.escape(task) + r'</td>\s*<td class="numeric">([^<]+)</td>\s*<td>([^<]*)</td>', text)
+    if len(rows) != 1 or rows[0][1].strip():
+        raise QualificationError("Expected actual non-cached R8 task profile")
+    match = re.fullmatch(r"(?:(\d+)h\s*)?(?:(\d+)m\s*)?([\d,]+(?:\.\d+)?)s", rows[0][0])
+    if not match:
+        raise QualificationError("Unsupported R8 duration format")
+    seconds = decimal.Decimal(int(match[1] or "0") * 3600 + int(match[2] or "0") * 60)
+    seconds += decimal.Decimal(match[3].replace(",", ""))
+    return round(seconds * 1000)
+
+
+def inspect_apk(path):
+    with zipfile.ZipFile(path) as archive:
+        entries = archive.infolist()
+        indexed = {entry.filename: entry for entry in entries}
+        if len(entries) != len(indexed):
+            raise QualificationError("Duplicate APK archive entry")
+        dex = [entry for entry in entries if re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", entry.filename)]
+        if not dex or not all(entry.file_size > 0 for entry in dex):
+            raise QualificationError("APK contains no actual DEX output")
+        for required in ("AndroidManifest.xml", "resources.arsc", "assets/dexopt/baseline.prof"):
+            if required not in indexed or indexed[required].file_size <= 0:
+                raise QualificationError("Required APK content missing")
+        profile = indexed["assets/dexopt/baseline.prof"].file_size
+        if profile >= 1572864:
+            raise QualificationError("Packaged baseline profile exceeds Android limit")
+        native = {}
+        for entry in entries:
+            if not entry.filename.startswith("lib/") or entry.is_dir():
+                continue
+            if not re.fullmatch(r"lib/arm64-v8a/[^/]+\.so", entry.filename):
+                raise QualificationError("Expected arm64-only benchmark native libraries")
+            with archive.open(entry) as stream:
+                native[entry.filename] = hashlib.file_digest(stream, "sha256").hexdigest()
+        if not native:
+            raise QualificationError("No native libraries in APK")
+        return {"apk_bytes": path.stat().st_size, "dex_files": len(dex),
+                "dex_bytes": sum(entry.file_size for entry in dex),
+                "resources_bytes": indexed["resources.arsc"].file_size,
+                "profile_bytes": profile, "native": native}
+
+
+def tool_capture(command, root):
+    response = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True)
+    if response.returncode:
+        raise QualificationError("APK verification command failed")
+    return response.stdout.strip()
+
+
+def debug_key():
+    # The job is isolated and uses a benchmark-only Android debug keystore.
+    # Reuse an existing one rather than overwrite any signing material.
+    path = pathlib.Path(os.environ.get("ANDROID_USER_HOME", str(pathlib.Path.home() / ".android"))) / "debug.keystore"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["keytool", "-genkeypair", "-noprompt", "-keystore", str(path),
+                        "-storetype", "PKCS12", "-storepass", "android", "-keypass", "android",
+                        "-alias", "AndroidDebugKey", "-keyalg", "RSA", "-keysize", "2048",
+                        "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"],
+                       check=True)
+    return path
+
+
+def verify_apk(apk, root, key):
+    sdk = pathlib.Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or "/nonexistent")
+    analyzer = next(iter(sorted(sdk.glob("cmdline-tools/*/bin/apkanalyzer"), reverse=True)), None)
+    if analyzer is None:
+        raise QualificationError("SDK APK analyzer missing")
+    signer = sdk / "build-tools/36.0.0/apksigner"
+    facts = {name: tool_capture([str(analyzer), "manifest", name, str(apk)], root)
+             for name in ("application-id", "min-sdk", "target-sdk", "debuggable")}
+    manifest = tool_capture([str(analyzer), "manifest", "print", str(apk)], root)
+    facts["manifest_sha256"] = hashlib.sha256(manifest.encode()).hexdigest()
+    subprocess.run(["python3","scripts/ci/verify-sentry-environment.py","--benchmark-app","benchmark"],cwd=root,input=manifest,text=True,check=True)
+    if (facts["application-id"] != "com.nuvio.media.benchmark" or facts["debuggable"] != "false"
+            or "<profileable" not in manifest or 'android:shell="true"' not in manifest):
+        raise QualificationError("Wrong benchmark APK manifest contract")
+    verify_cmd = [str(signer), "verify", "--verbose", "--print-certs", str(apk)]
+    verification = subprocess.run(verify_cmd, cwd=root, capture_output=True, text=True)
+    if verification.returncode:
+        # Match the existing bundle gate: recover only a genuinely unsigned
+        # temporary APK, never replace an invalid existing certificate.
+        unsigned = subprocess.run(["sh", "scripts/is-unsigned-apk-verification-output.sh"],
+                                  cwd=root, input=verification.stdout + verification.stderr,
+                                  text=True, capture_output=True)
+        if unsigned.returncode:
+            raise QualificationError("Unexpected APK signature verification failure")
+        subprocess.run([str(signer), "sign", "--ks", str(key),
+                        "--ks-key-alias", "AndroidDebugKey", "--ks-pass", "pass:android",
+                        "--key-pass", "pass:android", str(apk)], cwd=root, check=True)
+    certs = tool_capture(verify_cmd, root)
+    digests = re.findall(r"certificate SHA-256 digest: ([0-9a-fA-F:]+)", certs)
+    if len(digests) != 1:
+        raise QualificationError("Expected one verified APK certificate")
+    facts["signer"] = digests[0].lower()
+    subprocess.run(["sh", "tools/media3/verify-apk-16k.sh", str(apk)], cwd=root, check=True)
+    return facts
+
+
+def class_outputs(root, distribution):
+    # Compare emitted Kotlin/Java classfiles, not raw reports or Gradle caches.
+    # This is corroborating input evidence, not a proof of every AGP R8 input.
+    paths = (
+        root / "composeApp/build/classes/kotlin",
+        root / "androidApp/build/classes/kotlin",
+        root / f"androidApp/build/tmp/kotlin-classes/{distribution}BenchmarkRelease",
+        root / f"androidApp/build/intermediates/javac/{distribution}BenchmarkRelease",
+    )
+    files = {}
+    counts = collections.Counter()
+    for base in paths:
+        if not base.is_dir():
+            continue
+        if base.is_symlink() or not base.resolve().is_relative_to(root.resolve()):
+            raise QualificationError("Class output directory escapes checkout")
+        for path in base.rglob("*"):
+            if path.is_symlink():
+                raise QualificationError("Unexpected symlink in class output")
+            if path.is_file() and (path.suffix == ".class" or path.name.endswith(".kotlin_module")):
+                rel = path.relative_to(root).as_posix()
+                with path.open("rb") as stream:
+                    files[rel] = hashlib.file_digest(stream, "sha256").hexdigest()
+                counts[rel.split("/")[0]] += 1
+    if counts["composeApp"] < 1000 or not counts["androidApp"]:
+        raise QualificationError("Expected full application class outputs missing")
+    return files
+
+
+def timed_build_command(distribution="playstore", transformed=False):
+    # Match the ordinary benchmark JVM and worker limits. Instrumenting the
+    # compiler itself can dominate the measured task; use Gradle task timing.
+    return [
+        "./gradlew", *([] if transformed else [":composeApp:clean", ":androidApp:clean"]), f":androidApp:assemble{distribution.capitalize()}BenchmarkRelease",
+        *(["-x", ":composeApp:generateResourceAccessorsForCommonMain"] if transformed else []),
+        f"-Pnuvio.android.distribution={distribution}", "-Pnuvio.ios.distribution=appstore",
+        "--no-build-cache", "--configuration-cache", "--no-daemon", "--console=plain",
+        "--profile", "--max-workers=2", "--stacktrace",
+        "-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
+        "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
+    ]
+
+
+def run_trial(root, label, version, key, distribution, transformed=False):
+    profile_root = root / "build/reports/profile"
+    old_profiles = set(profile_root.glob("profile-*.html"))
+    command = timed_build_command(distribution,transformed)
+    env = os.environ.copy()
+    # Refuse inherited experimental R8 JVM options instead of silently
+    # measuring a different compiler configuration.
+    if any("com.android.tools.r8." in env.get(name, "") for name in
+           ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "GRADLE_OPTS")):
+        raise QualificationError("Unexpected inherited R8 JVM options")
+    print(f"Qualifying {label}", flush=True)
+    with tempfile.TemporaryFile() as log:
+        run=subprocess.run(command,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,check=False,timeout=1400)
+        if log.tell()>64*1024**2:raise QualificationError("Build diagnostic exceeds bound")
+        log.seek(0);text=log.read().decode("utf-8",errors="replace")
+        print(json.dumps({"label":label,"gradle_exit":run.returncode,"ir_mismatch":"EXPECT_ACTUAL_IR_MISMATCH" in text,"oom":"OutOfMemoryError" in text,"dependency_failure":"Could not resolve" in text},sort_keys=True),flush=True)
+        if run.returncode:raise QualificationError("Actual minified compatibility build failed")
+    new_profiles = set(profile_root.glob("profile-*.html")) - old_profiles
+    if len(new_profiles) != 1:
+        raise QualificationError("Expected one fresh Gradle profile")
+    profile = new_profiles.pop()
+    if profile.stat().st_size > 16 * 1024 * 1024:
+        raise QualificationError("Gradle profile outside qualification bounds")
+    profile_text=profile.read_text(encoding="utf-8")
+    task_ms = profile_task_ms(profile_text,f":androidApp:minify{distribution.capitalize()}BenchmarkReleaseWithR8")
+    kotlin_task_ms=profile_task_ms(profile_text,":composeApp:compileAndroidMain")
+    mapping = root / f"androidApp/build/outputs/mapping/{distribution}BenchmarkRelease/mapping.txt"
+    actual_version = mapping_version(mapping)
+    if actual_version != version or mapping.stat().st_size < 1000:
+        raise QualificationError("Unexpected or empty actual R8 mapping")
+    apks = list((root / f"androidApp/build/outputs/apk/{distribution}/benchmarkRelease").glob("*.apk"))
+    if len(apks) != 1:
+        raise QualificationError("Expected exactly one full benchmark APK")
+    apk = apks[0]
+    metrics = inspect_apk(apk)
+    native = metrics.pop("native")
+    facts = verify_apk(apk, root, key)
+    classes = class_outputs(root,distribution)
+    result = {"label": label, "r8_version": actual_version, "r8_task_ms": task_ms,"kotlin_task_ms":kotlin_task_ms,
+              "class_output_files": len(classes), "native_files": len(native), **metrics}
+    print(json.dumps(result, sort_keys=True), flush=True)
+    with zipfile.ZipFile(apk) as archive:
+        payload={}
+        for entry in archive.infolist():
+            name=entry.filename
+            if entry.is_dir() or re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex",name) or name in ("assets/dexopt/baseline.prof","assets/dexopt/baseline.profm") or re.fullmatch(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))",name,re.IGNORECASE):continue
+            with archive.open(entry) as stream:payload[name]=hashlib.file_digest(stream,"sha256").hexdigest()
+    return result, classes, native, facts, payload
+
+
+def transformed_inputs(root):
+    # Fresh generated output; only the String accessor task is then excluded
+    # in the no-build-cache research build. No production task is modified.
+    ORACLE.run(root,"clean_for_encoded_candidate",[":composeApp:clean",":androidApp:clean"])
+    ORACLE.generated(root)
+    base=root/ORACLE.SOURCE_ROOT
+    paths={p.relative_to(base).as_posix():p for p in (base/'commonMainResourceAccessors').rglob('String*.commonMain.kt')}
+    if len(paths)!=48 or any(p.is_symlink() for p in paths.values()):raise QualificationError('Unexpected actual generated accessor inventory')
+    sources={name:p.read_text() for name,p in paths.items()}
+    rewritten,helper,metrics=ORACLE.outline(sources)
+    if helper or set(rewritten)!=set(paths) or not metrics['inverse_source_exact'] or metrics['item_calls']!=93637:
+        raise QualificationError('Exact tested encoded resource workload differs')
+    print(json.dumps({"stage":"actual_full_app_outline",**metrics},sort_keys=True),flush=True)
+    for name,p in paths.items():p.write_text(rewritten[name])
+    hashes={name:hashlib.sha256(p.read_bytes()).hexdigest() for name,p in paths.items()}
+    return paths,hashes
+
+def execute(root,distribution):
+    if os.environ.get("GITHUB_ACTIONS")!="true" or distribution!="playstore":
+        raise QualificationError("Actual qualification requires isolated hosted Store distribution")
+    props=root/"local.properties"
+    if props.exists() or props.is_symlink() or any(name in os.environ for name in ("NUVIO_LOCAL_PROPERTIES_BASE64","LOCAL_PROPERTIES_BASE64")):
+        raise QualificationError("Expected isolated checkout without real runtime properties")
+    if subprocess.check_output(["git","status","--porcelain","--untracked-files=no"],cwd=root):
+        raise QualificationError("Expected tracked checkout clean")
+    subprocess.run(["python3","scripts/ci/prepare-host-runtime-properties.py"],cwd=root,check=True)
+    try:
+        key=debug_key()
+        base,classes0,native0,facts0,payload0=run_trial(root,"original-generated-resources",BASE_VERSION,key,distribution)
+        asset_root=root/'composeApp/build/generated/compose/resourceGenerator/preparedResources'
+        asset0=ORACLE.sha_tree(asset_root)
+        paths,hashes=transformed_inputs(root)
+        if ORACLE.sha_tree(asset_root)!=asset0:raise QualificationError('Prepared resource input bytes changed')
+        beta,classes1,native1,facts1,payload1=run_trial(root,"encoded-generated-resources",BASE_VERSION,key,distribution,transformed=True)
+        if any(hashlib.sha256(paths[n].read_bytes()).hexdigest()!=v for n,v in hashes.items()):raise QualificationError('Original generator overwrote the encoded research sources')
+        # App compiler classes outside the generated resource package remain exact.
+        def consumer(classes):return {p:h for p,h in classes.items() if p.endswith('.class') and '/nuvio/composeapp/generated/resources/' not in p}
+        consumers=consumer(classes0)==consumer(classes1)
+        metrics={"distribution":distribution,"outline_proof":OUTLINE_PROOF,"native_libraries_exact":native0==native1,
+            "manifest_and_signer_exact":facts0==facts1,"non_code_apk_payload_exact":payload0==payload1,"prepared_assets_exact":ORACLE.sha_tree(asset_root)==asset0,
+            "consumer_class_bytes_exact":consumers,"consumer_classes":len(consumer(classes0)),
+            "apk_delta_bytes":beta["apk_bytes"]-base["apk_bytes"],"dex_delta_bytes":beta["dex_bytes"]-base["dex_bytes"],
+            "profile_delta_bytes":beta["profile_bytes"]-base["profile_bytes"],"r8_task_delta_ms":beta["r8_task_ms"]-base["r8_task_ms"],
+            "kotlin_task_delta_ms":beta["kotlin_task_ms"]-base["kotlin_task_ms"],"order_confounded_timings":True}
+        print(json.dumps(metrics,sort_keys=True),flush=True)
+        if not all(metrics[k] for k in ("native_libraries_exact","manifest_and_signer_exact","non_code_apk_payload_exact","prepared_assets_exact","consumer_class_bytes_exact")):
+            raise QualificationError("Actual encoded-resource APK or consumer invariant differed")
+    finally:props.unlink(missing_ok=True)
+
+class Tests(unittest.TestCase):
+    def test_timed_command_has_no_compiler_instrumentation(self):
+        command = timed_build_command("full")
+        self.assertIn("--no-build-cache", command)
+        self.assertIn("--profile", command)
+        self.assertIn("--configuration-cache", command)
+        self.assertIn(":androidApp:assembleFullBenchmarkRelease", command)
+        self.assertNotIn("com.android.tools.r8.", " ".join(command))
+        self.assertNotIn("dumptrace", " ".join(command).lower())
+
+    def test_mapping_requires_r8_version(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / "mapping"
+            p.write_text("# compiler: R8\n# compiler_version: 9.6.3\nexample.A -> a:\n")
+            self.assertEqual(mapping_version(p), "9.6.3")
+            p.write_text("# compiler_version: 9.6.3\n")
+            with self.assertRaises(QualificationError):
+                mapping_version(p)
+
+    def test_profile_requires_actual_r8_execution(self):
+        row = '<td>:androidApp:minifyFullBenchmarkReleaseWithR8</td><td class="numeric">348.540s</td><td></td>'
+        self.assertEqual(profile_task_ms(row), 348540)
+        for text in (row.replace('<td></td>', '<td>FROM-CACHE</td>'), row + row, ""):
+            with self.assertRaises(QualificationError):
+                profile_task_ms(text)
+
+    def test_apk_requires_real_dex_resources_profile_and_arm64_only(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / "app.apk"
+            entries = {"AndroidManifest.xml": b"manifest", "resources.arsc": b"resources",
+                       "classes.dex": b"dex-one", "classes2.dex": b"dex-two",
+                       "assets/dexopt/baseline.prof": b"profile", "lib/arm64-v8a/libexample.so": b"native"}
+            with zipfile.ZipFile(p, "w") as archive:
+                for name, value in entries.items():
+                    archive.writestr(name, value)
+            result = inspect_apk(p)
+            self.assertEqual(result["dex_files"], 2)
+            self.assertEqual(result["dex_bytes"], 14)
+            self.assertEqual(len(result["native"]), 1)
+            with zipfile.ZipFile(p, "a") as archive:
+                archive.writestr("lib/x86/libexample.so", b"x")
+            with self.assertRaises(QualificationError):
+                inspect_apk(p)
+
+    def test_fixed_store_command(self):
+        command=timed_build_command("playstore")
+        self.assertIn(":androidApp:assemblePlaystoreBenchmarkRelease",command)
+        self.assertIn("-Pnuvio.android.distribution=playstore",command)
+        self.assertNotIn("-Pkotlin.jvm.enableIncrementalCompilationOfCommonSources=true",command)
+        transformed=timed_build_command("playstore",True)
+        self.assertIn("--no-build-cache",transformed)
+        self.assertIn(":composeApp:generateResourceAccessorsForCommonMain",transformed)
+        self.assertNotIn(":composeApp:clean",transformed)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--self-test", action="store_true")
+    modes.add_argument("--run", action="store_true")
+    parser.add_argument("--distribution", choices=("full","playstore"), default="playstore")
+    args = parser.parse_args()
+    if args.self_test:
+        unittest.main(argv=[__file__], exit=True)
+    else:
+        try:
+            execute(pathlib.Path(__file__).resolve().parents[2], args.distribution)
+        except (QualificationError, subprocess.SubprocessError, OSError, zipfile.BadZipFile) as exc:
+            # Paths and raw compiler records are not a diagnostic deliverable.
+            message = str(exc) if isinstance(exc, QualificationError) else "Build or verification command failed"
+            parser.exit(1, f"Qualification failed: {message}\n")
