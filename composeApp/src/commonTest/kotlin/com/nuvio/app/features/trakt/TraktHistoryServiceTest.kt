@@ -32,7 +32,9 @@ class TraktHistoryServiceTest {
 
     @BeforeTest
     fun setUp() {
-        store = resetTraktSyncRepository { now }
+        // Do not let a queued invalidation fetch the default watched movie
+        // into an empty store while this case is still loading its snapshot.
+        store = resetTraktSyncRepository(authenticated = false) { now }
         TraktHistoryService.http = TraktWriteHttp { method, url, _, body ->
             val request = Request(method, url, body)
             requests += request
@@ -52,6 +54,10 @@ class TraktHistoryServiceTest {
         TraktHistoryService.traktEpisode = defaults[2] as suspend (WatchedItem) -> TraktEpisodeResolution
         TraktHistoryService.imdbForTmdb = defaults[3] as suspend (Int, String) -> String?
         TraktHistoryService.now = defaults[4] as () -> Long
+        // Stop admission, then wait for the repository's snapshot mutex before
+        // swapping stores. A refresh can still be encoding a previous write.
+        TraktSyncRepository.isAuthenticated = { false }
+        runBlocking { TraktSyncRepository.clearCurrentProfile() }
         resetTraktSyncRepository(authenticated = false)
     }
 
@@ -61,6 +67,7 @@ class TraktHistoryServiceTest {
     private fun seed(snapshot: TraktSyncSnapshot) {
         store.seed(snapshot)
         reloadTraktSyncRepository()
+        TraktSyncRepository.isAuthenticated = { true }
     }
 
     private fun movieItem(id: String = "tt0111161") =
@@ -145,10 +152,7 @@ class TraktHistoryServiceTest {
         // This negative-response case schedules a background refresh. Keep that remote
         // unavailable so the test isolates the write response instead of racing a
         // fake remote that independently reports this movie as already watched.
-        store = resetTraktSyncRepository(
-            remote = FakeTraktSyncRemote().apply { fail = true },
-            now = { now },
-        )
+        TraktSyncRepository.engine = TraktSyncEngine(FakeTraktSyncRemote().apply { fail = true }) { now }
         seed(syncedSnapshot())
         respond = { response("""{"added":{"movies":0,"episodes":0},"not_found":{"movies":[{"ids":{"imdb":"tt0111161"}}]}}""") }
 
