@@ -59,6 +59,40 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("test-media3-mp4-prefetch-patch.sh", workflow)
         self.assertIn("needs: plan", workflow)
 
+    def test_media3_ffmpeg_fate_runs_independently_without_reducing_validation(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        self.assertIn("\n  test-ffmpeg-fate:\n", workflow, "FATE must have its own independent job")
+        jvm, fate = workflow.split("\n  test-ffmpeg-fate:\n", 1)
+        jvm = jvm.split("\n  test-source-patches:\n", 1)[1]
+        # Both independent jobs use the same validated plan and fail closed.
+        for job in (jvm, fate):
+            self.assertIn("needs: plan", job)
+            self.assertIn("needs.plan.result != 'success'", job)
+            self.assertIn("needs.plan.outputs.run_media3_source_tests == 'true'", job)
+            self.assertIn("github.event.pull_request.draft == false", job)
+            self.assertIn("runs-on: ubuntu-24.04", job)
+            self.assertIn("Reject an invalid validation plan", job)
+            self.assertIn("exit 1", job)
+            self.assertIn("persist-credentials: false", job)
+            self.assertNotIn("continue-on-error:", job)
+        self.assertIn("Run FFmpeg renderer JVM policy regression", jvm)
+        self.assertIn("Run common, extractor, UI and ExoPlayer host tests", jvm)
+        self.assertNotIn("Run FFmpeg 9.1 TrueHD and Opus FATE regressions", jvm)
+        for marker in (
+            "Checkout pinned FFmpeg 9.1 decoder source",
+            "Apply and inspect pinned FFmpeg decoder backports",
+            "Verify FFmpeg 9.1 decoder patch idempotency",
+            "Run FFmpeg 9.1 TrueHD and Opus FATE regressions",
+            "fate-truehd-matroska-tail",
+            "fate-opus-testvector02",
+            "fate-opus-silk-lbrr-mono",
+            "./configure --disable-doc --disable-x86asm",
+            "make -j2 ffmpeg",
+        ):
+            self.assertIn(marker, fate)
+        for marker in ("media3-source", "setup-java", "setup-gradle", "setup-android"):
+            self.assertNotIn(marker, fate)
+
     def test_every_pr_planner_uses_trusted_base_code(self):
         for relative_path in (
             ".github/workflows/pr-full-debug-build.yml",
