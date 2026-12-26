@@ -12,10 +12,11 @@ internal actual fun sampleBackdropPixels(image: Image, targetWidth: Int): Sample
     } else {
         source
     }
-    val width = software.width
-    val height = software.height
-    val pixels = IntArray(width * height)
-    software.getPixels(pixels, 0, width, 0, 0, width, height)
-    if (software !== source) software.recycle()
-    return downsampleArgb(pixels, width, height, targetWidth)
+    return try {
+        sampleArgbRows(software.width, software.height, targetWidth) { y, row ->
+            software.getPixels(row, 0, row.size, 0, y, row.size, 1)
+        }
+    } finally {
+        if (software !== source) software.recycle()
+    }
 }

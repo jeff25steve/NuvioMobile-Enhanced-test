@@ -58,7 +58,15 @@ internal fun observeLibraryProviderOrders(
     }
     return combine(listKeys.distinct().map { key ->
         observe(key).map { keys ->
-            key to keys?.withIndex()?.associate { (index, item) -> item to index }
+            key to keys?.let { orderedKeys ->
+                buildMap {
+                    orderedKeys.forEachIndexed { index, item ->
+                        // Provider aliases can resolve to the same visible title.
+                        // Preserve the first occurrence in the requested direction.
+                        if (item !in this) put(item, index)
+                    }
+                }
+            }
         }.onStart { emit(key to null) }
     }) { orders ->
         LibraryProviderOrders(

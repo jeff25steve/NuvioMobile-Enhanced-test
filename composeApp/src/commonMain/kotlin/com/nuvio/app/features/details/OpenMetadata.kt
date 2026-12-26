@@ -16,6 +16,8 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -115,7 +117,9 @@ internal object OpenMetadata {
                 }
             },
             facts = { id ->
-                if (needFacts && !id.startsWith("tvdb:")) wiki.fetch(wikiUrl(id, s.language)) else null
+                if (needFacts && !id.startsWith("tvdb:")) wiki.fetch(
+                    "https://query.wikidata.org/sparql?format=json&query=" + wikiQuery(meta, id, s).encodeURLParameter(),
+                ) else null
             },
             pictures = pictures,
             onProgress = onProgress,
@@ -124,14 +128,34 @@ internal object OpenMetadata {
             filled.withLocalRelated(catalog)
         } else filled
         val files = details.missingPictures(s, pictures)
-        if (files.isEmpty()) return@coroutineScope details
+        val galleryId = details.galleryId(s)
+        if (files.isEmpty() && galleryId == null) return@coroutineScope details
         onProgress(details)
+        if (galleryId == null) return@coroutineScope fetchCommons(details, files)
+
+        // Never hold the base page or attribution up for an optional artwork request.
+        val gallery = async {
+            val body = withTimeoutOrNull(2_200L) { maze.fetch("$MazeHost/shows/$galleryId/images") }
+            if (body == null) details else runCatching { details.withSeriesGallery(body, s) }.getOrDefault(details)
+        }
+        if (files.isEmpty()) return@coroutineScope gallery.await()
+        val portraits = async { fetchCommons(details, files) }
+        val first = select {
+            gallery.onAwait { it }
+            portraits.onAwait { it }
+        }
+        if (first != details && (!gallery.isCompleted || !portraits.isCompleted)) onProgress(first)
+        val artwork = gallery.await()
+        portraits.await().copy(background = artwork.background, poster = artwork.poster)
+    }
+
+    private suspend fun fetchCommons(details: MetaDetails, files: Map<Pair<String, String>, String>): MetaDetails {
         val titles = files.values.distinct().joinToString("|") { "File:$it" }.encodeURLParameter()
         val url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
             "&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=250" +
             "&iiextmetadatafilter=LicenseShortName%7CAttributionRequired%7CCopyrighted%7CArtist%7CLicenseUrl&titles=$titles"
-        val response = commons.fetch(url) ?: return@coroutineScope details
-        runCatching { details.withCommons(response, files) }.getOrDefault(details)
+        val response = commons.fetch(url) ?: return details
+        return runCatching { details.withCommons(response, files) }.getOrDefault(details)
     }
 
     suspend fun credits(source: CreditSource, kind: CreditKind): PublicCredits =
@@ -221,25 +245,45 @@ internal object OpenMetadata {
         }
     }
 
-    private fun wikiUrl(id: String, language: String): String {
-        val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
-        // Restrict P179 to actual film series and trilogies, excluding awards and critics' lists.
-        val query = """
-            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?series ?seriesLabel WHERE {
-              {
-                ?item wdt:P345 "$id". VALUES (?prop ?kind) { (wdt:P272 "studio") (wdt:P57 "director") (wdt:P58 "writer") (wdt:P449 "network") (wdt:P364 "language") (wdt:P495 "country") }
-                ?item ?prop ?entity. OPTIONAL { ?entity wdt:P154 ?picture. }
-              } UNION {
-                ?item wdt:P345 "$id". BIND("cast" AS ?kind)
-                ?item p:P161 ?statement. ?statement ps:P161 ?entity.
-                OPTIONAL { ?statement pq:P4633 ?character. } OPTIONAL { ?statement pq:P453 ?role. } OPTIONAL { ?entity wdt:P18 ?picture. }
-              } UNION {
-                ?item wdt:P345 "$id". BIND("film" AS ?kind)
-                ?item wdt:P179 ?series. VALUES ?st { wd:Q24856 wd:Q13593818 } ?series wdt:P31 ?st. ?entity wdt:P179 ?series; wdt:P345 ?code; p:P577/psv:P577 ?time; wdt:P31 wd:Q11424. ?time wikibase:timePrecision 11; wikibase:timeValue ?release.
-              }
+    internal fun wikiQuery(meta: MetaDetails, id: String, s: TmdbSettings): String {
+        require(id.matches(Regex("tt[0-9]{7,10}")))
+        val lang = s.language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
+        val properties = buildList {
+            if (s.useProductions) add("""(wdt:P272 "studio")""")
+            if (s.useNetworks) add("""(wdt:P449 "network")""")
+            if (s.useCredits) add("""(wdt:P57 "director") (wdt:P58 "writer")""")
+            if (s.useDetails) add("""(wdt:P364 "language") (wdt:P495 "country")""")
+        }
+        val branches = buildList {
+            if (properties.isNotEmpty()) {
+                val logos = if (s.useArtwork && (s.useProductions || s.useNetworks)) "OPTIONAL { ?entity wdt:P154 ?picture. }" else ""
+                add("""{ VALUES (?prop ?kind) { ${properties.joinToString(" ")} } ?item ?prop ?entity. $logos }""")
+            }
+            if (s.useCredits) {
+                val portraits = if (s.useArtwork) "OPTIONAL { ?entity wdt:P18 ?picture. }" else ""
+                add("""{ BIND("cast" AS ?kind)
+                    ?item p:P161 ?statement. ?statement wikibase:rank ?rank; ps:P161 ?entity. FILTER(?rank != wikibase:DeprecatedRank)
+                    OPTIONAL { ?statement pq:P4633 ?character. } OPTIONAL { ?statement pq:P453 ?role. } $portraits
+                }""")
+            }
+            // Only film series and trilogies, never awards or critics' lists.
+            if (s.useCollections && meta.type == "movie" && meta.collectionItems.isEmpty()) {
+                add("""{ BIND("film" AS ?kind)
+                    ?item wdt:P179 ?series. VALUES ?st { wd:Q24856 wd:Q13593818 } ?series wdt:P31 ?st.
+                    ?entity wdt:P179 ?series; wdt:P345 ?code; p:P577 ?published; wdt:P31 wd:Q11424.
+                    ?published wikibase:rank ?rank; psv:P577 ?time. FILTER(?rank != wikibase:DeprecatedRank)
+                    ?time wikibase:timePrecision ?precision; wikibase:timeValue ?release.
+                    FILTER(?precision IN (9,10,11))
+                }""")
+            }
+        }
+        require(branches.isNotEmpty())
+        return """
+            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?precision ?series ?seriesLabel WHERE {
+              ?item wdt:P345 "$id".
+              ${branches.joinToString(" UNION ")}
               SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul". }
             } LIMIT 250
         """.trimIndent()
-        return "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter()
     }
 }
