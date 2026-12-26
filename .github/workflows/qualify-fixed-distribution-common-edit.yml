@@ -20,10 +20,14 @@ concurrency:
 
 jobs:
   qualify:
-    name: Compare real common-source edit after exact predecessor cache priming
+    name: Compare historical multi-file edit (${{ matrix.distribution }})
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [full, playstore]
     steps:
       - name: Checkout the exact qualification candidate
         uses: actions/checkout@v7
@@ -31,7 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Fetch pinned pre-edit source revision
-        run: git fetch --no-tags --depth=1 origin 6485a672ca9fc965207a9457d27e146d83a648ca
+        run: git fetch --no-tags --depth=1 origin 3aed40032d12eea2410d3c1a35e5f603f6874f7e
 
       - name: Verify the qualification harness
         run: python3 scripts/ci/qualify-fixed-distribution-common-edit.py --self-test
@@ -96,4 +100,6 @@ jobs:
       - name: Compare historical common-source edit with independent production-default oracle
         # The harness creates a synthetic local.properties and refuses real
         # runtime configuration. It never uses the production discovery service.
-        run: python3 scripts/ci/qualify-fixed-distribution-common-edit.py --run
+        env:
+          FIXED_DISTRIBUTION: ${{ matrix.distribution }}
+        run: python3 scripts/ci/qualify-fixed-distribution-common-edit.py --run --workload multi --distribution "$FIXED_DISTRIBUTION"

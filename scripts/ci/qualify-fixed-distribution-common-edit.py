@@ -18,6 +18,16 @@ BEFORE_COMMIT = "6485a672ca9fc965207a9457d27e146d83a648ca"
 OLD_BLOB = "e601f07672ab7007e58aeb577c07dbaafe6b93c6"
 CURRENT_BLOB = "476b91f18a5accb47e85234c1fe38e65aed64aeb"
 PROBE_CLASS = "com/nuvio/app/features/details/EpisodeAlignment.class"
+MULTI_BEFORE_COMMIT = "3aed40032d12eea2410d3c1a35e5f603f6874f7e"
+MULTI_CLASS = "com/nuvio/app/features/search/SearchDebounce.class"
+MULTI_FILES = {
+    pathlib.Path("composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/Components.kt"):
+        ("80d435e47aa001616ff309cfd0d3cdc7deb5f8ee", "ed8cfe035c2f9bc925bc7e5ce86b5d4c06e2f76b"),
+    pathlib.Path("composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchDebounce.kt"):
+        (None, "d3b8eca36e46cf045683aeff23e5325609e0445d"),
+    pathlib.Path("composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchScreen.kt"):
+        ("ee00788a4843294ab8d624f8bd7b80cd14d56759", "f11b13f9efd7c3972493d4ed3975416e1ae7abc5"),
+}
 AAR = pathlib.Path("tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar")
 AAR_SHA = "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab"
 
@@ -26,7 +36,7 @@ class QualificationError(RuntimeError):
     pass
 
 
-def digest_tree(directory, minimum_classes=1000):
+def digest_tree(directory, minimum_classes=1000, required_class=PROBE_CLASS):
     if not directory.is_dir() or directory.is_symlink():
         raise QualificationError("Missing or unsafe compiler output")
     hashes = {}
@@ -42,7 +52,7 @@ def digest_tree(directory, minimum_classes=1000):
         classes += int(path.suffix == ".class")
         with path.open("rb") as stream:
             hashes[path.relative_to(directory).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
-    if classes < minimum_classes or PROBE_CLASS not in hashes:
+    if classes < minimum_classes or (required_class is not None and required_class not in hashes):
         raise QualificationError("Expected actual Android class output and probe missing")
     return hashes
 
@@ -85,7 +95,7 @@ def read_root_report(directory):
     return roots[0].read_text(encoding="utf-8", errors="strict")
 
 
-def qualify(invoke, edit, emit):
+def qualify(invoke, edit, emit, expected_class=PROBE_CLASS, added=False):
     def run(label, expected):
         status, files, metrics = invoke(label)
         emit({"stage": label, "task_status": status, "output_files": len(files), **metrics})
@@ -99,7 +109,9 @@ def qualify(invoke, edit, emit):
     edit()
     edited, incremental = run("edited", "EXECUTED")
     clean, oracle = run("clean", "EXECUTED")
-    if edited != clean or baseline[PROBE_CLASS] == clean[PROBE_CLASS]:
+    if (edited != clean or expected_class not in clean or
+            baseline.get(expected_class) == clean[expected_class] or
+            (added and expected_class in baseline)):
         raise QualificationError("Edited output disagrees with clean oracle or historical source edit did not change expected class")
     savings = oracle["wall_ms"] - prime["wall_ms"] - incremental["wall_ms"]
     total_savings = savings - prime.get("dependency_seed_ms", 0)
@@ -153,21 +165,29 @@ def verified_source(content, expected_blob):
     return content
 
 
-def prepare(checkout, old_source):
+def prepare(checkout, fixtures, old_sources, current_sources):
     properties = checkout / "local.properties"
-    source = checkout / PROBE
-    if properties.exists() or properties.is_symlink() or source.is_symlink():
-        raise QualificationError("Qualification refuses existing property or unsafe source")
-    verified_source(source.read_bytes(), CURRENT_BLOB)
-    source.write_bytes(verified_source(old_source, OLD_BLOB))
+    if properties.exists() or properties.is_symlink():
+        raise QualificationError("Qualification refuses existing property file")
+    for path, (old_blob, current_blob) in fixtures.items():
+        source = checkout / path
+        if source.is_symlink():
+            raise QualificationError("Unsafe historical source")
+        verified_source(source.read_bytes(), current_blob)
+        if old_blob is None:
+            source.unlink()
+        else:
+            source.write_bytes(verified_source(old_sources[path], old_blob))
     # Same nonsecret configuration for both worktrees; no live discovery.
-    properties.write_text("NUVIO_SUPABASE_URL=https://compiler-prime.example.invalid\n"
-                          "NUVIO_SUPABASE_ANON_KEY=synthetic-prime-qualification-only\n"
-                          "NUVIO_SUPABASE_FALLBACK_URL=\nSENTRY_DSN=\nTMDB_API_KEY=\n",
-                          encoding="utf-8")
+    with properties.open("x", encoding="utf-8") as stream:
+        stream.write("NUVIO_SUPABASE_URL=https://compiler-prime.example.invalid\n"
+                     "NUVIO_SUPABASE_ANON_KEY=synthetic-prime-qualification-only\n"
+                     "NUVIO_SUPABASE_FALLBACK_URL=\nSENTRY_DSN=\nTMDB_API_KEY=\n")
 
 
-def execute(root):
+def execute(root, distribution, workload):
+    if distribution not in ("full", "playstore") or workload not in ("private", "multi"):
+        raise QualificationError("Unknown fixed-distribution qualification")
     if os.environ.get("GITHUB_ACTIONS") != "true" or any(name in os.environ for name in (
             "NUVIO_LOCAL_PROPERTIES_BASE64", "LOCAL_PROPERTIES_BASE64", "NUVIO_SUPABASE_ANON_KEY",
             "NUVIO_SUPABASE_URL", "TMDB_API_KEY", "SENTRY_DSN")):
@@ -176,9 +196,23 @@ def execute(root):
         raise QualificationError("Qualification requires clean tracked checkout")
     if (root / "local.properties").exists() or (root / "local.properties").is_symlink():
         raise QualificationError("Refusing existing runtime properties")
-    current_source = verified_source((root / PROBE).read_bytes(), CURRENT_BLOB)
-    old_source = verified_source(subprocess.check_output(
-        ["git", "show", f"{BEFORE_COMMIT}:{PROBE.as_posix()}"], cwd=root), OLD_BLOB)
+    before = MULTI_BEFORE_COMMIT if workload == "multi" else BEFORE_COMMIT
+    fixtures = MULTI_FILES if workload == "multi" else {PROBE: (OLD_BLOB, CURRENT_BLOB)}
+    expected_class = MULTI_CLASS if workload == "multi" else PROBE_CLASS
+    current_sources = {path: verified_source((root / path).read_bytes(), versions[1])
+                       for path, versions in fixtures.items()}
+    old_sources = {}
+    for path, (old_blob, _) in fixtures.items():
+        if old_blob is None:
+            # Prove this is a genuine source addition, not an arbitrary deletion.
+            existing = subprocess.check_output(["git", "ls-tree", before, str(path)], cwd=root)
+            if existing.strip():
+                raise QualificationError("Expected historical source absence")
+        else:
+            old_sources[path] = verified_source(subprocess.check_output(
+                ["git", "show", f"{before}:{path.as_posix()}"], cwd=root), old_blob)
+    print(json.dumps({"distribution": distribution, "workload": workload,
+                      "historical_sources": len(fixtures)}, sort_keys=True), flush=True)
     aar = root / AAR
     if not aar.is_file() or aar.is_symlink():
         raise QualificationError("Missing qualified Media3 artifact")
@@ -216,8 +250,8 @@ def execute(root):
             if target.exists() or target.is_symlink():
                 raise QualificationError("Unexpected existing Media3 artifact in fresh checkout")
             shutil.copyfile(aar, target)
-            prepare(root, old_source)
-            prepare(relocated, old_source)
+            prepare(root, fixtures, old_sources, current_sources)
+            prepare(relocated, fixtures, old_sources, current_sources)
             source_setup_ms = round((time.monotonic() - prepare_started) * 1000)
 
             def invoke(label):
@@ -246,7 +280,7 @@ def execute(root):
                 # reference uses the production-default (nonexperimental) scheme.
                 experimental = "false" if label == "clean" else "true"
                 command.extend([
-                    TASK, "-Pnuvio.android.distribution=full", "-Pnuvio.ios.distribution=appstore",
+                    TASK, f"-Pnuvio.android.distribution={distribution}", "-Pnuvio.ios.distribution=appstore",
                     f"-Pkotlin.jvm.enableIncrementalCompilationOfCommonSources={experimental}",
                     "-Pkotlin.build.report.output=file", f"-Pkotlin.build.report.file.output_dir={reports}",
                     "--no-build-cache" if label == "clean" else "--build-cache", "--configuration-cache",
@@ -286,25 +320,50 @@ def execute(root):
                 output = checkout / "composeApp/build/classes/kotlin/android/main"
                 if not output.resolve().is_relative_to(checkout.resolve()):
                     raise QualificationError("Compiler output escapes qualification checkout")
-                return status, digest_tree(output), metrics
+                required = None if workload == "multi" and label in ("baseline", "prime") else expected_class
+                return status, digest_tree(output, required_class=required), metrics
 
             def edit():
-                source = relocated / PROBE
-                verified_source(source.read_bytes(), OLD_BLOB)
-                source.write_bytes(current_source)
-                verified_source(source.read_bytes(), CURRENT_BLOB)
+                for path, (old_blob, new_blob) in fixtures.items():
+                    source = relocated / path
+                    if old_blob is None:
+                        if source.exists() or source.is_symlink():
+                            raise QualificationError("Unexpected historical new-file presence")
+                    else:
+                        verified_source(source.read_bytes(), old_blob)
+                    source.write_bytes(current_sources[path])
+                    verified_source(source.read_bytes(), new_blob)
 
-            qualify(invoke, edit, lambda record: print(json.dumps(record, sort_keys=True), flush=True))
+            qualify(invoke, edit, lambda record: print(json.dumps(record, sort_keys=True), flush=True),
+                    expected_class=expected_class, added=workload == "multi")
         finally:
             if fresh_home.is_dir():
                 subprocess.run(["./gradlew", "--gradle-user-home", str(fresh_home), "--stop"],
                                cwd=root, check=False)
-            (root / PROBE).write_bytes(current_source)
+            for path, content in current_sources.items():
+                (root / path).write_bytes(content)
             (root / "local.properties").unlink(missing_ok=True)
             subprocess.run(["git", "worktree", "remove", "--force", str(relocated)], cwd=root, check=True)
 
 
 class Tests(unittest.TestCase):
+    def test_exact_oracle_qualifies_added_class_only_when_absent_in_predecessor(self):
+        new = "com/example/NewClass.class"
+        old = {"old.class": "same"}
+        changed = {**old, new: "new"}
+        runs = {
+            "baseline": ("EXECUTED", old, {"wall_ms": 200000}),
+            "prime": ("FROM-CACHE", old, {"wall_ms": 5000}),
+            "edited": ("EXECUTED", changed, {"wall_ms": 10000, "iterations": 1, "sources": 3, "fallback": False}),
+            "clean": ("EXECUTED", changed, {"wall_ms": 200000}),
+        }
+        result = qualify(lambda label: runs[label], lambda: None, lambda _: None, expected_class=new, added=True)
+        self.assertTrue(result["incremental_benefit"])
+        runs["baseline"] = ("EXECUTED", changed, {"wall_ms": 200000})
+        runs["prime"] = ("FROM-CACHE", changed, {"wall_ms": 5000})
+        with self.assertRaises(QualificationError):
+            qualify(lambda label: runs[label], lambda: None, lambda _: None, expected_class=new, added=True)
+
     def test_exact_historical_source_identity(self):
         old = b"old compiler input"
         current = b"changed compiler input"
@@ -389,11 +448,13 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--self-test", action="store_true")
     modes.add_argument("--run", action="store_true")
+    parser.add_argument("--distribution", choices=("full", "playstore"), default="full")
+    parser.add_argument("--workload", choices=("private", "multi"), default="private")
     args = parser.parse_args()
     if args.self_test:
         unittest.main(argv=[__file__])
     else:
         try:
-            execute(pathlib.Path(__file__).resolve().parents[2])
+            execute(pathlib.Path(__file__).resolve().parents[2], args.distribution, args.workload)
         except (QualificationError, OSError, subprocess.SubprocessError) as exc:
             parser.exit(1, "Qualification failed: " + (str(exc) if isinstance(exc, QualificationError) else "qualification command failed") + "\n")
