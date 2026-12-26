@@ -427,15 +427,16 @@ def execute(root):
         if proof['shared_lazy_initializers']!=metrics['encoded_groups']:raise TrialError('Not all actual encoded resource closures are represented')
         candidate_files=dict(files);candidate_files.update({pathlib.Path(p):v for p,v in factory.items()})
         mod=make_module(root);created=True
-        candidate,outlined=compile_variant(root,mod,'shared_lazy_factory_first',candidate_files)
-        baseline,base=compile_variant(root,mod,'encoded_outline_second',variant)
+        # Reverse actual prior execution order; fresh test JVM in each clean module.
+        baseline,base=compile_variant(root,mod,'encoded_outline_first',variant)
+        candidate,outlined=compile_variant(root,mod,'shared_lazy_factory_second',candidate_files)
         if baseline!=candidate or before!=sha_tree(assets):raise TrialError('Actual runtime descriptors or prepared resource bytes differ')
         print(json.dumps({'exact_runtime_descriptor_fingerprint':True,'exact_prepared_assets':len(before),
             'resource_compile_ms_saved':base['resource_compile_task_ms']-outlined['resource_compile_task_ms'],
             'classfile_bytes_saved':base['classfile_bytes']-outlined['classfile_bytes'],
             'first_access_alloc_bytes_delta':outlined['first_access_alloc_bytes']-base['first_access_alloc_bytes'] if min(outlined['first_access_alloc_bytes'],base['first_access_alloc_bytes'])>=0 else None,
             'all_keys_alloc_bytes_delta':outlined['all_keys_alloc_bytes']-base['all_keys_alloc_bytes'] if min(outlined['all_keys_alloc_bytes'],base['all_keys_alloc_bytes'])>=0 else None,
-            'order_confounded_time':True,'production_change':False},sort_keys=True),flush=True)
+            'order_confounded_time':True,'encoded_baseline_first':True,'production_change':False},sort_keys=True),flush=True)
     finally:
         settings.write_bytes(original_settings)
         mod=root/MODULE
