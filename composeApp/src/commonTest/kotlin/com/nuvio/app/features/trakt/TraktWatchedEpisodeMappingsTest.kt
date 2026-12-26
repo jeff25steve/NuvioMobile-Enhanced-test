@@ -1,6 +1,8 @@
 package com.nuvio.app.features.trakt
 
 import com.nuvio.app.features.watched.watchedItemKey
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -21,7 +23,7 @@ class TraktWatchedEpisodeMappingsTest {
             watchedEpisode(0, 1, "2026-12-03T20:00:00Z"),
         ),
     )
-    private val projection = TraktSnapshotProjection.create(syncedSnapshot(shows = listOf(jujutsu)))
+    private var projection = TraktSnapshotProjection.create(syncedSnapshot(shows = listOf(jujutsu)))
     private val requests = mutableListOf<Triple<String, Int, Int>>()
     private var profileId = 1
 
@@ -102,6 +104,58 @@ class TraktWatchedEpisodeMappingsTest {
         TraktWatchedEpisodeMappings.resolve("tt12343534")
 
         assertTrue(TraktWatchedEpisodeMappings.remapped.value.isEmpty())
+    }
+
+    @Test
+    fun `older watched episode lookup cannot replace a newer snapshot`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        TraktWatchedEpisodeMappings.resolveEpisode = { _, _, _ ->
+            started.complete(Unit)
+            release.await()
+            AddonEpisodeResolution.Mapped(EpisodeMappingEntry(8, 8))
+        }
+        val old = launch { TraktWatchedEpisodeMappings.resolve("tt12343534") }
+        started.await()
+        projection = TraktSnapshotProjection.create(syncedSnapshot(shows = listOf(
+            jujutsu.copy(episodes = listOf(watchedEpisode(1, 26, "2026-12-04T20:00:00Z"))),
+        )))
+        TraktWatchedEpisodeMappings.resolveEpisode = { _, _, _ ->
+            AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2))
+        }
+        TraktWatchedEpisodeMappings.resolve("tt12343534")
+        release.complete(Unit)
+        old.join()
+
+        assertEquals(
+            mapOf((1 to 26) to EpisodeMappingEntry(2, 2)),
+            TraktWatchedEpisodeMappings.remapped.value["tt12343534"],
+        )
+    }
+
+    @Test
+    fun `old failed lookup after clear does not invalidate fresh deduplication`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        TraktWatchedEpisodeMappings.resolveEpisode = { _, _, _ ->
+            started.complete(Unit)
+            release.await()
+            AddonEpisodeResolution.Unavailable
+        }
+        val old = launch { TraktWatchedEpisodeMappings.resolve("tt12343534") }
+        started.await()
+        TraktWatchedEpisodeMappings.clear()
+        var freshRequests = 0
+        TraktWatchedEpisodeMappings.resolveEpisode = { _, _, _ ->
+            freshRequests++
+            AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2))
+        }
+        TraktWatchedEpisodeMappings.resolve("tt12343534")
+        release.complete(Unit)
+        old.join()
+        TraktWatchedEpisodeMappings.resolve("tmdb:95479")
+
+        assertEquals(3, freshRequests)
     }
 
     @Test
