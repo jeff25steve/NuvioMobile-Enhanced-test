@@ -267,6 +267,37 @@ class MpvErrorLogTest {
     }
 
     @Test
+    fun explicitMpvTransportFailureDoesNotSwitchPlaybackEnginesOrEvictValidSource() {
+        for (code in listOf(429, 500, 503, 504)) {
+            val message = mpvDirectErrorMessage(
+                fileError = "loading failed",
+                logLine = "[ffmpeg] https: HTTP error $code",
+                fallback = "Playback error",
+            )
+            assertFalse(shouldRefreshCredentialedPlaybackSource(message), "HTTP $code")
+            assertFalse(shouldFailoverPlaybackEngine(message), "HTTP $code")
+            assertFalse(shouldDeferSourceFallbackToEngineFailover(true, false, message), "HTTP $code")
+            assertTrue(shouldTryNextSourceAfterPlaybackError(message), "HTTP $code")
+            assertFalse(shouldRemoveFailedPlaybackSourceFromCache(message), "HTTP $code")
+        }
+    }
+
+    @Test
+    fun explicitMpvStaleLinkStillAllowsSourceRecoveryWithoutEngineFailover() {
+        for (code in listOf(401, 403, 404, 410)) {
+            val message = mpvDirectErrorMessage(
+                fileError = "loading failed",
+                logLine = "[ffmpeg] https: HTTP error $code",
+                fallback = "Playback error",
+            )
+            assertFalse(shouldFailoverPlaybackEngine(message), "HTTP $code")
+            assertTrue(shouldTryNextSourceAfterPlaybackError(message), "HTTP $code")
+            assertTrue(shouldRemoveFailedPlaybackSourceFromCache(message), "HTTP $code")
+            assertEquals(code != 404, shouldRefreshCredentialedPlaybackSource(message), "HTTP $code")
+        }
+    }
+
+    @Test
     fun directErrorUsesFileErrorWhenMpvLoggedNothing() {
         assertEquals(
             "audio output initialization failed",
