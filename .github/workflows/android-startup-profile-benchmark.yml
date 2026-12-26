@@ -570,6 +570,22 @@ jobs:
           retention-days: 14
           overwrite: true
 
+      # APKs are already compressed. Transport only large R8 text mappings
+      # as Zstandard, leaving the original Gradle output and cache untouched.
+      - name: Compress large R8 mappings for transfer
+        id: mapping
+        if: endsWith(matrix.id, '-r8-benchmark')
+        env:
+          FLAVOR: ${{ matrix.distribution }}
+        run: |
+          set -euo pipefail
+          file="androidApp/build/outputs/mapping/${FLAVOR}BenchmarkRelease/mapping.txt"
+          [[ -s "$file" && -f "$file" && ! -L "$file" && ! -e "$file.zst" ]]
+          if (( $(stat -c %s "$file") >= 32 * 1024 * 1024 )) && command -v zstd >/dev/null; then
+            zstd -q -1 -T2 --check "$file" -o "$file.zst"
+            echo "exclude=!$file" >> "$GITHUB_OUTPUT"
+          fi
+
       # Paths are relative to the workspace so the final job can merge all four
       # artifacts back into the exact directory layout the bundling step expects.
       - name: Upload build outputs
@@ -580,6 +596,7 @@ jobs:
             androidApp/build/outputs/apk/
             baselineProfile/build/outputs/apk/
             androidApp/build/outputs/mapping/
+            ${{ steps.mapping.outputs.exclude }}
           if-no-files-found: error
           retention-days: 3
           # APKs are already compressed; skipping deflate saves CPU and upload time.
@@ -744,6 +761,13 @@ jobs:
 
               if [[ "$variant" == "benchmarkRelease" ]]; then
                 mapping_file="androidApp/build/outputs/mapping/${flavor}BenchmarkRelease/mapping.txt"
+                if [[ -e "$mapping_file.zst" ]]; then
+                  [[ ! -e "$mapping_file" && ! -L "$mapping_file" && ! -L "$mapping_file.zst" ]] || {
+                    echo "Ambiguous R8 mapping for $flavor." >&2
+                    exit 1
+                  }
+                  zstd -q -d "$mapping_file.zst" -o "$mapping_file"
+                fi
                 [[ -s "$mapping_file" ]] || {
                   echo "$flavor benchmarkRelease has no non-empty R8 mapping file; refusing to label it an R8 benchmark." >&2
                   exit 1
