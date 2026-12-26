@@ -29,7 +29,7 @@ class PrHostRegressionWiringTests(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/android-host-regression.yml", job)
         self.assertIn("secrets: inherit", job)
 
-    def test_integration_pr_host_gate_has_one_owner(self):
+    def test_supported_pr_host_gate_has_one_owner(self):
         debug = read(".github/workflows/pr-full-debug-build.yml")
         contract = read(".github/workflows/android-startup-benchmark-contract.yml")
         # Only delegate a PR when the receiving workflow handles every lifecycle
@@ -39,7 +39,7 @@ class PrHostRegressionWiringTests(unittest.TestCase):
             self.assertIn(events, workflow)
             self.assertIn("ref: main-build-testing", workflow)
             self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
-        self.assertIn("branches: [main-build-testing]", contract)
+        self.assertIn("branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**']", contract)
         self.assertNotIn("    paths:", contract.split("jobs:", 1)[0])
         owner = contract.split("\n  host-regression:\n", 1)[1]
         for marker in ("needs.plan.result == 'success'", "github.event.pull_request.draft == false",
@@ -47,9 +47,10 @@ class PrHostRegressionWiringTests(unittest.TestCase):
                        "uses: ./.github/workflows/android-host-regression.yml", "secrets: inherit"):
             self.assertIn(marker, owner)
         job = debug.split("\n  android-host-regression:\n", 1)[1].split("\n  full-debug-build:", 1)[0]
-        self.assertIn("branches: [enhanced, main-build-testing]", debug)
+        self.assertIn("branches: [enhanced, main-build-testing, 'fix/**', 'perf/**', 'quality/**']", debug)
         self.assertIn("github.event_name == 'workflow_dispatch' ||", job)
-        self.assertIn("github.event.pull_request.base.ref != 'main-build-testing' &&", job)
+        self.assertIn("github.event.pull_request.base.ref == 'enhanced' &&", job)
+        self.assertNotIn("github.event.pull_request.base.ref != 'main-build-testing'", job)
         self.assertIn("needs.plan.outputs.run_host_regression == 'true'", job)
 
     def test_called_workflow_is_reusable_and_receives_required_secrets(self):

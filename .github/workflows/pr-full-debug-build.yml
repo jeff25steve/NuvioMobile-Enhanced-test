@@ -3,7 +3,7 @@ name: PR Full Debug Build
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [enhanced, main-build-testing]
+    branches: [enhanced, main-build-testing, 'fix/**', 'perf/**', 'quality/**']
   workflow_dispatch:
 
 permissions:
@@ -81,7 +81,7 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
-  # The startup contract runs this same reusable suite for main-build-testing PRs.
+  # The startup contract owns the host suite for integration and stacked PRs.
   # Keep the independent dispatch and the host gate for enhanced PRs here.
   android-host-regression:
     name: Android host regression suite
@@ -89,7 +89,7 @@ jobs:
     if: >-
       needs.plan.result == 'success' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.pull_request.base.ref != 'main-build-testing' &&
+       (github.event.pull_request.base.ref == 'enhanced' &&
         needs.plan.outputs.run_host_regression == 'true'))
     uses: ./.github/workflows/android-host-regression.yml
     secrets: inherit

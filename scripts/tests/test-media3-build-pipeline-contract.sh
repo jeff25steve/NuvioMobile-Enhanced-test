@@ -761,7 +761,7 @@ if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in s
     raise SystemExit("FAIL: Media3 SDK 36 host tests must run on Java 21.")
 if "java-version: '17'" in source_test_workflow:
     raise SystemExit("FAIL: Media3 SDK 36 host tests cannot run on Java 17.")
-if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
+if not re.search(r"^\s*branches:\s*\[main-build-testing, 'fix/\*\*', 'perf/\*\*', 'quality/\*\*'\]", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
 if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")
@@ -1342,7 +1342,7 @@ if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in s
     raise SystemExit("FAIL: Media3 SDK 36 host tests must run on Java 21.")
 if "java-version: '17'" in source_test_workflow:
     raise SystemExit("FAIL: Media3 SDK 36 host tests cannot run on Java 17.")
-if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
+if not re.search(r"^\s*branches:\s*\[main-build-testing, 'fix/\*\*', 'perf/\*\*', 'quality/\*\*'\]", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
 if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")
