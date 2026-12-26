@@ -4,6 +4,8 @@
 import os
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
@@ -63,7 +65,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
         workflow = read(".github/workflows/test-media3-source-patches.yml")
         self.assertIn("\n  test-ffmpeg-fate:\n", workflow, "FATE must have its own independent job")
         jvm, fate = workflow.split("\n  test-ffmpeg-fate:\n", 1)
-        jvm = jvm.split("\n  test-source-patches:\n", 1)[1]
+        jvm = jvm.split("\n  test-media3-jvm:\n", 1)[1]
         # Both independent jobs use the same validated plan and fail closed.
         for job in (jvm, fate):
             self.assertIn("needs: plan", job)
@@ -92,6 +94,53 @@ class PrValidationWorkflowTests(unittest.TestCase):
             self.assertIn(marker, fate)
         for marker in ("media3-source", "setup-java", "setup-gradle", "setup-android"):
             self.assertNotIn(marker, fate)
+
+    def test_media3_shards_cover_every_module_once_and_require_its_own_report(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        jvm = workflow.split("\n  test-media3-jvm:\n")[1].split("\n  test-ffmpeg-fate:")[0]
+        self.assertIn("fail-fast: false", jvm)
+        self.assertIn("name: media3-1.11.1-source-test-reports-${{ matrix.shard }}", jvm)
+        self.assertIn("HOST_TASKS: ${{ matrix.tasks }}", jvm)
+        self.assertIn("SHARD: ${{ matrix.shard }}", jvm)
+        self.assertIn("if: needs.plan.result == 'success' && matrix.shard == 'playback'", jvm)
+        self.assertEqual(jvm.count("--max-workers=2 :lib-decoder-ffmpeg:test"), 1)
+        shards = re.findall(r"- shard: (\w+)\s+tasks: (.+)", jvm)
+        self.assertEqual(shards, [("formats", ":lib-common:test :lib-extractor:test :lib-ui:test"),
+                                  ("playback", ":lib-exoplayer:test")])
+        run, verify = jvm.split("Verify host test reports after successful Gradle run")
+        self.assertIn('--max-workers=2 "${tasks[@]}"', run)
+        script = verify.split("run: |", 1)[1].split("      - name:", 1)[0]
+        for shard, tasks in shards:
+            with tempfile.TemporaryDirectory() as root:
+                def check():
+                    return subprocess.run(["bash", "-c", script], cwd=root,
+                                          env=dict(os.environ, HOST_TASKS=tasks, SHARD=shard),
+                                          capture_output=True).returncode
+                modules = ["common", "extractor", "ui"] if shard == "formats" else ["decoder_ffmpeg", "exoplayer"]
+                paths = []
+                for module in modules:
+                    path = pathlib.Path(root, "media3-source/libraries", module,
+                                        "buildout/test-results/testDebugUnitTest/TEST-case.xml")
+                    path.parent.mkdir(parents=True)
+                    path.write_text("<testsuite><testcase/></testsuite>")
+                    paths.append(path)
+                self.assertEqual(check(), 0)
+                for path in paths:
+                    path.unlink()
+                    self.assertNotEqual(check(), 0, path)
+                    path.write_text("<testsuite><testcase/></testsuite>")
+
+    def test_media3_original_check_requires_both_shards_and_native_success(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        gate = workflow.split("\n  test-source-patches:\n")[1]
+        self.assertIn("name: Apply source patches and run common/extractor/UI/ExoPlayer host tests", gate)
+        self.assertIn("needs: [plan, test-media3-jvm, test-ffmpeg-fate]", gate)
+        self.assertIn("always() &&", gate)
+        self.assertIn("needs.plan.outputs.run_media3_source_tests == 'true'", gate)
+        for job in ("plan", "test-media3-jvm", "test-ffmpeg-fate"):
+            self.assertIn(f"needs.{job}.result != 'success'", gate)
+        self.assertIn("exit 1", gate)
+        self.assertNotIn("continue-on-error", gate)
 
     def test_every_pr_planner_uses_trusted_base_code(self):
         for relative_path in (

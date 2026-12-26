@@ -74,8 +74,8 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
-  test-source-patches:
-    name: Apply source patches and run common/extractor/UI/ExoPlayer host tests
+  test-media3-jvm:
+    name: Media3 host tests (${{ matrix.shard }})
     needs: plan
     if: >-
       always() &&
@@ -86,7 +86,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
 
+    # Serial JUnit case times from #592 split ~347s / ~314s. Keep each
+    # runner's original worker cap. The renderer also warms ExoPlayer dependencies.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: formats
+            tasks: :lib-common:test :lib-extractor:test :lib-ui:test
+          - shard: playback
+            tasks: :lib-exoplayer:test
     env:
+      HOST_TASKS: ${{ matrix.tasks }}
+      SHARD: ${{ matrix.shard }}
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
 
     steps:
@@ -193,7 +205,7 @@ jobs:
         run: python3 scripts/ci/summarize-media3-junit.py --self-test
 
       - name: Run FFmpeg renderer JVM policy regression
-        if: needs.plan.result == 'success'
+        if: needs.plan.result == 'success' && matrix.shard == 'playback'
         shell: bash
         run: |
           set -euo pipefail
@@ -207,29 +219,32 @@ jobs:
         run: |
           set -euo pipefail
           cd media3-source
-          ./gradlew --no-daemon --stacktrace --max-workers=2 \
-            :lib-common:test \
-            :lib-extractor:test \
-            :lib-ui:test \
-            :lib-exoplayer:test
+          read -ra tasks <<< "$HOST_TASKS"
+          ./gradlew --no-daemon --stacktrace --max-workers=2 "${tasks[@]}"
 
       - name: Verify host test reports after successful Gradle run
         if: steps.host_tests.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
-          report="$(find media3-source/libraries -path '*/buildout/test-results/testDebugUnitTest/*.xml' -type f -print -quit)"
-          if [[ -z "$report" ]]; then
-            echo "Gradle host tests succeeded but produced no XML JUnit reports." >&2
-            exit 1
-          fi
-          echo "Verified JUnit report: $report"
+          read -ra tasks <<< "$HOST_TASKS"
+          if [[ "$SHARD" == playback ]]; then tasks+=(:lib-decoder-ffmpeg:test); fi
+          for task in "${tasks[@]}"; do
+            module="${task#:lib-}"
+            module="${module%:test}"
+            report="$(find media3-source/libraries -path "media3-source/libraries/${module//-/_}/buildout/test-results/testDebugUnitTest/*.xml" -type f -size +0c -print -quit)"
+            if [[ -z "$report" ]]; then
+              echo "Missing JUnit report for $task" >&2
+              exit 1
+            fi
+            echo "Verified JUnit report: $report"
+          done
 
       - name: Upload host test reports
         if: always() && needs.plan.result == 'success'
         uses: actions/upload-artifact@v7
         with:
-          name: media3-1.11.1-source-test-reports
+          name: media3-1.11.1-source-test-reports-${{ matrix.shard }}
           path: |
             media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/
             media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
@@ -337,3 +352,27 @@ jobs:
             fate-truehd-matroska-tail \
             fate-opus-testvector02 \
             fate-opus-silk-lbrr-mono
+
+  # Preserve the existing check and reject skipped, failed or cancelled dependencies.
+  test-source-patches:
+    name: Apply source patches and run common/extractor/UI/ExoPlayer host tests
+    needs: [plan, test-media3-jvm, test-ffmpeg-fate]
+    if: >-
+      always() &&
+      (needs.plan.result != 'success' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        needs.plan.outputs.run_media3_source_tests == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every source qualification job
+        if: >-
+          always() && (
+          needs.plan.result != 'success' ||
+          needs.test-media3-jvm.result != 'success' ||
+          needs.test-ffmpeg-fate.result != 'success')
+        run: |
+          echo "::error::Media3 source qualification incomplete or failed."
+          exit 1
+      - run: echo "Both JVM shards and native FATE passed."
