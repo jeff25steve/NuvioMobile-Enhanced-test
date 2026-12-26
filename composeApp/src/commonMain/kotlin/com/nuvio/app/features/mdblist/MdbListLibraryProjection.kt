@@ -19,8 +19,10 @@ internal class MdbListLibraryProjection(snapshot: MdbListLibrarySnapshot) {
                 val key = "${item.type}:${media.ids.key}"
                 val previous = combined[key]
                 val listKeys = previous?.listKeys.orEmpty() + listKey
-                // Items arrive in the list's saved MDBList order, which is the provider order.
-                val ranks = previous?.listRanks.orEmpty() + (listKey to position)
+                // Aliases can collapse to one visible title after the provider's raw
+                // deduplication. Retain the first position for every individual list.
+                val previousRanks = previous?.listRanks.orEmpty()
+                val ranks = if (listKey in previousRanks) previousRanks else previousRanks + (listKey to position)
                 combined[key] = LibraryItem(
                     id = media.ids.contentId,
                     type = if (item.type == MdbListItemType.MOVIE) "movie" else "series",
