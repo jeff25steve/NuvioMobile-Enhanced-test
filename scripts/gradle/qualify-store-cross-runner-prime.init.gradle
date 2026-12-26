@@ -1,0 +1,18 @@
+// Isolated synthetic research cache. Never use the normal app task cache.
+gradle.settingsEvaluated { settings ->
+    if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed in qualification')
+    settings.buildCache.local {
+        directory = new File(System.getenv('NUVIO_SYNTHETIC_TASK_CACHE'))
+        push = System.getenv('NUVIO_SYNTHETIC_PRIME_GUARD') != 'true'
+    }
+}
+gradle.beforeProject { p ->
+    p.tasks.configureEach { t ->
+        if (p.path != ':composeApp' || t.name != 'compileAndroidMain') {
+            t.outputs.cacheIf('Synthetic qualification stores only Android main Kotlin') { false }
+        } else if (System.getenv('NUVIO_SYNTHETIC_PRIME_GUARD') == 'true') {
+            t.timeout.set(java.time.Duration.ofSeconds(15))
+            println('QUALIFICATION_PRIME_TIMEOUT_SECONDS=15')
+        }
+    }
+}

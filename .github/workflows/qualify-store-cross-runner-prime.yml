@@ -1,0 +1,115 @@
+name: Qualify exact synthetic Store cross-runner task cache
+
+# Research only. Exact own push branch; dedicated nonsecret local task cache,
+# never shared with normal app builds, no PR/fork trigger, no raw artifacts.
+on:
+  push:
+    branches: [dot/ci-qualify-store-cross-runner-prime]
+    paths:
+      - '.github/workflows/qualify-store-cross-runner-prime.yml'
+      - 'scripts/ci/qualify-store-cross-runner-prime.py'
+      - 'scripts/ci/store-cross-runner-prime-phase.json'
+      - 'scripts/gradle/qualify-store-cross-runner-prime.init.gradle'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-cross-runner-prime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    name: Synthetic Store exact predecessor cache prime
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-store-cross-runner-prime'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned pre-edit source revision
+        run: git fetch --no-tags --depth=1 origin 3aed40032d12eea2410d3c1a35e5f603f6874f7e
+
+      - name: Read exact synthetic phase
+        id: phase
+        run: |
+          python3 - <<'PY'
+          import os,json,re
+          v=json.load(open('scripts/ci/store-cross-runner-prime-phase.json'))
+          assert v['phase'] in ('baseline','edited')
+          sha=os.environ['GITHUB_SHA'] if v['phase']=='baseline' else v['baseline_sha']
+          assert re.fullmatch('[0-9a-f]{40}',sha)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('phase='+v['phase']+'\nkey=nuvio-synthetic-beta-store-exact-task-'+sha+'\n')
+          PY
+
+      - name: Restore exact branch-local synthetic task entry
+        if: steps.phase.outputs.phase == 'edited'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/nuvio-synthetic-store-task-entry
+          key: ${{ steps.phase.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/qualify-store-cross-runner-prime.py --self-test
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI for the host dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Execute actual synthetic Store compiler cache phase
+        run: python3 scripts/ci/qualify-store-cross-runner-prime.py --run
+
+      - name: Save only exact successful synthetic task entry
+        if: steps.phase.outputs.phase == 'baseline'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/nuvio-synthetic-store-task-entry
+          key: ${{ steps.phase.outputs.key }}
