@@ -200,6 +200,7 @@ internal object StreamSearchSessions {
                     session.progress.update { it.copy(allowPluginScrapingDuringPlayback = true) }
                 }
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
+                    var completedNormally = false
                     try {
                         coroutineScope {
                             launchStreamSearchTasks(
@@ -227,8 +228,9 @@ internal object StreamSearchSessions {
                                 session.progress.update { it.copy(completions = it.completions + completion) }
                             }
                         }
+                        completedNormally = true
                     } finally {
-                        complete(key, session)
+                        complete(key, session, completedNormally)
                     }
                 }
                 sessions[key] = session
@@ -240,11 +242,16 @@ internal object StreamSearchSessions {
         return selected
     }
 
-    private suspend fun complete(key: StreamSearchKey, session: Session) {
-        session.progress.update { it.copy(isComplete = true) }
-        if (session.invalidated) return
+    private suspend fun complete(
+        key: StreamSearchKey,
+        session: Session,
+        completedNormally: Boolean,
+    ) = withContext(NonCancellable) {
+        // Settle retention before waking terminal collectors: an immediate retry
+        // must never join a completed empty or intentionally partial session.
+        // Only bounded cache bookkeeping runs here, not any provider work.
         mutex.withLock {
-            if (sessions[key] !== session) return@withLock
+            if (session.invalidated || sessions[key] !== session) return@withLock
             val progress = session.progress.value
             val hasResults = progress.completions.any { completion ->
                 when (completion) {
@@ -252,12 +259,13 @@ internal object StreamSearchSessions {
                     is StreamLoadCompletion.PluginScraper -> completion.streams.isNotEmpty()
                 }
             }
-            if (shouldCacheStreamSearchResults(hasResults, progress.pluginWorkSkipped)) {
+            if (completedNormally && shouldCacheStreamSearchResults(hasResults, progress.pluginWorkSkipped)) {
                 session.completedAtMs = epochMs()
             } else {
                 sessions.remove(key)
             }
         }
+        session.progress.update { it.copy(isComplete = true) }
     }
 
     private fun removeExpiredLocked() {
