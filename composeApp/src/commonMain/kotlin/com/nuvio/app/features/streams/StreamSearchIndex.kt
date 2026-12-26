@@ -73,11 +73,35 @@ private data class CachedFilteredGroup(
 private fun filterIndexedStreamGroup(
     group: IndexedStreamGroup,
     terms: List<String>,
+    previousMatches: List<StreamItem>? = null,
 ): AddonStreamGroup = group.source.copy(
-    streams = group.indexedStreams
-        .filter { indexed -> terms.all { term -> indexed.searchableText.contains(term) } }
-        .map(IndexedStream::stream),
+    streams = filterIndexedStreamItems(group.indexedStreams, previousMatches) { indexed ->
+        terms.all { term -> indexed.searchableText.contains(term) }
+    },
 )
+
+internal inline fun filterIndexedStreamItems(
+    indexedStreams: List<IndexedStream>,
+    previousMatches: List<StreamItem>?,
+    matches: (IndexedStream) -> Boolean,
+): List<StreamItem> {
+    if (previousMatches == null) {
+        return indexedStreams.mapNotNull { indexed -> indexed.stream.takeIf { matches(indexed) } }
+    }
+    if (previousMatches.isEmpty()) return emptyList()
+
+    // Prior results are an ordered subsequence of this exact indexed snapshot.
+    // Walk the references once, avoiding text matching on already excluded streams.
+    return buildList {
+        var previousIndex = 0
+        for (indexed in indexedStreams) {
+            if (indexed.stream !== previousMatches[previousIndex]) continue
+            if (matches(indexed)) add(indexed.stream)
+            previousIndex++
+            if (previousIndex == previousMatches.size) break
+        }
+    }
+}
 
 internal class StreamSearchIndexCache {
     private var sourceGroups: List<AddonStreamGroup>? = null
@@ -145,8 +169,19 @@ internal class StreamSearchIndexCache {
         if (cachedTerms == terms) return checkNotNull(cachedFilteredGroups)
 
         val currentIndexedGroups = checkNotNull(indexedGroups)
+        // If every old term is contained in at least one new term, any new match
+        // must have matched the old query. Backspace, substitutions, and changed
+        // provider snapshots fall back to the full index.
+        val canNarrow = cachedTerms?.all { old -> terms.any { it.contains(old) } } == true
         val filteredGroups = currentIndexedGroups.map { indexedGroup ->
-            filterIndexedStreamGroup(indexedGroup, terms)
+            val previousMatches = if (canNarrow) {
+                cachedFilteredGroupsByKey[indexedGroup.key]
+                    ?.takeIf { it.indexedStreams === indexedGroup.indexedStreams }
+                    ?.filteredGroup?.streams
+                    // Broad previous matches do not justify an extra reference scan.
+                    ?.takeIf { it.size <= indexedGroup.indexedStreams.size / 2 }
+            } else null
+            filterIndexedStreamGroup(indexedGroup, terms, previousMatches)
         }
         val filteredByKey = LinkedHashMap<StreamSearchGroupKey, CachedFilteredGroup>(
             currentIndexedGroups.size,
