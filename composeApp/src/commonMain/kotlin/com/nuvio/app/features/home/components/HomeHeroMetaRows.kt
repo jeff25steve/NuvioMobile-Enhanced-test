@@ -42,15 +42,16 @@ internal fun HomeHeroMetaRows(
     showImdbRating: Boolean,
     showMdbListRatings: Boolean,
     ratingOrder: List<String> = emptyList(),
+    compact: Boolean = false,
 ) {
     val type = item.type.trim().lowercase()
     val isSeries = type == "series" || type == "tv"
     val typeLabel = when (type) {
         "movie" -> stringResource(Res.string.media_movie)
-        "series" -> stringResource(Res.string.media_series)
+        "series", "tv" -> stringResource(Res.string.media_series)
         else -> item.type.replaceFirstChar(Char::uppercase)
     }
-    val genre = item.genres.firstOrNull()?.takeIf { it.isNotBlank() }
+    val genre = item.genres.firstOrNull { it.isNotBlank() }?.trim()
     val runtime = formatRuntimeForDisplay(item.runtime)?.takeIf { it.isNotBlank() }
     val release = item.releaseInfo?.takeIf { it.isNotBlank() }?.let(::formatReleaseDateForDisplay)
     val status = item.status?.trim()?.takeIf { it.isNotBlank() }
@@ -63,10 +64,10 @@ internal fun HomeHeroMetaRows(
         ?.toDoubleOrNull()
         ?.takeIf { it > 0.0 }
         ?.let(::formatOneDecimal)
-    val primaryImdbRating = imdbRating?.takeIf { !isSeries && badges.isEmpty() }
+    val primaryImdbRating = imdbRating?.takeIf { !compact && !isSeries && badges.isEmpty() }
     val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
-    val rowArrangement = Arrangement.spacedBy(8.dp, horizontalAlignment)
+    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, horizontalAlignment)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -166,7 +167,7 @@ private fun HeroMetaText(
 private fun HeroMetaDot() {
     Box(
         modifier = Modifier
-            .size(4.dp)
+            .size(3.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)),
     )

@@ -1,6 +1,9 @@
 package com.nuvio.app.features.home.components
 
 import android.app.Application
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -103,6 +106,25 @@ class HomeHeroMetaRowsTest {
         compose.runOnIdle { showRatings.value = false }
         compose.onNodeWithText("65").assertDoesNotExist()
         compose.onNodeWithText("7.8").assertIsDisplayed()
+    }
+
+    @Test
+    fun narrowHeroPreservesTheRatingAndUsesTheFirstNonblankGenre() {
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Box(Modifier.width(250.dp)) {
+                    HomeHeroMetaRows(
+                        compact = true,
+                        item = movie.copy(genres = listOf(" ", "Documentary")),
+                        isTablet = false,
+                        showImdbRating = true,
+                        showMdbListRatings = false,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Documentary").assertIsDisplayed()
+        assertBelow(compose.onNodeWithText("7.8"), compose.onNodeWithText("Movie"))
     }
 
     private fun show(item: MetaPreview, showImdbRating: Boolean = true) {

@@ -6,6 +6,25 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class HomeHeroSectionTest {
+    @Test
+    fun fullBleedOnlyZoomsEnoughToCoverSwipeTravel() {
+        assertEquals(1f, heroSwipeScale(0f))
+        for (i in -100..100) {
+            val offset = i / 100f
+            val margin = (heroSwipeScale(offset) - 1f) / 2f
+            assertEquals(kotlin.math.abs(offset * HERO_BACKGROUND_PARALLAX), margin, 0.00001f)
+        }
+    }
+
+    @Test
+    fun twoItemPagerSharesIndicatorProgressInEitherDirection() {
+        assertEquals(0.35f, heroItemVisibility(80, 0.35f, 1, 2), 0.001f)
+        assertEquals(0.35f, heroItemVisibility(80, -0.35f, 1, 2), 0.001f)
+        assertEquals(0.65f, heroItemVisibility(80, 0.35f, 0, 2), 0.001f)
+        assertEquals(0f, heroItemVisibility(80, -0.35f, 1, 8))
+        assertEquals(0.35f, heroItemVisibility(80, -0.35f, 7, 8), 0.001f)
+    }
+
 
     @Test
     fun `first and last indicators select adjacent pages across the loop`() {
