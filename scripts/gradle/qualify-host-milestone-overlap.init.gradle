@@ -1,0 +1,32 @@
+// Research only. Observe exact compiler terminal events; never change cache
+// policy, source inputs or task actions. Keep original host evidence listener.
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFailureResult
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSkippedResult
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+abstract class QualificationCompilerOutcome implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent)) return
+        def path = event.descriptor.taskPath
+        if (!(path in [':composeApp:compileAndroidMain', ':composeApp:compileAndroidHostTest'])) return
+        def r = event.result
+        def state = 'UNKNOWN'
+        if (r instanceof TaskFailureResult) state = 'FAILED'
+        else if (r instanceof TaskSkippedResult) state = 'SKIPPED'
+        else if (r instanceof TaskSuccessResult) {
+            state = r.fromCache ? 'FROM-CACHE' : (r.upToDate ? 'UP-TO-DATE' : 'EXECUTED')
+        }
+        println("NUVIO_COMPILER_OUTCOME=" + path + "=" + state)
+    }
+}
+if (gradle.parent == null) {
+    def service = gradle.sharedServices.registerIfAbsent('qualificationCompilerOutcome', QualificationCompilerOutcome) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
+}

@@ -1,0 +1,308 @@
+name: Qualify natural host compiler milestone overlap
+
+# Research only: no producer/consumer cache transport, no publication of APKs.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-host-milestone-overlap.yml'
+      - 'scripts/ci/qualify-host-milestone-overlap.py'
+      - 'scripts/gradle/qualify-host-milestone-overlap.init.gradle'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-host-milestone-overlap-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    name: Research host milestone suite
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/qualify-host-milestone-overlap.py --self-test
+
+      - name: Validate existing host contracts
+        run: |
+          set -euo pipefail
+          bash scripts/tests/test-home-library-details-lazy-content-types.sh
+          sh scripts/tests/test-android-host-regression-diagnostics.sh
+          bash scripts/tests/test-android-host-junit-summary.sh
+          python3 scripts/tests/check-host-test-baseline.py --self-test
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI for the host dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Verify host outcome instrumentation
+        run: bash scripts/tests/test-host-task-outcome-init.sh
+
+      - name: Prepare nonsecret host runtime properties
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          python3 scripts/ci/prepare-host-runtime-properties.py
+          mkdir -p "$RUNNER_TEMP/nuvio-host-milestone"
+
+      - name: Test Gradle build logic
+        run: |
+          ./gradlew -p buildSrc test --build-cache \
+            -Dorg.gradle.jvmargs='-Xmx3g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC' \
+            -Dorg.gradle.vfs.watch=false --max-workers=2 --stacktrace --console=plain
+
+      - name: Cold main compiler milestone verified
+        run: python3 scripts/ci/qualify-host-milestone-overlap.py --host-stage compile
+
+      - name: Enforce full fresh host baseline
+        run: python3 scripts/ci/qualify-host-milestone-overlap.py --host-stage host
+
+  coordinator:
+    name: Research preflight and milestone gate
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run existing benchmark script preflight
+        run: |
+          set -euo pipefail
+          bash -n scripts/run-android-startup-profile-benchmark.sh
+          sh -n scripts/nuvio-phone-benchmark.sh
+          sh scripts/tests/test-nuvio-phone-benchmark.sh
+          sh scripts/tests/test-android-benchmark-bundle-assembly.sh
+          sh scripts/tests/test-android-startup-readiness.sh
+          sh scripts/tests/test-android-startup-metric-contract.sh
+          bash scripts/tests/test-android-startup-device-preflight.sh
+          sh scripts/tests/test-android-baseline-profile.sh
+          sh scripts/tests/test-android-benchmark-run-directory.sh
+
+      - name: Wait only for exact same-run cold compiler milestone
+        env:
+          MILESTONE_READ_TOKEN: ${{ github.token }}
+          MILESTONE_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci/qualify-host-milestone-overlap.py --await-host start
+
+  consumer:
+    name: Research APK capture leg
+    needs: coordinator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout the exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/qualify-host-milestone-overlap.py --self-test
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Media3 UI SDK and app native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk_root"
+          ndk_root="$sdk_root/ndk/28.2.13676358"
+          valid_ndk() {
+            [[ -s "$ndk_root/source.properties" ]] &&
+              grep -Fqx 'Pkg.Revision = 28.2.13676358' "$ndk_root/source.properties"
+          }
+          for attempt in 1 2 3; do
+            valid_ndk && break
+            sdkmanager --install "ndk;28.2.13676358" || true
+            valid_ndk && break
+            [[ ! -s "$ndk_root/source.properties" && -d "$ndk_root" ]] && rm -rf "$ndk_root"
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          valid_ndk
+          {
+            echo "ANDROID_NDK_HOME=$ndk_root"
+            echo "ANDROID_NDK_ROOT=$ndk_root"
+          } >> "$GITHUB_ENV"
+          echo "$sdk_root/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Set up Java 21 for patched Media3 UI
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI for the actual dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Prepare arm64 Rust toolchain identity
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          echo "cache-key=$(rustc --version | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore existing Full profile capture Cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-registry-full-profile-capture-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
+
+      - name: Restore existing Full profile capture Cargo target
+        uses: actions/cache/restore@v6
+        with:
+          path: native/target/
+          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-full-profile-capture-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
+
+      - name: Restore existing pinned cargo-ndk
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-full-profile-capture-4.1.2
+
+      - name: Verify cargo-ndk version
+        run: bash scripts/ci/ensure-cargo-ndk.sh
+
+      - name: Prepare synthetic APK configuration
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          python3 scripts/ci/prepare-host-runtime-properties.py
+          mkdir -p "$HOME/.android"
+          if [[ ! -e "$HOME/.android/debug.keystore" ]]; then
+            keytool -genkeypair -noprompt -keystore "$HOME/.android/debug.keystore" \
+              -storetype PKCS12 -storepass android -keypass android -alias AndroidDebugKey \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+          fi
+
+      - name: Build actual independent Full profile capture pair
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            --configuration-cache --no-build-cache --max-workers=2 --console=plain --profile \
+            -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+
+      - name: Require exact current full host success before accepting outputs
+        env:
+          MILESTONE_READ_TOKEN: ${{ github.token }}
+          MILESTONE_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci/qualify-host-milestone-overlap.py --await-host final
+
+      - name: Verify complete capture pair locally, never upload it
+        run: |
+          set -euo pipefail
+          mapfile -t app < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path '*/full/nonMinifiedRelease/*')
+          mapfile -t test < <(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/full/nonMinifiedRelease/*')
+          [[ "${#app[@]}" == 1 && "${#test[@]}" == 1 ]]
+          expected="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias AndroidDebugKey | awk -F': ' '/SHA256:/ {gsub(":","",$2);print tolower($2);exit}')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          for apk in "${app[0]}" "${test[0]}"; do
+            [[ -s "$apk" ]]
+            certs="$(apksigner verify --print-certs "$apk" 2>&1 || true)"
+            if ! printf '%s\n' "$certs" | sh scripts/extract-apk-signer-certificate-sha256.sh >/dev/null; then
+              printf '%s\n' "$certs" | sh scripts/is-unsigned-apk-verification-output.sh
+              apksigner sign --ks "$HOME/.android/debug.keystore" --ks-key-alias AndroidDebugKey \
+                --ks-pass pass:android --key-pass pass:android "$apk"
+            fi
+            actual="$(apksigner verify --print-certs "$apk" | sh scripts/extract-apk-signer-certificate-sha256.sh)"
+            [[ "$actual" == "$expected" ]]
+          done
+          sh tools/media3/verify-apk-16k.sh "${app[0]}"
+          echo 'Verified complete capture pair after actual fresh host baseline; no APK uploaded.'
+
+  final:
+    name: Verify research completion barrier
+    needs: [host, consumer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report exact successful host and independent APK leg
+        run: echo 'Fresh host baseline and local capture pair qualification both succeeded; no production workflow changed.'
