@@ -246,25 +246,40 @@ for candidate in ("1.11.1", "1.11.1.git.kitware.jobserver-1"):
 for candidate in ("1.11.2", "1.12.0", "2.0.0", "1.11.10"):
     if ninja_version_pattern.fullmatch(candidate) is not None:
         raise SystemExit(f"FAIL: unsupported pip Ninja version fixture accepted: {candidate}")
-if 'implementation(fileTree("libs")' not in app_gradle or 'include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")' not in app_gradle:
-    raise SystemExit("FAIL: app Gradle dependency configuration no longer consumes the local decoder AAR family.")
+# Local AAR membership remains dynamic, but classpath root order must not
+# depend on filesystem enumeration (Gradle FileTree has no stable order).
+ordered_local_aars = re.compile(
+    r'val localDecoderAars\s*=\s*fileTree\("libs"\)\s*\{\s*'
+    r'include\("lib-decoder-\*\.aar",\s*"lib-nuvio-engine-android-\*\.aar"\)\s*'
+    r'\}\.files\.sortedBy\s*\{\s*it\.name\s*\}\s*'
+    r'implementation\(files\(localDecoderAars\)\)'
+)
+if not ordered_local_aars.search(app_gradle):
+    raise SystemExit("FAIL: app Gradle must consume the same local AAR family in stable filename order.")
 
 app_ndk_match = re.search(r'(?m)^android-ndk\s*=\s*"([^"]+)"$', android_versions)
 if app_ndk_match is None:
     raise SystemExit("FAIL: app NDK version is not pinned in gradle/libs.versions.toml.")
 app_ndk_version = app_ndk_match.group(1)
-for label, source in (("native/AAR workflow", workflow), ("Android host workflow", host_workflow)):
-    ndk_declaration = re.compile(
-        rf"(?m)^\s+ANDROID_APP_NDK_VERSION:\s*['\"]?{re.escape(app_ndk_version)}['\"]?\s*$"
-    )
-    if "android-actions/setup-android@v4" not in source:
-        raise SystemExit(f"FAIL: {label} must provision Android SDK before NDK installation.")
-    if ndk_declaration.search(source) is None:
-        raise SystemExit(f"FAIL: {label} does not install app-pinned NDK {app_ndk_version}.")
-    if 'sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"' not in source:
-        raise SystemExit(f"FAIL: {label} relies on AGP's implicit app NDK download.")
-    if 'Pkg.Revision = $ANDROID_APP_NDK_VERSION' not in source:
-        raise SystemExit(f"FAIL: {label} does not verify installed app NDK provenance.")
+ndk_declaration = re.compile(
+    rf"(?m)^\s+ANDROID_APP_NDK_VERSION:\s*['\"]?{re.escape(app_ndk_version)}['\"]?\s*$"
+)
+if "android-actions/setup-android@v4" not in workflow or ndk_declaration.search(workflow) is None:
+    raise SystemExit(f"FAIL: native/AAR workflow must provision the SDK and pin app NDK {app_ndk_version}.")
+if 'sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"' not in workflow:
+    raise SystemExit("FAIL: native/AAR workflow relies on AGP's implicit app NDK download.")
+if 'Pkg.Revision = $ANDROID_APP_NDK_VERSION' not in workflow:
+    raise SystemExit("FAIL: native/AAR workflow does not verify installed app NDK provenance.")
+
+# The host lane must configure only the KMP test graph. Configuring the
+# application project would pull its externalNativeBuild toolchain back in.
+if "android-actions/setup-android@v4" not in host_workflow:
+    raise SystemExit("FAIL: the host suite still needs the Android SDK.")
+if "ndk;" in host_workflow or ":androidApp:" in host_workflow:
+    raise SystemExit("FAIL: native application work belongs in the APK and AAR jobs.")
+host_command = host_workflow.partition("./gradlew :composeApp:testAndroidHostTest")[2].split("2>&1", 1)[0]
+if "--configure-on-demand" not in host_command.split():
+    raise SystemExit("FAIL: host validation must target the isolated KMP test graph.")
 if "ANDROID_NDK_VERSION: 29.0.14206865" not in workflow:
     raise SystemExit("FAIL: FFmpeg/Media3 native build must retain its separate pinned NDK 29 toolchain.")
 
@@ -749,8 +764,10 @@ if "actions/upload-artifact" not in workflow:
 
 if "pull_request:" not in source_test_workflow or "workflow_dispatch:" in source_test_workflow:
     raise SystemExit("FAIL: source-patch qualification must run from scoped PR validation, without manual dispatch.")
-if "github.event.pull_request.head.sha" not in source_test_workflow:
-    raise SystemExit("FAIL: source-test concurrency must be scoped to each PR head so stale long-running tests cannot block new revisions.")
+source_concurrency = source_test_workflow.split("\nconcurrency:\n", 1)[-1].split("\njobs:", 1)[0]
+if ("group: media3-1.11.1-source-tests-${{ github.run_attempt > 1 && format('rerun-{0}', github.run_id) || github.event.pull_request.number || github.ref }}" not in source_concurrency
+        or "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" not in source_concurrency):
+    raise SystemExit("FAIL: newer Media3 PR revisions must supersede stale tests without cancelling unrelated PRs or explicit reruns.")
 ffmpeg_policy_test = source_test_workflow.find("Run FFmpeg renderer JVM policy regression")
 common_host_test = source_test_workflow.find("Run common, extractor, UI and ExoPlayer host tests")
 if ffmpeg_policy_test < 0 or common_host_test < 0 or ffmpeg_policy_test > common_host_test:

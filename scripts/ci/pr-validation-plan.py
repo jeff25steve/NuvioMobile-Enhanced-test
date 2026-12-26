@@ -304,6 +304,16 @@ def classify_paths(
         # Only main-build-testing has a workflow running these exact contracts.
         # Missing branch metadata and unrecognized tests retain the broad fallback.
         integration_contract = base_ref == "main-build-testing" and path in {
+            # Exact fixtures reached through the phone and startup contract scripts.
+            "scripts/tests/test-android-app-icon-initialization.sh",
+            "scripts/tests/test-android-artwork-memory-lifecycle.sh",
+            "scripts/tests/test-android-baseline-profile.sh",
+            "scripts/tests/test-android-ui-automator-stale-retry.sh",
+            "scripts/tests/test-home-poster-style-propagation.sh",
+            "scripts/tests/test-library-provider-order-key-memoization.sh",
+            "scripts/tests/test-library-vertical-row-window.sh",
+            "scripts/tests/test-live-tv-channel-grid-allocation.sh",
+            "scripts/tests/test-stream-search-index-cache.sh",
             "scripts/tests/test-apk-provenance.py",
             "scripts/tests/test-cargo-ndk-setup.sh",
             "scripts/tests/test-pr-host-regression-wiring.py",
