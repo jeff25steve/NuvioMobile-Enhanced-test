@@ -55,22 +55,53 @@ class R8RuntimeQualification implements TaskExecutionListener {
     // loader. Verify the input before any expensive compilation executes.
     void verifyCompiler(Task task) {
         if (ownerMapPath == null) return
-        if (!task.hasProperty('r8Classpath')) throw new GradleException('Expected AGP R8 classpath input')
-        def jars = task.r8Classpath.files.findAll { file ->
+        // Explicit public getter on the pinned AGP BaseR8Task. Do not rely on
+        // Groovy extra-property lookup for the real decorated task.
+        def classpath = task.getR8Classpath().files
+        def jars = classpath.findAll { file ->
             if (!file.isFile() || !file.name.endsWith('.jar') || file.length() > 64L*1024*1024) return false
             new ZipFile(file).withCloseable { jar ->
                 jar.getEntry('com/android/tools/r8/Version.class') != null &&
                     jar.getEntry('com/android/tools/r8/R8.class') != null
             }
         }
-        if (jars.size() != 1 || sha256(jars[0].toPath()) != R8_JAR_SHA256) {
+        def diagnostic = [candidate_count:jars.size(),classpath_file_count:classpath.size()]
+        if (jars.size() != 1) {
+            println('NUVIO_R8_CLASSPATH_DIAGNOSTIC='+JsonOutput.toJson(diagnostic))
             throw new GradleException('Actual R8 compiler classpath identity mismatch')
         }
-        def path = Paths.get(ownerMapPath)
-        if (!Files.isRegularFile(path) || Files.size(path) > 4L*1024*1024 ||
-            sha256(path) != System.getenv('NUVIO_R8_OWNER_MAP_SHA256')) {
-            throw new GradleException('Exact public owner projection mismatch')
+        def compiler = jars[0].toPath()
+        diagnostic.byte_match = sha256(compiler) == R8_JAR_SHA256
+        // The ZIP representation may be repacked. Require exact class names and
+        // content, not merely a version string, before accepting that case.
+        new ZipFile(jars[0]).withCloseable { jar ->
+            def entries = jar.entries().findAll { e -> e.name.startsWith('com/android/tools/r8/') &&
+                e.name.endsWith('.class') }.collect { it.name }.sort()
+            diagnostic.class_count = entries.size()
+            byte[] marker = ('R8_9.5.29_448fc88b2e1e1454a58e153c34e186eefdbb08ea62a6ecd8cac2398449934d89').bytes
+            diagnostic.source_marker_match = ['com/android/tools/r8/Version.class','com/android/tools/r8/R8.class'].every { name ->
+                new String(jar.getInputStream(jar.getEntry(name)).withCloseable { it.bytes },
+                    java.nio.charset.StandardCharsets.ISO_8859_1).contains(new String(marker))
+            }
+            def digest = MessageDigest.getInstance('SHA-256')
+            for (String name : entries) {
+                digest.update(name.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                digest.update((byte)0)
+                digest.update(MessageDigest.getInstance('SHA-256').digest(
+                    jar.getInputStream(jar.getEntry(name)).withCloseable { it.bytes }))
+            }
+            diagnostic.class_content_match = entries.size()==7852 &&
+                entries.toSet().size()==entries.size() &&
+                HexFormat.of().formatHex(digest.digest())==System.getenv('NUVIO_R8_CLASS_CONTENT_SHA256')
         }
+        def path = Paths.get(ownerMapPath)
+        diagnostic.map_projection_match = Files.isRegularFile(path) && Files.size(path) <= 4L*1024*1024 &&
+            sha256(path)==System.getenv('NUVIO_R8_OWNER_MAP_SHA256')
+        println('NUVIO_R8_CLASSPATH_DIAGNOSTIC='+JsonOutput.toJson(diagnostic))
+        if (!(diagnostic.byte_match || diagnostic.class_content_match) || !diagnostic.source_marker_match) {
+            throw new GradleException('Actual R8 compiler classpath identity mismatch')
+        }
+        if (!diagnostic.map_projection_match) throw new GradleException('Exact public owner projection mismatch')
         compilerVerified = true
         println('NUVIO_R8_COMPILER_CLASSPATH_VERIFIED=true')
     }

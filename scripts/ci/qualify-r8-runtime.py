@@ -215,6 +215,19 @@ def checked_digest(path, expected, max_bytes):
             raise QualificationError("Public compiler artifact identity mismatch")
 
 
+def compiler_class_content_digest(jar):
+    digest=hashlib.sha256()
+    with zipfile.ZipFile(jar) as archive:
+        paths=sorted(name for name in archive.namelist()
+                     if name.startswith("com/android/tools/r8/") and name.endswith(".class"))
+        if len(paths)!=7852 or len(set(paths))!=len(paths):
+            raise QualificationError("Unexpected exact compiler class inventory")
+        for path in paths:
+            digest.update(path.encode());digest.update(b"\0")
+            digest.update(hashlib.sha256(archive.read(path)).digest())
+    return digest.hexdigest()
+
+
 def prepare_owner_map(jar, mapping, destination):
     checked_digest(jar,R8_JAR_SHA256,64*1024*1024)
     checked_digest(mapping,R8_MAP_SHA256,96*1024*1024)
@@ -294,14 +307,16 @@ def recorder_metrics(log, *, fixture=False):
     return data
 
 
-def run_command(root, command, log, *, fixture=False, owner_map=None, owners=None):
+def run_command(root, command, log, *, fixture=False, owner_map=None, owners=None, public_jar=None):
     env = os.environ.copy()
-    for key in ("NUVIO_R8_OWNER_MAP_PATH","NUVIO_R8_OWNER_MAP_SHA256"):
+    for key in ("NUVIO_R8_OWNER_MAP_PATH","NUVIO_R8_OWNER_MAP_SHA256","NUVIO_R8_CLASS_CONTENT_SHA256"):
         env.pop(key,None)
     if owner_map is not None:
         env["NUVIO_R8_OWNER_MAP_PATH"]=str(owner_map)
         with owner_map.open("rb") as stream:
             env["NUVIO_R8_OWNER_MAP_SHA256"]=hashlib.file_digest(stream,"sha256").hexdigest()
+        if public_jar is None: raise QualificationError("Missing canonical compiler identity")
+        env["NUVIO_R8_CLASS_CONTENT_SHA256"]=compiler_class_content_digest(public_jar)
     if any("com.android.tools.r8." in env.get(name, "") for name in
            ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "GRADLE_OPTS")):
         raise QualificationError("Unexpected inherited R8 JVM options")
@@ -317,7 +332,19 @@ def run_command(root, command, log, *, fixture=False, owner_map=None, owners=Non
     print(json.dumps({"gradle_exit": result.returncode, "invocation_ms": round((time.monotonic()-started)*1000),
                       "has_build_failure": "FAILURE: Build failed" in raw,
                       "has_oom": "OutOfMemoryError" in raw or "Java heap space" in raw}), flush=True)
+    diagnostics=re.findall(r"(?m)^NUVIO_R8_CLASSPATH_DIAGNOSTIC=(\{[^\n]*\})$",raw)
+    for diagnostic in diagnostics[:2]:
+        parsed=json.loads(diagnostic)
+        safe_fields={"candidate_count","classpath_file_count","byte_match","class_content_match",
+                     "class_count","source_marker_match","map_projection_match"}
+        if set(parsed)<=safe_fields and all(type(value) in (bool,int) for value in parsed.values()):
+            print(json.dumps({"compiler_classpath":parsed},sort_keys=True),flush=True)
     if result.returncode:
+        print(json.dumps({"missing_property":"MissingPropertyException" in raw,
+                          "missing_method":"MissingMethodException" in raw,
+                          "identity_mismatch":"Actual R8 compiler classpath identity mismatch" in raw,
+                          "map_projection_mismatch":"Exact public owner projection mismatch" in raw,
+                          "provider_failure":"Cannot query" in raw or "Failed to calculate" in raw}),flush=True)
         raise QualificationError("Actual Gradle qualification invocation failed")
     metrics = recorder_metrics(raw, fixture=fixture)
     print(json.dumps(metrics, sort_keys=True), flush=True)
@@ -355,11 +382,13 @@ def fixture(root,jar,mapping):
         project = work/"androidApp"
         project.mkdir()
         (project/"build.gradle").write_text(
-            "tasks.register('minifyFullBenchmarkReleaseWithR8') {\n"
-            "  ext.r8Classpath = files("+json.dumps(str(jar.resolve()))+")\n"
-            "  doLast { System.gc() }\n}\n")
+            "abstract class RecorderFixture extends DefaultTask {\n"
+            "  @Internal abstract ConfigurableFileCollection getR8Classpath()\n"
+            "  @TaskAction void invoke() { System.gc() }\n}\n"
+            "tasks.register('minifyFullBenchmarkReleaseWithR8',RecorderFixture) {\n"
+            "  r8Classpath.from("+json.dumps(str(jar.resolve()))+")\n}\n")
         command = [str(root/"gradlew"), "-p", str(work), R8_TASK] + gradle_args(root, "UseParallelGC")
-        metrics = run_command(root, command, work/"fixture.log", fixture=True,owner_map=owner_map,owners=owners)
+        metrics = run_command(root, command, work/"fixture.log", fixture=True,owner_map=owner_map,owners=owners,public_jar=jar)
         if metrics["collector"] != "parallel" or not metrics["gc_pauses"]:
             raise QualificationError("Expected actual parallel collector pause in fixture")
 
@@ -397,7 +426,7 @@ def execute(root,jar,mapping):
         owners=prepare_owner_map(jar,mapping,owner_map)
         baseline=run_command(root,["./gradlew",":androidApp:assembleFullBenchmarkRelease"]+
                              distribution+gradle_args(root,"UseParallelGC"),work/"mapped.log",
-                             owner_map=owner_map,owners=owners)
+                             owner_map=owner_map,owners=owners,public_jar=jar)
         if baseline["collector"]!="parallel":
             raise QualificationError("Expected existing parallel collector")
         snapshot(root,key)
