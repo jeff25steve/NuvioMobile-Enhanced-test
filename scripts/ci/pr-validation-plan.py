@@ -134,6 +134,8 @@ KNOWN_HOST_TEST_SCRIPTS = {
 INTEGRATION_HOST_VALIDATION_FILES = {
     "scripts/ci/prepare-host-runtime-properties.py",
     "scripts/gradle/host-test-outcome.init.gradle",
+    "scripts/gradle/benchmark-compiler-outcome.init.gradle",
+    "scripts/ci/benchmark-host-admission.py",
     "scripts/tests/test-host-task-outcome-init.sh",
     "scripts/tests/check-host-test-baseline.py",
     "scripts/tests/known-host-test-failures.txt",
@@ -359,6 +361,7 @@ def classify_paths(
             "scripts/tests/test-cargo-ndk-setup.sh",
             "scripts/tests/test-kotlin-compile-metrics.py",
             "scripts/tests/test-pr-host-regression-wiring.py",
+            "scripts/tests/test-benchmark-host-admission.py",
             "scripts/tests/test-pr-validation-ios.py",
             "scripts/tests/test-pr-validation-media-cache.py",
         }

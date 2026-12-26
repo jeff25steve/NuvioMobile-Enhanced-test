@@ -26,14 +26,21 @@ class AdmissionTests(unittest.TestCase):
         p=self.jobs();p['jobs'].append(p['jobs'][0]);p['total_count']=2
         for x in (p,{'jobs':[],'total_count':1},None):
             with self.assertRaises(m.AdmissionError):m.admit(x,42,1,'a'*40,'start')
+    @staticmethod
+    def record(path,status=b'M',old=b'100644',new=b'100644'):
+        a=(b'0' if old==b'000000' else b'a')*40;b=(b'0' if new==b'000000' else b'b')*40
+        return b':'+old+b' '+new+b' '+a+b' '+b+b' '+status+b'\0'+path+b'\0'
     def test_source_only_eligibility(self):
-        self.assertTrue(m.source_only(b'composeApp/src/commonMain/kotlin/com/nuvio/Main.kt\0'))
-        self.assertTrue(m.source_only(b'composeApp/src/androidMain/kotlin/Main.kt\0composeApp/src/androidHostTest/kotlin/Test.kt\0'))
-        for raw in (b'',b'composeApp/src/androidHostTest/kotlin/Test.kt\0',b'composeApp/src/iosMain/kotlin/Main.kt\0',b'composeApp/build.gradle.kts\0',b'composeApp/src/commonMain/kotlin/Main.kt\0.gradle/foo\0',b'composeApp/src/commonMain/kotlin/../Main.kt\0',b'composeApp/src/commonMain/kotlin/Main.kt'):
+        main=self.record(b'composeApp/src/commonMain/kotlin/Main.kt')
+        android=self.record(b'composeApp/src/androidMain/kotlin/Main.android.kt')
+        self.assertTrue(m.source_only(main))
+        self.assertTrue(m.source_only(android+self.record(b'composeApp/src/commonTest/kotlin/Test.kt',b'A',b'000000')))
+        self.assertTrue(m.source_only(main+self.record(b'docs/engineering/probe/image.png')+self.record(b'composeApp/src/androidFull/kotlin/Foo.kt')))
+        for raw in (b'',self.record(b'composeApp/src/androidHostTest/kotlin/Test.kt'),self.record(b'composeApp/src/iosMain/kotlin/Main.kt'),self.record(b'composeApp/build.gradle.kts'),main+self.record(b'.gradle/foo'),self.record(b'composeApp/src/commonMain/kotlin/../Main.kt'),main[:-1],main+main,self.record(b'composeApp/src/commonMain/kotlin/A.kt',old=b'120000'),main+self.record(b'docs/engineering/../probe.md')):
             self.assertFalse(m.source_only(raw))
     def test_only_exact_first_parent_integration_push_can_qualify(self):
         env={'BEFORE':'b'*40,'GITHUB_SHA':'a'*40,'GITHUB_EVENT_NAME':'push','GITHUB_REF':'refs/heads/main-build-testing','PUSH_FORCED':'false','GITHUB_RUN_ATTEMPT':'1'}
-        git_values=[b'a'*40,b'b'*40,b'composeApp/src/commonMain/kotlin/Main.kt\0']
+        git_values=[b'a'*40,b'b'*40,self.record(b'composeApp/src/commonMain/kotlin/Main.kt')]
         with patch.dict(m.os.environ,env,clear=True),patch.object(m,'git',side_effect=git_values):
             self.assertTrue(m.eligible_source_push())
         for k,v in (('GITHUB_RUN_ATTEMPT','2'),('PUSH_FORCED','true'),('GITHUB_EVENT_NAME','pull_request'),('GITHUB_REF','refs/heads/another')):

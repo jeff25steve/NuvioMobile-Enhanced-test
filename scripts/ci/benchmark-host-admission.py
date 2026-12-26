@@ -99,18 +99,36 @@ def await_host(mode):
                                   "wait_ms":round((time.monotonic()-start)*1000)},sort_keys=True),flush=True)
                 return
         if transient>=4:raise AdmissionError("Exact run metadata unavailable")
-        time.sleep(15)
+        time.sleep(10 if mode=="start" and time.monotonic()-start<360 else 20)
     raise AdmissionError("Exact host milestone wait expired")
 
 
-SOURCE_PATH=re.compile(rb"composeApp/src/(?:commonMain|androidMain)/kotlin/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.kt")
-TEST_PATH=re.compile(rb"composeApp/src/androidHostTest/kotlin/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.kt")
+# Permit ordinary shared production Kotlin edits with accompanying tests,
+# variant source and documentation, without admitting build/packaging inputs.
+KOTLIN_NAME=rb"(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\.kt"
+SOURCE_PATH=re.compile(rb"composeApp/src/(?:commonMain|androidMain)/kotlin/"+KOTLIN_NAME)
+TEST_PATH=re.compile(rb"composeApp/src/(?:commonTest|androidHostTest|androidFullHostTest)/kotlin/"+KOTLIN_NAME)
+VARIANT_PATH=re.compile(rb"composeApp/src/(?:androidFull|androidPlaystore|fullCommonMain)/kotlin/"+KOTLIN_NAME)
+DOC_PATH=re.compile(rb"docs/(?:engineering|superpowers)/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:md|png|jpg|jpeg|webp)")
+RECORD=re.compile(rb":(000000|100644) (000000|100644) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMD])")
 
 def source_only(raw):
     if not raw or len(raw)>1024*1024 or not raw.endswith(b"\0"):return False
-    paths=raw[:-1].split(b"\0")
-    return len(set(paths))==len(paths) and any(SOURCE_PATH.fullmatch(p) for p in paths) and all(
-        SOURCE_PATH.fullmatch(p) or TEST_PATH.fullmatch(p) for p in paths)
+    fields=raw[:-1].split(b"\0")
+    if len(fields)%2:return False
+    paths=set();source=False;zero=b"0"*40
+    for header,path in zip(fields[::2],fields[1::2]):
+        match=RECORD.fullmatch(header)
+        if not match or path in paths or any(part in (b".",b"..") for part in path.split(b"/")):return False
+        old_mode,new_mode,old_sha,new_sha,status=match.groups()
+        if old_sha==new_sha:return False
+        if status==b"M" and (old_mode,new_mode)!=(b"100644",b"100644"):return False
+        if status==b"M" and (old_sha==zero or new_sha==zero):return False
+        if status==b"A" and (old_mode,new_mode,old_sha)!=(b"000000",b"100644",zero):return False
+        if status==b"D" and (old_mode,new_mode,new_sha)!=(b"100644",b"000000",zero):return False
+        if not any(pattern.fullmatch(path) for pattern in (SOURCE_PATH,TEST_PATH,VARIANT_PATH,DOC_PATH)):return False
+        source=source or SOURCE_PATH.fullmatch(path) is not None;paths.add(path)
+    return source
 
 def git(*args):
     p=subprocess.run(["git",*args],capture_output=True,check=False,timeout=15)
@@ -125,7 +143,7 @@ def eligible_source_push():
     # Require the exact single first-parent push. Multi-commit, unknown and
     # workflow/input changes stay on the ordinary host-complete admission path.
     if git("rev-parse","HEAD").strip()!=head.encode() or git("rev-parse","HEAD^1").strip()!=before.encode():return False
-    return source_only(git("diff","--name-only","-z","--no-renames",before,head,"--"))
+    return source_only(git("diff","--raw","-z","--no-renames","--no-abbrev",before,head,"--"))
 
 def write_bool(path,name,value):
     with pathlib.Path(path).open("a",encoding="utf-8") as out:out.write(name+"="+("true" if value else "false")+"\n")

@@ -180,10 +180,10 @@ jobs:
           # The baseline gate requires a real test execution, not restored test outputs.
           # Only the APK project uses CMake and the application NDK. Leave that
           # project unconfigured for this fully qualified JVM test task.
-          ./gradlew :composeApp:testAndroidHostTest "${extra_init[@]}" \
+          ./gradlew :composeApp:testAndroidHostTest \
             -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
             --configuration-cache \
-            --init-script scripts/gradle/host-test-outcome.init.gradle \
+            --init-script scripts/gradle/host-test-outcome.init.gradle "${extra_init[@]}" \
             -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
             -Dorg.gradle.vfs.watch=false \
             -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \

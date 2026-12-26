@@ -420,6 +420,8 @@ class ValidationPlanTests(unittest.TestCase):
         for path in (
             "scripts/ci/prepare-host-runtime-properties.py",
             "scripts/gradle/host-test-outcome.init.gradle",
+            "scripts/gradle/benchmark-compiler-outcome.init.gradle",
+            "scripts/ci/benchmark-host-admission.py",
             "scripts/tests/test-host-task-outcome-init.sh",
             "scripts/tests/check-host-test-baseline.py",
             "scripts/tests/known-host-test-failures.txt",
