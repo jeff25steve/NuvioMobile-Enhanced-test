@@ -813,6 +813,9 @@ internal fun PlayerScreenRuntime.openEpisodesPanel() {
     }
     showDiscTitlesPanel = false
     showEpisodesPanel = true
+    // A queued preload must not replace the manual search; closing the picker can preload again.
+    cancelNextEpisodePreload()
+    cancelNextEpisodeAutoPlay()
     showSourcesPanel = false
     showLiveChannelsPanel = false
     showChaptersPanel = false
