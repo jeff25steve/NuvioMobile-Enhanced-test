@@ -45,9 +45,6 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     abstract val sentryDsn: Property<String>
 
     @get:Input
-    abstract val sentryEnvironment: Property<String>
-
-    @get:Input
     abstract val tmdbApiKey: Property<String>
 
     @TaskAction
@@ -79,7 +76,6 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |
                 |object SentryConfig {
                 |    const val DSN = ${sentryDsn.get().toKotlinStringLiteral()}
-                |    const val ENVIRONMENT = ${sentryEnvironment.get().toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -338,13 +334,6 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     supabaseFallbackUrl.set(runtimeConfigValue("NUVIO_SUPABASE_FALLBACK_URL"))
     sentryDsn.set(runtimeConfigValue("SENTRY_DSN"))
     tmdbApiKey.set(runtimeConfigValue("TMDB_API_KEY"))
-    sentryEnvironment.set(
-        when {
-            requestedGradleTasks.any { "benchmark" in it } -> "benchmark"
-            requestedGradleTasks.any { "debug" in it } -> "debug"
-            else -> "production"
-        }
-    )
 }
 
 tasks.withType<KotlinCompilationTask<*>>().configureEach {

@@ -40,6 +40,26 @@ require_build_type_setting nonMinifiedRelease 'initWith(getByName("release"))'
 require_build_type_setting nonMinifiedRelease 'applicationIdSuffix = ".benchmark"'
 require_build_type_setting nonMinifiedRelease 'signingConfig = signingConfigs.getByName("debug")'
 
+# Keep non-sensitive Sentry variant labels out of the expensive common
+# Kotlin input. The app manifest, not requested Gradle task names, owns them.
+require_build_type_setting benchmarkRelease 'manifestPlaceholders["nuvioSentryEnvironment"] = "benchmark"'
+require_build_type_setting nonMinifiedRelease 'manifestPlaceholders["nuvioSentryEnvironment"] = "production"'
+grep -Fq 'manifestPlaceholders["nuvioSentryEnvironment"] = "debug"' "$APP_BUILD_FILE" &&
+grep -Fq 'manifestPlaceholders["nuvioSentryEnvironment"] = "production"' "$APP_BUILD_FILE" || {
+  echo "FAIL: app debug and production builds must declare stable diagnostics environments." >&2
+  exit 1
+}
+if grep -Fq 'sentryEnvironment' "$ROOT_DIR/composeApp/build.gradle.kts" ||
+   grep -Fq 'SentryConfig.ENVIRONMENT' "$ROOT_DIR/composeApp/src/androidMain/kotlin/com/nuvio/app/core/diagnostics/SentryInitializer.kt"; then
+  echo "FAIL: variant-dependent Sentry environment must not invalidate shared Kotlin source." >&2
+  exit 1
+fi
+python3 "$ROOT_DIR/scripts/ci/verify-sentry-environment.py" --self-test
+grep -Fq 'verify-sentry-environment.py' "$WORKFLOW" || {
+  echo "FAIL: actual benchmark APK manifest must verify Sentry environment and opt-in initialization." >&2
+  exit 1
+}
+
 # The parallel APK pipeline runs only on relevant main-build-testing pushes.
 # Manual dispatch is intentionally unavailable; the old sequential runner must
 # not also run on that branch.
