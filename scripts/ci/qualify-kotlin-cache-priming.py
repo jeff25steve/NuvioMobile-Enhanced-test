@@ -100,12 +100,14 @@ def qualify(invoke, edit, emit):
         raise QualificationError("Edited output disagrees with clean oracle or probe failed to change")
     savings = oracle["wall_ms"] - prime["wall_ms"] - incremental["wall_ms"]
     total_savings = savings - prime.get("dependency_seed_ms", 0)
+    all_setup_savings = total_savings - prime.get("daemon_stop_ms", 0) - prime.get("source_setup_ms", 0)
     result = {"relocated_outputs_exact": True, "edited_outputs_exact": True,
               "invocation_savings_including_dependency_seed_ms": total_savings,
+              "invocation_savings_including_all_probe_setup_ms": all_setup_savings,
               "probe_output_changed": True, "incremental_sources": incremental["sources"],
               "incremental_fallback": incremental["fallback"], "invocation_savings_ms": savings,
               "incremental_benefit": not incremental["fallback"] and incremental["iterations"] > 0
-                                     and incremental["sources"] > 0 and total_savings > 0}
+                                     and incremental["sources"] > 0 and all_setup_savings > 0}
     emit(result)
     return result
 
@@ -152,6 +154,34 @@ def seed_fresh_home(source, target):
     return {"dependency_seed_files": count, "dependency_seed_bytes": total}
 
 
+def expected_timeout(exit_code, log):
+    failed = set(re.findall(r"(?m)^> Task (:[^\s]+) FAILED\s*$", log))
+    return (exit_code != 0 and failed == {TASK}
+            and f"Requesting stop of task '{TASK}' as it has exceeded its configured timeout of 15s." in log)
+
+
+def task_cache_identity(root):
+    if not root.is_dir() or root.is_symlink():
+        raise QualificationError("Missing or unsafe isolated task cache")
+    result = {}
+    total = 0
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise QualificationError("Unexpected isolated task-cache symlink")
+        if not path.is_file() or path.name.endswith(".lock") or path.name == "gc.properties":
+            continue
+        if not re.fullmatch(r"[0-9a-f]{32,64}", path.name):
+            raise QualificationError("Unexpected isolated task-cache file")
+        total += path.stat().st_size
+        if len(result) >= 100_000 or total > 5 * 1024 * 1024 * 1024:
+            raise QualificationError("Isolated task cache exceeds qualification bounds")
+        with path.open("rb") as stream:
+            result[path.relative_to(root).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
+    if not result:
+        raise QualificationError("No baseline task cache entries to protect")
+    return result
+
+
 def execute(root):
     if os.environ.get("GITHUB_ACTIONS") != "true" or any(name in os.environ for name in (
             "NUVIO_LOCAL_PROPERTIES_BASE64", "LOCAL_PROPERTIES_BASE64")):
@@ -169,6 +199,7 @@ def execute(root):
     with tempfile.TemporaryDirectory(prefix="nuvio-kotlin-prime-") as temporary:
         work = pathlib.Path(temporary)
         relocated = work / "relocated-checkout"
+        missing = work / "missing-checkout"
         original_home = pathlib.Path(os.environ.get("GRADLE_USER_HOME", str(pathlib.Path.home() / ".gradle")))
         fresh_home = work / "fresh-gradle-home"
         isolated_cache = work / "baseline-task-cache"
@@ -180,7 +211,16 @@ def execute(root):
             "        directory = new File(System.getenv('NUVIO_QUALIFICATION_CACHE'))\n"
             "        push = System.getenv('NUVIO_QUALIFICATION_CACHE_WRITE') == 'true'\n"
             "    }\n"
+            "}\n"
+            "gradle.beforeProject { p ->\n"
+            "    if (p.path == ':composeApp') p.tasks.configureEach { t ->\n"
+            "        if (t.name == 'compileAndroidMain' && System.getenv('NUVIO_QUALIFICATION_GUARD') == 'true') {\n"
+            "            t.timeout.set(java.time.Duration.ofSeconds(15))\n"
+            "            println('QUALIFICATION_PRIME_TIMEOUT_SECONDS=15')\n"
+            "        }\n"
+            "    }\n"
             "}\n", encoding="utf-8")
+        prepare_started = time.monotonic()
         subprocess.run(["git", "worktree", "add", "--detach", str(relocated), "HEAD"], cwd=root, check=True)
         try:
             target = relocated / AAR
@@ -190,9 +230,10 @@ def execute(root):
             shutil.copyfile(aar, target)
             prepare(root)
             prepare(relocated)
+            source_setup_ms = round((time.monotonic() - prepare_started) * 1000)
 
             def invoke(label):
-                checkout = root if label == "baseline" else relocated
+                checkout = root if label == "baseline" else missing if label == "missing" else relocated
                 reports = work / f"reports-{label}"
                 reports.mkdir()
                 seed_metrics = {}
@@ -200,15 +241,19 @@ def execute(root):
                     # Stop the baseline Gradle daemon so the relocated build
                     # cannot reuse its project execution state. Seed only
                     # documented dependency caches and the pinned distribution.
+                    stop_started = time.monotonic()
                     subprocess.run(["./gradlew", "--stop"], cwd=root, check=True)
+                    stop_ms = round((time.monotonic() - stop_started) * 1000)
                     seed_started = time.monotonic()
                     seed_metrics = seed_fresh_home(original_home, fresh_home)
                     seed_metrics["dependency_seed_ms"] = round((time.monotonic() - seed_started) * 1000)
+                    seed_metrics["daemon_stop_ms"] = stop_ms
                 home = original_home if label == "baseline" else fresh_home
                 env = os.environ.copy()
                 env.update({"GRADLE_USER_HOME": str(home),
                             "NUVIO_QUALIFICATION_CACHE": str(isolated_cache),
-                            "NUVIO_QUALIFICATION_CACHE_WRITE": "true" if label == "baseline" else "false"})
+                            "NUVIO_QUALIFICATION_CACHE_WRITE": "true" if label == "baseline" else "false",
+                            "NUVIO_QUALIFICATION_GUARD": "true" if label in ("prime", "missing") else "false"})
                 command = ["./gradlew", "--init-script", str(init_script)]
                 if label == "clean":
                     command.append(":composeApp:clean")
@@ -223,11 +268,36 @@ def execute(root):
                 ])
                 print(f"Qualifying {label}", flush=True)
                 started = time.monotonic()
+                if label == "missing":
+                    # Separate disposable worktree with an unseen synthetic
+                    # input. A timeout is a negative probe, never a successful
+                    # validation or state eligible for reuse.
+                    before = task_cache_identity(isolated_cache)
+                    log_path = work / "missing.log"
+                    with log_path.open("w", encoding="utf-8") as log:
+                        failed = subprocess.run(command, cwd=checkout, env=env, stdout=log,
+                                                stderr=subprocess.STDOUT, text=True, timeout=180, check=False)
+                    if log_path.stat().st_size > 16 * 1024 * 1024:
+                        raise QualificationError("Bounded miss output exceeds qualification bounds")
+                    log_text = log_path.read_text(encoding="utf-8", errors="replace")
+                    elapsed = round((time.monotonic() - started) * 1000)
+                    same_cache = task_cache_identity(isolated_cache) == before
+                    timed_out = expected_timeout(failed.returncode, log_text)
+                    print(json.dumps({"stage": "missing", "wall_ms": elapsed,
+                                      "exact_compiler_task_timeout": timed_out,
+                                      "task_cache_unchanged": same_cache,
+                                      "timeout_configured": "QUALIFICATION_PRIME_TIMEOUT_SECONDS=15" in log_text},
+                                     sort_keys=True), flush=True)
+                    if not (timed_out and same_cache and "QUALIFICATION_PRIME_TIMEOUT_SECONDS=15" in log_text):
+                        raise QualificationError("Unseen-input prime did not stop safely on the exact compiler timeout")
+                    return elapsed
                 statuses = set()
+                guard_seen = False
                 with subprocess.Popen(command, cwd=checkout, env=env, stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1) as process:
                     for line in process.stdout:
                         print(line, end="", flush=True)
+                        guard_seen |= line.strip() == "QUALIFICATION_PRIME_TIMEOUT_SECONDS=15"
                         target = f"> Task {TASK}"
                         if line.strip() == target or line.strip().startswith(target + " "):
                             statuses.add(line.strip())
@@ -238,6 +308,11 @@ def execute(root):
                 status = ("EXECUTED" if statuses == {target} else "FROM-CACHE" if statuses == {target + " FROM-CACHE"}
                           else "OTHER")
                 metrics = {"wall_ms": elapsed, **seed_metrics}
+                if label == "prime":
+                    metrics["source_setup_ms"] = source_setup_ms
+                    metrics["timeout_configured"] = guard_seen
+                    if not guard_seen:
+                        raise QualificationError("Expected bounded prime task timeout configuration")
                 if status == "EXECUTED":
                     metrics.update(parse_report(read_root_report(reports)))
                 output = checkout / "composeApp/build/classes/kotlin/android/main"
@@ -252,7 +327,29 @@ def execute(root):
                     raise QualificationError("Unexpected probe source")
                 path.write_text(before.replace("input + 1", "input + 2"), encoding="utf-8")
 
-            qualify(invoke, edit, lambda record: print(json.dumps(record, sort_keys=True), flush=True))
+            result = qualify(invoke, edit, lambda record: print(json.dumps(record, sort_keys=True), flush=True))
+            miss_started = time.monotonic()
+            subprocess.run(["git", "worktree", "add", "--detach", str(missing), "HEAD"], cwd=root, check=True)
+            try:
+                dependency = missing / AAR
+                dependency.parent.mkdir(parents=True, exist_ok=True)
+                if dependency.exists() or dependency.is_symlink():
+                    raise QualificationError("Unexpected Media3 artifact in miss checkout")
+                shutil.copyfile(aar, dependency)
+                prepare(missing)
+                probe = missing / PROBE
+                probe.write_text(probe.read_text(encoding="utf-8").replace("input + 1", "input + 99"), encoding="utf-8")
+                miss_probe_ms = invoke("missing")
+            finally:
+                # A failed prime's entire project state is discarded, never
+                # copied into or used to validate the real edited checkout.
+                subprocess.run(["git", "worktree", "remove", "--force", str(missing)], cwd=root, check=True)
+            miss_total_ms = round((time.monotonic() - miss_started) * 1000)
+            savings = result["invocation_savings_including_all_probe_setup_ms"]
+            break_even = round(100 * miss_total_ms / (miss_total_ms + savings), 1) if savings > 0 else None
+            print(json.dumps({"bounded_miss_qualified": True, "miss_probe_ms": miss_probe_ms,
+                              "miss_total_ms": miss_total_ms, "observed_hit_savings_ms": savings,
+                              "break_even_hit_rate_percent": break_even}, sort_keys=True), flush=True)
         finally:
             if fresh_home.is_dir():
                 subprocess.run(["./gradlew", "--gradle-user-home", str(fresh_home), "--stop"],
@@ -264,6 +361,25 @@ def execute(root):
 
 
 class Tests(unittest.TestCase):
+    def test_bounded_miss_requires_exact_task_timeout_not_arbitrary_failure_or_hit(self):
+        message = f"Requesting stop of task '{TASK}' as it has exceeded its configured timeout of 15s."
+        log = f"> Task {TASK} FAILED\n{message}\n"
+        self.assertTrue(expected_timeout(1, log))
+        for status, text in ((0, log), (1, f"> Task {TASK} FAILED"), (1, log + "> Task :other FAILED"),
+                             (1, log.replace("15s", "30s"))):
+            self.assertFalse(expected_timeout(status, text))
+
+    def test_read_only_cache_fingerprint_detects_changes(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            entry = root / ("a" * 32)
+            entry.write_bytes(b"synthetic-output")
+            first = task_cache_identity(root)
+            (root / "gc.properties").write_text("ignored metadata")
+            self.assertEqual(first, task_cache_identity(root))
+            entry.write_bytes(b"modified")
+            self.assertNotEqual(first, task_cache_identity(root))
+
     def test_seed_only_dependencies_and_pinned_wrapper_into_fresh_home(self):
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
@@ -346,5 +462,5 @@ if __name__ == "__main__":
     else:
         try:
             execute(pathlib.Path(__file__).resolve().parents[2])
-        except (QualificationError, OSError, subprocess.CalledProcessError) as exc:
+        except (QualificationError, OSError, subprocess.SubprocessError) as exc:
             parser.exit(1, "Qualification failed: " + (str(exc) if isinstance(exc, QualificationError) else "qualification command failed") + "\n")
