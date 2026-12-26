@@ -117,7 +117,9 @@ internal object OpenMetadata {
                 }
             },
             facts = { id ->
-                if (needFacts && !id.startsWith("tvdb:")) wiki.fetch(wikiUrl(id, s.language)) else null
+                if (needFacts && !id.startsWith("tvdb:")) wiki.fetch(
+                    "https://query.wikidata.org/sparql?format=json&query=" + wikiQuery(meta, id, s).encodeURLParameter(),
+                ) else null
             },
             pictures = pictures,
             onProgress = onProgress,
@@ -243,25 +245,45 @@ internal object OpenMetadata {
         }
     }
 
-    private fun wikiUrl(id: String, language: String): String {
-        val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
-        // Restrict P179 to actual film series and trilogies, excluding awards and critics' lists.
-        val query = """
-            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?series ?seriesLabel WHERE {
-              {
-                ?item wdt:P345 "$id". VALUES (?prop ?kind) { (wdt:P272 "studio") (wdt:P57 "director") (wdt:P58 "writer") (wdt:P449 "network") (wdt:P364 "language") (wdt:P495 "country") }
-                ?item ?prop ?entity. OPTIONAL { ?entity wdt:P154 ?picture. }
-              } UNION {
-                ?item wdt:P345 "$id". BIND("cast" AS ?kind)
-                ?item p:P161 ?statement. ?statement ps:P161 ?entity.
-                OPTIONAL { ?statement pq:P4633 ?character. } OPTIONAL { ?statement pq:P453 ?role. } OPTIONAL { ?entity wdt:P18 ?picture. }
-              } UNION {
-                ?item wdt:P345 "$id". BIND("film" AS ?kind)
-                ?item wdt:P179 ?series. VALUES ?st { wd:Q24856 wd:Q13593818 } ?series wdt:P31 ?st. ?entity wdt:P179 ?series; wdt:P345 ?code; p:P577/psv:P577 ?time; wdt:P31 wd:Q11424. ?time wikibase:timePrecision 11; wikibase:timeValue ?release.
-              }
+    internal fun wikiQuery(meta: MetaDetails, id: String, s: TmdbSettings): String {
+        require(id.matches(Regex("tt[0-9]{7,10}")))
+        val lang = s.language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
+        val properties = buildList {
+            if (s.useProductions) add("""(wdt:P272 "studio")""")
+            if (s.useNetworks) add("""(wdt:P449 "network")""")
+            if (s.useCredits) add("""(wdt:P57 "director") (wdt:P58 "writer")""")
+            if (s.useDetails) add("""(wdt:P364 "language") (wdt:P495 "country")""")
+        }
+        val branches = buildList {
+            if (properties.isNotEmpty()) {
+                val logos = if (s.useArtwork && (s.useProductions || s.useNetworks)) "OPTIONAL { ?entity wdt:P154 ?picture. }" else ""
+                add("""{ VALUES (?prop ?kind) { ${properties.joinToString(" ")} } ?item ?prop ?entity. $logos }""")
+            }
+            if (s.useCredits) {
+                val portraits = if (s.useArtwork) "OPTIONAL { ?entity wdt:P18 ?picture. }" else ""
+                add("""{ BIND("cast" AS ?kind)
+                    ?item p:P161 ?statement. ?statement wikibase:rank ?rank; ps:P161 ?entity. FILTER(?rank != wikibase:DeprecatedRank)
+                    OPTIONAL { ?statement pq:P4633 ?character. } OPTIONAL { ?statement pq:P453 ?role. } $portraits
+                }""")
+            }
+            // Only film series and trilogies, never awards or critics' lists.
+            if (s.useCollections && meta.type == "movie" && meta.collectionItems.isEmpty()) {
+                add("""{ BIND("film" AS ?kind)
+                    ?item wdt:P179 ?series. VALUES ?st { wd:Q24856 wd:Q13593818 } ?series wdt:P31 ?st.
+                    ?entity wdt:P179 ?series; wdt:P345 ?code; p:P577 ?published; wdt:P31 wd:Q11424.
+                    ?published wikibase:rank ?rank; psv:P577 ?time. FILTER(?rank != wikibase:DeprecatedRank)
+                    ?time wikibase:timePrecision ?precision; wikibase:timeValue ?release.
+                    FILTER(?precision IN (9,10,11))
+                }""")
+            }
+        }
+        require(branches.isNotEmpty())
+        return """
+            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?precision ?series ?seriesLabel WHERE {
+              ?item wdt:P345 "$id".
+              ${branches.joinToString(" UNION ")}
               SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul". }
             } LIMIT 250
         """.trimIndent()
-        return "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter()
     }
 }

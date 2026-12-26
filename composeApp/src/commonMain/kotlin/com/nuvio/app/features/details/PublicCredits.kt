@@ -84,6 +84,25 @@ private fun title(code: String, type: String, name: String, year: String?, date:
     MetaPreview(code, type, name, poster = "https://images.metahub.space/poster/medium/$code/img",
         releaseInfo = year, rawReleaseDate = date)
 
+internal data class PublicRelease(val year: String, val day: String?)
+
+// A year-precision Wikibase timestamp can look like January 1. Never turn
+// its padded month or day into an actual premiere date.
+internal fun List<JsonObject>.firstPublicRelease(): PublicRelease? {
+    val dates = mapNotNull { item ->
+        val raw = item.binding("release") ?: return@mapNotNull null
+        val precision = item.binding("precision") ?: if (raw.length == 10) "11" else return@mapNotNull null
+        val year = raw.take(4).takeIf { it.toIntOrNull() in 1000..9999 } ?: return@mapNotNull null
+        when (precision) {
+            "9" -> PublicRelease(year, null)
+            "10" -> if (raw.substringAfter('-', "").take(2).toIntOrNull() in 1..12) PublicRelease(year, null) else null
+            "11" -> raw.day()?.let { PublicRelease(year, it) }
+            else -> null
+        }
+    }
+    return dates.minWithOrNull(compareBy<PublicRelease> { it.year }.thenBy { it.day == null }.thenBy { it.day })
+}
+
 internal fun parseCredits(body: String, id: String): PublicCredits {
     val rows = Json.parseToJsonElement(body).jsonObject["results"]?.jsonObject?.get("bindings")
         ?.jsonArray.orEmpty().filterIsInstance<JsonObject>().filter { it.entity("subject") == id }
@@ -99,12 +118,8 @@ internal fun parseCredits(body: String, id: String): PublicCredits {
         if (group.any { it.entity("work") != work || it.binding("type") != row.binding("type") }) return@mapNotNull null
         val type = row.binding("type")?.takeIf { it == "movie" || it == "series" } ?: return@mapNotNull null
         val name = row.label("workLabel") ?: return@mapNotNull null
-        val year = group.mapNotNull { item ->
-            item.binding("release")?.take(4)?.takeIf { it.toIntOrNull() != null && (item.binding("precision")?.toIntOrNull() ?: 0) >= 9 }
-        }.minOrNull()
-        val date = group.filter { it.binding("precision") == "11" }.mapNotNull { it.binding("release")?.day() }
-            .minOrNull()?.takeIf { it.take(4) == year }
-        title(code, type, name, year, date)
+        val release = group.firstPublicRelease()
+        title(code, type, name, release?.year, release?.day)
     }.sortedByDescending { it.rawReleaseDate ?: it.releaseInfo }
     return PublicCredits(titles, unique("subjectDescription"), unique("born")?.day(), unique("died")?.day(), unique("placeLabel"))
 }
