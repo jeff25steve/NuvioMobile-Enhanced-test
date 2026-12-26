@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
@@ -101,7 +102,6 @@ import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.rememberPosterGridColumnCount
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.watched.WatchedRepository
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -197,6 +197,17 @@ fun SearchScreen(
         initialValue = ServerRepository.uiState.value.revision,
     )
     var query by rememberSaveable { mutableStateOf("") }
+    val debounce = remember { SearchDebounce() }
+    val focusManager = LocalFocusManager.current
+    val editQuery: (String) -> Unit = { value ->
+        debounce.edited()
+        query = value
+    }
+    val submitQuery: () -> Unit = {
+        debounce.submit(query)
+        focusManager.clearFocus()
+        isSearchFocused = false
+    }
     var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var observedOfflineState by remember { mutableStateOf(false) }
     val discoverInFocus by remember(query, listState) {
@@ -239,7 +250,7 @@ fun SearchScreen(
             SearchRepository.clear()
         } else {
             SearchRepository.cancelPendingSearch()
-            delay(350)
+            debounce.awaitQuery(normalizedQuery)
             lastRequestedQuery = normalizedQuery
             SearchRepository.search(
                 query = normalizedQuery,
@@ -339,7 +350,10 @@ fun SearchScreen(
                             item(key = "recent_searches", contentType = "search_recent_searches") {
                                 SearchRecentSection(
                                     recentSearches = recentSearches,
-                                    onSearchPress = { recentQuery -> query = recentQuery },
+                                    onSearchPress = { recentQuery ->
+                                        query = recentQuery
+                                        submitQuery()
+                                    },
                                     onRemoveSearch = SearchHistoryRepository::removeSearch,
                                 )
                             }
@@ -520,7 +534,7 @@ fun SearchScreen(
                                     contentDescription = stringResource(Res.string.compose_nav_search),
                                     onClick = {
                                         if (searchShown) {
-                                            query = ""
+                                            editQuery("")
                                             isSearchFocused = false
                                             isSearchVisible = false
                                         } else {
@@ -567,7 +581,7 @@ fun SearchScreen(
                                 }
                                 val trailingContent: (@Composable () -> Unit)? = if (query.isNotBlank()) {
                                     {
-                                        IconButton(onClick = { query = "" }) {
+                                        IconButton(onClick = { editQuery("") }) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = stringResource(Res.string.compose_search_clear),
@@ -593,8 +607,8 @@ fun SearchScreen(
                                         accessibilityLabel = stringResource(Res.string.compose_nav_search),
                                         focusRequestCount = searchFocusRequest,
                                         shouldBeFocused = isSearchFocused,
-                                        onValueChange = { query = it },
-                                        onSearch = {},
+                                        onValueChange = editQuery,
+                                        onSearch = submitQuery,
                                         onFocusChanged = { isSearchFocused = it },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
@@ -614,8 +628,9 @@ fun SearchScreen(
                                                 ),
                                         ) {
                                             NuvioInputField(
+                                                onSearch = submitQuery,
                                                 value = query,
-                                                onValueChange = { query = it },
+                                                onValueChange = editQuery,
                                                 placeholder = stringResource(Res.string.compose_search_placeholder),
                                                 textDirection = TextDirection.Content,
                                                 modifier = Modifier
@@ -634,8 +649,9 @@ fun SearchScreen(
                                     }
                                 } else {
                                     NuvioInputField(
+                                        onSearch = submitQuery,
                                         value = query,
-                                        onValueChange = { query = it },
+                                        onValueChange = editQuery,
                                         placeholder = stringResource(Res.string.compose_search_placeholder),
                                         textDirection = TextDirection.Content,
                                         shape = RoundedCornerShape(NuvioTokens.Radius.xl),
