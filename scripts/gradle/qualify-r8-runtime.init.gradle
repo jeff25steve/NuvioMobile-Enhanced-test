@@ -1,0 +1,113 @@
+// Research only. Run with --no-configuration-cache, --no-build-cache, synthetic
+// properties. Do not apply to ordinary builds or export the raw recording.
+import com.sun.management.OperatingSystemMXBean
+import groovy.json.JsonOutput
+import java.lang.management.ManagementFactory
+import java.nio.file.Files
+import java.time.Duration
+import jdk.jfr.Recording
+import jdk.jfr.consumer.RecordingFile
+import org.gradle.api.Task
+import org.gradle.api.execution.TaskExecutionListener
+import org.gradle.api.tasks.TaskState
+
+class R8RuntimeQualification implements TaskExecutionListener {
+    static final String TARGET = ':androidApp:minifyFullBenchmarkReleaseWithR8'
+    static final List<String> BUCKETS = ['graph', 'ir', 'shaking', 'naming', 'dex', 'cf', 'kotlin', 'other']
+    Recording recording
+    long startNs
+    long startCpuNs
+    long startJitMs
+
+    private static long cpuNs() {
+        ((OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime()
+    }
+
+    private static long jitMs() {
+        def bean = ManagementFactory.getCompilationMXBean()
+        bean != null && bean.isCompilationTimeMonitoringSupported() ? bean.totalCompilationTime : 0L
+    }
+
+    @Override
+    void beforeExecute(Task task) {
+        if (task.path != TARGET) return
+        if (recording != null) throw new GradleException('Duplicate R8 recorder start')
+        recording = new Recording()
+        recording.setToDisk(true)
+        recording.setMaxSize(128L * 1024 * 1024)
+        // No default recording template, environment, properties, object
+        // samples, URLs or heap dump. Only fixed CPU/GC events.
+        recording.enable('jdk.ExecutionSample').withPeriod(Duration.ofMillis(20)).withStackTrace()
+        recording.enable('jdk.GCPhasePause').withoutStackTrace().withThreshold(Duration.ZERO)
+        recording.start()
+        startCpuNs = cpuNs()
+        startJitMs = jitMs()
+        startNs = System.nanoTime()
+    }
+
+    @Override
+    void afterExecute(Task task, TaskState state) {
+        if (task.path != TARGET) return
+        if (recording == null) throw new GradleException('Missing R8 recorder')
+        def wall = Math.max(0L, (System.nanoTime() - startNs).intdiv(1_000_000L))
+        def cpu = Math.max(0L, (cpuNs() - startCpuNs).intdiv(1_000_000L))
+        def jit = Math.max(0L, jitMs() - startJitMs)
+        java.nio.file.Path file = null
+        try {
+            recording.stop()
+            if (state.failure != null || state.skipped || !state.didWork) return
+            file = Files.createTempFile('nuvio-r8-runtime-', '.jfr')
+            recording.dump(file)
+            if (Files.size(file) <= 0L || Files.size(file) >= 96L * 1024 * 1024) {
+                throw new GradleException('Recording outside conservative non-truncation bound')
+            }
+            def buckets = BUCKETS.collectEntries { [(it): 0L] }
+            long samples = 0L
+            long r8Samples = 0L
+            long gcNanos = 0L
+            long gcPauses = 0L
+            def events = new RecordingFile(file)
+            try {
+                while (events.hasMoreEvents()) {
+                    def event = events.readEvent()
+                    if (event.eventType.name == 'jdk.GCPhasePause') {
+                        gcPauses++
+                        gcNanos += event.duration.toNanos()
+                    } else if (event.eventType.name == 'jdk.ExecutionSample') {
+                        samples++
+                        def frames = event.stackTrace?.frames ?: []
+                        // Attribute only the first R8 frame, not every frame in
+                        // an inclusive stack. Output fixed package families;
+                        // never method names, paths, event details or stacks.
+                        def first = frames.find { it.method.type.name.startsWith('com.android.tools.r8.') }
+                        if (first != null) {
+                            r8Samples++
+                            String suffix = first.method.type.name.substring('com.android.tools.r8.'.length())
+                            def bucket = BUCKETS.find { it != 'other' && suffix.startsWith(it + '.') } ?: 'other'
+                            buckets[bucket]++
+                        }
+                    }
+                }
+            } finally {
+                events.close()
+            }
+            def names = ManagementFactory.getGarbageCollectorMXBeans()*.name
+            def collector = names.any { it.startsWith('PS ') } ? 'parallel' :
+                    (names.any { it.startsWith('G1 ') } ? 'g1' : 'other')
+            println('NUVIO_R8_RUNTIME=' + JsonOutput.toJson([
+                    wall_ms: wall, cpu_ms: cpu, gc_pause_ms: gcNanos.intdiv(1_000_000L),
+                    gc_pauses: gcPauses, jit_ms: jit, samples: samples, r8_samples: r8Samples,
+                    r8_buckets: buckets, processors: Runtime.runtime.availableProcessors(),
+                    max_heap_bytes: Runtime.runtime.maxMemory(), collector: collector
+            ]))
+        } finally {
+            recording.close()
+            recording = null
+            if (file != null) Files.deleteIfExists(file)
+        }
+    }
+}
+
+if (gradle.parent == null) {
+    gradle.taskGraph.addTaskExecutionListener(new R8RuntimeQualification())
+}
