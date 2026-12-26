@@ -19,7 +19,7 @@ SOURCE_ROOT="composeApp/build/generated/compose/resourceGenerator/kotlin"
 MD=re.compile(r'(?m)^private const val MD: String = "(composeResources/[A-Za-z0-9_.-]+/)"\s*$')
 QUAL=r'(?:LanguageQualifier|RegionQualifier|ScriptQualifier)\("[A-Za-z0-9_-]+"\)|(?:ThemeQualifier|DensityQualifier)\.[A-Z0-9_]+'
 ITEM=re.compile(r'ResourceItem\(\s*setOf\(\s*(?P<qual>(?:(?:'+QUAL+r')\s*,?\s*)*)\)\s*,\s*"\$\{MD\}(?P<path>[A-Za-z0-9_./+-]+\.cvr)"\s*,\s*(?P<offset>-?\d+)\s*,\s*(?P<size>-?\d+)\s*\)')
-CALL=re.compile(r'nuvioResourceItem\(([0-9]+), "\$\{MD\}[A-Za-z0-9_./+-]+\.cvr", (-?\d+), (-?\d+)\)')
+CALL=re.compile(r'nuvioResourceItem\(([0-9]+), (-?\d+), (-?\d+)\)')
 class TrialError(RuntimeError):pass
 
 def grammar_diagnostic(name,text,matches):
@@ -64,7 +64,7 @@ def outline(sources):
             key=items,path
             if items not in qualifiers:qualifiers[items]=len(qualifiers)
             if key not in signatures:signatures[key]=len(signatures)
-            index=signatures[key];q=qualifiers[items];call=f'nuvioResourceItem({q}, "$'+'{MD}'+m['path']+f'", {offset}, {size})'
+            index=signatures[key];call=f'nuvioResourceItem({index}, {offset}, {size})'
             out.extend((text[cursor:m.start()],call));cursor=m.end();by_call[call].append(m.group());counts[index]+=1
         out.append(text[cursor:]);new=''.join(out)
         # Inverse expansion must reproduce original generated source exactly,
@@ -89,12 +89,18 @@ def outline(sources):
         expr='setOf('+', '.join(items)+')' if items else 'emptySet()'
         helper.append('    '+expr+',')
     helper.append(')')
-    helper.append('internal fun nuvioResourceItem(qualifier: Int, path: String, offset: Long, size: Long): ResourceItem = ResourceItem(nuvioResourceQualifiers[qualifier], path, offset, size)')
+    # One descriptor index, rather than a path literal at every call or a method per descriptor.
+    helper.append('private val nuvioResourcePaths: Array<String> = arrayOf(')
+    for items,path in signatures:
+        helper.append('    "'+path+'",')
+    helper.append(')')
+    helper.append('private val nuvioResourceQualifierIndices: IntArray = intArrayOf('+', '.join(str(qualifiers[items]) for items,path in signatures)+')')
+    helper.append('internal fun nuvioResourceItem(index: Int, offset: Long, size: Long): ResourceItem = ResourceItem(nuvioResourceQualifiers[nuvioResourceQualifierIndices[index]], nuvioResourcePaths[index], offset, size)')
     helper_text='\n'.join(helper)+'\n'
     metrics={'string_accessor_files':len(sources),'item_calls':sum(changes.values()),'unique_qualifier_sets':len(qualifiers),
              'unique_qualifier_path_pairs':len(signatures),'original_source_bytes':original_bytes,
              'outlined_source_bytes':sum(len(v.encode()) for v in rewritten.values())+len(helper_text.encode()),
-             'max_calls_per_descriptor':max(counts.values()),'inverse_source_exact':True,'helper_method_count':1,'strategy':'generic-qualifier-pool'}
+             'max_calls_per_descriptor':max(counts.values()),'inverse_source_exact':True,'helper_method_count':1,'strategy':'indexed-descriptor-pool'}
     return rewritten,helper_text,metrics
 
 
@@ -302,7 +308,7 @@ def execute(root):
         if len(before)<500:raise TrialError('Incomplete actual prepared resource assets')
         variant=dict(files);variant.update({pathlib.Path(p):v for p,v in rewritten.items()});variant[pathlib.Path('commonMain/kotlin')/PACKAGE.replace('.','/')/'NuvioResourceOutline.kt']=helper
         mod=make_module(root);created=True
-        candidate,outlined=compile_variant(root,mod,'generic_outlined_module_first',variant)
+        candidate,outlined=compile_variant(root,mod,'indexed_outlined_module_first',variant)
         baseline,base=compile_variant(root,mod,'original_accessor_module_second',files)
         if baseline!=candidate or before!=sha_tree(assets):raise TrialError('Actual runtime descriptors or prepared resource bytes differ')
         print(json.dumps({'exact_runtime_descriptor_fingerprint':True,'exact_prepared_assets':len(before),
@@ -324,13 +330,14 @@ class Tests(unittest.TestCase):
         transformed,helper,metrics=outline({'a.kt':self.fixture(),'b.kt':self.fixture()})
         self.assertTrue(metrics['inverse_source_exact']);self.assertEqual(metrics['item_calls'],6)
         self.assertEqual(metrics['unique_qualifier_sets'],2);self.assertEqual(metrics['unique_qualifier_path_pairs'],2)
-        self.assertIn('nuvioResourceItem(0, "${MD}values-fr/strings.commonMain.cvr", 10, 3)',transformed['a.kt']);self.assertIn('nuvioResourceItem(0, "${MD}values-fr/strings.commonMain.cvr", 15, 5)',transformed['a.kt'])
+        self.assertIn('nuvioResourceItem(0, 10, 3)',transformed['a.kt']);self.assertIn('nuvioResourceItem(0, 15, 5)',transformed['a.kt'])
+        self.assertIn('composeResources/nuvio.composeapp.generated.resources/values-fr/strings.commonMain.cvr',helper)
         self.assertEqual(helper.count('LanguageQualifier("fr")'),1)
     def test_bcp47_script_qualifier_preserves_plus_path(self):
         fixture=self.fixture().replace('LanguageQualifier("fr"), )','LanguageQualifier("zh"), ScriptQualifier("Hans"), )').replace('values-fr/','values-b+zh+Hans/')
         transformed,helper,metrics=outline({'a.kt':fixture})
         self.assertTrue(metrics['inverse_source_exact'])
-        self.assertIn('values-b+zh+Hans/strings.commonMain.cvr',transformed['a.kt'])
+        self.assertIn('values-b+zh+Hans/strings.commonMain.cvr',helper)
         self.assertIn('ScriptQualifier("Hans")',helper)
 
     def test_unknown_grammar_and_path_fail_closed(self):
