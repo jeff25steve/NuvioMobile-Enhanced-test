@@ -4,6 +4,10 @@ import com.sun.management.OperatingSystemMXBean
 import groovy.json.JsonOutput
 import java.lang.management.ManagementFactory
 import java.nio.file.Files
+import java.nio.file.Paths
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.zip.ZipFile
 import java.time.Duration
 import jdk.jfr.Recording
 import jdk.jfr.consumer.RecordingFile
@@ -14,6 +18,15 @@ import org.gradle.api.tasks.TaskState
 class R8RuntimeQualification implements TaskExecutionListener {
     static final String TARGET = ':androidApp:minifyFullBenchmarkReleaseWithR8'
     static final List<String> BUCKETS = ['graph', 'ir', 'shaking', 'naming', 'dex', 'cf', 'kotlin', 'other']
+    static final String PREFIX = 'com.android.tools.r8.'
+    static final String R8_JAR_SHA256 = 'f8c762ff84640b10083b934a47278758a7665977e618fab0c927fff00521dea3'
+    static final List<String> OWNER_BUCKETS = ['graph','ir','shaking','naming','dex','cf','kotlin','utils','optimize',
+        'horizontalclassmerging','verticalclassmerging','profile','lightir','code','retrace','threading',
+        'references','relocated_support','other']
+    static final Set<String> SUPPORT_PACKAGES = ['com','it','org','androidx','jetbrains','relocated'] as Set
+    final String ownerMapPath = System.getenv('NUVIO_R8_OWNER_MAP_PATH')
+    boolean compilerVerified = false
+
     Recording recording
     long startNs
     long startCpuNs
@@ -28,10 +41,59 @@ class R8RuntimeQualification implements TaskExecutionListener {
         bean != null && bean.isCompilationTimeMonitoringSupported() ? bean.totalCompilationTime : 0L
     }
 
+    private static String sha256(java.nio.file.Path path) {
+        def digest = MessageDigest.getInstance('SHA-256')
+        Files.newInputStream(path).withCloseable { stream ->
+            byte[] buffer = new byte[65536]
+            int n
+            while ((n = stream.read(buffer)) != -1) digest.update(buffer, 0, n)
+        }
+        HexFormat.of().formatHex(digest.digest())
+    }
+
+    // AGP 9.5.3 passes this exact BaseR8Task classpath to the isolated R8
+    // loader. Verify the input before any expensive compilation executes.
+    void verifyCompiler(Task task) {
+        if (ownerMapPath == null) return
+        if (!task.hasProperty('r8Classpath')) throw new GradleException('Expected AGP R8 classpath input')
+        def jars = task.r8Classpath.files.findAll { file ->
+            if (!file.isFile() || !file.name.endsWith('.jar') || file.length() > 64L*1024*1024) return false
+            new ZipFile(file).withCloseable { jar ->
+                jar.getEntry('com/android/tools/r8/Version.class') != null &&
+                    jar.getEntry('com/android/tools/r8/R8.class') != null
+            }
+        }
+        if (jars.size() != 1 || sha256(jars[0].toPath()) != R8_JAR_SHA256) {
+            throw new GradleException('Actual R8 compiler classpath identity mismatch')
+        }
+        def path = Paths.get(ownerMapPath)
+        if (!Files.isRegularFile(path) || Files.size(path) > 4L*1024*1024 ||
+            sha256(path) != System.getenv('NUVIO_R8_OWNER_MAP_SHA256')) {
+            throw new GradleException('Exact public owner projection mismatch')
+        }
+        compilerVerified = true
+        println('NUVIO_R8_COMPILER_CLASSPATH_VERIFIED=true')
+    }
+
+    private static String ownerBucket(String owner) {
+        String suffix = owner.substring(PREFIX.length())
+        String first = suffix.contains('.') ? suffix.substring(0,suffix.indexOf('.')) : ''
+        if (SUPPORT_PACKAGES.contains(first)) return 'relocated_support'
+        return OWNER_BUCKETS.contains(first) ? first : 'other'
+    }
+
+    private static List<List> topOwners(Map<String,Long> counts) {
+        counts.entrySet().sort { a,b ->
+            int byCount = b.value <=> a.value
+            byCount != 0 ? byCount : (a.key <=> b.key)
+        }.take(20).collect { [it.key,it.value] }
+    }
+
     @Override
     void beforeExecute(Task task) {
         if (task.path != TARGET) return
         if (recording != null) throw new GradleException('Duplicate R8 recorder start')
+        if (ownerMapPath != null && !compilerVerified) throw new GradleException('Missing compiler identity proof')
         recording = new Recording()
         recording.setToDisk(true)
         recording.setMaxSize(128L * 1024 * 1024)
@@ -62,6 +124,25 @@ class R8RuntimeQualification implements TaskExecutionListener {
                 throw new GradleException('Recording outside conservative non-truncation bound')
             }
             def buckets = BUCKETS.collectEntries { [(it): 0L] }
+            // Read only projected public compiler class owners, after timing.
+            Map<String,String> owners = [:]
+            if (ownerMapPath != null) {
+                Files.lines(Paths.get(ownerMapPath)).withCloseable { lines ->
+                    lines.forEach { line ->
+                        def fields = line.split('\t', -1)
+                        if (fields.length!=2 || !fields[0].startsWith(PREFIX) ||
+                            !fields[1].startsWith(PREFIX) || owners.put(fields[0],fields[1]) != null) {
+                            throw new GradleException('Invalid public compiler owner projection')
+                        }
+                    }
+                }
+                if (owners.size()!=7852) throw new GradleException('Incomplete public compiler owner projection')
+            }
+            def ownerBuckets = OWNER_BUCKETS.collectEntries { [(it): 0L] }
+            Map<String,Long> ownerCounts = [:]
+            Map<String,Long> callerCounts = [:]
+            long mappedSamples = 0L
+            long callerSamples = 0L
             long samples = 0L
             long r8Samples = 0L
             long gcNanos = 0L
@@ -85,6 +166,25 @@ class R8RuntimeQualification implements TaskExecutionListener {
                             String suffix = first.method.type.name.substring('com.android.tools.r8.'.length())
                             def bucket = BUCKETS.find { it != 'other' && suffix.startsWith(it + '.') } ?: 'other'
                             buckets[bucket]++
+                            if (compilerVerified) {
+                                String owner = owners[first.method.type.name]
+                                if (owner != null) {
+                                    mappedSamples++
+                                    ownerBuckets[ownerBucket(owner)]++
+                                    ownerCounts[owner] = (ownerCounts[owner] ?: 0L) + 1L
+                                }
+                                // A separate exclusive calling-context view:
+                                // nearest mapped R8 operator outside relocated
+                                // third-party support; never count a stack twice.
+                                String caller = frames.findResult { frame ->
+                                    String mapped = owners[frame.method.type.name]
+                                    mapped != null && ownerBucket(mapped) != 'relocated_support' ? mapped : null
+                                }
+                                if (caller != null) {
+                                    callerSamples++
+                                    callerCounts[caller] = (callerCounts[caller] ?: 0L) + 1L
+                                }
+                            }
                         }
                     }
                 }
@@ -100,6 +200,14 @@ class R8RuntimeQualification implements TaskExecutionListener {
                     r8_buckets: buckets, processors: Runtime.runtime.availableProcessors(),
                     max_heap_bytes: Runtime.runtime.maxMemory(), collector: collector
             ]))
+            if (compilerVerified) {
+                println('NUVIO_R8_OWNERS=' + JsonOutput.toJson([
+                    owner_map_verified:true, class_owner_samples:mappedSamples,
+                    unmapped_r8_samples:r8Samples-mappedSamples,
+                    owner_buckets:ownerBuckets, top_owners:topOwners(ownerCounts),
+                    algorithm_caller_samples:callerSamples, top_algorithm_callers:topOwners(callerCounts)
+                ]))
+            }
         } finally {
             recording.close()
             recording = null
@@ -109,5 +217,13 @@ class R8RuntimeQualification implements TaskExecutionListener {
 }
 
 if (gradle.parent == null) {
-    gradle.taskGraph.addTaskExecutionListener(new R8RuntimeQualification())
+    def listener = new R8RuntimeQualification()
+    gradle.taskGraph.whenReady { graph ->
+        if (listener.ownerMapPath != null) {
+            def tasks = graph.allTasks.findAll { it.path == R8RuntimeQualification.TARGET }
+            if (tasks.size() != 1) throw new GradleException('Expected exactly one mapped R8 task')
+            listener.verifyCompiler(tasks[0])
+        }
+    }
+    gradle.taskGraph.addTaskExecutionListener(listener)
 }

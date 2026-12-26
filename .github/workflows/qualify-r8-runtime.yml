@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   qualify:
-    name: Measure actual R8 runtime and qualify constrained collector change
+    name: Map actual R8 runtime to exact public backend owners
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -124,8 +124,19 @@ jobs:
       - name: Verify cargo-ndk version
         run: bash scripts/ci/ensure-cargo-ndk.sh
 
-      - name: Verify the task-scoped JVM recorder on a tiny Gradle fixture
-        run: python3 scripts/ci/qualify-r8-runtime.py --gradle-fixture
+      - name: Fetch exact published compiler and its own public mapping
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r8-public"
+          curl -fsSL --max-time 120 https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.5.29/r8-9.5.29.jar -o "$RUNNER_TEMP/r8-public/r8.jar"
+          curl -fsSL --max-time 120 https://storage.googleapis.com/r8-releases/raw/9.5.29/r8lib.jar.map -o "$RUNNER_TEMP/r8-public/r8.map"
+          printf '%s  %s\n' \
+            'f8c762ff84640b10083b934a47278758a7665977e618fab0c927fff00521dea3' "$RUNNER_TEMP/r8-public/r8.jar" \
+            '431ccb4b1f185cbc46b61d2e19ec759d5e8dc2bc5def7b4f130e6d10dffd1455' "$RUNNER_TEMP/r8-public/r8.map" | sha256sum --check
 
-      - name: Measure actual Full R8 and test candidate only when warranted
-        run: python3 scripts/ci/qualify-r8-runtime.py --run
+      - name: Verify the task-scoped JVM recorder and public owner mapping on a tiny Gradle fixture
+        run: python3 scripts/ci/qualify-r8-runtime.py --gradle-fixture --public-r8-jar "$RUNNER_TEMP/r8-public/r8.jar" --public-r8-map "$RUNNER_TEMP/r8-public/r8.map"
+
+      - name: Map actual Full R8 execution samples to public compiler code
+        run: python3 scripts/ci/qualify-r8-runtime.py --run --public-r8-jar "$RUNNER_TEMP/r8-public/r8.jar" --public-r8-map "$RUNNER_TEMP/r8-public/r8.map"

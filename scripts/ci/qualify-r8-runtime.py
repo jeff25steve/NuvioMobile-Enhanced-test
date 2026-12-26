@@ -17,7 +17,6 @@ import zipfile
 
 BASE_VERSION = "9.5.29"
 R8_TASK = ":androidApp:minifyFullBenchmarkReleaseWithR8"
-GC_PAUSE_THRESHOLD_MS = 60_000
 class QualificationError(RuntimeError):
     pass
 
@@ -181,11 +180,93 @@ def payload_manifest(path):
         return result
 
 
-def decide_replay(metrics):
-    # Direct pause elimination cannot save more than all observed stop-the-world GC.
-    # Other mutator/collector CPU interactions are not bounded by this number.
-    # Reject a speculative replay when the directly measured opportunity is small.
-    return metrics["gc_pause_ms"] >= GC_PAUSE_THRESHOLD_MS
+R8_JAR_SHA256 = "f8c762ff84640b10083b934a47278758a7665977e618fab0c927fff00521dea3"
+R8_MAP_SHA256 = "431ccb4b1f185cbc46b61d2e19ec759d5e8dc2bc5def7b4f130e6d10dffd1455"
+R8_MAP_HASH = "448fc88b2e1e1454a58e153c34e186eefdbb08ea62a6ecd8cac2398449934d89"
+R8_PREFIX = "com.android.tools.r8."
+OWNER_BUCKETS = {"graph", "ir", "shaking", "naming", "dex", "cf", "kotlin", "utils", "optimize",
+                 "horizontalclassmerging", "verticalclassmerging", "profile", "lightir", "code",
+                 "retrace", "threading", "references", "relocated_support", "other"}
+
+
+def parse_owner_map(lines, compiler_names):
+    # Only public pinned compiler classfile owners, never application classes.
+    owners = {}
+    for line in lines:
+        if not line.startswith(R8_PREFIX):
+            continue
+        match = re.fullmatch(r"([^ ]+) -> ([^ ]+):\n?", line)
+        if not match or match[2] not in compiler_names:
+            continue
+        original, obfuscated = match.groups()
+        if obfuscated in owners and owners[obfuscated] != original:
+            raise QualificationError("Ambiguous compiler class owner")
+        owners[obfuscated] = original
+    if set(owners) != compiler_names:
+        raise QualificationError("Published mapping did not cover exact compiler class inventory")
+    return owners
+
+
+def checked_digest(path, expected, max_bytes):
+    if not path.is_file() or path.is_symlink() or not 0 < path.stat().st_size <= max_bytes:
+        raise QualificationError("Public compiler artifact outside bounded input contract")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise QualificationError("Public compiler artifact identity mismatch")
+
+
+def prepare_owner_map(jar, mapping, destination):
+    checked_digest(jar,R8_JAR_SHA256,64*1024*1024)
+    checked_digest(mapping,R8_MAP_SHA256,96*1024*1024)
+    with zipfile.ZipFile(jar) as archive:
+        names = {name[:-6].replace("/",".") for name in archive.namelist()
+                 if name.startswith("com/android/tools/r8/") and name.endswith(".class")}
+        marker = ("R8_9.5.29_"+R8_MAP_HASH).encode()
+        if len(names)!=7852 or any(marker not in archive.read(n) for n in
+                                  ("com/android/tools/r8/Version.class","com/android/tools/r8/R8.class")):
+            raise QualificationError("Compiler source mapping identity mismatch")
+    with mapping.open(encoding="utf-8") as lines:
+        owners = parse_owner_map(lines,names)
+    with destination.open("w",encoding="utf-8",newline="\n") as out:
+        for original,target in sorted(owners.items()):
+            # Variable names in this file are from the pinned public map.
+            if any(c in original+target for c in "\t\r\n"):
+                raise QualificationError("Invalid projected compiler name")
+            out.write(original+"\t"+target+"\n")
+    print(json.dumps({"verified_compiler_classes":len(owners),"unique_public_map":True}),flush=True)
+    return set(owners.values())
+
+
+def validate_owner_metrics(data,r8_samples,owners):
+    fields={"class_owner_samples","unmapped_r8_samples","top_owners","owner_buckets","owner_map_verified",
+            "algorithm_caller_samples","top_algorithm_callers"}
+    if set(data)!=fields or data["owner_map_verified"] is not True:
+        raise QualificationError("Missing verified compiler owner observation")
+    for key in ("class_owner_samples","unmapped_r8_samples","algorithm_caller_samples"):
+        if type(data[key]) is not int or data[key]<0:
+            raise QualificationError("Invalid owner counter")
+    if (data["class_owner_samples"]+data["unmapped_r8_samples"]!=r8_samples or
+            data["algorithm_caller_samples"]>r8_samples):
+        raise QualificationError("Inconsistent mapped sample count")
+    buckets=data["owner_buckets"]
+    if (not isinstance(buckets,dict) or set(buckets)!=OWNER_BUCKETS or
+            any(type(n) is not int or n<0 for n in buckets.values()) or
+            sum(buckets.values())!=data["class_owner_samples"]):
+        raise QualificationError("Invalid owner bucket totals")
+    for label,total_samples in (("top_owners",data["class_owner_samples"]),
+                                ("top_algorithm_callers",data["algorithm_caller_samples"])):
+        top=data[label]
+        if not isinstance(top,list) or len(top)>20:
+            raise QualificationError("Too many owner samples")
+        seen=set();total=0
+        for row in top:
+            if (not isinstance(row,list) or len(row)!=2 or not isinstance(row[0],str) or
+                    row[0] not in owners or row[0] in seen or type(row[1]) is not int or row[1]<=0):
+                raise QualificationError("Untrusted or duplicate compiler class owner")
+            seen.add(row[0]);total+=row[1]
+        if total>total_samples or top!=sorted(top,key=lambda r:(-r[1],r[0])):
+            raise QualificationError("Inconsistent mapped owner ranking")
+    return data
 
 
 def recorder_metrics(log, *, fixture=False):
@@ -213,8 +294,14 @@ def recorder_metrics(log, *, fixture=False):
     return data
 
 
-def run_command(root, command, log, *, fixture=False, require_compiler_reuse=False):
+def run_command(root, command, log, *, fixture=False, owner_map=None, owners=None):
     env = os.environ.copy()
+    for key in ("NUVIO_R8_OWNER_MAP_PATH","NUVIO_R8_OWNER_MAP_SHA256"):
+        env.pop(key,None)
+    if owner_map is not None:
+        env["NUVIO_R8_OWNER_MAP_PATH"]=str(owner_map)
+        with owner_map.open("rb") as stream:
+            env["NUVIO_R8_OWNER_MAP_SHA256"]=hashlib.file_digest(stream,"sha256").hexdigest()
     if any("com.android.tools.r8." in env.get(name, "") for name in
            ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "GRADLE_OPTS")):
         raise QualificationError("Unexpected inherited R8 JVM options")
@@ -234,6 +321,12 @@ def run_command(root, command, log, *, fixture=False, require_compiler_reuse=Fal
         raise QualificationError("Actual Gradle qualification invocation failed")
     metrics = recorder_metrics(raw, fixture=fixture)
     print(json.dumps(metrics, sort_keys=True), flush=True)
+    if owner_map is not None:
+        markers=re.findall(r"(?m)^NUVIO_R8_OWNERS=(\{[^\n]*\})$",raw)
+        if len(markers)!=1 or owners is None or raw.count("NUVIO_R8_COMPILER_CLASSPATH_VERIFIED=true")!=1:
+            raise QualificationError("Expected one mapped owner observation")
+        mapped=validate_owner_metrics(json.loads(markers[0]),metrics["r8_samples"],owners)
+        print(json.dumps(mapped,sort_keys=True),flush=True)
     if not fixture:
         fresh = set(profile_root.glob("profile-*.html"))-old_profiles
         if len(fresh) != 1 or next(iter(fresh)).stat().st_size > 16*1024*1024:
@@ -241,11 +334,7 @@ def run_command(root, command, log, *, fixture=False, require_compiler_reuse=Fal
         profile = next(iter(fresh)).read_text(encoding="utf-8")
         actual_ms = profile_task_ms(profile)
         print(json.dumps({"gradle_r8_task_ms_including_recorder": actual_ms}), flush=True)
-        if require_compiler_reuse:
-            rows = re.findall(r':composeApp:compileAndroidMain</td>\s*<td class="numeric">([^<]+)</td>\s*<td>([^<]*)</td>', profile)
-            if len(rows) != 1 or rows[0][1].strip() != "UP-TO-DATE":
-                raise QualificationError("Candidate compiler task was not up-to-date")
-            print(json.dumps({"candidate_compose_compiler":"UP-TO-DATE"}), flush=True)
+
     return metrics
 
 
@@ -257,15 +346,20 @@ def gradle_args(root, gc):
             "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC"]
 
 
-def fixture(root):
+def fixture(root,jar,mapping):
     with tempfile.TemporaryDirectory(prefix="r8-recorder-fixture-") as tmp:
         work = pathlib.Path(tmp)
+        owner_map=work/"public-owners.tsv"
+        owners=prepare_owner_map(jar,mapping,owner_map)
         (work/"settings.gradle").write_text("rootProject.name = 'r8-recorder-fixture'\ninclude ':androidApp'\n")
         project = work/"androidApp"
         project.mkdir()
-        (project/"build.gradle").write_text("tasks.register('minifyFullBenchmarkReleaseWithR8') { doLast { System.gc() } }\n")
+        (project/"build.gradle").write_text(
+            "tasks.register('minifyFullBenchmarkReleaseWithR8') {\n"
+            "  ext.r8Classpath = files("+json.dumps(str(jar.resolve()))+")\n"
+            "  doLast { System.gc() }\n}\n")
         command = [str(root/"gradlew"), "-p", str(work), R8_TASK] + gradle_args(root, "UseParallelGC")
-        metrics = run_command(root, command, work/"fixture.log", fixture=True)
+        metrics = run_command(root, command, work/"fixture.log", fixture=True,owner_map=owner_map,owners=owners)
         if metrics["collector"] != "parallel" or not metrics["gc_pauses"]:
             raise QualificationError("Expected actual parallel collector pause in fixture")
 
@@ -289,7 +383,7 @@ def snapshot(root, key):
     return result
 
 
-def execute(root):
+def execute(root,jar,mapping):
     if os.environ.get("GITHUB_ACTIONS") != "true" or (root/"local.properties").exists() or (root/"local.properties").is_symlink():
         raise QualificationError("Requires a fresh isolated synthetic Actions checkout")
     if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root):
@@ -299,25 +393,15 @@ def execute(root):
     distribution = ["-Pnuvio.android.distribution=full", "-Pnuvio.ios.distribution=appstore"]
     with tempfile.TemporaryDirectory(prefix="r8-runtime-qualify-") as tmp:
         work = pathlib.Path(tmp)
-        baseline = run_command(root, ["./gradlew", ":androidApp:assembleFullBenchmarkRelease"] +
-                               distribution + gradle_args(root, "UseParallelGC"), work/"baseline.log")
-        if baseline["collector"] != "parallel":
+        owner_map=work/"public-owners.tsv"
+        owners=prepare_owner_map(jar,mapping,owner_map)
+        baseline=run_command(root,["./gradlew",":androidApp:assembleFullBenchmarkRelease"]+
+                             distribution+gradle_args(root,"UseParallelGC"),work/"mapped.log",
+                             owner_map=owner_map,owners=owners)
+        if baseline["collector"]!="parallel":
             raise QualificationError("Expected existing parallel collector")
-        old = snapshot(root, key)
-        if not decide_replay(baseline):
-            print(json.dumps({"candidate_executed": False, "reason": "sub_minute_gc_pause_upper_bound"}), flush=True)
-            return
-        # --rerun is scoped only to R8, not --rerun-tasks. Compilation stays
-        # untouched, and normal assemble consumes the actual new R8 outputs.
-        candidate = run_command(root, ["./gradlew", R8_TASK, "--rerun", ":androidApp:assembleFullBenchmarkRelease"] +
-                                 distribution + gradle_args(root, "UseG1GC"), work/"candidate.log", require_compiler_reuse=True)
-        if candidate["collector"] != "g1":
-            raise QualificationError("Expected G1 candidate collector")
-        new = snapshot(root, key)
-        if new != old:
-            raise QualificationError("Candidate changed exact compiler/APK payload or mapping identity")
-        print(json.dumps({"candidate_executed": True, "exact_outputs": True,
-                          "observed_r8_wall_ms_saved": baseline["wall_ms"]-candidate["wall_ms"]}), flush=True)
+        snapshot(root,key)
+        print(json.dumps({"candidate_executed":False,"reason":"mapped_backend_observation_only"}),flush=True)
 
 
 class Tests(unittest.TestCase):
@@ -328,11 +412,36 @@ class Tests(unittest.TestCase):
                                ("graph", "ir", "shaking", "naming", "dex", "cf", "kotlin", "other")},
                 "processors": 4, "max_heap_bytes": 6*1024**3, "collector": "parallel"}
 
-    def test_expensive_replay_requires_minute_bound(self):
-        m=self.metrics()
-        self.assertFalse(decide_replay(m))
-        m["gc_pause_ms"]=60_000
-        self.assertTrue(decide_replay(m))
+    def test_class_mapping_rejects_missing_or_ambiguous_owner(self):
+        compiler_names = {"com.android.tools.r8.internal.a", "com.android.tools.r8.R8"}
+        mapping = [
+            "com.android.tools.r8.ir.conversion.IRConverter -> com.android.tools.r8.internal.a:\n",
+            "    1:2:void method():1:2 -> a\n",
+            "com.android.tools.r8.R8 -> com.android.tools.r8.R8:\n",
+        ]
+        self.assertEqual(parse_owner_map(mapping, compiler_names), {
+            "com.android.tools.r8.internal.a": "com.android.tools.r8.ir.conversion.IRConverter",
+            "com.android.tools.r8.R8": "com.android.tools.r8.R8",
+        })
+        with self.assertRaises(QualificationError):
+            parse_owner_map(mapping[:-1], compiler_names)
+        with self.assertRaises(QualificationError):
+            parse_owner_map(mapping+[
+                "com.android.tools.r8.graph.Other -> com.android.tools.r8.internal.a:\n"], compiler_names)
+
+    def test_mapped_sample_report_rejects_unmapped_or_untrusted_owners(self):
+        owners={"com.android.tools.r8.ir.conversion.IRConverter"}
+        result={"class_owner_samples": 100, "unmapped_r8_samples": 20,
+                "top_owners": [["com.android.tools.r8.ir.conversion.IRConverter",100]],
+                "owner_map_verified": True,"owner_buckets":{k:100 if k=="ir" else 0 for k in OWNER_BUCKETS},
+                "algorithm_caller_samples":110,"top_algorithm_callers":[["com.android.tools.r8.ir.conversion.IRConverter",110]]}
+        self.assertEqual(validate_owner_metrics(result,120,owners),result)
+        for bad in ({**result,"unmapped_r8_samples":19},
+                    {**result,"top_owners":[["com.nuvio.private.Secret",100]]},
+                    {**result,"owner_map_verified":False},
+                    {**result,"top_owners":[["com.android.tools.r8.ir.conversion.IRConverter",101]]}):
+            with self.assertRaises(QualificationError):
+                validate_owner_metrics(bad,120,owners)
 
     def test_recorder_is_one_strict_aggregate(self):
         m=self.metrics()
@@ -358,13 +467,17 @@ if __name__ == "__main__":
     modes.add_argument("--self-test",action="store_true")
     modes.add_argument("--gradle-fixture",action="store_true")
     modes.add_argument("--run",action="store_true")
+    parser.add_argument("--public-r8-jar",type=pathlib.Path)
+    parser.add_argument("--public-r8-map",type=pathlib.Path)
     args=parser.parse_args()
     root=pathlib.Path(__file__).resolve().parents[2]
     if args.self_test:
         unittest.main(argv=[__file__])
     else:
         try:
-            if args.gradle_fixture: fixture(root)
-            else: execute(root)
+            if args.public_r8_jar is None or args.public_r8_map is None:
+                raise QualificationError("Expected exact public R8 artifacts")
+            if args.gradle_fixture: fixture(root,args.public_r8_jar,args.public_r8_map)
+            else: execute(root,args.public_r8_jar,args.public_r8_map)
         except (QualificationError, OSError, subprocess.SubprocessError, ValueError):
             parser.exit(1,"R8 runtime qualification failed; inspect bounded stage diagnostics.\n")
