@@ -99,11 +99,13 @@ def qualify(invoke, edit, emit):
     if edited != clean or baseline[PROBE_CLASS] == clean[PROBE_CLASS]:
         raise QualificationError("Edited output disagrees with clean oracle or probe failed to change")
     savings = oracle["wall_ms"] - prime["wall_ms"] - incremental["wall_ms"]
+    total_savings = savings - prime.get("dependency_seed_ms", 0)
     result = {"relocated_outputs_exact": True, "edited_outputs_exact": True,
+              "invocation_savings_including_dependency_seed_ms": total_savings,
               "probe_output_changed": True, "incremental_sources": incremental["sources"],
               "incremental_fallback": incremental["fallback"], "invocation_savings_ms": savings,
               "incremental_benefit": not incremental["fallback"] and incremental["iterations"] > 0
-                                     and incremental["sources"] > 0 and savings > 0}
+                                     and incremental["sources"] > 0 and total_savings > 0}
     emit(result)
     return result
 
@@ -118,6 +120,36 @@ def prepare(root):
     properties.write_text("NUVIO_SUPABASE_URL=https://compiler-prime.example.invalid\n"
                           "NUVIO_SUPABASE_ANON_KEY=synthetic-prime-qualification-only\n"
                           "NUVIO_SUPABASE_FALLBACK_URL=\nSENTRY_DSN=\nTMDB_API_KEY=\n", encoding="utf-8")
+
+
+def seed_fresh_home(source, target):
+    """Only dependency artifacts/metadata and the exact verified distribution.
+    No project history, transform/task caches, daemon files or properties.
+    """
+    if target.exists() or target.is_symlink():
+        raise QualificationError("Gradle home must be fresh")
+    roots = ("caches/modules-2", "wrapper/dists/gradle-9.9.4-bin")
+    total = 0
+    count = 0
+    for name in roots:
+        original = source / name
+        if not original.is_dir() or original.is_symlink():
+            raise QualificationError("Required dependency seed missing")
+        destination = target / name
+        destination.mkdir(parents=True, exist_ok=False)
+        for path in original.rglob("*"):
+            if path.is_symlink():
+                raise QualificationError("Unexpected symlink in dependency seed")
+            if not path.is_file() or path.name.endswith((".lock", ".lck", ".part")) or path.name == "gc.properties":
+                continue
+            total += path.stat().st_size
+            count += 1
+            if count > 100_000 or total > 5 * 1024 * 1024 * 1024:
+                raise QualificationError("Dependency seed exceeds qualification bounds")
+            copied = destination / path.relative_to(original)
+            copied.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, copied)
+    return {"dependency_seed_files": count, "dependency_seed_bytes": total}
 
 
 def execute(root):
@@ -137,6 +169,18 @@ def execute(root):
     with tempfile.TemporaryDirectory(prefix="nuvio-kotlin-prime-") as temporary:
         work = pathlib.Path(temporary)
         relocated = work / "relocated-checkout"
+        original_home = pathlib.Path(os.environ.get("GRADLE_USER_HOME", str(pathlib.Path.home() / ".gradle")))
+        fresh_home = work / "fresh-gradle-home"
+        isolated_cache = work / "baseline-task-cache"
+        init_script = work / "qualification-cache.gradle"
+        init_script.write_text(
+            "gradle.settingsEvaluated { settings ->\n"
+            "    if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed in qualification')\n"
+            "    settings.buildCache.local {\n"
+            "        directory = new File(System.getenv('NUVIO_QUALIFICATION_CACHE'))\n"
+            "        push = System.getenv('NUVIO_QUALIFICATION_CACHE_WRITE') == 'true'\n"
+            "    }\n"
+            "}\n", encoding="utf-8")
         subprocess.run(["git", "worktree", "add", "--detach", str(relocated), "HEAD"], cwd=root, check=True)
         try:
             target = relocated / AAR
@@ -151,7 +195,21 @@ def execute(root):
                 checkout = root if label == "baseline" else relocated
                 reports = work / f"reports-{label}"
                 reports.mkdir()
-                command = ["./gradlew"]
+                seed_metrics = {}
+                if label == "prime":
+                    # Stop the baseline Gradle daemon so the relocated build
+                    # cannot reuse its project execution state. Seed only
+                    # documented dependency caches and the pinned distribution.
+                    subprocess.run(["./gradlew", "--stop"], cwd=root, check=True)
+                    seed_started = time.monotonic()
+                    seed_metrics = seed_fresh_home(original_home, fresh_home)
+                    seed_metrics["dependency_seed_ms"] = round((time.monotonic() - seed_started) * 1000)
+                home = original_home if label == "baseline" else fresh_home
+                env = os.environ.copy()
+                env.update({"GRADLE_USER_HOME": str(home),
+                            "NUVIO_QUALIFICATION_CACHE": str(isolated_cache),
+                            "NUVIO_QUALIFICATION_CACHE_WRITE": "true" if label == "baseline" else "false"})
+                command = ["./gradlew", "--init-script", str(init_script)]
                 if label == "clean":
                     command.append(":composeApp:clean")
                 command.extend([
@@ -166,7 +224,7 @@ def execute(root):
                 print(f"Qualifying {label}", flush=True)
                 started = time.monotonic()
                 statuses = set()
-                with subprocess.Popen(command, cwd=checkout, stdout=subprocess.PIPE,
+                with subprocess.Popen(command, cwd=checkout, env=env, stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1) as process:
                     for line in process.stdout:
                         print(line, end="", flush=True)
@@ -179,7 +237,7 @@ def execute(root):
                 target = f"> Task {TASK}"
                 status = ("EXECUTED" if statuses == {target} else "FROM-CACHE" if statuses == {target + " FROM-CACHE"}
                           else "OTHER")
-                metrics = {"wall_ms": elapsed}
+                metrics = {"wall_ms": elapsed, **seed_metrics}
                 if status == "EXECUTED":
                     metrics.update(parse_report(read_root_report(reports)))
                 output = checkout / "composeApp/build/classes/kotlin/android/main"
@@ -196,6 +254,9 @@ def execute(root):
 
             qualify(invoke, edit, lambda record: print(json.dumps(record, sort_keys=True), flush=True))
         finally:
+            if fresh_home.is_dir():
+                subprocess.run(["./gradlew", "--gradle-user-home", str(fresh_home), "--stop"],
+                               cwd=root, check=False)
             # Nothing from the synthetic checkout or its local cache is uploaded.
             (root / PROBE).unlink(missing_ok=True)
             (root / "local.properties").unlink(missing_ok=True)
@@ -203,6 +264,29 @@ def execute(root):
 
 
 class Tests(unittest.TestCase):
+    def test_seed_only_dependencies_and_pinned_wrapper_into_fresh_home(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            old, new = root / "old", root / "new"
+            fixtures = ("caches/modules-2/files-2.1/dependency.jar",
+                        "caches/modules-2/modules-2.lock",
+                        "caches/modules-2/gc.properties",
+                        "wrapper/dists/gradle-9.9.4-bin/hash/distribution.zip",
+                        "wrapper/dists/gradle-9.9.4-bin/hash/distribution.zip.lck",
+                        "wrapper/dists/gradle-9.9.4-bin/hash/distribution.zip.ok",
+                        "wrapper/dists/gradle-9.9.3-bin/unrelated.zip",
+                        "caches/build-cache-1/old-task", "caches/9.9.4/transforms/old",
+                        "daemon/old.pid", "gradle.properties")
+            for name in fixtures:
+                file = old / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(name.encode())
+            seed_fresh_home(old, new)
+            self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob("*") if p.is_file()},
+                             {fixtures[0], fixtures[3], fixtures[5]})
+            with self.assertRaises(QualificationError):
+                seed_fresh_home(old, new)
+
     def test_exact_cache_priming_then_affected_source_and_clean_oracle(self):
         baseline = {PROBE_CLASS: "old", "other.class": "same"}
         changed = {PROBE_CLASS: "new", "other.class": "same"}
@@ -219,6 +303,9 @@ class Tests(unittest.TestCase):
         self.assertTrue(result["incremental_benefit"])
         self.assertTrue(result["edited_outputs_exact"])
         self.assertEqual(result["invocation_savings_ms"], 201_000)
+        stages["prime"][2]["dependency_seed_ms"] = 202_000
+        self.assertFalse(qualify(lambda label: stages[label], lambda: None, lambda _: None)["incremental_benefit"])
+        stages["prime"][2].pop("dependency_seed_ms")
         stages["edited"][2]["fallback"] = True
         self.assertFalse(qualify(lambda label: stages[label], lambda: None, lambda _: None)["incremental_benefit"])
         stages["clean"] = ("EXECUTED", baseline, {"wall_ms": 220_000})
