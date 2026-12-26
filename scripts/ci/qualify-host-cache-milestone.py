@@ -218,7 +218,8 @@ abstract class QualificationCompilerOutcome implements BuildService<BuildService
         if (r instanceof TaskFailureResult) state = 'FAILED'
         else if (r instanceof TaskSkippedResult) state = 'SKIPPED'
         else if (r instanceof TaskSuccessResult) {
-            state = r.upToDate ? 'UP-TO-DATE' : (r.fromCache ? 'FROM-CACHE' : 'EXECUTED')
+            // Cache restoration is the more specific success outcome.
+            state = r.fromCache ? 'FROM-CACHE' : (r.upToDate ? 'UP-TO-DATE' : 'EXECUTED')
         }
         println("NUVIO_COMPILER_OUTCOME=" + path + "=" + state)
     }
@@ -278,7 +279,7 @@ tasks.register('compileAndroidHostTest', CompilerFixture) {
         env = dict(os.environ, QUALIFICATION_TASK_CACHE=str(fixture/"cache"),
                    QUALIFICATION_TASK_CACHE_WRITE="true")
         command = [str(root/"gradlew"), "-p", str(fixture), TASKS[1], "--build-cache",
-                   "--configuration-cache", "--init-script", str(init), "--console=plain",
+                   "--configuration-cache", "--init-script", str(init), "--console=plain", "--info",
                    "-Dorg.gradle.jvmargs=-Xmx1g -Dfile.encoding=UTF-8", "--max-workers=2"]
         for index, expected in enumerate(("EXECUTED", "FROM-CACHE")):
             if index:
@@ -287,7 +288,13 @@ tasks.register('compileAndroidHostTest', CompilerFixture) {
                                       stderr=subprocess.STDOUT, text=True, timeout=180)
             print(json.dumps({"fixture_invocation": index+1, "gradle_exit": response.returncode,
                               **failure_diagnostic(response.stdout)}, sort_keys=True), flush=True)
-            if response.returncode or compiler_outcomes(response.stdout) != dict.fromkeys(TASKS, expected):
+            actual = compiler_outcomes(response.stdout)
+            print(json.dumps({"fixture_invocation": index+1, "compiler_outcomes": actual}, sort_keys=True), flush=True)
+            if not index:
+                keys = cache_keys(response.stdout)
+                if any(not (fixture/"cache"/key).is_file() for key in keys.values()):
+                    raise QualificationError("Actual Gradle compiler fixture cache entries were not produced")
+            if response.returncode or actual != dict.fromkeys(TASKS, expected):
                 raise QualificationError("Actual Gradle compiler event fixture failed")
             if (project/"build/main.txt").read_text() != "main" or (project/"build/test.txt").read_text() != "test":
                 raise QualificationError("Gradle fixture output mismatch")
