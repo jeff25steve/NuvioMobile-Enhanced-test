@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Qualification only: isolate stable generated Compose resources from cold app Kotlin."""
+import argparse
+import collections
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+
+PACKAGE="nuvio.composeapp.generated.resources"
+MODULE="appResources"
+SETTINGS_SHA="d9894f55b436b1cc38a1476b4310e20df956635f0a8be030f9dc0ed82b5b10ce"
+APP_SHA="55b129eed73f31cf6ab98c8b698a3ebe084eab14ed11024e437336e4dc885776"
+
+class QualificationError(RuntimeError):pass
+
+RESOURCE_SOURCES=("commonMain","iosMain")
+RESOURCE_PREFIX=PACKAGE.replace(".","/")+"/"
+
+
+def hash_file(path):
+    if not path.is_file() or path.is_symlink():raise QualificationError("Expected regular resource or class file")
+    with path.open("rb") as stream:return hashlib.file_digest(stream,"sha256").hexdigest()
+
+
+def manifest(base):
+    if not base.is_dir() or base.is_symlink():raise QualificationError("Missing or unsafe resource output directory")
+    result={};total=0
+    for p in sorted(base.rglob("*")):
+        if p.is_symlink():raise QualificationError("Symlink outside resource identity contract")
+        if p.is_file():
+            total+=p.stat().st_size
+            if len(result)>50000 or total>1024*1024*1024:raise QualificationError("Resource manifest outside bounds")
+            result[p.relative_to(base).as_posix()]=hash_file(p)
+    return result
+
+
+def source_resources(module):
+    result={}
+    for source in RESOURCE_SOURCES:
+        for name,value in manifest(module/"src"/source/"composeResources").items():
+            result[source+"/"+name]=value
+    return result
+
+
+def install_boundary(root):
+    settings=root/"settings.gradle.kts";app=root/"composeApp/build.gradle.kts";mod=root/MODULE
+    if mod.exists() or mod.is_symlink() or hash_file(settings)!=SETTINGS_SHA or hash_file(app)!=APP_SHA:
+        raise QualificationError("Unexpected module or exact build script identity")
+    old=source_resources(root/"composeApp")
+    text=app.read_text()
+    if text.count("generateResClass = always")!=1 or text.count("implementation(libs.compose.components.resources)")!=1:
+        raise QualificationError("Unexpected resource Gradle anchor")
+    mod.mkdir()
+    backup=mod/".qualification-backup";backup.mkdir()
+    shutil.copyfile(settings,backup/"settings.gradle.kts")
+    shutil.copyfile(app,backup/"composeApp.gradle.kts")
+    settings.write_text(settings.read_text()+'\ninclude(":appResources")\n')
+    app.write_text(text.replace("generateResClass = always","generateResClass = never").replace(
+        "implementation(libs.compose.components.resources)",
+        'implementation(libs.compose.components.resources)\n            api(project(":appResources"))'))
+    (mod/"build.gradle.kts").write_text("""
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.androidKotlinMultiplatformLibrary)
+    alias(libs.plugins.composeMultiplatform)
+    alias(libs.plugins.composeCompiler)
+}
+
+compose.resources {
+    generateResClass = always
+    publicResClass = true
+    packageOfResClass = "nuvio.composeapp.generated.resources"
+}
+
+kotlin {
+    android {
+        namespace = "com.nuvio.app.resources"
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
+        minSdk = libs.versions.android.minSdk.get().toInt()
+        androidResources.enable = true
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
+    }
+    iosArm64()
+    iosSimulatorArm64()
+    sourceSets {
+        commonMain.dependencies {
+            api(libs.compose.components.resources)
+        }
+    }
+}
+""".lstrip())
+    for source in RESOURCE_SOURCES:
+        destination=mod/"src"/source/"composeResources"
+        destination.parent.mkdir(parents=True)
+        shutil.move(root/"composeApp/src"/source/"composeResources",destination)
+    if source_resources(mod)!=old:raise QualificationError("Resource source bytes changed during move")
+    return old
+
+
+def restore_boundary(root):
+    mod=root/MODULE
+    if not mod.is_dir() or mod.is_symlink():raise QualificationError("Missing research module for restoration")
+    backup=mod/".qualification-backup"
+    for source in RESOURCE_SOURCES:
+        original=root/"composeApp/src"/source/"composeResources"
+        moved=mod/"src"/source/"composeResources"
+        if moved.is_dir() and not original.exists():shutil.move(moved,original)
+    for old,target,expected in ((backup/"settings.gradle.kts",root/"settings.gradle.kts",SETTINGS_SHA),
+                                (backup/"composeApp.gradle.kts",root/"composeApp/build.gradle.kts",APP_SHA)):
+        if hash_file(old)!=expected:raise QualificationError("Research backup identity changed")
+        shutil.copyfile(old,target)
+    shutil.rmtree(mod)
+
+
+def generated_sources(module):
+    folder=module/"build/generated/compose/resourceGenerator/kotlin"
+    if not folder.is_dir():raise QualificationError("Expected generated resource accessor source tree")
+    result={};size=0;lines=0
+    for p in sorted(folder.rglob("*.kt")):
+        if p.is_symlink() or p.stat().st_size>8*1024*1024:raise QualificationError("Unsafe generated accessor")
+        data=p.read_text(encoding="utf-8");size+=len(data.encode());lines+=len(data.splitlines())
+        # Only the supported visibility change, not resource identities or code.
+        normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",r"\1",data)
+        result[p.relative_to(folder).as_posix()]=hashlib.sha256(normalized.encode()).hexdigest()
+    if len(result)<10:raise QualificationError("Incomplete generated accessor source tree")
+    return result,{"generated_source_files":len(result),"generated_source_bytes":size,"generated_source_lines":lines}
+
+
+def compiler_classes(module):
+    base=module/"build/classes/kotlin/android/main"
+    if not base.is_dir():raise QualificationError("Missing Android compiler output")
+    app={};resources={}
+    for p in sorted(base.rglob("*.class")):
+        key=p.relative_to(base).as_posix()
+        (resources if key.startswith(RESOURCE_PREFIX) else app)[key]=hash_file(p)
+    return app,resources
+
+
+def profile_duration(text,task,expected_state=""):
+    rows=re.findall(re.escape(task)+r'</td>\s*<td class="numeric">([^<]+)</td>\s*<td>([^<]*)</td>',text)
+    if len(rows)!=1 or rows[0][1].strip()!=expected_state:
+        raise QualificationError("Unexpected actual Gradle task profile state")
+    value=rows[0][0]
+    m=re.fullmatch(r"(?:(\d+)h\s*)?(?:(\d+)m\s*)?([0-9.]+)s",value)
+    if not m:raise QualificationError("Unexpected task duration")
+    return round((int(m[1] or 0)*3600+int(m[2] or 0)*60+float(m[3]))*1000)
+
+
+def build(root,label,tasks):
+    profiles=root/"build/reports/profile";before=set(profiles.glob("profile-*.html"))
+    command=["./gradlew",*tasks,"-Pnuvio.android.distribution=playstore","-Pnuvio.ios.distribution=appstore",
+        "--no-build-cache","--configuration-cache","--configure-on-demand","--max-workers=2","--console=plain","--profile",
+        "-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
+        "-Dorg.gradle.vfs.watch=false",
+        "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC"]
+    start=time.monotonic()
+    with tempfile.TemporaryFile(mode="w+b") as output:
+        run=subprocess.run(command,cwd=root,stdout=output,stderr=subprocess.STDOUT,check=False,timeout=1200)
+        elapsed=round((time.monotonic()-start)*1000)
+        if output.tell()>64*1024*1024:raise QualificationError("Unexpected log size")
+        output.seek(0);log=output.read().decode("utf-8",errors="replace")
+        print(json.dumps({"stage":label,"gradle_exit":run.returncode,"duration_ms":elapsed,
+           "unresolved_reference":"Unresolved reference" in log,"missing_resource":"MissingResourceException" in log,
+           "compiler_ir_failure":"EXPECT_ACTUAL_IR_MISMATCH" in log,"oom":"OutOfMemoryError" in log,
+           "dependency_failure":"Could not resolve" in log},sort_keys=True),flush=True)
+        if run.returncode:raise QualificationError("Actual boundary build failed")
+    after=set(profiles.glob("profile-*.html"))-before
+    if len(after)!=1:raise QualificationError("Expected exact new Gradle profile")
+    return elapsed,after.pop().read_text()
+
+
+def execute(root):
+    if os.environ.get("GITHUB_ACTIONS")!="true" or (root/"local.properties").exists() or (root/"local.properties").is_symlink():
+        raise QualificationError("Expected fresh isolated synthetic Actions checkout")
+    if subprocess.check_output(["git","status","--porcelain","--untracked-files=no"],cwd=root):
+        raise QualificationError("Tracked checkout not clean")
+    subprocess.run(["python3","scripts/ci/prepare-host-runtime-properties.py"],cwd=root,check=True)
+    old=source_resources(root/"composeApp")
+    print(json.dumps({"exact_resource_source_files":len(old)}),flush=True)
+    base_ms,base_profile=build(root,"original_monolith",[":composeApp:compileAndroidMain"])
+    base_task=profile_duration(base_profile,":composeApp:compileAndroidMain")
+    base_gen,base_metrics=generated_sources(root/"composeApp")
+    base_assets=manifest(root/"composeApp/build/generated/compose/resourceGenerator/preparedResources")
+    base_app,base_resource=compiler_classes(root/"composeApp")
+    if not base_app or not base_resource:raise QualificationError("Expected baseline app and generated class output")
+    print(json.dumps({"stage":"original_metrics","kotlin_task_ms":base_task,"app_classes":len(base_app),
+                      "resource_classes":len(base_resource),"prepared_files":len(base_assets),**base_metrics},sort_keys=True),flush=True)
+    installed=False
+    try:
+        install_boundary(root);installed=True
+        module_ms,module_profile=build(root,"resource_module",[":composeApp:clean",":appResources:compileAndroidMain"])
+        module_task=profile_duration(module_profile,":appResources:compileAndroidMain")
+        new_gen,new_metrics=generated_sources(root/MODULE)
+        new_assets=manifest(root/MODULE/"build/generated/compose/resourceGenerator/preparedResources")
+        other,new_resource=compiler_classes(root/MODULE)
+        flags={"generated_source_identity":base_gen==new_gen,"prepared_resource_identity":base_assets==new_assets,
+               "resource_class_inventory_equal":set(base_resource)==set(new_resource),
+               "resource_class_bytes_equal":base_resource==new_resource}
+        print(json.dumps({"stage":"resource_module_metrics","kotlin_task_ms":module_task,"resource_classes":len(new_resource),
+                          "prepared_files":len(new_assets),**new_metrics,**flags},sort_keys=True),flush=True)
+        if other or not all(flags[k] for k in ("generated_source_identity","prepared_resource_identity","resource_class_inventory_equal")):
+            raise QualificationError("Stable resource boundary identity not qualified")
+        app_ms,app_profile=build(root,"cold_app_warm_resource",[":composeApp:compileAndroidMain"])
+        app_task=profile_duration(app_profile,":composeApp:compileAndroidMain")
+        profile_duration(app_profile,":appResources:compileAndroidMain","UP-TO-DATE")
+        new_app,unexpected=compiler_classes(root/"composeApp")
+        if unexpected or base_app!=new_app:
+            print(json.dumps({"consumer_class_inventory_delta":len(set(base_app)^set(new_app)),
+                              "consumer_class_byte_differences":sum(base_app[k]!=new_app[k] for k in set(base_app)&set(new_app))}),flush=True)
+            raise QualificationError("Consumer app class output differed")
+        print(json.dumps({"exact_consumer_classes":len(new_app),"resource_task":"UP-TO-DATE",
+                          "original_cold_task_ms":base_task,"stable_boundary_app_task_ms":app_task,
+                          "observed_task_ms_saved":base_task-app_task,"old_invocation_ms":base_ms,
+                          "new_invocation_ms":app_ms,"resource_module_initial_ms":module_ms}),flush=True)
+    finally:
+        if installed or (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
+        (root/"local.properties").unlink(missing_ok=True)
+
+class Tests(unittest.TestCase):
+    def test_exact_source_boundary_moves_both_resource_source_sets(self):
+        root=pathlib.Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            work=pathlib.Path(tmp)
+            (work/"composeApp").mkdir()
+            shutil.copyfile(root/"settings.gradle.kts",work/"settings.gradle.kts")
+            shutil.copyfile(root/"composeApp/build.gradle.kts",work/"composeApp/build.gradle.kts")
+            for source in ("commonMain","iosMain"):
+                p=work/"composeApp/src"/source/"composeResources/values"
+                p.mkdir(parents=True)
+                (p/"strings.xml").write_text(source)
+            old=source_resources(work/"composeApp")
+            install_boundary(work)
+            self.assertEqual(source_resources(work/MODULE),old)
+            self.assertFalse((work/"composeApp/src/commonMain/composeResources").exists())
+            self.assertIn("generateResClass = never",(work/"composeApp/build.gradle.kts").read_text())
+            self.assertIn('api(project(":appResources"))',(work/"composeApp/build.gradle.kts").read_text())
+            self.assertIn('packageOfResClass = "'+PACKAGE+'"',(work/MODULE/"build.gradle.kts").read_text())
+            restore_boundary(work)
+            self.assertEqual(source_resources(work/"composeApp"),old)
+            self.assertEqual(hash_file(work/"composeApp/build.gradle.kts"),APP_SHA)
+
+    def test_changed_build_script_rejected_before_resource_move(self):
+        root=pathlib.Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            work=pathlib.Path(tmp)
+            (work/"composeApp").mkdir()
+            shutil.copyfile(root/"settings.gradle.kts",work/"settings.gradle.kts")
+            (work/"composeApp/build.gradle.kts").write_text("wrong")
+            with self.assertRaises(QualificationError):install_boundary(work)
+            self.assertFalse((work/MODULE).exists())
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    modes=parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--self-test",action="store_true")
+    modes.add_argument("--run",action="store_true")
+    args=parser.parse_args()
+    if args.self_test:unittest.main(argv=[__file__])
+    else:
+        try:execute(pathlib.Path(__file__).resolve().parents[2])
+        except (QualificationError,OSError,subprocess.SubprocessError,ValueError) as error:
+            parser.exit(1,"Resource boundary qualification failed: "+(str(error) if isinstance(error,QualificationError) else "command failed")+"\n")
