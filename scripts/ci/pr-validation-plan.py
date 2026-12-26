@@ -116,6 +116,19 @@ KNOWN_HOST_TEST_SCRIPTS = {
     "scripts/tests/test-android-host-regression-diagnostics.sh",
     "scripts/tests/test-android-pr-checkout-security.sh",
 }
+# These exact files are invoked by the integration branch's reusable host
+# regression workflow, never by an APK or Media3 compilation task. Keep the
+# full host suite/fresh result gate and contract checks; unknown scripts,
+# other target branches and mixed production changes still fail open.
+INTEGRATION_HOST_VALIDATION_FILES = {
+    "scripts/ci/prepare-host-runtime-properties.py",
+    "scripts/gradle/host-test-outcome.init.gradle",
+    "scripts/tests/test-host-task-outcome-init.sh",
+    "scripts/tests/check-host-test-baseline.py",
+    "scripts/tests/known-host-test-failures.txt",
+    "scripts/tests/test-android-host-junit-summary.sh",
+    "scripts/summarize-android-host-test-results.py",
+}
 NON_ANDROID_PREFIXES = IOS_OR_DESKTOP_PREFIXES + (
     "docs/",
     ".github/ISSUE_TEMPLATE/",
@@ -272,9 +285,35 @@ def classify_paths(
                 paths=normalized,
             )
 
+        # Exact host inputs precede generic scripts/ci contracts because they
+        # can modify the runtime configuration used by fresh host validation.
+        if path in INTEGRATION_HOST_VALIDATION_FILES:
+            if base_ref != "main-build-testing":
+                return _make_plan(
+                    _all_lanes(), mode="broad",
+                    reason=f"Host-specific input changed outside the integration target ({path}); validate all lanes.",
+                    paths=normalized,
+                )
+            mark(
+                "run_host_regression",
+                "run_benchmark_contracts",
+                reason=f"Known host-only instrumentation or evidence validation changed ({path}); run the full fresh host suite and contracts.",
+            )
+            continue
+
         # Only main-build-testing has a workflow running these exact contracts.
         # Missing branch metadata and unrecognized tests retain the broad fallback.
         integration_contract = base_ref == "main-build-testing" and path in {
+            # Exact fixtures reached through the phone and startup contract scripts.
+            "scripts/tests/test-android-app-icon-initialization.sh",
+            "scripts/tests/test-android-artwork-memory-lifecycle.sh",
+            "scripts/tests/test-android-baseline-profile.sh",
+            "scripts/tests/test-android-ui-automator-stale-retry.sh",
+            "scripts/tests/test-home-poster-style-propagation.sh",
+            "scripts/tests/test-library-provider-order-key-memoization.sh",
+            "scripts/tests/test-library-vertical-row-window.sh",
+            "scripts/tests/test-live-tv-channel-grid-allocation.sh",
+            "scripts/tests/test-stream-search-index-cache.sh",
             "scripts/tests/test-apk-provenance.py",
             "scripts/tests/test-cargo-ndk-setup.sh",
             "scripts/tests/test-pr-host-regression-wiring.py",
