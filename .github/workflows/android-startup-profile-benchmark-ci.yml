@@ -444,6 +444,11 @@ jobs:
                 exit 1
               }
               manifest_xml="$("$apkanalyzer_bin" manifest print "$app_apk")"
+              expected_sentry_environment=production
+              if [[ "$variant" == "benchmarkRelease" ]]; then
+                expected_sentry_environment=benchmark
+              fi
+              printf '%s' "$manifest_xml" | python3 scripts/ci/verify-sentry-environment.py "$expected_sentry_environment"
               if ! grep -Fq '<profileable' <<<"$manifest_xml" || ! grep -Fq 'android:shell="true"' <<<"$manifest_xml"; then
                 echo "$flavor/$variant app APK is missing android:profileable android:shell=true." >&2
                 exit 1
