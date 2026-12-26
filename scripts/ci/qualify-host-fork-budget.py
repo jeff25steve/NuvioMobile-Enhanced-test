@@ -83,8 +83,19 @@ def fork_init(text, forks):
     marker = "task.maxParallelForks = 2"
     if forks not in (2, 4) or text.count(marker) != 1:
         raise QualificationError("Unexpected host worker configuration")
+    # Configure-time output disappears when Gradle restores configuration state.
+    # Inspect the actual fresh test task at execution, including cache hits.
     return text.replace(marker, f"task.maxParallelForks = {forks}\n"
-                        f"                        println('NUVIO_QUALIFICATION_FORKS={forks}')")
+                        "                        task.doFirst { executingTask ->\n"
+                        '                            println("NUVIO_QUALIFICATION_FORKS=${executingTask.maxParallelForks}")\n'
+                        "                        }")
+
+
+def require_fork_marker(log, forks):
+    markers = [line.strip() for line in log.splitlines()
+               if line.strip().startswith("NUVIO_QUALIFICATION_FORKS=")]
+    if markers != [f"NUVIO_QUALIFICATION_FORKS={forks}"]:
+        raise QualificationError("Actual execution fork count was missing, ambiguous or incorrect")
 
 
 def require_exact(summary):
@@ -158,8 +169,7 @@ def run_stage(root, temp, stage, forks, warm):
     summary = summarize(results)
     require_exact(summary)
     logs = log.read_text()
-    if f"NUVIO_QUALIFICATION_FORKS={forks}" not in logs:
-        raise QualificationError("Fork configuration was not observed")
+    require_fork_marker(logs, forks)
     added = set(profiles.glob("profile-*.html")) - before
     if len(added) != 1:
         raise QualificationError("Missing or ambiguous Gradle execution profile")
@@ -223,6 +233,15 @@ class Tests(unittest.TestCase):
         for invalid in (row + row, "", row.replace("2m4.08s", "unknown")):
             with self.assertRaises(QualificationError):
                 profile_task(invalid, path)
+
+    def test_execution_marker_must_be_unique_and_match_budget(self):
+        init = fork_init("task.maxParallelForks = 2", 4)
+        self.assertIn("task.doFirst", init)
+        self.assertIn("executingTask.maxParallelForks", init)
+        require_fork_marker("Reusing configuration cache.\nNUVIO_QUALIFICATION_FORKS=4\n", 4)
+        for invalid in ("", "NUVIO_QUALIFICATION_FORKS=2\n", "NUVIO_QUALIFICATION_FORKS=4\nNUVIO_QUALIFICATION_FORKS=4\n"):
+            with self.assertRaises(QualificationError):
+                require_fork_marker(invalid, 4)
 
     def test_exact_fork_override(self):
         baseline = "task.maxParallelForks = 2\noutputs.cacheIf { false }\n"
