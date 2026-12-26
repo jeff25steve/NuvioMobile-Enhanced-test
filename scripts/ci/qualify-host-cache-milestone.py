@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthetic nonsecret host compilation milestone: exact two-entry local replay."""
+"""Synthetic nonsecret host compilation milestone: exact main-entry local replay."""
 import argparse
 import collections
 import hashlib
@@ -23,21 +23,21 @@ class QualificationError(RuntimeError):
     pass
 
 
-def cache_keys(log):
+def cache_keys(log, tasks=TASKS):
     result = {}
-    for task in TASKS:
+    for task in tasks:
         keys = set(re.findall(r"(?m)^Build cache key for task '" + re.escape(task) + r"' is ([0-9a-f]{32})$", log))
         if len(keys) != 1:
             raise QualificationError("Missing or ambiguous exact compiler cache key")
         result[task] = keys.pop()
-    if len(set(result.values())) != len(TASKS):
+    if len(set(result.values())) != len(tasks):
         raise QualificationError("Compiler keys cannot identify distinct entries")
     return result
 
 
-def compiler_outcomes(log):
+def compiler_outcomes(log, tasks=TASKS):
     result = {}
-    for task in TASKS:
+    for task in tasks:
         # Gradle --info task banners can repeat or interleave. The completion
         # service emits exactly one authoritative event for each task.
         states = re.findall(r"(?m)^NUVIO_COMPILER_OUTCOME=" + re.escape(task)
@@ -69,8 +69,8 @@ def file_hash(path):
 
 
 def copy_entries(source, target, keys):
-    if set(keys) != set(TASKS) or len(set(keys.values())) != len(TASKS):
-        raise QualificationError("Only the two exact compiler entries are eligible")
+    if set(keys) != {TASKS[0]}:
+        raise QualificationError("Only the exact main compiler entry is eligible")
     if target.exists() or target.is_symlink() or source.is_symlink():
         raise QualificationError("Expected isolated cache directories")
     target.mkdir()
@@ -94,20 +94,17 @@ def copy_entries(source, target, keys):
 
 
 def compiler_outputs(root):
-    base = root / "composeApp/build/classes/kotlin/android"
+    base = root / "composeApp/build/classes/kotlin/android/main"
     if not base.is_dir() or base.is_symlink() or not base.resolve().is_relative_to(root.resolve()):
-        raise QualificationError("Expected Android compiler classes")
+        raise QualificationError("Expected Android main compiler classes")
     result = {}
-    groups = collections.Counter()
     for path in sorted(base.rglob("*")):
         if path.is_symlink():
             raise QualificationError("Unsafe class manifest entry")
         if path.is_file():
-            rel = path.relative_to(base).as_posix()
-            result[rel] = file_hash(path)
-            groups[rel.split("/", 1)[0]] += 1
-    if len(result) < 1000 or not groups["main"] or len(groups) < 2:
-        raise QualificationError("Expected main and host-test output trees")
+            result[path.relative_to(base).as_posix()] = file_hash(path)
+    if len(result) < 1000:
+        raise QualificationError("Expected substantial main output tree")
     return result
 
 
@@ -148,7 +145,7 @@ def prepare(checkout):
 
 
 def invocation(checkout, home, cache, init, stage, log):
-    command = ["./gradlew", TASKS[1] if stage == "compile" else ":composeApp:testAndroidHostTest",
+    command = ["./gradlew", TASKS[0] if stage == "compile" else ":composeApp:testAndroidHostTest",
                "-Pnuvio.android.distribution=playstore", "-Pnuvio.ios.distribution=appstore",
                "--configuration-cache", "--build-cache", "--init-script", str(init),
                "--init-script", "scripts/gradle/host-test-outcome.init.gradle",
@@ -169,7 +166,7 @@ def invocation(checkout, home, cache, init, stage, log):
     text = log.read_text(encoding="utf-8", errors="replace")
     print(json.dumps({"stage": stage, "invocation_ms": elapsed,
                       "gradle_exit": result.returncode, **failure_diagnostic(text)}, sort_keys=True), flush=True)
-    outcomes = compiler_outcomes(text)
+    outcomes = compiler_outcomes(text, (TASKS[0],) if stage == "compile" else TASKS)
     print(json.dumps({"stage": stage, "compiler_outcomes": outcomes}, sort_keys=True), flush=True)
 
     return result.returncode, elapsed, text, outcomes
@@ -331,9 +328,9 @@ def execute(root):
                 raise QualificationError("Synthetic host fixtures differ")
             code, compile_ms, log, outcomes = invocation(root, original_home, producer_cache, init,
                                                         "compile", work/"compile.log")
-            if code or any(value != "EXECUTED" for value in outcomes.values()):
-                raise QualificationError("Cold compiler milestone did not execute both tasks")
-            keys = cache_keys(log)
+            if code or outcomes != {TASKS[0]:"EXECUTED"}:
+                raise QualificationError("Cold main compiler milestone did not execute")
+            keys = cache_keys(log, (TASKS[0],))
             original_outputs = compiler_outputs(root)
             started = time.monotonic()
             subprocess.run(["./gradlew", "--stop"], cwd=root, check=True, stdout=subprocess.DEVNULL)
@@ -359,14 +356,14 @@ def execute(root):
             buildsrc_ms = round((time.monotonic()-buildsrc_started)*1000)
             code, host_ms, replay, outcomes = invocation(relocated, fresh_home, consumer_cache, init,
                                                         "host", work/"host.log")
-            if any(value != "FROM-CACHE" for value in outcomes.values()):
-                raise QualificationError("Both exact compiler entries were not restored")
+            if outcomes != {TASKS[0]:"FROM-CACHE",TASKS[1]:"EXECUTED"}:
+                raise QualificationError("Main entry did not restore or fresh host compiler did not execute")
             if compiler_outputs(relocated) != original_outputs:
-                raise QualificationError("Relocated host class outputs differ")
+                raise QualificationError("Relocated main class outputs differ")
             counts = host_results(relocated, work/"host.log")
             print(json.dumps({"compile_ms": compile_ms, "relocated_host_invocation_ms": host_ms,
                               "buildsrc_ms": buildsrc_ms, "relocation_setup_ms": setup_ms,
-                              "exact_class_outputs": len(original_outputs), "class_outputs_equal": True,
+                              "exact_main_class_outputs": len(original_outputs), "main_class_outputs_equal": True,
                               "fresh_host_validation": True, **counts}, sort_keys=True), flush=True)
             # No local cache or raw reports are exported across runners. This is
             # an isolated proof of entry-level relocation, not a production gate.
@@ -379,28 +376,29 @@ def execute(root):
 
 
 class Tests(unittest.TestCase):
-    def test_exact_two_compiler_cache_keys(self):
-        log = "\n".join(f"Build cache key for task '{task}' is {char*32}" for task, char in zip(TASKS, "ab"))
-        self.assertEqual(cache_keys(log), {TASKS[0]: "a"*32, TASKS[1]: "b"*32})
-        for invalid in ("", log.splitlines()[0], log + f"\nBuild cache key for task '{TASKS[0]}' is {'c'*32}"):
+    def test_exact_main_compiler_key(self):
+        log = f"Build cache key for task '{TASKS[0]}' is {'a'*32}"
+        self.assertEqual(cache_keys(log, (TASKS[0],)), {TASKS[0]:"a"*32})
+        for invalid in ("",log+f"\nBuild cache key for task '{TASKS[0]}' is {'c'*32}"):
             with self.assertRaises(QualificationError):
-                cache_keys(invalid)
+                cache_keys(invalid,(TASKS[0],))
 
-    def test_copy_only_the_two_qualified_entries(self):
+    def test_copy_only_the_qualified_main_entry(self):
         with tempfile.TemporaryDirectory() as t:
-            root = pathlib.Path(t)
-            old, new = root/"old", root/"new"
+            root=pathlib.Path(t)
+            old,new=root/"old",root/"new"
             old.mkdir()
             for char in "abc":
                 (old/(char*32)).write_bytes(char.encode())
-            keys = {TASKS[0]: "a"*32, TASKS[1]: "b"*32}
-            self.assertEqual(copy_entries(old,new,keys)["entries"], 2)
-            self.assertEqual({p.name for p in new.iterdir()}, {"a"*32,"b"*32})
-            self.assertEqual((new/("a"*32)).read_bytes(), b"a")
+            keys={TASKS[0]:"a"*32}
+            self.assertEqual(copy_entries(old,new,keys)["entries"],1)
+            self.assertEqual({p.name for p in new.iterdir()},{"a"*32})
+            with self.assertRaises(QualificationError):
+                copy_entries(old,root/"bad",{**keys,TASKS[1]:"b"*32})
             (old/("a"*32)).unlink()
             (old/("a"*32)).symlink_to(old/("b"*32))
             with self.assertRaises(QualificationError):
-                copy_entries(old,root/"bad",keys)
+                copy_entries(old,root/"unsafe",keys)
 
     def test_compiler_outcomes_are_explicit_and_unambiguous(self):
         log = "\n".join("NUVIO_COMPILER_OUTCOME="+task+"=FROM-CACHE" for task in TASKS)

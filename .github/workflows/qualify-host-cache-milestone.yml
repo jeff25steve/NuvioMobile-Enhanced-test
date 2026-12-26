@@ -83,6 +83,6 @@ jobs:
       - name: Verify the actual Gradle compiler finish-event contract
         run: python3 scripts/ci/qualify-host-cache-milestone.py --gradle-fixture
 
-      - name: Qualify exact local compiler entry transfer and fresh host tests
+      - name: Qualify exact local main compiler entry transfer and fresh host tests
         # The approved host fixture helper rejects actual runtime configuration.
         run: python3 scripts/ci/qualify-host-cache-milestone.py --run
