@@ -1,4 +1,6 @@
 import com.nuvio.build.toKotlinStringLiteral
+import com.nuvio.build.CompactResourceAccessorsTask
+import com.nuvio.build.ExcludeResourceSourceDirectory
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -651,6 +653,28 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinx.coroutines.get()}")
             implementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
         }
+    }
+}
+
+// Qualification only; the normal source graph remains unchanged by default.
+// A separate, cacheable transform consumes the pinned Compose generator's
+// outputs, then the common source set excludes only that original directory.
+// This preserves the generator and all resource packaging tasks unchanged.
+val resourceCompactionMode = providers.gradleProperty("nuvio.resource.compaction").orElse("off").get()
+if (resourceCompactionMode != "off") {
+    require(resourceCompactionMode in setOf("encoded", "shared")) { "Unknown resource compaction mode" }
+    require(libs.versions.composeMultiplatform.get() == "1.13.0") { "Requalify resource compaction for the new Compose generator version" }
+    val originalAccessors = layout.buildDirectory.dir("generated/compose/resourceGenerator/kotlin/commonMainResourceAccessors")
+    val compactedAccessors = tasks.register<CompactResourceAccessorsTask>("compactCommonResourceAccessors") {
+        dependsOn("generateResourceAccessorsForCommonMain")
+        inputDirectory.set(originalAccessors)
+        outputDirectory.set(layout.buildDirectory.dir("generated/nuvio/compactResourceAccessors"))
+        metricsFile.set(layout.buildDirectory.file("reports/nuvio/resource-compaction.json"))
+        mode.set(resourceCompactionMode)
+    }
+    kotlin.sourceSets.named("commonMain").configure {
+        kotlin.exclude(ExcludeResourceSourceDirectory(originalAccessors.get().asFile.absolutePath))
+        kotlin.srcDir(compactedAccessors.flatMap { it.outputDirectory })
     }
 }
 
