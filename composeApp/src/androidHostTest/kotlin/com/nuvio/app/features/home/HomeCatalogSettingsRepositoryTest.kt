@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import com.nuvio.app.features.addons.AddonCatalog
+import com.nuvio.app.features.addons.AddonHttpClientProvider
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonStorage
@@ -313,6 +314,8 @@ class HomeCatalogSettingsRepositoryTest {
         listOf("nuvio_addons", "nuvio_collections", "nuvio_collection_mobile_settings").forEach { name ->
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
+        // Robolectric uses a plain Application; own the same HTTP initialization as app startup.
+        AddonHttpClientProvider.initialize(context)
         AddonStorage.initialize(context)
         CollectionStorage.initialize(context)
         CollectionMobileSettingsStorage.initialize(context)
@@ -330,7 +333,7 @@ class HomeCatalogSettingsRepositoryTest {
                 AddonRepository.initialize()
                 withTimeout(5_000) { AddonRepository.awaitManifestsLoaded() }
                 val addons = AddonRepository.uiState.value.addons
-                assertNotNull(addons.single().manifest)
+                assertNotNull(addons.single().manifest, "Manifest missing: ${addons.single().errorMessage}")
                 HomeCatalogSettingsRepository.setHeroEnabled(true)
                 val initialCollection = collection().copy(
                     folders = listOf(CollectionFolder(

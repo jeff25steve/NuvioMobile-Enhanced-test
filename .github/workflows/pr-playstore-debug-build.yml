@@ -195,6 +195,11 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
+      - name: Verify packaged diagnostics environment
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: python3 scripts/ci/verify-sentry-environment.py debug --apk androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+
       - name: Upload Play Store debug APK
         if: needs.plan.result == 'success'
         uses: actions/upload-artifact@v7
