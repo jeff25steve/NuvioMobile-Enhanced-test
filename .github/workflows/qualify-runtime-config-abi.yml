@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   qualify:
-    name: Verify consumer cache reuse after synthetic configuration rotation
+    name: Verify stable consumer ABI and minified Android packaging
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -60,6 +60,7 @@ jobs:
             echo "ANDROID_NDK_HOME=$ndk_root"
             echo "ANDROID_NDK_ROOT=$ndk_root"
           } >> "$GITHUB_ENV"
+          echo "$sdk_root/build-tools/36.0.0" >> "$GITHUB_PATH"
 
       - name: Set up Java 21 for patched Media3 UI
         uses: actions/setup-java@v6
@@ -90,7 +91,40 @@ jobs:
           distribution: temurin
           java-version: '27'
 
-      - name: Prove exact Android consumer cache reuse after config rotation
+      # Only restore the existing trusted integration cache. This synthetic
+      # qualification publishes no native or Gradle state.
+      - name: Prepare arm64 Rust toolchain identity
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          echo "cache-key=$(rustc --version | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore existing Full R8 Cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-registry-full-r8-benchmark-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
+
+      - name: Restore existing Full R8 Cargo target
+        uses: actions/cache/restore@v6
+        with:
+          path: native/target/
+          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-full-r8-benchmark-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
+
+      - name: Restore existing pinned cargo-ndk
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-full-r8-benchmark-4.1.2
+
+      - name: Verify cargo-ndk version
+        run: bash scripts/ci/ensure-cargo-ndk.sh
+
+      - name: Prove exact Android consumer cache reuse and minified APK compatibility
         # The harness creates a temporary module and synthetic local.properties.
         # No production source migration or runtime credential is published.
-        run: python3 scripts/ci/qualify-runtime-config-abi.py --run
+        run: python3 scripts/ci/qualify-runtime-config-abi.py --run --package-check

@@ -299,7 +299,122 @@ def verify_getters(root):
                         str(probe), *VALUES["two"]], cwd=root, check=True)
 
 
-def execute(root):
+MINIFIED_TASK = ":androidApp:minifyFullBenchmarkReleaseWithR8"
+
+
+def inspect_minified_apk(apk):
+    with zipfile.ZipFile(apk) as archive:
+        entries = archive.infolist()
+        index = {x.filename: x for x in entries}
+        if len(entries) != len(index):
+            raise QualificationError("Duplicate APK entry")
+        required = ("AndroidManifest.xml", "resources.arsc", "assets/dexopt/baseline.prof")
+        if any(name not in index or index[name].file_size <= 0 for name in required):
+            raise QualificationError("Required minified package content missing")
+        profile_bytes = index[required[-1]].file_size
+        if profile_bytes >= 1572864:
+            raise QualificationError("Packaged baseline profile exceeds Android limit")
+        dex = [entry for entry in entries if re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", entry.filename)]
+        if not dex or len(dex) > 256 or sum(x.file_size for x in dex) > 1024 * 1024 * 1024:
+            raise QualificationError("Missing or oversized minified DEX output")
+        seen = set()
+        for entry in dex:
+            if entry.file_size > CACHE_FILE_LIMIT:
+                raise QualificationError("Oversized minified DEX entry")
+            data = archive.read(entry)
+            if not data.startswith(b"dex\n"):
+                raise QualificationError("Invalid DEX header")
+            for label, pair in VALUES.items():
+                for i, value in enumerate(pair):
+                    if value.encode("ascii") in data:
+                        seen.add((label, i))
+        if seen != {("two", 0), ("two", 1)}:
+            raise QualificationError("Minified APK has missing or stale synthetic configuration")
+        native = [x for x in entries if x.filename.startswith("lib/") and not x.is_dir()]
+        if not native or any(not re.fullmatch(r"lib/arm64-v8a/[^/]+\.so", x.filename) for x in native):
+            raise QualificationError("Expected arm64-only benchmark native libraries")
+        return {"apk_bytes": apk.stat().st_size, "dex_files": len(dex),
+                "dex_bytes": sum(x.file_size for x in dex), "native_files": len(native),
+                "resources_bytes": index["resources.arsc"].file_size,
+                "profile_bytes": profile_bytes, "rotated_values_in_dex": True,
+                "stale_values_in_dex": False}
+
+
+def verify_minified_package(root):
+    # The previously qualified consumer remains in place. Do not write package
+    # outputs to any task cache, publish APKs, or change optimization/keep rules.
+    command = ["./gradlew", ":androidApp:assembleFullBenchmarkRelease",
+               "-Pnuvio.android.distribution=full", "-Pnuvio.ios.distribution=appstore",
+               "--no-build-cache", "--configuration-cache", "--console=plain", "--max-workers=2",
+               "-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
+               "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC",
+               "--stacktrace"]
+    observed = set()
+    with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1) as process:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            if line.startswith(f"> Task {MINIFIED_TASK}") or line.startswith(f"> Task {APP_TASK}"):
+                observed.add(line.strip())
+        if process.wait():
+            raise QualificationError("Synthetic minified Android packaging failed")
+    if task_status(observed, MINIFIED_TASK) != "EXECUTED":
+        raise QualificationError("Expected genuine R8 execution in packaging qualification")
+    mapping = root / "androidApp/build/outputs/mapping/fullBenchmarkRelease/mapping.txt"
+    if not mapping.is_file() or mapping.stat().st_size < 1000:
+        raise QualificationError("Actual R8 mapping missing")
+    with mapping.open(encoding="utf-8") as stream:
+        header = [stream.readline().strip() for _ in range(12)]
+    if "# compiler: R8" not in header:
+        raise QualificationError("Actual R8 mapping header missing")
+    apks = list((root / "androidApp/build/outputs/apk/full/benchmarkRelease").glob("*.apk"))
+    if len(apks) != 1:
+        raise QualificationError("Expected exactly one minified benchmark APK")
+    apk = apks[0]
+    result = inspect_minified_apk(apk)
+    sdk = pathlib.Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or "/nonexistent")
+    analyzer = next(iter(sorted(sdk.glob("cmdline-tools/*/bin/apkanalyzer"), reverse=True)), None)
+    signer = sdk / "build-tools/36.0.0/apksigner"
+    if analyzer is None or not signer.is_file():
+        raise QualificationError("Expected SDK package verification tools")
+    def capture(args):
+        verified = subprocess.run(args, cwd=root, capture_output=True, text=True)
+        if verified.returncode:
+            raise QualificationError("APK verification command failed")
+        return verified.stdout.strip()
+    if (capture([str(analyzer), "manifest", "application-id", str(apk)]) != "com.nuvio.media.benchmark"
+            or capture([str(analyzer), "manifest", "debuggable", str(apk)]) != "false"):
+        raise QualificationError("Wrong minified benchmark application identity")
+    manifest = capture([str(analyzer), "manifest", "print", str(apk)])
+    if "<profileable" not in manifest or 'android:shell="true"' not in manifest:
+        raise QualificationError("Benchmark APK is not shell profileable")
+    verify = [str(signer), "verify", "--verbose", "--print-certs", str(apk)]
+    signed = subprocess.run(verify, cwd=root, capture_output=True, text=True)
+    if signed.returncode:
+        # Follow the existing integration-bundle recovery rule: recover only a
+        # truly unsigned temporary APK, never replace an invalid certificate.
+        unsigned = subprocess.run(["sh", "scripts/is-unsigned-apk-verification-output.sh"], cwd=root,
+                                  input=signed.stdout + signed.stderr, text=True, capture_output=True)
+        if unsigned.returncode:
+            raise QualificationError("APK signature verification failed")
+        with tempfile.TemporaryDirectory(prefix="nuvio-abi-signing-") as t:
+            key = pathlib.Path(t) / "debug.keystore"
+            subprocess.run(["keytool", "-genkeypair", "-noprompt", "-keystore", str(key),
+                            "-storetype", "PKCS12", "-storepass", "android", "-keypass", "android",
+                            "-alias", "AndroidDebugKey", "-keyalg", "RSA", "-keysize", "2048",
+                            "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"], check=True)
+            subprocess.run([str(signer), "sign", "--ks", str(key), "--ks-key-alias", "AndroidDebugKey",
+                            "--ks-pass", "pass:android", "--key-pass", "pass:android", str(apk)], check=True)
+    if len(re.findall(r"certificate SHA-256 digest: ([0-9a-fA-F:]+)", capture(verify))) != 1:
+        raise QualificationError("Expected one verified APK certificate")
+    subprocess.run(["sh", "tools/media3/verify-apk-16k.sh", str(apk)], cwd=root, check=True)
+    result["consumer_task_status_during_packaging"] = next(
+        (line.removeprefix(f"> Task {APP_TASK}").strip() or "EXECUTED"
+         for line in observed if line.startswith(f"> Task {APP_TASK}")), "NOT_OBSERVED")
+    print(json.dumps({"minified_package_qualification": result}, sort_keys=True), flush=True)
+
+
+def execute(root, package_check=False):
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise QualificationError("Qualification requires an isolated Actions checkout")
     compose_path = root / "composeApp/build.gradle.kts"
@@ -353,6 +468,8 @@ def execute(root):
         # present. Do not write, export or inspect old restored cache entries.
         cache_report = audit_changed_cache(home, cache_before)
         print(json.dumps({"new_cache_audit": cache_report, "synthetic_canary_hits": 0}, sort_keys=True), flush=True)
+        if package_check:
+            verify_minified_package(root)
     finally:
         compose_path.write_bytes(compose_before)
         settings_path.write_bytes(settings_before)
@@ -453,6 +570,27 @@ class Tests(unittest.TestCase):
             with self.assertRaisesRegex(QualificationError, "unreadable"):
                 audit_changed_cache(home, before)
 
+    def test_minified_apk_requires_rotated_config_and_no_stale_values(self):
+        with tempfile.TemporaryDirectory() as t:
+            apk = pathlib.Path(t) / "benchmark.apk"
+            def write(values, profile=True):
+                with zipfile.ZipFile(apk, "w", zipfile.ZIP_DEFLATED) as out:
+                    out.writestr("classes.dex", b"dex\n039\0" + b"\0".join(v.encode() for v in values))
+                    out.writestr("AndroidManifest.xml", b"manifest")
+                    out.writestr("resources.arsc", b"resources")
+                    if profile:
+                        out.writestr("assets/dexopt/baseline.prof", b"profile")
+                    out.writestr("lib/arm64-v8a/libsynthetic.so", b"native")
+            write(VALUES["two"])
+            result = inspect_minified_apk(apk)
+            self.assertEqual(result["dex_files"], 1)
+            self.assertEqual(result["native_files"], 1)
+            for values, profile in ((VALUES["one"], True), (VALUES["two"] + VALUES["one"], True),
+                                    (VALUES["two"][:1], True), (VALUES["two"], False)):
+                write(values, profile)
+                with self.assertRaises(QualificationError):
+                    inspect_minified_apk(apk)
+
     def test_requires_exact_observed_task_status(self):
         task = ":composeApp:compileAndroidMain"
         self.assertEqual(task_status([f"> Task {task}"], task), "EXECUTED")
@@ -466,12 +604,13 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--run", action="store_true")
+    parser.add_argument("--package-check", action="store_true", help="also build and verify a local synthetic minified APK")
     args = parser.parse_args()
     if args.self_test:
         unittest.main(argv=[__file__], exit=True)
     else:
         try:
-            execute(pathlib.Path(__file__).resolve().parents[2])
+            execute(pathlib.Path(__file__).resolve().parents[2], package_check=args.package_check)
         except (QualificationError, OSError, subprocess.CalledProcessError) as exc:
             detail = str(exc) if isinstance(exc, QualificationError) else "Qualification command failed"
             parser.exit(1, f"Qualification failed: {detail}\n")
