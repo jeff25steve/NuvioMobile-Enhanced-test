@@ -127,13 +127,18 @@ def execute(root):
     try:
         with tempfile.TemporaryDirectory() as d:
             output=pathlib.Path(d)/'artifact-inventory.json';env=os.environ.copy();env['NUVIO_SURFACE_INVENTORY_FILE']=str(output)
-            cmd=['./gradlew',':androidApp:nuvioCompilerSurfaceInventory','-Pnuvio.android.distribution=playstore','-Pnuvio.ios.distribution=appstore','--init-script','scripts/gradle/compiler-surface-inventory.init.gradle','--no-configuration-cache','--no-build-cache','--console=plain','--max-workers=2']
+            cmd=['./gradlew',':androidApp:nuvioCompilerSurfaceInventory','-Pnuvio.android.distribution=playstore','-Pnuvio.ios.distribution=appstore','--init-script','scripts/gradle/compiler-surface-inventory.init.gradle','--no-configuration-cache','--no-build-cache','--console=plain','--stacktrace','--max-workers=2','-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC']
             with tempfile.TemporaryFile() as log:
                 r=subprocess.run(cmd,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,check=False,timeout=420)
                 if log.tell()>32*1024**2:raise ProofError('Dependency resolution diagnostic exceeded bound')
                 log.seek(0);text=log.read().decode('utf-8',errors='replace')
                 print(json.dumps({'stage':'actual_resolved_runtime_artifacts','gradle_exit':r.returncode,'dependency_failure':'Could not resolve' in text,'configuration_missing':'Configuration with name' in text},sort_keys=True),flush=True)
-                if r.returncode:raise ProofError('Actual artifact graph resolution failed')
+                if r.returncode:
+                    # No raw Gradle log values, paths or stack traces published.
+                    markers=('Could not create task','Could not find method','No signature of method','No such property','unknown property','No matching variant','No variants exist','SDK location not found','NDK','cargo-ndk','cargo','Could not initialize class','Could not compile initialization script','Could not resolve','not found','not allowed','Cannot change','Cannot query','unable to resolve class','Missing fresh temporary inventory path','Unexpected artifact component','Expected resolvable Store runtime graph','Could not determine the dependencies','Unsupported class file major version','OutOfMemoryError','Killed')
+                    exceptions=sorted(set(re.findall(r'(?m)^Caused by: ([A-Za-z0-9_.$]+):',text)))[:12]
+                    print(json.dumps({'stage':'bounded_failure_classification','markers':[m for m in markers if m in text],'exception_types':exceptions},sort_keys=True),flush=True)
+                    raise ProofError('Actual artifact graph resolution failed')
             if not output.is_file() or output.stat().st_size>2*1024**2:raise ProofError('Missing or oversized local artifact graph')
             report(root,json.loads(output.read_text()))
     finally:props.unlink(missing_ok=True)
