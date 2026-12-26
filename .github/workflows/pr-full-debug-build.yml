@@ -260,25 +260,16 @@ jobs:
         if: needs.plan.result == 'success'
         uses: ./.github/actions/android-rust
 
-      # Shared-source PRs build both distributions on this runner. Keep each
-      # distribution in its own Gradle invocation: composeApp enforces one
-      # nuvio.android.distribution value per invocation.
+      # Shared-source PRs build both distributions on this runner. Keep the
+      # memory-intensive invocations separate, but finish all Full work before
+      # switching to Play Store: composeApp enforces one distribution at a time,
+      # and alternating them invalidates the Kotlin source/dependency graph.
       - name: Build Full debug APK
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
           ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
-            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
-            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
-            --max-workers=2 --stacktrace
-
-      - name: Build Play Store debug APK on the shared runner
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :androidApp:assemblePlaystoreDebug -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
@@ -307,6 +298,16 @@ jobs:
           set -euo pipefail
           ./gradlew :androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease \
             -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store debug APK on the shared runner
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreDebug -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
