@@ -1,0 +1,145 @@
+name: Qualify Home catalog HTTP fixture isolation
+
+# Temporary isolated red/green qualification; ordinary validation remains unchanged.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-home-catalog-fixture.yml'
+      - 'scripts/ci/qualify-home-catalog-fixture.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-catalog-fixture-qualification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  MIN_GRADLE_VERSION: '9.9.4'
+  GRADLE_MAX_WORKERS: '2'
+
+jobs:
+  qualify:
+    name: Reproduce isolated manifest initialization then verify correction
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact synthetic qualification head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/qualify-home-catalog-fixture.py --self-test
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install the pinned application NDK
+        env:
+          ANDROID_APP_NDK_VERSION: '28.2.13676358'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT"
+          NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
+          installed=false
+          for attempt in 1 2 3; do
+            if [[ -s "$NDK_ROOT/source.properties" ]]; then
+              installed=true
+              break
+            fi
+            if sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION" && [[ -s "$NDK_ROOT/source.properties" ]]; then
+              installed=true
+              break
+            fi
+            # Only discard the specific incomplete package created by this
+            # ephemeral CI SDK; a complete NDK is never removed.
+            if [[ ! -s "$NDK_ROOT/source.properties" && -d "$NDK_ROOT" ]]; then
+              rm -rf "$NDK_ROOT"
+            fi
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          [[ "$installed" == true ]] || {
+            echo "Could not install application NDK $ANDROID_APP_NDK_VERSION." >&2
+            exit 1
+          }
+          grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$NDK_ROOT/source.properties"
+          echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
+
+      - name: Set up Java 21 for patched Media3 UI source build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through the existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Restore pinned Media3 UI candidate
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for the Nuvio application build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Verify host outcome instrumentation on configuration-cache miss and hit
+        run: bash scripts/tests/test-host-task-outcome-init.sh
+
+      - name: Verify Java and Gradle toolchains
+        run: |
+          set -euo pipefail
+          java_properties="$(java -XshowSettings:properties -version 2>&1)"
+          printf '%s\n' "$java_properties"
+          grep -Fq 'java.specification.version = 27' <<< "$java_properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
+
+          gradle_output="$(./gradlew --version)"
+          printf '%s\n' "$gradle_output"
+          actual_gradle="$(awk '/^Gradle [0-9]/ { print $2; exit }' <<< "$gradle_output")"
+          [[ -n "$actual_gradle" ]] || { echo 'Could not read the Gradle version.' >&2; exit 1; }
+          printf '%s\n%s\n' "$MIN_GRADLE_VERSION" "$actual_gradle" | sort -V -C || {
+            echo "Gradle $actual_gradle is older than minimum $MIN_GRADLE_VERSION." >&2
+            exit 1
+          }
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$gradle_output"
+          echo "Temurin 27 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
+
+      - name: Execute isolated original and corrected testcase
+        run: python3 scripts/ci/qualify-home-catalog-fixture.py --run
