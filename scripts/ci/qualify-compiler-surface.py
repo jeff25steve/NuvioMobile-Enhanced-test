@@ -89,17 +89,30 @@ def source_references(root):
             if prefix in content or prefix.replace(b'/',b'.') in content:result[label]+=1
     return dict(result)
 
+def distinct_rows(rows):
+    seen=set();distinct=[];repeated=0
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={'coordinate','path'}:raise ProofError('Malformed Gradle artifact inventory')
+        coordinate=row['coordinate'];path=pathlib.Path(row['path'])
+        if not isinstance(coordinate,str) or not path.is_absolute():raise ProofError('Expected absolute resolved artifact path')
+        key=(coordinate,str(path))
+        if key in seen:repeated+=1;continue
+        seen.add(key);distinct.append(row)
+    return distinct,repeated
+
 def report(root,rows):
     if not isinstance(rows,list) or not 1<=len(rows)<=500:raise ProofError('Unexpected resolved graph inventory')
-    artifacts=[];seen=set();session=None;totals=collections.Counter();inbound=collections.Counter();source=source_references(root);unknown=0
+    rows,repeats=distinct_rows(rows)
+    artifacts=[];session=None;totals=collections.Counter();inbound=collections.Counter();source=source_references(root);unknown=0
     for row in rows:
         if not isinstance(row,dict) or set(row)!={'coordinate','path'}:raise ProofError('Malformed Gradle artifact inventory')
         coord=row['coordinate'];p=pathlib.Path(row['path'])
         if not re.fullmatch(r'[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+-]+',coord):raise ProofError('Unexpected module coordinate')
-        if not p.is_absolute() or (coord,str(p)) in seen:raise ProofError('Unexpected repeated artifact')
-        seen.add((coord,str(p)))
         if p.suffix not in ('.jar','.aar'):unknown+=1;continue
         stats,refs=scan_artifact(p);totals.update(stats);artifacts.append({'component':coord,**stats,'references':refs})
+        if 'material-icons-extended' in coord:
+            with p.open('rb') as binary:digest=hashlib.file_digest(binary,'sha256').hexdigest()
+            print(json.dumps({'stage':'resolved_material_icon_identity','component':coord,'artifact_type':p.suffix,'sha256':digest,**stats},sort_keys=True),flush=True)
         if coord=='androidx.media3:media3-session:1.11.1':
             if session is not None:raise ProofError('Multiple actual session artifacts')
             session=session_root(p)
@@ -113,7 +126,7 @@ def report(root,rows):
         c,r=scan_artifact(p);inbound.update(r);totals.update(c);artifacts.append({'component':'local:'+p.name,**c,'references':r})
         if totals['class_count']>MAX_CLASSES or totals['class_bytes']>MAX_CLASS_BYTES:raise ProofError('Local class surface exceeds aggregate bound')
     if session is None:raise ProofError('Expected exact actual session dependency not resolved')
-    print(json.dumps({'stage':'resolved_store_external_and_local_upper_bound','artifact_count':len(artifacts),'unsupported_artifact_count':unknown,**totals,'app_source_reference_files':source,'inbound_reference_classes_and_xml':dict(inbound)},sort_keys=True),flush=True)
+    print(json.dumps({'stage':'resolved_store_external_and_local_upper_bound','artifact_count':len(artifacts),'exact_repeated_artifact_rows':repeats,'unsupported_artifact_count':unknown,**totals,'app_source_reference_files':source,'inbound_reference_classes_and_xml':dict(inbound)},sort_keys=True),flush=True)
     for x in sorted(artifacts,key=lambda x:x.get('class_bytes',0),reverse=True)[:25]:print(json.dumps({'stage':'largest_compiler_visible_artifacts',**x},sort_keys=True),flush=True)
     for x in artifacts:
         if x['references']:print(json.dumps({'stage':'explicit_session_or_schema_reference_evidence','component':x['component'],'references':x['references']},sort_keys=True),flush=True)
@@ -170,6 +183,11 @@ class Tests(unittest.TestCase):
             with zipfile.ZipFile(buf,'w') as j:j.writestr('a/A.class',b'androidx/media3/session/B')
             with zipfile.ZipFile(p,'w') as a:a.writestr('classes.jar',buf.getvalue());a.writestr('AndroidManifest.xml',b'androidx.media3.session.BluetoothValidationActivity')
             stats,refs=scan_artifact(p);self.assertEqual(stats['class_count'],1);self.assertEqual(refs,{'session':1,'session_xml':1})
+    def test_exact_duplicate_resolved_paths_deduplicated(self):
+        rows=[{'coordinate':'g:a:1','path':'/tmp/a.jar'},{'coordinate':'g:a:1','path':'/tmp/a.jar'},{'coordinate':'g:a:1','path':'/tmp/other.jar'}]
+        distinct,repeats=distinct_rows(rows)
+        self.assertEqual(len(distinct),2);self.assertEqual(repeats,1)
+        with self.assertRaises(ProofError):distinct_rows([{'coordinate':'g:a:1','path':'relative.jar'}])
     def test_rejects_bad_archive_entries(self):
         with tempfile.TemporaryDirectory() as d:
             p=pathlib.Path(d)/'test.jar'
