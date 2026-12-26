@@ -309,6 +309,7 @@ class ValidationPlanTests(unittest.TestCase):
             "scripts/gradle/host-test-outcome.init.gradle",
             "scripts/tests/test-host-task-outcome-init.sh",
             "scripts/tests/check-host-test-baseline.py",
+            "scripts/tests/known-host-test-failures.txt",
             "scripts/tests/test-android-host-junit-summary.sh",
             "scripts/summarize-android-host-test-results.py",
         ):
