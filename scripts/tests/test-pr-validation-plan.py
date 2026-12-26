@@ -345,6 +345,24 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
                          {"run_benchmark_contracts", "run_full_debug"})
 
+    def test_only_exact_build_logic_tests_use_their_owning_host_job(self):
+        host = (ROOT / ".github/workflows/android-host-regression.yml").read_text()
+        self.assertIn("./gradlew -p buildSrc test", host)
+        fixtures = ["buildSrc/src/test/kotlin/com/nuvio/build/BuildLogicBytecodeTest.kt",
+                    "buildSrc/src/test/kotlin/com/nuvio/build/KotlinStringLiteralTest.kt"]
+        for paths in (fixtures, fixtures[:1], fixtures[1:]):
+            plan = planner.classify_paths(paths, base_ref="main-build-testing")
+            self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                             {"run_host_regression", "run_benchmark_contracts"})
+            for other in (paths[0] + ".new", "buildSrc/src/test/kotlin/Unknown.kt",
+                          "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
+                          "native/Cargo.toml", "composeApp/src/commonMain/kotlin/Example.kt"):
+                mixed = planner.classify_paths([*paths, other], base_ref="main-build-testing")
+                self.assertTrue(all(mixed[key] for key in planner.LANE_KEYS))
+            for base in ("", "enhanced"):
+                plan = planner.classify_paths(paths, base_ref=base)
+                self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
     def test_host_only_instrumentation_keeps_full_host_validation(self):
         for path in (
             "scripts/gradle/host-test-outcome.init.gradle",
