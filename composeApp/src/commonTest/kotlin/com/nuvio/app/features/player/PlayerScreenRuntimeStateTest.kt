@@ -7,6 +7,9 @@ import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -119,6 +122,46 @@ class PlayerScreenRuntimeStateTest {
         assertNull(runtime.nextEpisodeAutoPlayCountdown)
         assertNull(runtime.nextEpisodeAutoPlaySourceName)
         assertFalse(runtime.nextEpisodeAutoPlayAutomatic)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun openingEpisodeChooserCancelsQueuedPreloadBeforeItCanDispatch() = runTest {
+        var dispatched = false
+        val queued = backgroundScope.launch { dispatched = true }
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            scope = backgroundScope
+            playerMetaVideos = listOf(MetaVideo(id = "next", title = "Next"))
+            nextEpisodePreloadTriggered = true
+            nextEpisodePreloadJob = queued
+        }
+
+        runtime.openEpisodesPanel()
+        runCurrent()
+
+        assertTrue(runtime.showEpisodesPanel)
+        assertTrue(queued.isCancelled)
+        assertFalse(dispatched)
+        assertFalse(runtime.nextEpisodePreloadTriggered)
+        assertNull(runtime.nextEpisodePreloadJob)
+    }
+
+    @Test
+    fun openingEpisodeChooserResetsCompletedPreloadForLaterThresholdEvaluation() = runTest {
+        val completed = Job().apply { complete() }
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            scope = backgroundScope
+            playerMetaVideos = listOf(MetaVideo(id = "next", title = "Next"))
+            nextEpisodePreloadTriggered = true
+            nextEpisodePreloadJob = completed
+        }
+
+        runtime.openEpisodesPanel()
+
+        assertTrue(runtime.showEpisodesPanel)
+        assertTrue(completed.isCompleted)
+        assertFalse(runtime.nextEpisodePreloadTriggered)
+        assertNull(runtime.nextEpisodePreloadJob)
     }
 
     @Test
