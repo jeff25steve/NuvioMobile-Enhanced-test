@@ -131,10 +131,12 @@ def restore_boundary(root):
 # Retain literal contents and token boundaries; never strip whitespace inside
 # resource strings. Class and prepared-asset identity remain separate gates.
 TOKEN=re.compile('"""[\\s\\S]*?"""|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|//[^\\n]*|/\\*[\\s\\S]*?\\*/|[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\\s]')
-def generated_token_digest(data):
+def generated_tokens(data):
     normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",r"\1",data)
-    tokens=TOKEN.findall(normalized)
-    return hashlib.sha256(json.dumps(tokens,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+    return TOKEN.findall(normalized)
+
+def generated_token_digest(data):
+    return hashlib.sha256(json.dumps(generated_tokens(data),ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
 
 def generated_sources(module):
     folder=module/"build/generated/compose/resourceGenerator/kotlin"
@@ -210,6 +212,19 @@ def generate_only(root,module):
     build(root,"generator_only_"+module,tasks)
     return generated_sources(root/module),manifest(root/module/"build/generated/compose/resourceGenerator/preparedResources")
 
+def token_diagnostic(original,candidate):
+    # Only bounded public identifiers/punctuation from generated resource code.
+    # Literal and comment content is never logged. Report the first mismatch
+    # location instead of dumping the generated source.
+    old=generated_tokens(original.read_text());new=generated_tokens(candidate.read_text())
+    first=next((i for i,(a,b) in enumerate(zip(old,new)) if a!=b),min(len(old),len(new)))
+    def safe(token):
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,80}|[.(){}<>,:;=@?*]",token):return token
+        return "<token-length-"+str(len(token))+">"
+    return {"original_token_count":len(old),"candidate_token_count":len(new),"first_index":first,
+            "original_window":[safe(t) for t in old[max(0,first-3):first+6]],
+            "candidate_window":[safe(t) for t in new[max(0,first-3):first+6]]}
+
 def check_generator_boundary(root):
     (base,base_metrics),assets=generate_only(root,"composeApp")
     try:
@@ -219,7 +234,12 @@ def check_generator_boundary(root):
             "prepared_resource_identity":assets==new_assets,"token_difference_files":sum(base[k]!=candidate[k] for k in set(base)&set(candidate)),
             "path_delta":len(set(base)^set(candidate)),"original_lines":base_metrics["generated_source_lines"],"candidate_lines":new_metrics["generated_source_lines"]}
         print(json.dumps(result,sort_keys=True),flush=True)
-        if base!=candidate or assets!=new_assets:raise QualificationError("Actual generated token or resource identity not qualified; no cold compile")
+        if base!=candidate or assets!=new_assets:
+            for path in sorted(k for k in set(base)&set(candidate) if base[k]!=candidate[k])[:8]:
+                original=root/"composeApp/build/generated/compose/resourceGenerator/kotlin"/path
+                candidate_file=root/MODULE/"build/generated/compose/resourceGenerator/kotlin"/path
+                print(json.dumps({"generated_file":path,**token_diagnostic(original,candidate_file)},sort_keys=True),flush=True)
+            raise QualificationError("Actual generated token or resource identity not qualified; no cold compile")
     finally:
         if (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
 
