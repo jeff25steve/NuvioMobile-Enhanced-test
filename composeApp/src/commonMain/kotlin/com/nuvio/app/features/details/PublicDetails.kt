@@ -228,13 +228,20 @@ internal fun MetaDetails.withWikiDetails(
         groups["film"].orEmpty().groupBy { it.value("series") }.mapNotNull { (seriesId, films) ->
             if (seriesId == null) return@mapNotNull null
             val title = films.first().label("seriesLabel") ?: return@mapNotNull null
-            val items = films.sortedBy { it.value("release") }.mapNotNull film@{ row ->
-                val code = row.value("code")?.takeIf(publicId::matches) ?: return@film null
-                val date = row.value("release")?.take(10)?.takeIf { it.length == 10 } ?: return@film null
-                val name = row.label("entityLabel") ?: return@film null
+            val ambiguous = films.groupBy { it.value("entity") }.filterValues { records ->
+                records.mapNotNull { it.value("code") }.distinct().size > 1
+            }.keys
+            val items = films.groupBy { it.value("code") }.mapNotNull film@{ (code, rows) ->
+                if (code == null || !publicId.matches(code)) return@film null
+                val entities = rows.mapNotNull { it.value("entity") }.distinct()
+                if (entities.size > 1 || entities.any { it in ambiguous }) return@film null
+                val entity = entities.singleOrNull()
+                if (entity != null && (entity == rows.first().value("item")) != (code == expected)) return@film null
+                val release = rows.firstPublicRelease() ?: return@film null
+                val name = rows.firstNotNullOfOrNull { it.label("entityLabel") } ?: return@film null
                 MetaPreview(code, "movie", name, poster = "https://images.metahub.space/poster/medium/$code/img",
-                    releaseInfo = date.take(4), rawReleaseDate = date)
-            }.distinctBy { it.id }
+                    releaseInfo = release.year, rawReleaseDate = release.day)
+            }.sortedWith(compareBy<MetaPreview> { it.releaseInfo }.thenBy { it.rawReleaseDate }.thenBy { it.id })
             if (items.size < 2 || items.none { it.id == expected }) return@mapNotNull null
             title to items
         }.minByOrNull { it.second.size }
