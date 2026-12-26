@@ -208,6 +208,8 @@ import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
+import com.nuvio.app.features.watchprogress.ResumePromptOwner
+import com.nuvio.app.features.watchprogress.rememberResumePromptItem
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
@@ -884,10 +886,17 @@ internal fun MainAppContent(
             SyncManager.stopPeriodicNuvioSyncPull()
         }
     }
-    var resumePromptItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+    val activePlaybackProfileId = activeProfileIndex ?: ProfileRepository.activeProfileId
+    val resumePromptOwner = ResumePromptOwner(activePlaybackProfileId, authenticatedIdentity, appContentGeneration)
+    var resumePromptItem by rememberResumePromptItem(resumePromptOwner)
+    fun isResumePromptOwnerCurrent(): Boolean =
+        resumePromptOwner == ResumePromptOwner(
+            ProfileRepository.activeProfileId,
+            (AuthRepository.state.value as? AuthState.Authenticated)?.let { it.userId to it.isAnonymous },
+            if (ownsAppRuntime) appGateController?.contentGeneration?.value ?: 0 else 0,
+        )
     var lastExternalPlayerLaunch by remember { mutableStateOf<PlayerLaunch?>(null) }
     var lastExternalPlayerContentEndSeconds by remember { mutableStateOf<Double?>(null) }
-    val activePlaybackProfileId = activeProfileIndex ?: ProfileRepository.activeProfileId
     val launchExternalPlayer = rememberExternalPlayerLauncher { result ->
         UsenetPlayback.release(lastExternalPlayerLaunch?.sourceUrl)
         if (result != null) {
@@ -913,17 +922,18 @@ internal fun MainAppContent(
     }
 
     LaunchedEffect(
+        resumePromptOwner,
         initialHomeReady,
         profileSwitchLoading,
-        activeProfileIndex,
         showResumePromptOnLaunch,
     ) {
-        if (!ownsAppRuntime) return@LaunchedEffect
+        if (!ownsAppRuntime || !isResumePromptOwnerCurrent()) return@LaunchedEffect
         if (!initialHomeReady || profileSwitchLoading) return@LaunchedEffect
         if (resumePromptItem != null) return@LaunchedEffect
         if (currentRoute is StreamRoute || currentRoute is PlayerRoute || currentRoute is PartyRoute) return@LaunchedEffect
         if (showResumePromptOnLaunch) {
-            resumePromptItem = ResumePromptRepository.consumeResumePrompt()
+            val item = ResumePromptRepository.consumeResumePrompt()
+            if (isResumePromptOwnerCurrent()) resumePromptItem = item
         }
     }
 
@@ -2567,23 +2577,26 @@ internal fun MainAppContent(
                 }
             }
 
-            NuvioFloatingPrompt(
-                visible = resumePromptItem != null,
-                imageUrl = resumePromptItem?.poster ?: resumePromptItem?.imageUrl,
-                title = resumePromptItem?.title.orEmpty(),
-                subtitle = resumePromptItem?.let { localizedContinueWatchingSubtitle(it) }.orEmpty(),
-                progressFraction = resumePromptItem?.progressFraction ?: 0f,
-                actionLabel = stringResource(Res.string.resume_prompt_action),
-                onAction = {
-                    val item = resumePromptItem ?: return@NuvioFloatingPrompt
-                    resumePromptItem = null
-                    openContinueWatching(item, false, false)
-                },
-                onDismiss = { resumePromptItem = null },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(15f),
-            )
+            key(resumePromptOwner) {
+                NuvioFloatingPrompt(
+                    visible = resumePromptItem != null,
+                    imageUrl = resumePromptItem?.poster ?: resumePromptItem?.imageUrl,
+                    title = resumePromptItem?.title.orEmpty(),
+                    subtitle = resumePromptItem?.let { localizedContinueWatchingSubtitle(it) }.orEmpty(),
+                    progressFraction = resumePromptItem?.progressFraction ?: 0f,
+                    actionLabel = stringResource(Res.string.resume_prompt_action),
+                    onAction = {
+                        if (!isResumePromptOwnerCurrent()) return@NuvioFloatingPrompt
+                        val item = resumePromptItem ?: return@NuvioFloatingPrompt
+                        resumePromptItem = null
+                        openContinueWatching(item, false, false)
+                    },
+                    onDismiss = { resumePromptItem = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(15f),
+                )
+            }
 
             NuvioToastHost(
                 modifier = Modifier

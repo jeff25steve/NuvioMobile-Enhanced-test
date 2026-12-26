@@ -13,6 +13,8 @@ import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.watchprogress.ResumePromptIdentity
+import com.nuvio.app.features.watchprogress.ResumePromptStorage
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +56,43 @@ class PlayerAutoPlayTest {
         RuntimeEnvironment.getApplication()
             .getSharedPreferences("nuvio_watch_progress", Context.MODE_PRIVATE)
             .edit().clear().commit()
+    }
+
+    @Test
+    fun abnormalExitMarkerFollowsInPlayerEpisodeChanges() {
+        val profile = ProfileRepository.activeProfileId
+        ResumePromptStorage.initialize(RuntimeEnvironment.getApplication())
+        ResumePromptStorage.savePendingPrompt(
+            profile, ResumePromptIdentity(episodes[0].id, "autoplay-test", 1, 1),
+        )
+        try {
+            val runtime = startRuntime(launchId = 99L)
+            // Logical episode changes even when a provider reuses the same video ID and URL.
+            compose.runOnIdle {
+                runtime.switchToEpisodeStream(
+                    StreamItem(url = runtime.activeSourceUrl, addonName = "Test", addonId = "test"),
+                    episodes[3].copy(id = episodes[0].id),
+                )
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(4, runtime.activeEpisodeNumber)
+                assertEquals(
+                    ResumePromptIdentity(episodes[0].id, "autoplay-test", 1, 4),
+                    ResumePromptStorage.consumePendingPrompt(profile),
+                )
+            }
+            switchEpisode(runtime, 7, runtime.activeSourceUrl)
+            compose.runOnIdle {
+                assertEquals(
+                    ResumePromptIdentity(episodes[6].id, "autoplay-test", 1, 7),
+                    ResumePromptStorage.consumePendingPrompt(profile),
+                )
+                assertNull(ResumePromptStorage.consumePendingPrompt(profile))
+            }
+        } finally {
+            ResumePromptStorage.savePendingPrompt(profile, null)
+        }
     }
 
     @Test
@@ -326,10 +365,10 @@ class PlayerAutoPlayTest {
         assertEquals(4, next?.episode)
     }
 
-    private fun startRuntime(settings: PlayerSettingsUiState? = null): PlayerScreenRuntime {
+    private fun startRuntime(settings: PlayerSettingsUiState? = null, launchId: Long? = null): PlayerScreenRuntime {
         WatchProgressStorage.initialize(RuntimeEnvironment.getApplication())
         WatchProgressRepository.clearLocalState()
-        val runtime = runtime()
+        val runtime = runtime().apply { args = args.copy(launchId = launchId) }
         if (settings != null) runtime.playerSettingsUiState = settings
         compose.setContent { if (playerVisible.value) runtime.BindPlayerRuntimeEffects() }
         compose.runOnIdle { assertEquals(2, runtime.nextEpisodeInfo?.episode) }
