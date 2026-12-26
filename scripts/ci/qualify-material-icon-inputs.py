@@ -440,7 +440,9 @@ def with_repository(settings, path):
 def verify_resolved_artifact(root, script, expected):
     script.write_text(
         """gradle.projectsEvaluated {
-    def p = gradle.rootProject.project(':androidApp')
+    // Init scripts also run in included buildSrc; only the app project owns this check.
+    def p = gradle.rootProject.findProject(':androidApp')
+    if (p == null) return
     p.tasks.register('qualifyIconArtifact') {
         doLast {
             def artifacts = p.configurations.getByName('fullBenchmarkReleaseRuntimeClasspath').incoming.artifactView {
