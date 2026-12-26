@@ -76,7 +76,7 @@ def build(root,stage,incremental,clean=False,cache=None,guard=False):
     env=os.environ.copy()
     if cache:
         init=root/'scripts/gradle/qualify-store-cross-runner-prime.init.gradle'
-        cmd.extend(['--init-script',str(init)])
+        cmd.extend(['--init-script',str(init),'--info'])
         env.update({'NUVIO_SYNTHETIC_TASK_CACHE':str(cache),'NUVIO_SYNTHETIC_PRIME_GUARD':'true' if guard else 'false'})
     start=time.monotonic()
     with tempfile.TemporaryFile() as log:
@@ -89,22 +89,36 @@ def build(root,stage,incremental,clean=False,cache=None,guard=False):
             'compiler_backend_error':'Backend Internal error' in text,'oom':'OutOfMemoryError' in text,
             'unresolved_reference':'Unresolved reference' in text,'compiler_plugin_incompatible':'incompatible' in text.lower()},sort_keys=True),flush=True)
         if result.returncode:raise TrialError('Actual upstream trial compilation failed')
+    task_cache_key=None
+    if cache:
+        locations=[line for line in text.splitlines() if 'Using local directory build cache' in line]
+        dedicated=any(str(cache) in line for line in locations)
+        keys=set(re.findall(r"Build cache key for task ':composeApp:compileAndroidMain' is ([0-9a-f]{32,64})\b",text))
+        print(json.dumps({'stage':stage,'dedicated_cache_location_observed':dedicated,'compiler_cache_key_count':len(keys)},sort_keys=True),flush=True)
+        if not dedicated or len(keys)!=1:raise TrialError('Missing exact dedicated task cache location or key')
+        task_cache_key=keys.pop()
     if guard:
         if 'QUALIFICATION_PRIME_TIMEOUT_SECONDS=15' not in text or not re.search(r'(?m)^> Task :composeApp:compileAndroidMain FROM-CACHE$',text):
             raise TrialError('Exact cross-runner predecessor compiler cache hit not observed')
-        return manifest(root),{'wall_ms':elapsed,'from_cache':True}
+        return manifest(root),{'wall_ms':elapsed,'from_cache':True,'task_cache_key':task_cache_key}
     roots=[p for p in reports.rglob('*.txt') if re.fullmatch(r'Nuvio-build-[0-9-]+\.txt',p.name)]
     if len(roots)!=1 or roots[0].is_symlink() or roots[0].stat().st_size>16*1024**2:raise TrialError('Missing unique bounded compiler report')
     metrics=report_metrics(roots[0].read_text());metrics['wall_ms']=elapsed;files=manifest(root)
+    if task_cache_key:metrics['task_cache_key']=task_cache_key
     print(json.dumps({'stage':stage,'output_files':len(files),**metrics},sort_keys=True),flush=True)
     return files,metrics
 
 def output_fingerprint(files):
     return hashlib.sha256(json.dumps(files,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
-def cache_entry(directory):
+def cache_entry(directory, expected_name=None):
     if not directory.is_dir() or directory.is_symlink():raise TrialError('Missing dedicated synthetic cache')
     files=[p for p in directory.iterdir() if re.fullmatch(r'[0-9a-f]{32,64}',p.name)]
+    if expected_name is not None:
+        if not re.fullmatch(r'[0-9a-f]{32,64}',expected_name):raise TrialError('Invalid compiler task key')
+        selected=[p for p in files if p.name==expected_name]
+        print(json.dumps({'dedicated_cache_entries':len(files),'selected_key_present':len(selected)==1,'selected_entry_bytes':selected[0].stat().st_size if len(selected)==1 and selected[0].is_file() and not selected[0].is_symlink() else None},sort_keys=True),flush=True)
+        files=selected
     if len(files)!=1 or not files[0].is_file() or files[0].is_symlink() or not 1000000<files[0].stat().st_size<150*1024**2:
         raise TrialError('Expected exactly one bounded synthetic Kotlin task cache entry')
     with files[0].open('rb') as f:sha=hashlib.file_digest(f,'sha256').hexdigest()
@@ -145,18 +159,18 @@ def qualify(root):
             if path in before:(root/path).write_bytes(before[path])
             else:(root/path).unlink()
         if phase['phase']=='baseline':
-            base,_=build(root,'actual_distinct_runner_baseline',True,cache=cache)
+            base,metrics=build(root,'actual_distinct_runner_baseline',True,cache=cache)
             if PROBE in base:raise TrialError('Historical new class already present')
-            entry=cache_entry(cache)
+            entry=cache_entry(cache,metrics['task_cache_key'])
             export.mkdir()
             shutil.copyfile(cache/entry['entry_name'],export/entry['entry_name'])
             if cache_entry(export)!=entry or len(list(export.iterdir()))!=1:raise TrialError('Synthetic export identity differs')
             print(json.dumps({'phase':'baseline','fingerprint':output_fingerprint(base),'output_files':len(base),'entry':entry},sort_keys=True),flush=True)
             return
         primed,prime=build(root,'actual_cross_runner_predecessor_prime',True,cache=cache,guard=True)
-        if output_fingerprint(primed)!=phase.get('fingerprint') or PROBE in primed:raise TrialError('Cross-runner restored output differs')
+        if output_fingerprint(primed)!=phase.get('fingerprint') or PROBE in primed or prime['task_cache_key']!=phase['entry']['entry_name']:raise TrialError('Cross-runner restored output or compiler cache key differs')
         for path,data in current.items():(root/path).write_bytes(data)
-        edited,metrics=build(root,'actual_cross_runner_source_edit',True)
+        edited,metrics=build(root,'actual_cross_runner_source_edit',True,cache=cache)
         if metrics['fallback'] or not metrics['iterations'] or not metrics['sources']:
             raise TrialError('No verified incremental compilation after historical edit')
         elapsed=round((time.monotonic()-start)*1000)
@@ -177,6 +191,8 @@ class Tests(unittest.TestCase):
             self.assertEqual(cache_entry(base),{"entry_name":p.name,"entry_sha256":hashlib.sha256(data).hexdigest(),"entry_bytes":len(data)})
             (base/("b"*32)).write_bytes(data)
             with self.assertRaises(TrialError):cache_entry(base)
+            self.assertEqual(cache_entry(base,p.name)['entry_sha256'],hashlib.sha256(data).hexdigest())
+            with self.assertRaises(TrialError):cache_entry(base,'c'*32)
 
     def test_exact_catalog_change_only(self):
         self.assertEqual(beta_catalog(b'a\nkotlin = "2.5.0"\nb'),b'a\nkotlin = "2.5.20-Beta1"\nb')
