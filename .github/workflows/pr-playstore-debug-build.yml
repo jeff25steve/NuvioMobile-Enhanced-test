@@ -195,6 +195,16 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
+      - name: Summarize Kotlin compiler phase costs
+        if: always() && needs.plan.result == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never publish the raw Kotlin reports (they include Gradle properties).
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Verify packaged diagnostics environment
         if: needs.plan.result == 'success'
         shell: bash

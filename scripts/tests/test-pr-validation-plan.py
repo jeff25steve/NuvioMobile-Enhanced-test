@@ -277,6 +277,7 @@ class ValidationPlanTests(unittest.TestCase):
     def test_known_contract_tests_select_only_the_workflow_checks(self):
         for name in (
             "test-cargo-ndk-setup.sh",
+            "test-kotlin-compile-metrics.py",
             "test-pr-host-regression-wiring.py",
             "test-pr-validation-media-cache.py",
             "test-pr-validation-ios.py",

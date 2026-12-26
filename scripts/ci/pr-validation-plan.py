@@ -316,6 +316,7 @@ def classify_paths(
             "scripts/tests/test-stream-search-index-cache.sh",
             "scripts/tests/test-apk-provenance.py",
             "scripts/tests/test-cargo-ndk-setup.sh",
+            "scripts/tests/test-kotlin-compile-metrics.py",
             "scripts/tests/test-pr-host-regression-wiring.py",
             "scripts/tests/test-pr-validation-ios.py",
             "scripts/tests/test-pr-validation-media-cache.py",
