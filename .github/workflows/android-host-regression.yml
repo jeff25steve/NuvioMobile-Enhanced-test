@@ -2,6 +2,10 @@ name: Android Host Regression Tests
 
 on:
   workflow_call:
+    inputs:
+      benchmark-cold-admission:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.benchmark-cold-admission && 2 || 1 }}
 
       - name: Validate Home, Library and Details lazy layouts
         run: bash scripts/tests/test-home-library-details-lazy-content-types.sh
@@ -127,17 +132,55 @@ jobs:
           set -e
           exit "$status"
 
+      - name: Identify exact source-only benchmark push
+        id: cold-source
+        if: inputs.benchmark-cold-admission && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing'
+        env:
+          BEFORE: ${{ github.event.before }}
+          PUSH_FORCED: ${{ github.event.forced }}
+        run: python3 scripts/ci/benchmark-host-admission.py classify --output "$GITHUB_OUTPUT"
+
+      - name: Compile Android main for natural cold benchmark milestone
+        id: cold-compile
+        if: steps.cold-source.outputs.eligible == 'true'
+        run: |
+          set -euo pipefail
+          # Preserve the existing Gradle cache and configuration policy. Only
+          # the task graph is separated; full fresh host tests still run below.
+          log="$RUNNER_TEMP/benchmark-main-compiler.log"
+          ./gradlew :composeApp:compileAndroidMain \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            --configuration-cache \
+            --init-script scripts/gradle/host-test-outcome.init.gradle \
+            --init-script scripts/gradle/benchmark-compiler-outcome.init.gradle \
+            -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --max-workers="$GRADLE_MAX_WORKERS" \
+            --configure-on-demand --stacktrace --profile --console=plain 2>&1 | tee "$log"
+          python3 scripts/ci/benchmark-host-admission.py record --log "$log" --output "$GITHUB_OUTPUT"
+
+      - name: Cold main compiler milestone verified
+        if: steps.cold-compile.outputs.executed == 'true'
+        run: echo 'The actual cold main compiler completed; full host validation remains mandatory.'
+
       - name: Run Android host regression tests
         id: host-tests
         continue-on-error: true
+        env:
+          BENCHMARK_SPLIT: ${{ steps.cold-source.outputs.eligible }}
         run: |
           set -euo pipefail
           mkdir -p benchmark-diagnostics/host-tests
+          extra_init=()
+          if [[ "$BENCHMARK_SPLIT" == true ]]; then
+            extra_init=(--init-script scripts/gradle/benchmark-compiler-outcome.init.gradle)
+          fi
           set +e
           # The baseline gate requires a real test execution, not restored test outputs.
           # Only the APK project uses CMake and the application NDK. Leave that
           # project unconfigured for this fully qualified JVM test task.
-          ./gradlew :composeApp:testAndroidHostTest \
+          ./gradlew :composeApp:testAndroidHostTest "${extra_init[@]}" \
             -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
             --configuration-cache \
             --init-script scripts/gradle/host-test-outcome.init.gradle \

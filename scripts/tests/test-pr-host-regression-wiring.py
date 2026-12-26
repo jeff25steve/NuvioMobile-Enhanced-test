@@ -80,7 +80,9 @@ class PrHostRegressionWiringTests(unittest.TestCase):
         self.assertIn("needs.plan.outputs.run_host_regression == 'true'", contract)
         push = read(".github/workflows/android-startup-profile-benchmark.yml")
         self.assertIn(host_path, push.split("permissions:", 1)[0])
-        self.assertIn("needs: [preflight, host-tests, patched-media3-ui]", push)
+        self.assertIn("needs: [preflight, patched-media3-ui]", push)
+        self.assertIn("needs: [preflight, build, host-tests]", push)
+        self.assertIn("Require exact fresh host success before build output upload", push)
 
     def test_called_workflow_is_reusable_and_receives_only_cache_encryption_secret(self):
         host = read(".github/workflows/android-host-regression.yml")

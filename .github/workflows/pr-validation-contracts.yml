@@ -16,6 +16,7 @@ on:
       - 'scripts/tests/test-cargo-ndk-setup.sh'
       - 'scripts/tests/test-kotlin-compile-metrics.py'
       - 'scripts/tests/test-pr-host-regression-wiring.py'
+      - 'scripts/tests/test-benchmark-host-admission.py'
       - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-verify-apk-provenance.py'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
@@ -34,6 +35,7 @@ on:
       - 'scripts/tests/test-cargo-ndk-setup.sh'
       - 'scripts/tests/test-kotlin-compile-metrics.py'
       - 'scripts/tests/test-pr-host-regression-wiring.py'
+      - 'scripts/tests/test-benchmark-host-admission.py'
       - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-verify-apk-provenance.py'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
@@ -72,6 +74,7 @@ jobs:
           bash scripts/tests/test-cargo-ndk-setup.sh
           python3 scripts/tests/test-pr-validation-ios.py
           python3 scripts/tests/test-pr-host-regression-wiring.py
+          python3 scripts/tests/test-benchmark-host-admission.py
           python3 scripts/tests/test-apk-provenance.py
           python3 scripts/tests/test-verify-apk-provenance.py
           sh scripts/tests/test-media3-build-pipeline-contract.sh
