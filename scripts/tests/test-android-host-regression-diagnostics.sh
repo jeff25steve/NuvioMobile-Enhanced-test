@@ -109,6 +109,15 @@ fi
   exit 1
 }
 
+# JVM flags must match across the fixture, build logic and the full host suite.
+# Different heap or metaspace settings leave a second Gradle daemon resident.
+if ! grep -Fq "HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'" "$WORKFLOW" ||
+   [ "$(grep -Fc -- '"-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS"' "$WORKFLOW")" -ne 2 ] ||
+   ! grep -Fq -- '"-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS"' "$ROOT_DIR/scripts/tests/test-host-task-outcome-init.sh"; then
+  echo "FAIL: host validation must share one runner-local Gradle JVM configuration." >&2
+  exit 1
+fi
+
 if grep -Fq -- '--no-build-cache' "$WORKFLOW"; then
   echo "FAIL: host regression must preserve dependency build-cache reuse." >&2
   exit 1

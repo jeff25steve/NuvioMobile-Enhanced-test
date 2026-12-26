@@ -56,12 +56,19 @@ tasks.register('testAndroidHostTest') {
 }
 GRADLE
 
+# CI can amortize JVM startup across all three independent Gradle invocations
+# and the following builds. Standalone callers still leave no daemon behind.
+daemon_args=(--no-daemon)
+if [[ -n "${HOST_GRADLE_JVMARGS:-}" ]]; then
+    daemon_args=(--daemon "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false)
+fi
+
 run_gradle() {
     local log="$1"
     shift
     local status
     set +e
-    "$ROOT_DIR/gradlew" --no-daemon --console=plain --configuration-cache \
+    "$ROOT_DIR/gradlew" "${daemon_args[@]}" --console=plain --configuration-cache \
         --init-script "$INIT_SCRIPT" -p "$FIXTURE" \
         :composeApp:testAndroidHostTest "$@" > "$log" 2>&1
     status=$?
