@@ -290,6 +290,47 @@ class ValidationPlanTests(unittest.TestCase):
                 self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
                                  {"run_benchmark_contracts"})
 
+    def test_integration_only_fixtures_have_executable_contract_coverage(self):
+        def read(path):
+            return (ROOT / path).read_text(encoding="utf-8")
+
+        workflow = read(".github/workflows/android-startup-benchmark-contract.yml")
+        phone = read("scripts/tests/test-nuvio-phone-benchmark.sh")
+        startup = read("scripts/tests/test-android-startup-initialization.sh")
+        self.assertIn("sh scripts/tests/test-nuvio-phone-benchmark.sh", workflow)
+        self.assertIn('sh "$SCRIPT_DIR/tests/test-android-startup-initialization.sh"', phone)
+        for name in (
+            "test-android-baseline-profile.sh",
+            "test-android-ui-automator-stale-retry.sh",
+            "test-home-poster-style-propagation.sh",
+            "test-library-provider-order-key-memoization.sh",
+            "test-library-vertical-row-window.sh",
+            "test-live-tv-channel-grid-allocation.sh",
+            "test-stream-search-index-cache.sh",
+            "test-android-app-icon-initialization.sh",
+            "test-android-artwork-memory-lifecycle.sh",
+        ):
+            with self.subTest(name=name):
+                path = f"scripts/tests/{name}"
+                self.assertTrue(f'sh "$SCRIPT_DIR/tests/{name}"' in phone or
+                                f'sh "$ROOT_DIR/{path}"' in startup)
+                plan = planner.classify_paths([path], base_ref="main-build-testing")
+                self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                                 {"run_benchmark_contracts"})
+                for base in ("", "enhanced"):
+                    broad = planner.classify_paths([path], base_ref=base)
+                    self.assertTrue(all(broad[key] for key in planner.LANE_KEYS))
+
+    def test_fixture_edits_never_suppress_source_validation(self):
+        fixture = "scripts/tests/test-library-vertical-row-window.sh"
+        for other in ("composeApp/src/commonMain/kotlin/Home.kt", "androidApp/src/full/res/icon.xml",
+                      fixture + ".new", "gradle/libs.versions.toml", "native/Cargo.toml"):
+            with self.subTest(other=other):
+                source = planner.classify_paths([other], base_ref="main-build-testing")
+                mixed = planner.classify_paths([fixture, other], base_ref="main-build-testing")
+                self.assertTrue(mixed["run_benchmark_contracts"])
+                self.assertTrue(all(mixed[k] for k in planner.LANE_KEYS if source[k]))
+
     def test_contract_files_cannot_mask_native_inputs_or_unknown_tests(self):
         for other in ("native/Cargo.lock", "scripts/tests/test-pr-validation-unknown.py"):
             with self.subTest(other=other):
