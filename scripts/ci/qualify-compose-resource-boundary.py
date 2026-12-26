@@ -129,15 +129,21 @@ def restore_boundary(root):
 def generated_sources(module):
     folder=module/"build/generated/compose/resourceGenerator/kotlin"
     if not folder.is_dir():raise QualificationError("Expected generated resource accessor source tree")
-    result={};size=0;lines=0
+    result={};size=0;lines=0;blank_lines=0;visibility_lines=0;published_api=0
     for p in sorted(folder.rglob("*.kt")):
         if p.is_symlink() or p.stat().st_size>8*1024*1024:raise QualificationError("Unsafe generated accessor")
         data=p.read_text(encoding="utf-8");size+=len(data.encode());lines+=len(data.splitlines())
         # Only the supported visibility change, not resource identities or code.
         normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",r"\1",data)
+        blank_lines+=sum(not line.strip() for line in normalized.splitlines())
+        visibility_lines+=len(re.findall(r"(?m)^\s*(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",data))
+        published_api+=len(re.findall(r"(?m)^\s*@PublishedApi\b",data))
+        # Ignore formatting-only blank lines; all nonblank generated code and
+        # resource identities still compare after declaration visibility normalization.
+        normalized="\n".join(line for line in normalized.splitlines() if line.strip())
         result[p.relative_to(folder).as_posix()]=hashlib.sha256(normalized.encode()).hexdigest()
     if len(result)<10:raise QualificationError("Incomplete generated accessor source tree")
-    return result,{"generated_source_files":len(result),"generated_source_bytes":size,"generated_source_lines":lines}
+    return result,{"generated_source_files":len(result),"generated_source_bytes":size,"generated_source_lines":lines,"blank_lines":blank_lines,"declaration_visibility_lines":visibility_lines,"published_api_lines":published_api}
 
 
 def compiler_classes(module):
@@ -225,7 +231,9 @@ def execute(root, diagnose=False):
         other,new_resource=compiler_classes(root/MODULE)
         flags={"generated_source_identity":base_gen==new_gen,"prepared_resource_identity":base_assets==new_assets,
                "resource_class_inventory_equal":set(base_resource)==set(new_resource),
-               "resource_class_bytes_equal":base_resource==new_resource}
+               "resource_class_bytes_equal":base_resource==new_resource,
+               "generated_path_delta":len(set(base_gen)^set(new_gen)),
+               "generated_nonblank_source_differences":sum(base_gen[k]!=new_gen[k] for k in set(base_gen)&set(new_gen))}
         print(json.dumps({"stage":"resource_module_metrics","kotlin_task_ms":module_task,"resource_classes":len(new_resource),
                           "prepared_files":len(new_assets),**new_metrics,**flags},sort_keys=True),flush=True)
         if other or not all(flags[k] for k in ("generated_source_identity","prepared_resource_identity","resource_class_inventory_equal")):
@@ -311,6 +319,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(value["failed_module_tasks"],[":appResources:compileAndroidMain"])
         self.assertEqual(value["unresolved_fixed_api"],["publicResClass"])
         self.assertNotIn("secret",json.dumps(value))
+
+    def test_generated_accessor_identity_only_ignores_visibility_and_blank_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module=pathlib.Path(tmp)
+            folder=module/"build/generated/compose/resourceGenerator/kotlin"
+            folder.mkdir(parents=True)
+            for i in range(10):
+                (folder/f"res{i}.kt").write_text(f"internal val item{i} = {i}\n\n")
+            original,_=generated_sources(module)
+            for i in range(10):
+                (folder/f"res{i}.kt").write_text(f"public val item{i} = {i}\n")
+            self.assertEqual(original,generated_sources(module)[0])
+            (folder/"res0.kt").write_text("public val item0 = 5\n")
+            self.assertNotEqual(original,generated_sources(module)[0])
 
     def test_exact_source_boundary_moves_both_resource_source_sets(self):
         root=pathlib.Path(__file__).resolve().parents[2]

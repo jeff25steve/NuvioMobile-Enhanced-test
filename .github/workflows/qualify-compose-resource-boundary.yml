@@ -80,5 +80,5 @@ jobs:
           distribution: temurin
           java-version: '27'
 
-      - name: Isolate resource module first and diagnose actual failure
-        run: python3 scripts/ci/qualify-compose-resource-boundary.py --diagnose-module
+      - name: Compare cold monolith and warm stable resource module
+        run: python3 scripts/ci/qualify-compose-resource-boundary.py --run
