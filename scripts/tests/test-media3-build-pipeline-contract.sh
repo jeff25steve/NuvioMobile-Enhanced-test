@@ -253,18 +253,25 @@ app_ndk_match = re.search(r'(?m)^android-ndk\s*=\s*"([^"]+)"$', android_versions
 if app_ndk_match is None:
     raise SystemExit("FAIL: app NDK version is not pinned in gradle/libs.versions.toml.")
 app_ndk_version = app_ndk_match.group(1)
-for label, source in (("native/AAR workflow", workflow), ("Android host workflow", host_workflow)):
-    ndk_declaration = re.compile(
-        rf"(?m)^\s+ANDROID_APP_NDK_VERSION:\s*['\"]?{re.escape(app_ndk_version)}['\"]?\s*$"
-    )
-    if "android-actions/setup-android@v4" not in source:
-        raise SystemExit(f"FAIL: {label} must provision Android SDK before NDK installation.")
-    if ndk_declaration.search(source) is None:
-        raise SystemExit(f"FAIL: {label} does not install app-pinned NDK {app_ndk_version}.")
-    if 'sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"' not in source:
-        raise SystemExit(f"FAIL: {label} relies on AGP's implicit app NDK download.")
-    if 'Pkg.Revision = $ANDROID_APP_NDK_VERSION' not in source:
-        raise SystemExit(f"FAIL: {label} does not verify installed app NDK provenance.")
+ndk_declaration = re.compile(
+    rf"(?m)^\s+ANDROID_APP_NDK_VERSION:\s*['\"]?{re.escape(app_ndk_version)}['\"]?\s*$"
+)
+if "android-actions/setup-android@v4" not in workflow or ndk_declaration.search(workflow) is None:
+    raise SystemExit(f"FAIL: native/AAR workflow must provision the SDK and pin app NDK {app_ndk_version}.")
+if 'sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"' not in workflow:
+    raise SystemExit("FAIL: native/AAR workflow relies on AGP's implicit app NDK download.")
+if 'Pkg.Revision = $ANDROID_APP_NDK_VERSION' not in workflow:
+    raise SystemExit("FAIL: native/AAR workflow does not verify installed app NDK provenance.")
+
+# The host lane must configure only the KMP test graph. Configuring the
+# application project would pull its externalNativeBuild toolchain back in.
+if "android-actions/setup-android@v4" not in host_workflow:
+    raise SystemExit("FAIL: the host suite still needs the Android SDK.")
+if "ndk;" in host_workflow or ":androidApp:" in host_workflow:
+    raise SystemExit("FAIL: native application work belongs in the APK and AAR jobs.")
+host_command = host_workflow.partition("./gradlew :composeApp:testAndroidHostTest")[2].split("2>&1", 1)[0]
+if "--configure-on-demand" not in host_command.split():
+    raise SystemExit("FAIL: host validation must target the isolated KMP test graph.")
 if "ANDROID_NDK_VERSION: 29.0.14206865" not in workflow:
     raise SystemExit("FAIL: FFmpeg/Media3 native build must retain its separate pinned NDK 29 toolchain.")
 
