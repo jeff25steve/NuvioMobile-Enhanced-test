@@ -97,12 +97,18 @@ private fun String?.broadcastDay(): LocalDate? {
 
 // Built lazily only for mismatches. Neither side may reuse a title or a
 // broadcast instant as evidence for two different episodes.
-private class EpisodeAlignment(videos: List<MetaVideo>, rows: List<JsonObject>) {
+private class EpisodeAlignment(
+    videos: List<MetaVideo>,
+    rows: List<JsonObject>,
+    observations: List<JsonObject>,
+) {
+    // Conflicting slots cannot be matched, but still count as evidence against uniqueness.
+    private val remoteNames = observations.groupingBy { it.number("season") to it.text("name")?.episodeKey()?.lowercase() }.eachCount()
     private val byName = rows.groupBy { it.number("season") to it.text("name")?.episodeKey()?.lowercase() }
     private val names = videos.groupingBy { it.season to it.title.episodeKey().lowercase() }.eachCount()
     private val slots = videos.groupingBy { it.season to it.episode }.eachCount()
     private val localTimes = videos.groupingBy { it.released.broadcastInstant() }.eachCount()
-    private val remoteTimes = rows.groupingBy { it.text("airstamp").broadcastInstant() }.eachCount()
+    private val remoteTimes = observations.groupingBy { it.text("airstamp").broadcastInstant() }.eachCount()
 
     fun match(video: MetaVideo, numbered: JsonObject?): JsonObject? {
         val season = video.season?.takeIf { it > 0 } ?: return null
@@ -110,10 +116,10 @@ private class EpisodeAlignment(videos: List<MetaVideo>, rows: List<JsonObject>) 
         val title = video.title.episodeKey().lowercase()
         val key = season to title
         val named = byName[key]
-        if (named != null) {
-            val row = named.singleOrNull() ?: return null
+        if (named != null || key in remoteNames) {
+            val row = named?.singleOrNull() ?: return null
             val date = video.released.broadcastDay() ?: return null
-            if (names[key] != 1 || title.isBlank() || row.text("airdate").broadcastDay() != date) return null
+            if (remoteNames[key] != 1 || names[key] != 1 || title.isBlank() || row.text("airdate").broadcastDay() != date) return null
             return row
         }
         // A localized name may differ. Never infer a translation from the day alone.
@@ -186,7 +192,11 @@ internal fun MetaDetails.withMazeDetails(
     val episodes = if (!s.useEpisodes && !s.useEpisodeRatings) emptyMap() else
         data.uniqueEpisodes()
     val alignment by lazy(LazyThreadSafetyMode.NONE) {
-        EpisodeAlignment(videos, episodes.values.filterNotNull())
+        EpisodeAlignment(
+            videos,
+            episodes.values.filterNotNull(),
+            data.rows("episodes").filter { it.number("season") != null && it.number("number") != null }.distinct(),
+        )
     }
     val updated = copy(
         description = description ?: if (s.useBasicInfo) show.summary() else null,

@@ -53,4 +53,26 @@ class EpisodeAlignmentTest {
         assertEquals(show.videos, enrich(show, reordered.replace("\"season\":1", "\"season\":2")))
         assertEquals(show.videos, enrich(show, reordered, row(video.title, 5)))
     }
+    @Test fun conflictingRemoteSlotsCannotManufactureUniqueBroadcastEvidence() {
+        val translated = row("Secrets", 1)
+        val sameInstant = row("Other", 2)
+        val conflicting = row("Another", 2).replace("08:00", "09:00")
+        assertEquals(show.videos, enrich(show, translated, sameInstant, conflicting))
+        assertEquals(51, enrich(show, translated, translated).single().runtime)
+    }
+
+    @Test fun conflictingRemoteSlotsCannotManufactureUniqueTitleEvidence() {
+        val reordered = row(video.title, 3).replace("08:00", "09:00")
+        val ambiguous = row(video.title, 2)
+        val conflicting = row("Other", 2).replace("08:00", "10:00")
+        assertEquals(show.videos, enrich(show, reordered, ambiguous, conflicting))
+        assertEquals(51, enrich(show, reordered, reordered).single().runtime)
+    }
+
+    @Test fun ambiguousMatchingTitleBlocksTranslationFallback() {
+        val translated = row("Secrets", 1)
+        val named = row(video.title, 2).replace("08:00", "09:00")
+        val conflicting = row("Other", 2).replace("08:00", "10:00")
+        assertEquals(show.videos, enrich(show, translated, named, conflicting))
+    }
 }
