@@ -749,8 +749,10 @@ if "actions/upload-artifact" not in workflow:
 
 if "pull_request:" not in source_test_workflow or "workflow_dispatch:" in source_test_workflow:
     raise SystemExit("FAIL: source-patch qualification must run from scoped PR validation, without manual dispatch.")
-if "github.event.pull_request.head.sha" not in source_test_workflow:
-    raise SystemExit("FAIL: source-test concurrency must be scoped to each PR head so stale long-running tests cannot block new revisions.")
+source_concurrency = source_test_workflow.split("\nconcurrency:\n", 1)[-1].split("\njobs:", 1)[0]
+if ("group: media3-1.11.1-source-tests-${{ github.run_attempt > 1 && format('rerun-{0}', github.run_id) || github.event.pull_request.number || github.ref }}" not in source_concurrency
+        or "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" not in source_concurrency):
+    raise SystemExit("FAIL: newer Media3 PR revisions must supersede stale tests without cancelling unrelated PRs or explicit reruns.")
 ffmpeg_policy_test = source_test_workflow.find("Run FFmpeg renderer JVM policy regression")
 common_host_test = source_test_workflow.find("Run common, extractor, UI and ExoPlayer host tests")
 if ffmpeg_policy_test < 0 or common_host_test < 0 or ffmpeg_policy_test > common_host_test:
