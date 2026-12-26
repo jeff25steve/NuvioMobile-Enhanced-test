@@ -132,7 +132,7 @@ def restore_boundary(root):
 # resource strings. Class and prepared-asset identity remain separate gates.
 TOKEN=re.compile('"""[\\s\\S]*?"""|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|//[^\\n]*|/\\*[\\s\\S]*?\\*/|[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\\s]')
 def generated_tokens(data):
-    normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",r"\1",data)
+    normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:(?:expect|actual)\s+)?(?:val|var|fun|object|class)\b)",r"\1",data)
     return TOKEN.findall(normalized)
 
 def generated_token_digest(data):
@@ -146,9 +146,9 @@ def generated_sources(module):
         if p.is_symlink() or p.stat().st_size>8*1024*1024:raise QualificationError("Unsafe generated accessor")
         data=p.read_text(encoding="utf-8");size+=len(data.encode());lines+=len(data.splitlines())
         # Only the supported visibility change, not resource identities or code.
-        normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",r"\1",data)
+        normalized=re.sub(r"(?m)^(\s*)(?:internal|public)\s+(?=(?:(?:expect|actual)\s+)?(?:val|var|fun|object|class)\b)",r"\1",data)
         blank_lines+=sum(not line.strip() for line in normalized.splitlines())
-        visibility_lines+=len(re.findall(r"(?m)^\s*(?:internal|public)\s+(?=(?:val|var|fun|object|class)\b)",data))
+        visibility_lines+=len(re.findall(r"(?m)^\s*(?:internal|public)\s+(?=(?:(?:expect|actual)\s+)?(?:val|var|fun|object|class)\b)",data))
         published_api+=len(re.findall(r"(?m)^\s*@PublishedApi\b",data))
         # Ignore formatting-only blank lines; all nonblank generated code and
         # resource identities still compare after declaration visibility normalization.
@@ -387,6 +387,9 @@ class Tests(unittest.TestCase):
             (folder/"res0.kt").write_text("public val item0 = 5\n")
             self.assertNotEqual(original,generated_sources(module)[0])
         self.assertNotEqual(generated_token_digest('internal val x = "a b"'),generated_token_digest('public val x = "ab"'))
+        self.assertEqual(generated_token_digest("internal actual val Res.allDrawableResources: Map<String, DrawableResource>"),generated_token_digest("public actual val Res.allDrawableResources: Map<String, DrawableResource>"))
+        self.assertEqual(generated_token_digest("internal expect val Res.allDrawableResources: Map<String, DrawableResource>"),generated_token_digest("public expect val Res.allDrawableResources: Map<String, DrawableResource>"))
+        self.assertNotEqual(generated_token_digest("internal expect val Res.allDrawableResources: Map<String, DrawableResource>"),generated_token_digest("public actual val Res.allDrawableResources: Map<String, DrawableResource>"))
 
     def test_exact_source_boundary_moves_both_resource_source_sets(self):
         root=pathlib.Path(__file__).resolve().parents[2]
