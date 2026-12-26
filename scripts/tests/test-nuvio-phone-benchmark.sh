@@ -1037,6 +1037,48 @@ printf 'logcat %s\n' "$*" >> "$FAKE_COMMAND_LOG"
 printf '11-22 02:00:00.000 12345 12345 D Benchmark: Saving profiles for process com.nuvio.media.benchmark\n'
 printf '11-22 02:00:00.001 12345 12346 I art: SIGUSR1 forcing GC (no HPROF) and profile save\n'
 STUB
+# The production marker delay protects coarse Android filesystem timestamps.
+# These fixtures run locally, without a phone: allocate sortable logical run
+# stamps and wait only until the *actual* filesystem observes a newer file.
+# Never move the marker into the past or change the runner's freshness checks.
+export FAKE_REAL_DATE="$(command -v date)" FAKE_REAL_SLEEP="$(command -v sleep)"
+export FAKE_RUN_CLOCK="$TMP/run-clock" FAKE_RUN_STAMP="$TMP/run-stamp"
+cat > "$TMP/bin/date" <<'STUB'
+#!/bin/sh
+set -eu
+if [ "$#" -eq 1 ] && [ "$1" = '+%Y%m%d-%H%M%S' ]; then
+  count=0
+  if [ -f "$FAKE_RUN_CLOCK" ]; then IFS= read -r count < "$FAKE_RUN_CLOCK"; fi
+  count=$((count + 1))
+  [ "$count" -lt 86400 ] || exit 1
+  stamp="$(printf '20261215-%02d%02d%02d' "$((count / 3600))" "$((count / 60 % 60))" "$((count % 60))")"
+  printf '%s\n' "$count" > "$FAKE_RUN_CLOCK"
+  printf '%s\n' "$stamp" > "$FAKE_RUN_STAMP"
+  printf '%s\n' "$stamp"
+else
+  exec "$FAKE_REAL_DATE" "$@"
+fi
+STUB
+cat > "$TMP/bin/sleep" <<'STUB'
+#!/bin/sh
+set -eu
+if [ "$#" -ne 1 ] || [ "$1" != 2 ]; then exec "$FAKE_REAL_SLEEP" "$@"; fi
+IFS= read -r stamp < "$FAKE_RUN_STAMP"
+set -- "$NUVIO_PHONE_OUTPUT_DIR"/*/*-"$stamp"-*/.started
+[ "$#" -eq 1 ] && [ -f "$1" ] || { echo 'FAIL: fixture could not locate its run marker' >&2; exit 1; }
+marker="$1"
+probe="${marker}.clock-probe"
+trap 'rm -f "$probe"' EXIT
+attempt=0
+while [ "$attempt" -lt 200 ]; do
+  : > "$probe"
+  if [ -n "$(find "$probe" -newer "$marker" -print)" ]; then exit 0; fi
+  "$FAKE_REAL_SLEEP" 0.01
+  attempt=$((attempt + 1))
+done
+echo 'FAIL: fixture filesystem did not advance beyond the benchmark marker' >&2
+exit 1
+STUB
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH"
 export FAKE_COMMAND_LOG="$TMP/commands.log" FAKE_MEDIA_ROOT="$TMP/media"
@@ -1240,6 +1282,12 @@ for flavor in full playstore; do
     echo 'FAIL: measure must reject the profile-generation app state.' >&2
     exit 1
   fi
+  # Same-package stale output is more subtle than foreign-package output. Keep
+  # these real, old files present while the fresh profile and measure run.
+  mkdir -p "$FAKE_MEDIA_DIR"
+  printf 'deliberately stale profile\n' > "$FAKE_MEDIA_DIR/stale-startup-prof.txt"
+  printf '{"benchmarks":[]}\n' > "$FAKE_MEDIA_DIR/stale-benchmarkData.json"
+  touch -t 200001010000 "$FAKE_MEDIA_DIR/stale-startup-prof.txt" "$FAKE_MEDIA_DIR/stale-benchmarkData.json"
   FAKE_FOREIGN_OUTPUTS=1 sh "$BUNDLE/nuvio-phone-benchmark.sh" run "$flavor" > "$TMP/$flavor-isolation.log" 2>&1
   grep -q 'androidx.benchmark.enabledRules BaselineProfile' "$FAKE_COMMAND_LOG" || {
     echo "FAIL: combined run did not invoke Baseline Profile collection ($flavor)." >&2
@@ -1441,6 +1489,13 @@ for flavor in full playstore; do
     echo "FAIL: phone runner copied benchmark/profile output from another app media directory ($flavor)." >&2
     exit 1
   fi
+  if find "$TMP/output/$flavor" -type f \
+      \( -name 'stale-startup-prof.txt' -o -name 'stale-benchmarkData.json' \) -print | grep -q .; then
+    echo "FAIL: phone runner copied same-package stale benchmark/profile output ($flavor)." >&2
+    exit 1
+  fi
+  test -s "$FAKE_MEDIA_DIR/stale-startup-prof.txt"
+  test -s "$FAKE_MEDIA_DIR/stale-benchmarkData.json"
   baseline_profile_copy="$(find "$TMP/output/$flavor" -name '*baseline-prof*.txt' -print -quit)"
   profile_result_dir="$(find "$TMP/output/$flavor" -mindepth 1 -maxdepth 1 -type d -name 'run-*' -print | sort | tail -n 1)"
   profile_provenance="$profile_result_dir/provenance.txt"
