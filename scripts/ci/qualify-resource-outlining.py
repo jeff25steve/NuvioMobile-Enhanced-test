@@ -18,7 +18,7 @@ MODULE="resourceOracle"
 SOURCE_ROOT="composeApp/build/generated/compose/resourceGenerator/kotlin"
 MD=re.compile(r'(?m)^private const val MD: String = "(composeResources/[A-Za-z0-9_.-]+/)"\s*$')
 QUAL=r'(?:LanguageQualifier|RegionQualifier|ScriptQualifier)\("[A-Za-z0-9_-]+"\)|(?:ThemeQualifier|DensityQualifier)\.[A-Z0-9_]+'
-ITEM=re.compile(r'ResourceItem\(\s*setOf\(\s*(?P<qual>(?:(?:'+QUAL+r')\s*,?\s*)*)\)\s*,\s*"\$\{MD\}(?P<path>[A-Za-z0-9_./-]+\.cvr)"\s*,\s*(?P<offset>-?\d+)\s*,\s*(?P<size>-?\d+)\s*\)')
+ITEM=re.compile(r'ResourceItem\(\s*setOf\(\s*(?P<qual>(?:(?:'+QUAL+r')\s*,?\s*)*)\)\s*,\s*"\$\{MD\}(?P<path>[A-Za-z0-9_./+-]+\.cvr)"\s*,\s*(?P<offset>-?\d+)\s*,\s*(?P<size>-?\d+)\s*\)')
 CALL=re.compile(r'nuvioResourceItem([0-9]+)\((-?\d+), (-?\d+)\)')
 class TrialError(RuntimeError):pass
 
@@ -325,6 +325,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(metrics['unique_qualifier_sets'],2);self.assertEqual(metrics['unique_qualifier_path_pairs'],2)
         self.assertIn('nuvioResourceItem0(10, 3)',transformed['a.kt']);self.assertIn('nuvioResourceItem0(15, 5)',transformed['a.kt'])
         self.assertEqual(helper.count('LanguageQualifier("fr")'),1)
+    def test_bcp47_script_qualifier_preserves_plus_path(self):
+        fixture=self.fixture().replace('LanguageQualifier("fr"), )','LanguageQualifier("zh"), ScriptQualifier("Hans"), )').replace('values-fr/','values-b+zh+Hans/')
+        transformed,helper,metrics=outline({'a.kt':fixture})
+        self.assertTrue(metrics['inverse_source_exact'])
+        self.assertIn('values-b+zh+Hans/strings.commonMain.cvr',helper)
+        self.assertIn('ScriptQualifier("Hans")',helper)
+
     def test_unknown_grammar_and_path_fail_closed(self):
         for bad in (self.fixture().replace('LanguageQualifier','UnknownQualifier'),self.fixture().replace('values-fr/','../'),self.fixture().replace(', 10, 3',', -1, 3')):
             with self.assertRaises(TrialError):outline({'a.kt':bad})
