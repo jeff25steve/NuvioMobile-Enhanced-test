@@ -54,6 +54,19 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn(":lib-common:test", workflow)
         self.assertIn(":lib-extractor:test", workflow)
         self.assertIn(":lib-exoplayer:test", workflow)
+        renderer = workflow.split("Run FFmpeg renderer JVM policy regression", 1)[1].split("- name:", 1)[0]
+        broad = workflow.split("Run common, extractor, UI and ExoPlayer host tests", 1)[1].split("- name:", 1)[0]
+        self.assertIn("--no-daemon --stacktrace --max-workers=2 :lib-decoder-ffmpeg:test", renderer)
+        self.assertNotIn("--init-script", renderer)
+        self.assertIn("--no-daemon --stacktrace --max-workers=2 --init-script", broad)
+        self.assertNotIn("--parallel", broad)
+        self.assertIn("maxParallelForks = 2", broad)
+        self.assertIn("task.name == 'testDebugUnitTest'", broad)
+        self.assertIn("task.maxParallelForks", broad)
+        self.assertIn("min MemAvailable", broad)
+        for task in (":lib-common", ":lib-extractor", ":lib-ui", ":lib-exoplayer"):
+            self.assertIn("'" + task + "'", broad)
+            self.assertIn(task + ":test", broad)
         self.assertIn("test-media3-custom-aar-compatibility.sh", workflow)
         self.assertIn("test-media3-aar-inventory.sh", workflow)
         self.assertIn("test-media3-mp4-prefetch-patch.sh", workflow)
