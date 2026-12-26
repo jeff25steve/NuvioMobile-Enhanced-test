@@ -54,6 +54,17 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn(":lib-common:test", workflow)
         self.assertIn(":lib-extractor:test", workflow)
         self.assertIn(":lib-exoplayer:test", workflow)
+        # Retain the renderer test's separate fail-fast invocation; only the
+        # broad independent project tests use the same two-worker pool in parallel.
+        renderer = workflow.split("Run FFmpeg renderer JVM policy regression", 1)[1].split("- name:", 1)[0]
+        broad = workflow.split("Run common, extractor, UI and ExoPlayer host tests", 1)[1].split("- name:", 1)[0]
+        self.assertIn("--no-daemon --stacktrace --max-workers=2 :lib-decoder-ffmpeg:test", renderer)
+        self.assertIn("--no-daemon --stacktrace --parallel --max-workers=2", broad)
+        self.assertNotIn("--parallel", renderer)
+        for task in (":lib-common:test", ":lib-extractor:test", ":lib-ui:test", ":lib-exoplayer:test"):
+            self.assertIn(task, broad)
+        self.assertIn("min MemAvailable", broad)
+        self.assertIn("trap", broad)
         self.assertIn("test-media3-custom-aar-compatibility.sh", workflow)
         self.assertIn("test-media3-aar-inventory.sh", workflow)
         self.assertIn("test-media3-mp4-prefetch-patch.sh", workflow)

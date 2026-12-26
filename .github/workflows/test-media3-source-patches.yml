@@ -276,7 +276,25 @@ jobs:
         run: |
           set -euo pipefail
           cd media3-source
-          ./gradlew --no-daemon --stacktrace --max-workers=2 \
+          # Each library's tests run in its own project. Keep the existing
+          # two-worker ceiling rather than increasing the number of test forks.
+          # Record only memory availability to qualify the overlap with 4g test JVMs.
+          samples="$(mktemp "$RUNNER_TEMP/media3-host-memory.XXXXXX")"
+          sample_memory() { awk '/^MemAvailable:/ { print $2 }' /proc/meminfo; }
+          sample_memory > "$samples"
+          (while sleep 1; do sample_memory >> "$samples"; done) &
+          sampler="$!"
+          finish() {
+            local status=$?
+            trap - EXIT
+            kill "$sampler" 2>/dev/null || true
+            wait "$sampler" 2>/dev/null || true
+            awk 'NR == 1 || $1 < min { min = $1 } END { if (NR) printf "Media3 host min MemAvailable: %d KiB\n", min }' "$samples"
+            rm -f "$samples"
+            exit "$status"
+          }
+          trap finish EXIT
+          ./gradlew --no-daemon --stacktrace --parallel --max-workers=2 \
             :lib-common:test \
             :lib-extractor:test \
             :lib-ui:test \
