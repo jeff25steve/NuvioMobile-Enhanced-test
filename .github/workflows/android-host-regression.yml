@@ -14,6 +14,8 @@ env:
   CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
   MIN_GRADLE_VERSION: '9.9.4'
   GRADLE_MAX_WORKERS: '2'
+  # Keep the fixture, buildSrc and suite on one daemon on this ephemeral runner.
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
 
 jobs:
   host-tests:
@@ -186,7 +188,7 @@ jobs:
           set +e
           ./gradlew -p buildSrc test \
             --build-cache \
-            -Dorg.gradle.jvmargs='-Xmx3g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC' \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" \
             -Dorg.gradle.vfs.watch=false \
             --max-workers="$GRADLE_MAX_WORKERS" \
             --stacktrace --console=plain \
@@ -206,7 +208,7 @@ jobs:
           ./gradlew :composeApp:testAndroidHostTest \
             --configuration-cache \
             --init-script scripts/gradle/host-test-outcome.init.gradle \
-            -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" \
             -Dorg.gradle.vfs.watch=false \
             -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
             --max-workers="$GRADLE_MAX_WORKERS" \
