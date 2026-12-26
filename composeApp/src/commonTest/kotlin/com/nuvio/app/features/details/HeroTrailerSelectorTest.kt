@@ -3,6 +3,11 @@ package com.nuvio.app.features.details
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
+import com.nuvio.app.features.trailer.TrailerPlaybackSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 
 class HeroTrailerSelectorTest {
 
@@ -71,6 +76,76 @@ class HeroTrailerSelectorTest {
             trailer(id = "tmdb", type = "Teaser", fromTmdb = true),
         )
         assertEquals("tmdb", selectHeroTrailer(trailers)?.id)
+    }
+
+    @Test
+    fun `better duplicate metadata is not masked by the first row`() {
+        val seasonVersion = trailer(id = "season", key = "same-video", seasonNumber = 2)
+        val officialVersion = trailer(id = "official", key = "same-video", official = true)
+        val unrelatedTeaser = trailer(id = "other", type = "Teaser", official = true)
+        assertEquals("official", selectHeroTrailer(listOf(seasonVersion, unrelatedTeaser, officialVersion))?.id)
+        assertEquals("official", selectHeroTrailer(listOf(officialVersion, unrelatedTeaser, seasonVersion))?.id)
+    }
+
+    @Test
+    fun `duplicate video retains authoritative provider priority`() {
+        val addon = trailer(id = "addon", key = "same-video")
+        val verified = trailer(id = "tmdb", key = "same-video", fromTmdb = true, official = true)
+        val direct = trailer(id = "direct", site = "Direct", url = "https://cdn.example.com/trailer.mp4")
+        assertEquals("tmdb", selectHeroTrailer(listOf(addon, direct, verified))?.id)
+    }
+
+    @Test
+    fun `identical ranked duplicate retains first row`() {
+        val first = trailer(id = "first", key = "same-video").copy(name = "Trailer")
+        val second = first.copy(id = "second")
+        assertEquals("first", selectHeroTrailer(listOf(first, second))?.id)
+    }
+
+    @Test
+    fun `restricted build ranks playable direct trailers without selecting YouTube`() {
+        val youtube = trailer(id = "tmdb", fromTmdb = true, official = true)
+        val direct = trailer(id = "direct", site = "Direct", url = "https://cdn.example.com/trailer.mp4")
+        assertEquals(direct, selectHeroTrailer(listOf(youtube, direct), youTubePlaybackEnabled = false))
+        assertNull(selectHeroTrailer(listOf(youtube), youTubePlaybackEnabled = false))
+        assertEquals(youtube, selectHeroTrailer(listOf(youtube, direct), youTubePlaybackEnabled = true))
+    }
+
+    @Test
+    fun `direct playback works independently of YouTube policy and resolver`() = runTest {
+        val direct = trailer(id = "direct", site = "Direct", url = "https://cdn.example.com/trailer.mp4")
+        for (enabled in listOf(false, true)) {
+            assertEquals(
+                TrailerPlaybackSource(videoUrl = direct.url!!),
+                resolveHeroTrailerPlayback(direct, enabled) { error("Direct trailers must bypass YouTube resolution") },
+            )
+        }
+    }
+
+    @Test
+    fun `restricted or invalid trailers cannot reach the YouTube resolver`() = runTest {
+        val youtube = trailer(id = "youtube")
+        val invalid = youtube.copy(url = "not-a-media-url")
+        assertNull(selectHeroTrailer(listOf(invalid)))
+        var invoked = false
+        val resolver: suspend (String) -> TrailerPlaybackSource? = { invoked = true; null }
+        assertNull(resolveHeroTrailerPlayback(youtube, false, resolver))
+        assertNull(resolveHeroTrailerPlayback(invalid, true, resolver))
+        assertTrue(!invoked)
+    }
+
+    @Test
+    fun `enabled YouTube playback preserves resolver result and cancellation`() = runTest {
+        val youtube = trailer(id = "youtube", key = "test-video")
+        val result = TrailerPlaybackSource("https://media.example/video.mp4", "https://media.example/audio.m4a")
+        assertEquals(result, resolveHeroTrailerPlayback(youtube, true) { url ->
+            assertEquals("https://www.youtube.com/watch?v=test-video", url)
+            result
+        })
+        assertNull(resolveHeroTrailerPlayback(youtube, true) { error("provider unavailable") })
+        assertFailsWith<CancellationException> {
+            resolveHeroTrailerPlayback(youtube, true) { throw CancellationException("cancelled") }
+        }
     }
 
     private fun trailer(
