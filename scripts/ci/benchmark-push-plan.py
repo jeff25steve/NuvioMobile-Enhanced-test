@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Route exact preflight-test-only integration pushes without publishing a new APK."""
+import argparse
+import datetime
+import json
+import os
+import pathlib
+import re
+import subprocess
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+
+TEST_ONLY_PATHS = frozenset({
+    b"scripts/tests/test-nuvio-phone-benchmark.sh",
+    b"scripts/tests/test-android-startup-readiness.sh",
+    b"scripts/tests/test-android-startup-metric-contract.sh",
+    b"scripts/tests/test-android-startup-device-preflight.sh",
+    b"scripts/tests/test-android-baseline-profile.sh",
+    b"scripts/tests/test-android-benchmark-run-directory.sh",
+})
+
+
+RAW_MODIFICATION = re.compile(rb":(100644|100755) (100644|100755) ([0-9a-f]{40}) ([0-9a-f]{40}) M")
+SHA = re.compile(r"[0-9a-f]{40}")
+MAX_DIFF_BYTES = 1024 * 1024
+MAX_API_BYTES = 4 * 1024 * 1024
+BUNDLE_JOB = "Assemble phone-ready benchmark bundle"
+REQUIRED_BUNDLE_JOBS = frozenset({
+    "Validate scripts and create shared signing key",
+    "Run Android host regression suite / Android host regression suite",
+    "Prepare patched Media3 UI 1.11.1 for APK matrix",
+    "Build full profile-capture APK pair",
+    "Build Play Store profile-capture APK pair",
+    "Build full R8 benchmark APK pair",
+    "Build Play Store R8 benchmark APK pair",
+    BUNDLE_JOB,
+})
+
+
+def classify_raw_diff(raw):
+    """True only for a nonempty exact set of normal test-file content edits."""
+    if not raw or len(raw) > MAX_DIFF_BYTES or not raw.endswith(b"\0"):
+        return False
+    fields = raw[:-1].split(b"\0")
+    if len(fields) % 2:
+        return False
+    seen = set()
+    for header, path in zip(fields[::2], fields[1::2]):
+        match = RAW_MODIFICATION.fullmatch(header)
+        if (match is None or match[1] != match[2] or match[3] == match[4]
+                or path not in TEST_ONLY_PATHS or path in seen):
+            return False
+        seen.add(path)
+    return bool(seen)
+
+
+def git(repo, *args, timeout=30):
+    try:
+        process = subprocess.run(
+            ["git", *args], cwd=repo, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, check=False, timeout=timeout,
+        )
+        return process.stdout if process.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def valid_run_identity(run, before):
+    return (isinstance(run, dict) and type(run.get("id")) is int and run["id"] > 0
+            and run.get("head_sha") == before and run.get("head_branch") == "main-build-testing"
+            and run.get("event") == "push" and run.get("status") == "completed"
+            and run.get("conclusion") == "success")
+
+
+def valid_bundle_run(run, jobs, artifacts, before):
+    if not valid_run_identity(run, before) or not isinstance(jobs, list) or not isinstance(artifacts, list):
+        return False
+    for name in REQUIRED_BUNDLE_JOBS:
+        matched = [j for j in jobs if isinstance(j, dict) and j.get("name") == name]
+        if len(matched) != 1:
+            return False
+        j = matched[0]
+        if j.get("status") != "completed" or j.get("conclusion") != "success" or j.get("head_sha") != before:
+            return False
+        if name == BUNDLE_JOB:
+            steps = j.get("steps")
+            if not isinstance(steps, list) or not any(
+                isinstance(step, dict) and step.get("name") == "Upload phone-ready benchmark APK bundle"
+                and step.get("conclusion") == "success" for step in steps
+            ):
+                return False
+    expected_name = f"nuvio-android-startup-profile-{before}"
+    # Require a usable predecessor artifact, not merely an old successful
+    # workflow whose bundle has expired. Leave margin for the fresh host gate.
+    min_expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
+    for artifact in artifacts:
+        if (not isinstance(artifact, dict) or artifact.get("name") != expected_name
+                or artifact.get("expired") is not False
+                or type(artifact.get("size_in_bytes")) is not int
+                or artifact["size_in_bytes"] <= 0):
+            continue
+        try:
+            expiry = datetime.datetime.fromisoformat(artifact["expires_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if expiry.tzinfo is not None and expiry > min_expiry:
+            return True
+    return False
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def github_get(path, token):
+    # Fixed official GitHub host, read-only job token, no arbitrary redirects.
+    req = urllib.request.Request("https://api.github.com" + path, headers={
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + token,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "nuvio-benchmark-push-plan",
+    })
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as response:
+            data = response.read(MAX_API_BYTES + 1)
+        if len(data) > MAX_API_BYTES:
+            return None
+        return json.loads(data)
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+
+
+def previous_verified_bundle(repo_slug, before, token, get_json=github_get):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo_slug) or not token or not SHA.fullmatch(before):
+        return None
+    prefix = f"/repos/{repo_slug}/actions"
+    query = urllib.parse.urlencode({"head_sha": before, "event": "push", "status": "success", "per_page": 10})
+    response = get_json(f"{prefix}/workflows/android-startup-profile-benchmark.yml/runs?{query}", token)
+    runs = response.get("workflow_runs", []) if isinstance(response, dict) else []
+    if not isinstance(runs, list):
+        return None
+    for run in runs[:3]:
+        if not valid_run_identity(run, before):
+            continue
+        run_id = run["id"]
+        jobs = get_json(f"{prefix}/runs/{run_id}/jobs?per_page=100", token)
+        artifacts = get_json(f"{prefix}/runs/{run_id}/artifacts?per_page=100", token)
+        if (isinstance(jobs, dict) and isinstance(artifacts, dict)
+                and valid_bundle_run(run, jobs.get("jobs"), artifacts.get("artifacts"), before)):
+            return run_id
+    return None
+
+
+def plan_push(repo, before, head, event, ref, fetch_missing=True, forced=False, prior_bundle=None):
+    """Return whether APK generation is required; any uncertainty is broad."""
+    if event != "push" or ref != "refs/heads/main-build-testing" or forced:
+        return True
+    if not SHA.fullmatch(before) or not SHA.fullmatch(head) or before == "0" * 40:
+        return True
+    observed = git(repo, "rev-parse", "HEAD")
+    if observed is None or observed.strip() != head.encode("ascii"):
+        return True
+    if git(repo, "cat-file", "-e", before + "^{commit}") is None:
+        if not fetch_missing:
+            return True
+        # The push event supplies the exact old tip. Fetch only it if checkout
+        # did not include it; no path/diff heuristic can substitute a missing base.
+        if git(repo, "fetch", "--filter=blob:none", "--depth=1", "--no-tags",
+               "origin", before, timeout=90) is None:
+            return True
+        if git(repo, "cat-file", "-e", before + "^{commit}") is None:
+            return True
+    raw = git(repo, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", before, head, "--")
+    # A test-only push can cancel a preceding APK build. Never skip that
+    # unfinished validation: exact source paths alone are insufficient.
+    if not classify_raw_diff(raw) or prior_bundle is None:
+        return True
+    return not bool(prior_bundle(before))
+
+
+def raw_record(path, status=b"M", old_mode=b"100644", new_mode=b"100644"):
+    return b":" + old_mode + b" " + new_mode + b" " + b"a" * 40 + b" " + b"b" * 40 + b" " + status + b"\0" + path + b"\0"
+
+
+class Tests(unittest.TestCase):
+    def test_exact_modified_preflight_fixtures_only(self):
+        paths = sorted(TEST_ONLY_PATHS)
+        self.assertTrue(classify_raw_diff(raw_record(paths[0]) + raw_record(paths[1])))
+
+    def test_unknown_mixed_empty_rename_mode_and_malformed_diffs_fail_open(self):
+        known = raw_record(sorted(TEST_ONLY_PATHS)[0])
+        for raw in (
+            b"", known + raw_record(b"composeApp/src/commonMain/kotlin/App.kt"),
+            raw_record(b"scripts/tests/unknown.sh"), raw_record(b"scripts/nuvio-phone-benchmark.sh"),
+            raw_record(b"scripts/tests/test-android-benchmark-bundle-assembly.sh"),
+            raw_record(sorted(TEST_ONLY_PATHS)[0], b"A"),
+            raw_record(sorted(TEST_ONLY_PATHS)[0], b"D"),
+            raw_record(sorted(TEST_ONLY_PATHS)[0], b"R100"),
+            raw_record(sorted(TEST_ONLY_PATHS)[0], new_mode=b"100755"),
+            known[:-1], known + known, b"garbage\x00",
+        ):
+            with self.subTest(raw=raw):
+                self.assertFalse(classify_raw_diff(raw))
+
+    def test_prior_bundle_must_have_exact_successful_required_jobs_and_live_artifact(self):
+        before = "a" * 40
+        run = {"id": 123, "head_sha": before, "head_branch": "main-build-testing",
+               "event": "push", "status": "completed", "conclusion": "success"}
+        jobs = [{"name": name, "head_sha": before, "status": "completed", "conclusion": "success"}
+                for name in REQUIRED_BUNDLE_JOBS]
+        jobs[[j["name"] for j in jobs].index(BUNDLE_JOB)]["steps"] = [
+            {"name": "Upload phone-ready benchmark APK bundle", "conclusion": "success"}]
+        expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
+        artifacts = [{"name": f"nuvio-android-startup-profile-{before}", "expired": False,
+                      "size_in_bytes": 100, "expires_at": expiry.isoformat()}]
+        self.assertTrue(valid_bundle_run(run, jobs, artifacts, before))
+        for key, value in (("conclusion", "cancelled"), ("head_sha", "b" * 40),
+                           ("event", "workflow_dispatch"), ("head_branch", "other")):
+            with self.subTest(key=key):
+                self.assertFalse(valid_bundle_run({**run, key: value}, jobs, artifacts, before))
+        self.assertFalse(valid_bundle_run(run, jobs[:-1], artifacts, before))
+        malformed_jobs = [dict(job) for job in jobs]
+        next(job for job in malformed_jobs if job["name"] == BUNDLE_JOB)["steps"] = 1
+        self.assertFalse(valid_bundle_run(run, malformed_jobs, artifacts, before))
+        broken_jobs = [dict(job) for job in jobs]
+        broken_jobs[0]["conclusion"] = "skipped"
+        self.assertFalse(valid_bundle_run(run, broken_jobs, artifacts, before))
+        self.assertFalse(valid_bundle_run(run, jobs, [{**artifacts[0], "expired": True}], before))
+        self.assertFalse(valid_bundle_run(run, jobs, [], before))
+        self.assertFalse(valid_bundle_run(run, jobs, [{"name": "other", "expired": False}], before))
+        soon = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)
+        self.assertFalse(valid_bundle_run(run, jobs, [{**artifacts[0], "expires_at": soon.isoformat()}], before))
+        calls = []
+        def fixture_get(path, token):
+            calls.append(path)
+            if "/workflows/" in path:
+                return {"workflow_runs": [run]}
+            if path.endswith("/jobs?per_page=100"):
+                return {"jobs": jobs}
+            return {"artifacts": artifacts}
+        self.assertEqual(previous_verified_bundle("owner/repo", before, "synthetic-token", fixture_get), 123)
+        self.assertIn(f"head_sha={before}", calls[0])
+        self.assertEqual(len(calls), 3)
+        self.assertIsNone(previous_verified_bundle("https://invalid", before, "synthetic-token", fixture_get))
+        self.assertEqual(len(calls), 3)
+
+    def test_workflow_routes_only_packaging_and_preserves_every_preflight_and_host_gate(self):
+        path = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/android-startup-profile-benchmark.yml"
+        workflow = path.read_text(encoding="utf-8")
+        preflight = workflow.split("\n  preflight:\n", 1)[1].split("\n  host-tests:\n", 1)[0]
+        self.assertIn("apk_required: ${{ steps.apk-plan.outputs.apk_required }}", preflight)
+        self.assertIn("id: apk-plan", preflight)
+        self.assertIn("actions: read", preflight)
+        self.assertIn("BENCHMARK_READ_TOKEN: ${{ github.token }}", preflight)
+        self.assertIn("steps.apk-plan.outputs.previous_bundle_run_id", preflight)
+        for fixture in TEST_ONLY_PATHS:
+            self.assertIn(fixture.decode(), preflight)
+        self.assertEqual(preflight.count("if: steps.apk-plan.outputs.apk_required != 'false'"), 2)
+        host = workflow.split("\n  host-tests:\n", 1)[1].split("\n  patched-media3-ui:\n", 1)[0]
+        self.assertIn("uses: ./.github/workflows/android-host-regression.yml", host)
+        self.assertNotIn("if:", host)
+        for job in ("patched-media3-ui", "build", "bundle"):
+            block = workflow.split(f"\n  {job}:\n", 1)[1].split("\n    steps:", 1)[0]
+            self.assertIn("if: needs.preflight.outputs.apk_required != 'false'", block)
+        self.assertIn("needs: [preflight, host-tests, patched-media3-ui]", workflow)
+        self.assertIn("needs: [preflight, build]", workflow)
+
+    def test_actual_git_diff_and_exact_checkout_identity(self):
+        with tempfile.TemporaryDirectory() as t:
+            repo = pathlib.Path(t)
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=repo, stderr=subprocess.DEVNULL).decode().strip()
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Synthetic Fixture")
+            fixture = repo / sorted(TEST_ONLY_PATHS)[0].decode()
+            fixture.parent.mkdir(parents=True)
+            fixture.write_text("before")
+            app = repo / "App.kt"
+            app.write_text("before")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            before = git("rev-parse", "HEAD")
+            fixture.write_text("after")
+            git("add", ".")
+            git("commit", "-qm", "test-only")
+            head = git("rev-parse", "HEAD")
+            self.assertTrue(plan_push(repo, before, head, "push", "refs/heads/main-build-testing", False))
+            self.assertTrue(plan_push(repo, before, head, "push", "refs/heads/main-build-testing", False,
+                                      prior_bundle=lambda sha: None))
+            self.assertFalse(plan_push(repo, before, head, "push", "refs/heads/main-build-testing", False,
+                                       prior_bundle=lambda sha: 123 if sha == before else None))
+            self.assertTrue(plan_push(repo, before, head, "pull_request", "refs/heads/main-build-testing", False))
+            self.assertTrue(plan_push(repo, before, head, "push", "refs/heads/another", False))
+            self.assertTrue(plan_push(repo, before, head, "push", "refs/heads/main-build-testing", False, True))
+            self.assertTrue(plan_push(repo, "0" * 40, head, "push", "refs/heads/main-build-testing", False))
+            self.assertTrue(plan_push(repo, "a" * 40, head, "push", "refs/heads/main-build-testing", False))
+            self.assertTrue(plan_push(repo, head, before, "push", "refs/heads/main-build-testing", False))
+            app.write_text("after")
+            git("add", ".")
+            git("commit", "-qm", "mixed")
+            self.assertTrue(plan_push(repo, before, git("rev-parse", "HEAD"), "push", "refs/heads/main-build-testing", False))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--before", default="")
+    parser.add_argument("--head", default="")
+    parser.add_argument("--event", default="")
+    parser.add_argument("--ref", default="")
+    parser.add_argument("--forced", default="unknown")
+    parser.add_argument("--github-output", type=pathlib.Path)
+    args = parser.parse_args()
+    if args.self_test:
+        unittest.main(argv=[__file__], exit=True)
+    else:
+        previous = None
+
+        def proof(before):
+            global previous
+            previous = previous_verified_bundle(os.environ.get("GITHUB_REPOSITORY", ""),
+                                                before, os.environ.get("BENCHMARK_READ_TOKEN", ""))
+            return previous
+
+        required = plan_push(pathlib.Path.cwd(), args.before, args.head,
+                             args.event, args.ref, forced=args.forced != "false", prior_bundle=proof)
+        value = "true" if required else "false"
+        print(f"apk_required={value}")
+        if args.github_output is not None:
+            with args.github_output.open("a", encoding="utf-8") as stream:
+                stream.write(f"apk_required={value}\n")
+                if not required and previous is not None:
+                    stream.write(f"previous_bundle_run_id={previous}\n")
