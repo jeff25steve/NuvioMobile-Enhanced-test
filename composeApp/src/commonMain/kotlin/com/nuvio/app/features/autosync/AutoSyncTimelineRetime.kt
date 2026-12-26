@@ -415,6 +415,44 @@ internal object AutoSyncTimelineRetimer {
                 allowAmbiguousDelayOnlyMargin ||
                     (delayOnly?.stableSegmentMarginOverride == true),
         )
+        // A release can contain extra recap/sign cues absent from the reference. The
+        // normal target-coverage gate is still authoritative unless a separate, much
+        // stronger full-reference proof establishes one precise constant delay.
+        if (!finalized.confident &&
+            candidateScale == 1.0 &&
+            referenceEstimatedEndStartsMs.isEmpty() &&
+            finalized.targetCoverage >= MIN_TARGET_COVERAGE &&
+            finalized.targetCoverage < DISCOVERED_MIN_TARGET_COVERAGE &&
+            finalized.referenceCoverage >= DISCOVERED_MIN_TARGET_COVERAGE &&
+            finalized.averageGroupCost <= DISCOVERED_MAX_AVERAGE_GROUP_COST &&
+            finalized.simpleGroupRatio >= DISCOVERED_MIN_SIMPLE_GROUP_RATIO &&
+            candidateActivityScore >= DELAY_ONLY_FAST_PATH_MIN_SCORE &&
+            candidateActivityMargin >= DELAY_ONLY_FAST_PATH_MIN_MARGIN
+        ) {
+            val referenceDelay = proveReferenceDelayForExtraCues(
+                reference = reference,
+                target = target,
+                candidateOffsetMs = candidateInterceptMs,
+                cancellationCheck = cancellationCheck,
+            )
+            if (referenceDelay != null) {
+                val referenceValidated = finalized.copy(
+                    cues = buildUniformDelayCues(target, referenceDelay),
+                    confident = true,
+                    localizedMismatchIgnored = true,
+                    rejectReason = null,
+                    alignmentSource = "reference-delay-validated",
+                    alignmentInterceptMs = referenceDelay.toDouble(),
+                    medianGroupResidualMs = finalized.groups.map { group ->
+                        abs(reference[group.referenceStartIndex].startTimeMs -
+                            target[group.targetStartIndex].startTimeMs - referenceDelay).toDouble()
+                    }.sorted().let { it[it.size / 2] },
+                )
+                validationMs += elapsedMs(validationMark)
+                reportTimings("reference-delay")
+                return referenceValidated
+            }
+        }
         if (finalized.confident && delayOnly == null) {
             finalized = refineGroupedReplyTiming(
                 reference = reference,
