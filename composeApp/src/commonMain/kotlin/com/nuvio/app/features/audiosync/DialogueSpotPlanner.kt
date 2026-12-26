@@ -41,7 +41,7 @@ internal object DialogueSpotPlanner {
         if (count <= 0 || to <= from) return emptyList()
         val sections = minOf(count, ((to - from) / (2 * spotMs)).toInt()).coerceAtLeast(1)
         val sectionMs = (to - from) / sections
-        val usable = tracks.filter { it.size > 0 }
+        val usable = tracks.filter { it.size > 0 }.map { BoundedTrack(it) }
         val spots = List(sections) { index ->
             val sectionStart = from + index * sectionMs
             val sectionEnd = sectionStart + sectionMs
@@ -66,16 +66,41 @@ internal object DialogueSpotPlanner {
     }
 
     /**
+     * Cue starts are sorted; overlapping cues' ends are not. A short cue can
+     * end before the window while an earlier longer one still overlaps it.
+     * Compute a conservative duration bound once per planning pass, then
+     * binary-search only cues that could still overlap each candidate window.
+     */
+    private class BoundedTrack(val track: SubtitleSpeechTrack) {
+        private val maxDuration = track.startsMs.indices.maxOf { i ->
+            val start = track.startsMs[i]
+            val end = track.endsMs[i]
+            if (end <= start) 0L else (end - start).let { if (it < 0L) Long.MAX_VALUE else it }
+        }
+
+        fun firstPotentialOverlap(fromMs: Long): Int {
+            if (maxDuration == Long.MAX_VALUE) return 0
+            var low = 0
+            var high = track.size
+            while (low < high) {
+                val middle = low + (high - low) / 2
+                val latestEnd = track.startsMs[middle].coerceAtMost(Long.MAX_VALUE - maxDuration) + maxDuration
+                if (latestEnd <= fromMs) low = middle + 1 else high = middle
+            }
+            return low
+        }
+    }
+
+    /**
      * Dialogue covering [fromMs, toMs), plus half of what covers [TIMING_SLACK_MS] on either side
      * (for subtitles whose timing is off), weighted up by how irregular the lines' rhythm is.
      */
-    private fun score(track: SubtitleSpeechTrack, fromMs: Long, toMs: Long): Double {
-        val starts = track.startsMs
-        val ends = track.endsMs
+    private fun score(bounded: BoundedTrack, fromMs: Long, toMs: Long): Double {
+        val starts = bounded.track.startsMs
+        val ends = bounded.track.endsMs
         val outerFrom = fromMs - TIMING_SLACK_MS
         val outerTo = toMs + TIMING_SLACK_MS
-        var index = starts.binarySearchCompat(outerFrom).let { if (it < 0) -it - 1 else it }
-        while (index > 0 && ends[index - 1] > outerFrom) index--
+        var index = bounded.firstPotentialOverlap(outerFrom)
         var covered = 0.0
         var lines = 0
         var sum = 0.0
@@ -84,6 +109,10 @@ internal object DialogueSpotPlanner {
         while (index < starts.size && starts[index] < outerTo) {
             val a = starts[index]
             val b = ends[index]
+            if (b <= outerFrom) {
+                index++
+                continue
+            }
             val inner = overlap(a, b, fromMs, toMs)
             covered += inner + 0.5 * (overlap(a, b, outerFrom, outerTo) - inner)
             if (previousStart >= 0) {
@@ -102,13 +131,12 @@ internal object DialogueSpotPlanner {
     }
 
     /** Share of the stretch around a spot's opening (with [OPENING_SLACK_MS] either side) that is dialogue. */
-    private fun openingShare(track: SubtitleSpeechTrack, startMs: Long): Double {
+    private fun openingShare(bounded: BoundedTrack, startMs: Long): Double {
         val fromMs = startMs - OPENING_SLACK_MS
         val toMs = startMs + OPENING_MS + OPENING_SLACK_MS
-        val starts = track.startsMs
-        val ends = track.endsMs
-        var index = starts.binarySearchCompat(fromMs).let { if (it < 0) -it - 1 else it }
-        while (index > 0 && ends[index - 1] > fromMs) index--
+        val starts = bounded.track.startsMs
+        val ends = bounded.track.endsMs
+        var index = bounded.firstPotentialOverlap(fromMs)
         var covered = 0.0
         while (index < starts.size && starts[index] < toMs) {
             covered += overlap(starts[index], ends[index], fromMs, toMs)
