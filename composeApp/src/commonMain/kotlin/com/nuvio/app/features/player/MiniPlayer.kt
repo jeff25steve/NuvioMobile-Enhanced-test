@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.navigation.PlayerRoute
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -77,6 +78,8 @@ object MiniPlayerController {
         private set
     private val hostedLaunchIds = mutableSetOf<Long>()
     private val placeholderLaunchIds = mutableSetOf<Long>()
+    // Navigation's placeholder can leave composition while the same player remains hosted.
+    private var poppedOwnedRoute: PlayerRoute? = null
 
     var parkedInPictureInPicture by mutableStateOf(false)
         internal set
@@ -99,15 +102,34 @@ object MiniPlayerController {
         minimized = false
     }
 
+    internal fun disposePoppedRoute(route: PlayerRoute) {
+        if (ownedRoute == route) {
+            poppedOwnedRoute = route
+        } else {
+            releasePoppedRoute(route)
+        }
+    }
+
+    private fun releasePoppedRoute(route: PlayerRoute) {
+        ResumePromptRepository.markPlayerExitedNormally(route.launchId)
+        PlayerLaunchStore.remove(route.launchId)
+    }
+
     internal fun commit(topPlayerRoute: PlayerRoute?, hostedRoute: PlayerRoute?) {
         if (hostedRoute != null) hostedLaunchIds += hostedRoute.launchId
         val previousOwned = ownedRoute
         if (previousOwned != hostedRoute) {
             ownedRoute = hostedRoute
+            if (previousOwned != null && poppedOwnedRoute == previousOwned) {
+                poppedOwnedRoute = null
+                releasePoppedRoute(previousOwned)
+            }
             if (previousOwned != null && previousOwned.launchId !in placeholderLaunchIds) {
                 hostedLaunchIds -= previousOwned.launchId
             }
         }
+        // Expansion re-adds the same route; the next actual pop owns its cleanup.
+        if (topPlayerRoute != null && topPlayerRoute == poppedOwnedRoute) poppedOwnedRoute = null
         if ((hostedRoute == null || topPlayerRoute != null) && minimized) minimized = false
     }
 

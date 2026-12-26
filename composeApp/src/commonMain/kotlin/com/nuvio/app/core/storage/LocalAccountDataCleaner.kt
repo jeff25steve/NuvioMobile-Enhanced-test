@@ -60,6 +60,7 @@ import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleRepository
+import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -321,6 +322,7 @@ internal object LocalAccountDataCleaner {
             { SearchRepository.reset() },
             { SubtitleRepository.clear() },
             { PlayerLaunchStore.clear() },
+            { ResumePromptRepository.clearMarkerOwners() },
             { StreamLaunchStore.clear() },
             { StreamContextStore.clear() },
             { StreamLinkCacheRepository.clearInMemoryClearKeys() },

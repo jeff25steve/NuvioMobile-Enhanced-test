@@ -112,7 +112,7 @@ object PlayerLaunchStore {
     }
 
     fun clear() {
-        nextLaunchId = 1L
+        // A delayed route disposal must never refer to a new account's launch.
         launches.clear()
     }
 

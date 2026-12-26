@@ -21,6 +21,7 @@ internal fun PlayerScreenRuntime.BindPlayerResumePromptEffect() {
             seasonNumber = season,
             episodeNumber = episode,
             profileId = playbackProfileId,
+            launchId = launchId,
         )
     }
 }
