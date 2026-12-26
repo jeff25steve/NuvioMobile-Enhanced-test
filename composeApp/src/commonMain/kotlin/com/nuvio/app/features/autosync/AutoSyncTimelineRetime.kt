@@ -1164,7 +1164,25 @@ internal object AutoSyncTimelineRetimer {
         val coarseCandidates = mutableListOf<ActivityCandidate>()
         val unitScaleCandidates = mutableListOf<ActivityCandidate>()
 
-        for (scale in activityScaleCandidates(reference, target)) {
+        val standardScales = activityScaleCandidates(reference, target)
+        // Keep the normal FPS/span sweep unchanged. Only a weak coarse result
+        // justifies trying one additional, independently supported affine scale.
+        val scales = sequence {
+            yieldAll(standardScales)
+            if (coarseCandidates.none { it.score >= ACTIVITY_MIN_SCORE }) {
+                val inferred = inferAffineScaleFromCueStarts(
+                    referenceStarts = referenceActivity.starts,
+                    targetStarts = targetActivity.starts,
+                    minScale = ACTIVITY_MIN_SCALE,
+                    maxScale = ACTIVITY_MAX_SCALE,
+                    cancellationCheck = cancellationCheck,
+                )
+                if (inferred != null && standardScales.none { abs(it - inferred) < 1e-6 }) {
+                    yield(inferred)
+                }
+            }
+        }
+        for (scale in scales) {
             cancellationCheck?.invoke()
 
             if (scale == 1.0 && precomputedUnitEvidence != null) {
