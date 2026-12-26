@@ -336,7 +336,7 @@ def run_command(root, command, log, *, fixture=False, owner_map=None, owners=Non
     for diagnostic in diagnostics[:2]:
         parsed=json.loads(diagnostic)
         safe_fields={"candidate_count","classpath_file_count","byte_match","class_content_match",
-                     "class_count","source_marker_match","map_projection_match"}
+                     "class_count","source_marker_match","map_projection_match","builtin_compiler"}
         if set(parsed)<=safe_fields and all(type(value) in (bool,int) for value in parsed.values()):
             print(json.dumps({"compiler_classpath":parsed},sort_keys=True),flush=True)
     if result.returncode:

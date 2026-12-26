@@ -65,7 +65,28 @@ class R8RuntimeQualification implements TaskExecutionListener {
                     jar.getEntry('com/android/tools/r8/R8.class') != null
             }
         }
-        def diagnostic = [candidate_count:jars.size(),classpath_file_count:classpath.size()]
+        def diagnostic = [candidate_count:jars.size(),classpath_file_count:classpath.size(),builtin_compiler:false]
+        if (classpath.isEmpty()) {
+            // Exact AGP 9.5.3's BaseR8TaskKt.getR8ClassLoader returns null for an
+            // empty optional Maven classpath, and invokeRunR8 calls R8Tool.runR8
+            // directly. Resolve that actual built-in dependency from the
+            // helper/R8Tool defining loader, without class initialization.
+            def helper = Class.forName('com.android.build.gradle.internal.tasks.BaseR8TaskKt',
+                false, task.class.classLoader)
+            def r8Tool = Class.forName('com.android.builder.dexing.R8Tool',false,helper.classLoader)
+            def version = Class.forName('com.android.tools.r8.Version',false,r8Tool.classLoader)
+            def r8 = Class.forName('com.android.tools.r8.R8',false,r8Tool.classLoader)
+            def vloc = version.protectionDomain?.codeSource?.location
+            def rloc = r8.protectionDomain?.codeSource?.location
+            if (vloc != null && rloc != null && vloc.protocol=='file' && vloc.toURI()==rloc.toURI()) {
+                def actualJar = new File(vloc.toURI())
+                if (actualJar.isFile() && actualJar.name.endsWith('.jar') && actualJar.length()<=64L*1024*1024) {
+                    jars = [actualJar]
+                    diagnostic.builtin_compiler = true
+                    diagnostic.candidate_count = 1
+                }
+            }
+        }
         if (jars.size() != 1) {
             println('NUVIO_R8_CLASSPATH_DIAGNOSTIC='+JsonOutput.toJson(diagnostic))
             throw new GradleException('Actual R8 compiler classpath identity mismatch')
