@@ -289,6 +289,7 @@ def classify_paths(
         integration_contract = base_ref == "main-build-testing" and path in {
             "scripts/tests/test-apk-provenance.py",
             "scripts/tests/test-cargo-ndk-setup.sh",
+            "scripts/tests/test-kotlin-compile-metrics.py",
             "scripts/tests/test-pr-host-regression-wiring.py",
             "scripts/tests/test-pr-validation-ios.py",
             "scripts/tests/test-pr-validation-media-cache.py",
