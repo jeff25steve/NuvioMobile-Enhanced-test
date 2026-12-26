@@ -93,6 +93,20 @@ internal fun downsampleArgb(
     if (width <= 0 || height <= 0 || targetWidth <= 0) return null
     if (width.toLong() * height.toLong() > pixels.size.toLong()) return null
 
+    return sampleArgbRows(width, height, targetWidth) { y, row ->
+        pixels.copyInto(row, startIndex = y * width, endIndex = (y + 1) * width)
+    }
+}
+
+/** Read just the scanlines that contribute to the focus profile, using one scratch row. */
+internal fun sampleArgbRows(
+    width: Int,
+    height: Int,
+    targetWidth: Int,
+    readRow: (Int, IntArray) -> Unit,
+): SampledPixels? {
+    if (width <= 0 || height <= 0 || targetWidth <= 0) return null
+    val row = IntArray(width)
     val sampledWidth = minOf(width, targetWidth)
     val sampledHeight = ((height.toLong() * sampledWidth + width / 2L) / width)
         .coerceAtLeast(1L)
@@ -101,10 +115,11 @@ internal fun downsampleArgb(
     for (y in 0 until sampledHeight) {
         val sourceY = (((2L * y + 1L) * height) / (2L * sampledHeight))
             .toInt().coerceIn(0, height - 1)
+        readRow(sourceY, row)
         for (x in 0 until sampledWidth) {
             val sourceX = (((2L * x + 1L) * width) / (2L * sampledWidth))
                 .toInt().coerceIn(0, width - 1)
-            sampled[y * sampledWidth + x] = pixels[sourceY * width + sourceX]
+            sampled[y * sampledWidth + x] = row[sourceX]
         }
     }
     return SampledPixels(sampled, sampledWidth, sampledHeight)
