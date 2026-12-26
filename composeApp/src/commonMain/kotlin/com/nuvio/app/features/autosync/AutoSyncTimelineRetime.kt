@@ -1007,7 +1007,12 @@ internal object AutoSyncTimelineRetimer {
         if (availableSegments < requiredSegments || passedSegments < requiredSegments) return null
 
         return AutoSyncDelayOnlyAlignment(
-            offsetMs = best.interceptMs.toDouble(),
+            offsetMs = refineValidatedDelayOffset(
+                referenceStarts = referenceActivity.starts,
+                targetStarts = targetActivity.starts,
+                validatedOffsetMs = best.interceptMs,
+                cancellationCheck = cancellationCheck,
+            ).toDouble(),
             score = best.score,
             margin = margin,
             segmentsPassed = passedSegments,
