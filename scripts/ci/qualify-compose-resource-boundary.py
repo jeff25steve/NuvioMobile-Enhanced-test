@@ -243,7 +243,41 @@ def check_generator_boundary(root):
     finally:
         if (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
 
-def execute(root, diagnose=False):
+def reverse_pair(root):
+    """Boundary first; independent original monolith second on same runner."""
+    check_generator_boundary(root)
+    try:
+        install_boundary(root)
+        module_ms,module_profile=build(root,"reverse_resource_module",[":appResources:compileAndroidMain"])
+        module_task=profile_duration(module_profile,":appResources:compileAndroidMain")
+        candidate_gen,new_metrics=generated_sources(root/MODULE)
+        candidate_assets=manifest(root/MODULE/"build/generated/compose/resourceGenerator/preparedResources")
+        other,candidate_resource=compiler_classes(root/MODULE)
+        if other or not candidate_resource:raise QualificationError("Unexpected reverse resource class output")
+        app_ms,app_profile=build(root,"reverse_cold_app_warm_resource",[":composeApp:compileAndroidMain"])
+        app_task=profile_duration(app_profile,":composeApp:compileAndroidMain")
+        profile_duration(app_profile,":appResources:compileAndroidMain","UP-TO-DATE")
+        candidate_app,unexpected=compiler_classes(root/"composeApp")
+        if unexpected or not candidate_app:raise QualificationError("Unexpected reverse consumer class output")
+        print(json.dumps({"stage":"reverse_boundary_metrics","resource_task_ms":module_task,"app_task_ms":app_task,
+            "app_classes":len(candidate_app),"resource_classes":len(candidate_resource),**new_metrics},sort_keys=True),flush=True)
+    finally:
+        if (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
+    base_ms,base_profile=build(root,"reverse_original_monolith",[":composeApp:clean",":composeApp:compileAndroidMain"])
+    base_task=profile_duration(base_profile,":composeApp:compileAndroidMain")
+    base_gen,base_metrics=generated_sources(root/"composeApp")
+    base_assets=manifest(root/"composeApp/build/generated/compose/resourceGenerator/preparedResources")
+    base_app,base_resource=compiler_classes(root/"composeApp")
+    flags={"generated_token_identity":base_gen==candidate_gen,"prepared_resource_identity":base_assets==candidate_assets,
+        "resource_inventory_exact":set(base_resource)==set(candidate_resource),"app_class_bytes_exact":base_app==candidate_app}
+    print(json.dumps({"stage":"reverse_original_metrics","original_task_ms":base_task,"app_classes":len(base_app),
+        "resource_classes":len(base_resource),**base_metrics,**flags},sort_keys=True),flush=True)
+    if not all(flags.values()):raise QualificationError("Reverse consumer or resource identity differed")
+    print(json.dumps({"order":"boundary-first","exact_consumer_classes":len(base_app),"resource_task":"UP-TO-DATE",
+        "original_cold_task_ms":base_task,"stable_boundary_app_task_ms":app_task,"observed_task_ms_saved":base_task-app_task,
+        "original_invocation_ms":base_ms,"new_invocation_ms":app_ms,"resource_module_initial_ms":module_ms},sort_keys=True),flush=True)
+
+def execute(root, diagnose=False, reverse=False):
     if os.environ.get("GITHUB_ACTIONS")!="true" or (root/"local.properties").exists() or (root/"local.properties").is_symlink():
         raise QualificationError("Expected fresh isolated synthetic Actions checkout")
     if subprocess.check_output(["git","status","--porcelain","--untracked-files=no"],cwd=root):
@@ -264,6 +298,10 @@ def execute(root, diagnose=False):
         finally:
             if (root/MODULE/".qualification-backup").is_dir():restore_boundary(root)
             (root/"local.properties").unlink(missing_ok=True)
+        return
+    if reverse:
+        try:reverse_pair(root)
+        finally:(root/"local.properties").unlink(missing_ok=True)
         return
     check_generator_boundary(root)
     base_ms,base_profile=build(root,"original_monolith",[":composeApp:compileAndroidMain"])
@@ -429,9 +467,10 @@ if __name__=="__main__":
     modes.add_argument("--self-test",action="store_true")
     modes.add_argument("--run",action="store_true")
     modes.add_argument("--diagnose-module",action="store_true")
+    modes.add_argument("--reverse",action="store_true")
     args=parser.parse_args()
     if args.self_test:unittest.main(argv=[__file__])
     else:
-        try:execute(pathlib.Path(__file__).resolve().parents[2],diagnose=args.diagnose_module)
+        try:execute(pathlib.Path(__file__).resolve().parents[2],diagnose=args.diagnose_module,reverse=args.reverse)
         except (QualificationError,OSError,subprocess.SubprocessError,ValueError) as error:
             parser.exit(1,"Resource boundary qualification failed: "+(str(error) if isinstance(error,QualificationError) else "command failed")+"\n")

@@ -80,5 +80,5 @@ jobs:
           distribution: temurin
           java-version: '27'
 
-      - name: Compare cold monolith and warm stable resource module
-        run: python3 scripts/ci/qualify-compose-resource-boundary.py --run
+      - name: Reverse build order - stable boundary first, cold monolith second
+        run: python3 scripts/ci/qualify-compose-resource-boundary.py --reverse
