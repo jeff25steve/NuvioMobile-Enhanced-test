@@ -13,7 +13,6 @@ import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerScreen
-import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PlayerRoute
@@ -40,17 +39,6 @@ internal fun PlayerDestination(
         }
         Box(modifier = Modifier.fillMaxSize())
         return
-    }
-    LaunchedEffect(route.launchId, launch.videoId) {
-        launch.videoId?.let { videoId ->
-            ResumePromptRepository.markPlayerEntered(
-                videoId = videoId,
-                parentMetaId = launch.parentMetaId,
-                seasonNumber = launch.seasonNumber,
-                episodeNumber = launch.episodeNumber,
-                profileId = launch.profileId,
-            )
-        }
     }
     PlayerScreen(
         profileId = launch.profileId,
