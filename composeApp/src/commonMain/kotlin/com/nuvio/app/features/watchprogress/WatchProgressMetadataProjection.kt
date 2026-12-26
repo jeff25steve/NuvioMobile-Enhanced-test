@@ -1,6 +1,7 @@
 package com.nuvio.app.features.watchprogress
 
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.tracking.WatchProgressSource
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -26,7 +27,15 @@ internal fun enrichWatchProgressEntry(
     } else {
         null
     }
-    return current.copy(
+    return enrichWatchProgressEntry(current, meta, episodeVideo)
+}
+
+private fun enrichWatchProgressEntry(
+    current: WatchProgressEntry,
+    meta: MetaDetails,
+    episodeVideo: MetaVideo?,
+): WatchProgressEntry =
+    current.copy(
         videoId = if (current.source != WatchProgressSourceLocal && episodeVideo != null) {
             episodeVideo.id.takeIf(String::isNotBlank) ?: current.videoId
         } else {
@@ -42,6 +51,48 @@ internal fun enrichWatchProgressEntry(
             ?: meta.description?.takeIf(String::isNotBlank)
             ?: current.pauseDescription,
     )
+
+private data class ProgressEpisodeSlot(val season: Int, val episode: Int)
+
+private fun WatchProgressEntry.episodeSlot(): ProgressEpisodeSlot? =
+    if (seasonNumber != null && episodeNumber != null) ProgressEpisodeSlot(seasonNumber, episodeNumber) else null
+
+/**
+ * Only build a lookup when more than one progress row needs the same metadata.
+ * Retain only requested episodes and stop scanning once all are found; the
+ * first provider row for each slot wins, exactly like firstOrNull.
+ */
+private fun requestedEpisodeLookups(
+    entries: Collection<WatchProgressEntry>,
+    metadata: Map<WatchProgressMetadataKey, MetaDetails>,
+): Map<WatchProgressMetadataKey, Map<ProgressEpisodeSlot, MetaVideo>> {
+    if (entries.size < 2 || metadata.isEmpty()) return emptyMap()
+    val firstByKey = mutableMapOf<WatchProgressMetadataKey, ProgressEpisodeSlot>()
+    val repeated = mutableMapOf<WatchProgressMetadataKey, MutableSet<ProgressEpisodeSlot>>()
+    for (entry in entries) {
+        val slot = entry.episodeSlot() ?: continue
+        val key = entry.metadataKey()
+        if (key !in metadata) continue
+        val first = firstByKey[key]
+        if (first == null) {
+            firstByKey[key] = slot
+        } else {
+            repeated.getOrPut(key) { mutableSetOf(first) }.add(slot)
+        }
+    }
+    return repeated.mapValues { (key, remaining) ->
+        val found = HashMap<ProgressEpisodeSlot, MetaVideo>(remaining.size)
+        for (video in metadata.getValue(key).videos) {
+            val season = video.season ?: continue
+            val episode = video.episode ?: continue
+            val slot = ProgressEpisodeSlot(season, episode)
+            if (remaining.remove(slot)) {
+                found[slot] = video
+                if (remaining.isEmpty()) break
+            }
+        }
+        found
+    }
 }
 
 internal fun WatchProgressEntry.needsRemoteMetadataEnrichment(): Boolean =
@@ -83,11 +134,15 @@ internal class ProviderProgressMetadataOverlay {
         val metadata = synchronized(lock) {
             if (this.source == source) metadataByKey.toMap() else emptyMap()
         }
+        val episodeLookups = requestedEpisodeLookups(entries, metadata)
         val projectedEntries = ArrayList<WatchProgressEntry>(entries.size)
         for (entry in entries) {
-            val projected = metadata[entry.metadataKey()]
-                ?.let { meta -> enrichWatchProgressEntry(current = entry, meta = meta) }
-                ?: entry
+            val key = entry.metadataKey()
+            val projected = metadata[key]?.let { meta ->
+                val lookup = episodeLookups[key]
+                if (lookup == null) enrichWatchProgressEntry(current = entry, meta = meta)
+                else enrichWatchProgressEntry(entry, meta, entry.episodeSlot()?.let(lookup::get))
+            } ?: entry
             if (exclude?.invoke(projected) != true) {
                 projectedEntries += projected
             }
