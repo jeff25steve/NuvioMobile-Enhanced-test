@@ -1,0 +1,57 @@
+diff --git a/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt b/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt
+index c0d9219..614060e 100644
+--- a/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt
++++ b/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt
+@@ -204,6 +204,38 @@ class SettingsPagesTest {
+         compose.onNodeWithText("Hold To Speed").performScrollTo().assertIsNotEnabled()
+     }
+
++    private fun catalogFingerprint(entries: List<SettingsSearchEntry>): String {
++        val digest = java.security.MessageDigest.getInstance("SHA-256")
++        fun add(value: String) {
++            val bytes = value.toByteArray(Charsets.UTF_8)
++            digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
++            digest.update(bytes)
++        }
++        add(entries.size.toString())
++        entries.forEach { entry ->
++            listOf(entry.key, entry.title, entry.description, entry.page, entry.section,
++                entry.category, entry.contextLabel, entry.icon.name).forEach(::add)
++            when (val target = entry.target) {
++                is SettingsSearchTarget.Page -> {
++                    add("page")
++                    add(target.page.name)
++                    val anchor = target.anchor
++                    add((anchor != null).toString())
++                    if (anchor != null) {
++                        listOf(anchor.page.name, anchor.key, anchor.title, anchor.description,
++                            anchor.sectionItemIndex.toString()).forEach(::add)
++                    }
++                }
++                SettingsSearchTarget.Collections -> add("collections")
++                SettingsSearchTarget.SwitchProfile -> add("profile")
++                SettingsSearchTarget.CheckForUpdates -> add("updates")
++            }
++            add(entry.searchTerms.size.toString())
++            entry.searchTerms.forEach(::add)
++        }
++        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
++    }
++
+     @Test
+     fun searchOpensTheMovedControlsAndFiltersUnsupportedBufferOptions() {
+         // The legacy navigation-bar controls are visible only while the native liquid-glass tab bar is off.
+@@ -252,11 +284,13 @@ class SettingsPagesTest {
+                 assertTrue(target is SettingsSearchTarget.Page && target.page == page)
+             }
+             assertEquals("Services", entries.single { it.key == "tracking" }.category)
++            println("NUVIO_SETTINGS_SNAPSHOT=initial:"+catalogFingerprint(entries))
+             PlayerSettingsRepository.setAndroidPlaybackEngine(AndroidPlaybackEngine.Libmpv)
+         }
+         compose.runOnIdle {
+             assertTrue(entries.none { it.target == SettingsSearchTarget.Page(SettingsPage.PlaybackBuffer) })
+             assertTrue(entries.any { it.target == SettingsSearchTarget.Page(SettingsPage.PlaybackVideo) })
++            println("NUVIO_SETTINGS_SNAPSHOT=libmpv:"+catalogFingerprint(entries))
+         }
+     }
+ }
