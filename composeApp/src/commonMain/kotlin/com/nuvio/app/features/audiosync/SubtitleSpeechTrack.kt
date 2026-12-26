@@ -2,7 +2,9 @@ package com.nuvio.app.features.audiosync
 
 import com.nuvio.app.features.player.SubtitleSdhFilter
 
-/** Dialogue intervals of a subtitle file, in subtitle time (milliseconds). */
+/** Dialogue intervals of a subtitle file, in subtitle time (milliseconds).
+ * Arrays are fixed at construction, ordered by start time; consumers treat them as read-only.
+ */
 internal class SubtitleSpeechTrack private constructor(
     val startsMs: LongArray,
     val endsMs: LongArray,
@@ -32,10 +34,15 @@ internal class SubtitleSpeechTrack private constructor(
         out.fill(0.0)
         if (out.isEmpty()) return out
         val frameMs = SpeechTimeline.FRAME_DURATION_MS
-        for (i in startsMs.indices) {
+        val bounded = scale > 0.0 && scale.isFinite()
+        val firstCue = if (bounded) firstPotentialCue { it * scale / frameMs - fromFrame <= 0.0 } else 0
+        for (i in firstCue until size) {
             val a = startsMs[i] * scale / frameMs - fromFrame
+            if (a >= out.size) {
+                if (bounded) break else continue
+            }
             val b = endsMs[i] * scale / frameMs - fromFrame
-            if (b <= 0.0 || a >= out.size) continue
+            if (b <= 0.0) continue
             val start = a.coerceAtLeast(0.0)
             val end = b.coerceAtMost(out.size.toDouble())
             val first = start.toInt()
@@ -55,12 +62,35 @@ internal class SubtitleSpeechTrack private constructor(
     /** Number of cues whose mapped interval overlaps media time [fromMs, toMs). */
     fun countCuesIn(fromMs: Double, toMs: Double, scale: Double, shiftMs: Double): Int {
         var count = 0
-        for (i in startsMs.indices) {
+        val bounded = scale > 0.0 && scale.isFinite() && shiftMs.isFinite() && fromMs.isFinite() && toMs.isFinite()
+        val firstCue = if (bounded) firstPotentialCue { it * scale + shiftMs <= fromMs } else 0
+        for (i in firstCue until size) {
             val a = startsMs[i] * scale + shiftMs
+            if (a >= toMs) {
+                if (bounded) break else continue
+            }
             val b = endsMs[i] * scale + shiftMs
             if (b > fromMs && a < toMs) count++
         }
         return count
+    }
+
+    /**
+     * Starts are ordered but ends need not be (overlapping cues). Every accepted
+     * dialogue cue is shorter than MAX_CUE_DURATION_MS, including the derived
+     * onset cues. Binary-search a conservative latest possible end, then retain
+     * the original per-cue overlap checks and accumulation order. Saturation
+     * keeps the bound conservative even for extreme subtitle timestamps.
+     */
+    private inline fun firstPotentialCue(endsBefore: (Long) -> Boolean): Int {
+        var low = 0
+        var high = size
+        while (low < high) {
+            val middle = low + (high - low) / 2
+            val latestEnd = startsMs[middle].coerceAtMost(Long.MAX_VALUE - MAX_CUE_DURATION_MS) + MAX_CUE_DURATION_MS
+            if (endsBefore(latestEnd)) low = middle + 1 else high = middle
+        }
+        return low
     }
 
     companion object {
