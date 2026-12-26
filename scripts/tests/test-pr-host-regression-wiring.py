@@ -52,6 +52,32 @@ class PrHostRegressionWiringTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.base.ref != 'main-build-testing' &&", job)
         self.assertIn("needs.plan.outputs.run_host_regression == 'true'", job)
 
+    def test_host_workflow_edit_does_not_start_unrelated_native_qualification(self):
+        native = read(".github/workflows/build-media3-custom-aars.yml")
+        triggers = native.split("\npermissions:", 1)[0]
+        host_path = "'.github/workflows/android-host-regression.yml'"
+        # The host workflow does not modify Media3/FFmpeg inputs. Its fresh
+        # validation remains owned by the unfiltered PR contract and push gate.
+        self.assertNotIn(host_path, triggers)
+        for marker in (
+            "'.github/workflows/build-media3-custom-aars.yml'",
+            "'settings.gradle.kts'",
+            "'tools/media3/ffmpeg-patches/9.1/**'",
+            "'tools/media3/patches/**'",
+            "'tools/media3/repository/**'",
+        ):
+            self.assertEqual(triggers.count(marker), 2)
+        self.assertIn("uses: ./.github/workflows/android-host-regression.yml", native)
+        self.assertIn("Run Android host regression suite on the FFmpeg candidate", native)
+
+        contract = read(".github/workflows/android-startup-benchmark-contract.yml")
+        self.assertIn("branches: [main-build-testing]", contract)
+        self.assertNotIn("    paths:", contract.split("jobs:", 1)[0])
+        self.assertIn("needs.plan.outputs.run_host_regression == 'true'", contract)
+        push = read(".github/workflows/android-startup-profile-benchmark.yml")
+        self.assertIn(host_path, push.split("permissions:", 1)[0])
+        self.assertIn("needs: [preflight, host-tests, patched-media3-ui]", push)
+
     def test_called_workflow_is_reusable_and_receives_required_secrets(self):
         host = read(".github/workflows/android-host-regression.yml")
         self.assertIn("on:\n  workflow_call:", host)

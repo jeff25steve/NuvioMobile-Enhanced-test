@@ -3,7 +3,9 @@ name: Build Media3 1.11.1 Custom AAR Family
 # Native FFmpeg/Media3 changes are qualified here before merge. Pull requests
 # build all seven AARs and both Android APKs against the freshly generated
 # decoder AARs. Results are retained as workflow artifacts; this workflow never
-# writes generated binaries back to the integration branch.
+# writes generated binaries back to the integration branch. Host-workflow-only
+# edits are validated by the main PR host gate and benchmark push host gate;
+# they do not change the native AAR family or its app qualification inputs.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -11,7 +13,6 @@ on:
       - main-build-testing
     paths:
       - '.github/workflows/build-media3-custom-aars.yml'
-      - '.github/workflows/android-host-regression.yml'
       - 'settings.gradle.kts'
       - 'tools/media3/prepare-patched-ui-for-app-build.sh'
       - 'tools/media3/repository/**'
@@ -32,7 +33,6 @@ on:
       - main-build-testing
     paths:
       - '.github/workflows/build-media3-custom-aars.yml'
-      - '.github/workflows/android-host-regression.yml'
       - 'settings.gradle.kts'
       - 'tools/media3/prepare-patched-ui-for-app-build.sh'
       - 'tools/media3/repository/**'

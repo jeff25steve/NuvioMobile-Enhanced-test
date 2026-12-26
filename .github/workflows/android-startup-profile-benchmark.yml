@@ -61,13 +61,35 @@ jobs:
     name: Validate scripts and create shared signing key
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     outputs:
       debug_cert_sha256: ${{ steps.keystore.outputs.cert_sha256 }}
+      apk_required: ${{ steps.apk-plan.outputs.apk_required }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # A normal squash/merge push already includes the previous tip.
+          # Multi-commit pushes fetch the exact old tip only if it is missing.
+          fetch-depth: 2
+
+      - name: Classify exact benchmark push inputs
+        id: apk-plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          PUSH_FORCED: ${{ github.event.forced }}
+          # Read only exact predecessor run/job/artifact metadata. No token is
+          # passed into the Android build, tests or signing steps.
+          BENCHMARK_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/benchmark-push-plan.py --before "$BEFORE" --head "$HEAD_SHA" \
+            --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" --forced "$PUSH_FORCED" \
+            --github-output "$GITHUB_OUTPUT"
 
       - name: Validate phone-only and desktop runner scripts
         run: |
@@ -82,7 +104,20 @@ jobs:
           sh scripts/tests/test-android-baseline-profile.sh
           sh scripts/tests/test-android-benchmark-run-directory.sh
 
+      - name: Record test-only routing
+        if: steps.apk-plan.outputs.apk_required == 'false'
+        env:
+          PREVIOUS_BUNDLE_RUN: ${{ steps.apk-plan.outputs.previous_bundle_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS_BUNDLE_RUN" =~ ^[0-9]+$ ]]
+          {
+            echo 'Only existing preflight test fixtures changed. Fresh preflight and host regression still run; no new APK bundle is built or relabelled.'
+            echo "Verified existing predecessor bundle: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PREVIOUS_BUNDLE_RUN"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Create shared benchmark signing key
+        if: steps.apk-plan.outputs.apk_required != 'false'
         id: keystore
         run: |
           set -euo pipefail
@@ -100,6 +135,7 @@ jobs:
           echo "Shared benchmark signing certificate SHA-256: $cert_sha256"
 
       - name: Upload shared signing key
+        if: steps.apk-plan.outputs.apk_required != 'false'
         uses: actions/upload-artifact@v7
         with:
           name: nuvio-benchmark-signing-key
@@ -118,6 +154,7 @@ jobs:
   patched-media3-ui:
     name: Prepare patched Media3 UI 1.11.1 for APK matrix
     needs: [preflight]
+    if: needs.preflight.outputs.apk_required != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -186,6 +223,7 @@ jobs:
   build:
     name: Build ${{ matrix.title }}
     needs: [preflight, host-tests, patched-media3-ui]
+    if: needs.preflight.outputs.apk_required != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -537,6 +575,7 @@ jobs:
   bundle:
     name: Assemble phone-ready benchmark bundle
     needs: [preflight, build]
+    if: needs.preflight.outputs.apk_required != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -639,6 +678,11 @@ jobs:
                 exit 1
               }
               manifest_xml="$("$apkanalyzer_bin" manifest print "$app_apk")"
+              expected_sentry_environment=production
+              if [[ "$variant" == "benchmarkRelease" ]]; then
+                expected_sentry_environment=benchmark
+              fi
+              printf '%s' "$manifest_xml" | python3 scripts/ci/verify-sentry-environment.py "$expected_sentry_environment"
               if ! grep -Fq '<profileable' <<<"$manifest_xml" || ! grep -Fq 'android:shell="true"' <<<"$manifest_xml"; then
                 echo "$flavor/$variant app APK is missing android:profileable android:shell=true." >&2
                 exit 1

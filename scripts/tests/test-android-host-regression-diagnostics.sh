@@ -81,6 +81,8 @@ for expected in \
   'NUVIO_HOST_TASK_OUTCOME=' \
   'outputs.upToDateWhen { false }' \
   'outputs.cacheIf' \
+  'if (task instanceof Test)' \
+  'task.maxParallelForks = 2' \
   'if (gradle.parent == null)'; do
   grep -Fq "$expected" "$INIT_SCRIPT" || {
     echo "FAIL: host-task lifecycle init script must contain '$expected'." >&2

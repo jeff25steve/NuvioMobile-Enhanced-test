@@ -1,12 +1,15 @@
 package com.nuvio.app.features.details
 
 import android.app.Application
+import android.content.Context
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.CustomPosterUrlStorage
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.trakt.MoreLikeThisSourcePreference
@@ -45,8 +48,16 @@ class MetaDetailsPosterNavigationTest {
 
     @BeforeTest
     fun initialize() {
+        val context = RuntimeEnvironment.getApplication()
+        // The metadata fingerprint reads private-viewing settings, which also
+        // migrate subtitle preferences on first load. This fixture must own
+        // its storage rather than relying on an earlier player test's setup.
+        context.getSharedPreferences("nuvio_player_settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("nuvio_subtitle_device_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+        PlayerSettingsStorage.initialize(context)
+        PlayerSettingsRepository.clearLocalState()
         MetaDetailsRepository.clear()
-        CustomPosterUrlStorage.initialize(RuntimeEnvironment.getApplication())
+        CustomPosterUrlStorage.initialize(context)
         CustomPosterUrlStorage.savePattern("https://posters.example/{imdb_id}.jpg")
         CustomPosterUrlStorage.saveEnabledScreens(null)
         CustomPosterUrlRepository.onProfileChanged()
@@ -65,6 +76,7 @@ class MetaDetailsPosterNavigationTest {
         TrackingSettingsRepository.clearLocalState()
         MdbListSettingsRepository.onProfileChanged()
         HomeCatalogSettingsRepository.onProfileChanged()
+        PlayerSettingsRepository.clearLocalState()
     }
 
     @Test

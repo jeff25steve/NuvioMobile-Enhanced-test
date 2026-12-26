@@ -1,6 +1,6 @@
 # test-count: 5681
-# Baseline captured from main-build-testing commit 3bec0c5c91d5208f6b29139ff683d58c7649d3e5.
-# 2026-12-26: Android host run 51907715346, job 160485588264, artifact 17896701542.
+# Baseline captured from main-build-testing commit deaee5ccf223582e862b4fb2a7e4146230b8cbbc.
+# 2026-12-26: Android host run 51956922219, job 160641346493, artifact 17916170581.
 # 5,681 distinct cases, 9 known failures, 14 skips, 0 errors; eight historical failures recovered.
 # Any failure not listed here is a new regression and must fail the host suite gate.
 AutoSyncReliabilityAndEdgeCasesTest#unbracketedExtraCuesAndLargeReferenceGapsLockAccurately
