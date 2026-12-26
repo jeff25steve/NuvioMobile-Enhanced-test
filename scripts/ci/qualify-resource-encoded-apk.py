@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+import uuid
 import importlib.util
 ORACLE_SPEC=importlib.util.spec_from_file_location("resource_encoded",pathlib.Path(__file__).with_name("qualify-resource-encoded.py"))
 ORACLE=importlib.util.module_from_spec(ORACLE_SPEC);ORACLE_SPEC.loader.exec_module(ORACLE)
@@ -54,6 +55,38 @@ def profile_task_ms(text, task=R8_TASK):
     seconds += decimal.Decimal(match[3].replace(",", ""))
     return round(seconds * 1000)
 
+
+# Sentry Gradle plugin 6.27.0 derives the UUID from the R8 mapping header's
+# SHA-256 hash (Files.kt and SentryGenerateProguardUuidTask.kt). Validate that
+# coupling; normalize only the single exact UUID value in its generated asset.
+SENTRY_ASSET="assets/sentry-debug-meta.properties"
+def verified_sentry_metadata(data,mapping):
+    if len(data)>65536:raise QualificationError("Oversized generated Sentry metadata")
+    with mapping.open(encoding="utf-8",errors="strict") as stream:
+        lines=[stream.readline() for _ in range(21)]
+    hashes=[m.group(1) for line in lines if (m:=re.fullmatch(r"# pg_map_hash: SHA-256 ([0-9a-f]{64})\n?",line))]
+    if len(hashes)!=1:raise QualificationError("Expected one exact R8 mapping hash for Sentry")
+    expected=str(uuid.UUID(bytes=hashlib.md5(hashes[0].encode(),usedforsecurity=False).digest(),version=3)).encode()
+    pattern=rb"(?m)^io\.sentry\.ProguardUuids=([0-9a-f-]{36})$"
+    if re.findall(pattern,data)!=[expected] or len(re.findall(rb"(?m)^io\.sentry\.ProguardUuids\s*[:=]",data))!=1 or len(re.findall(rb"(?m)^io\.sentry\.build-tool=gradle$",data))!=1:
+        raise QualificationError("Generated Sentry metadata does not match actual R8 mapping")
+    return re.sub(pattern,b"io.sentry.ProguardUuids=<verified-mapping-uuid>",data,count=1)
+
+
+def payload_difference_categories(first,second):
+    changed={n for n in set(first)|set(second) if first.get(n)!=second.get(n)}
+    categories=collections.Counter()
+    for name in changed:
+        if name=="resources.arsc":category="resource_table"
+        elif name=="AndroidManifest.xml":category="manifest"
+        elif name==SENTRY_ASSET:category="sentry_other_metadata"
+        elif name.startswith("assets/"):category="asset"
+        elif name.startswith("res/"):category="resource"
+        elif name.startswith("META-INF/"):category="meta_inf"
+        elif name.startswith("lib/"):category="native"
+        else:category="other"
+        categories[category]+=1
+    return dict(categories)
 
 def inspect_apk(path):
     with zipfile.ZipFile(path) as archive:
@@ -229,10 +262,15 @@ def run_trial(root, label, version, key, distribution, transformed=False):
     print(json.dumps(result, sort_keys=True), flush=True)
     with zipfile.ZipFile(apk) as archive:
         payload={}
+        verified_sentry=False
         for entry in archive.infolist():
             name=entry.filename
             if entry.is_dir() or re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex",name) or name in ("assets/dexopt/baseline.prof","assets/dexopt/baseline.profm") or re.fullmatch(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))",name,re.IGNORECASE):continue
-            with archive.open(entry) as stream:payload[name]=hashlib.file_digest(stream,"sha256").hexdigest()
+            if name==SENTRY_ASSET:
+                payload[name]=hashlib.sha256(verified_sentry_metadata(archive.read(entry),mapping)).hexdigest();verified_sentry=True
+            else:
+                with archive.open(entry) as stream:payload[name]=hashlib.file_digest(stream,"sha256").hexdigest()
+        if not verified_sentry:raise QualificationError("Expected mapping-bound Sentry debug metadata asset")
     return result, classes, native, facts, payload
 
 
@@ -264,24 +302,27 @@ def execute(root,distribution):
     subprocess.run(["python3","scripts/ci/prepare-host-runtime-properties.py"],cwd=root,check=True)
     try:
         key=debug_key()
-        base,classes0,native0,facts0,payload0=run_trial(root,"original-generated-resources",BASE_VERSION,key,distribution)
-        asset_root=root/'composeApp/build/generated/compose/resourceGenerator/preparedResources'
-        asset0=ORACLE.sha_tree(asset_root)
+        # Reverse the actual #618 order: encode first, then independently clean
+        # and build original on the same runner. Check rewritten files before clean.
         paths,hashes=transformed_inputs(root)
-        if ORACLE.sha_tree(asset_root)!=asset0:raise QualificationError('Prepared resource input bytes changed')
-        beta,classes1,native1,facts1,payload1=run_trial(root,"encoded-generated-resources",BASE_VERSION,key,distribution,transformed=True)
+        asset_root=root/'composeApp/build/generated/compose/resourceGenerator/preparedResources'
+        asset1=ORACLE.sha_tree(asset_root)
+        beta,classes1,native1,facts1,payload1=run_trial(root,"encoded-generated-resources-first",BASE_VERSION,key,distribution,transformed=True)
         if any(hashlib.sha256(paths[n].read_bytes()).hexdigest()!=v for n,v in hashes.items()):raise QualificationError('Original generator overwrote the encoded research sources')
+        if ORACLE.sha_tree(asset_root)!=asset1:raise QualificationError('Encoded prepared resource input bytes changed')
+        base,classes0,native0,facts0,payload0=run_trial(root,"original-generated-resources-second",BASE_VERSION,key,distribution)
+        asset0=ORACLE.sha_tree(asset_root)
         # App compiler classes outside the generated resource package remain exact.
         def consumer(classes):return {p:h for p,h in classes.items() if p.endswith('.class') and '/nuvio/composeapp/generated/resources/' not in p}
         consumers=consumer(classes0)==consumer(classes1)
-        metrics={"distribution":distribution,"outline_proof":OUTLINE_PROOF,"native_libraries_exact":native0==native1,
-            "manifest_and_signer_exact":facts0==facts1,"non_code_apk_payload_exact":payload0==payload1,"prepared_assets_exact":ORACLE.sha_tree(asset_root)==asset0,
+        metrics={"distribution":distribution,"outline_proof":OUTLINE_PROOF,"candidate_first":True,"native_libraries_exact":native0==native1,
+            "manifest_and_signer_exact":facts0==facts1,"non_code_apk_payload_equal_except_verified_sentry_uuid":payload0==payload1,"unexpected_payload_difference_categories":payload_difference_categories(payload0,payload1),"prepared_assets_exact":asset1==asset0,
             "consumer_class_bytes_exact":consumers,"consumer_classes":len(consumer(classes0)),
             "apk_delta_bytes":beta["apk_bytes"]-base["apk_bytes"],"dex_delta_bytes":beta["dex_bytes"]-base["dex_bytes"],
             "profile_delta_bytes":beta["profile_bytes"]-base["profile_bytes"],"r8_task_delta_ms":beta["r8_task_ms"]-base["r8_task_ms"],
             "kotlin_task_delta_ms":beta["kotlin_task_ms"]-base["kotlin_task_ms"],"order_confounded_timings":True}
         print(json.dumps(metrics,sort_keys=True),flush=True)
-        if not all(metrics[k] for k in ("native_libraries_exact","manifest_and_signer_exact","non_code_apk_payload_exact","prepared_assets_exact","consumer_class_bytes_exact")):
+        if not all(metrics[k] for k in ("native_libraries_exact","manifest_and_signer_exact","non_code_apk_payload_equal_except_verified_sentry_uuid","prepared_assets_exact","consumer_class_bytes_exact")):
             raise QualificationError("Actual encoded-resource APK or consumer invariant differed")
     finally:props.unlink(missing_ok=True)
 
@@ -329,6 +370,18 @@ class Tests(unittest.TestCase):
             with self.assertRaises(QualificationError):
                 inspect_apk(p)
 
+    def test_mapping_bound_sentry_uuid_normalization(self):
+        import uuid
+        digest="a"*64
+        expected=str(uuid.UUID(bytes=hashlib.md5(digest.encode(),usedforsecurity=False).digest(),version=3))
+        with tempfile.TemporaryDirectory() as d:
+            mapping=pathlib.Path(d)/"mapping.txt";mapping.write_text("# pg_map_hash: SHA-256 "+digest+"\nexample.A -> a:\n")
+            good=(f"# Generated by sentry-android-gradle-plugin\nio.sentry.ProguardUuids={expected}\nio.sentry.build-tool=gradle\n").encode()
+            normalized=verified_sentry_metadata(good,mapping)
+            self.assertIn(b"io.sentry.ProguardUuids=<verified-mapping-uuid>",normalized)
+            self.assertIn(b"io.sentry.build-tool=gradle",normalized)
+            for invalid in (good.replace(expected.encode(),b"00000000-0000-0000-0000-000000000000"),good+good,good.replace(b"io.sentry.build-tool=gradle",b"io.sentry.build-tool=other")):
+                with self.assertRaises(QualificationError):verified_sentry_metadata(invalid,mapping)
     def test_fixed_store_command(self):
         command=timed_build_command("playstore")
         self.assertIn(":androidApp:assemblePlaystoreBenchmarkRelease",command)
