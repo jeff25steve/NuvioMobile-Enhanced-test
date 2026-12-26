@@ -28,6 +28,22 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}", workflow)
         self.assertIn("cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}", workflow)
 
+    def test_shared_runner_groups_same_distribution_compilation(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        # Six existing separate Gradle invocations (including instrumentation)
+        # must preserve all outputs, but should not alternate source graphs.
+        distributions = re.findall(r"-Pnuvio\.android\.distribution=(full|playstore)\b", workflow)
+        self.assertEqual(distributions, ["full"] * 3 + ["playstore"] * 3)
+        for task in (
+            ":androidApp:assembleFullDebug",
+            ":androidApp:assemblePlaystoreDebug",
+            ":baselineProfile:assembleFullBenchmarkRelease",
+            ":baselineProfile:assemblePlaystoreBenchmarkRelease",
+            ":androidApp:assembleFullNonMinifiedRelease",
+            ":androidApp:assemblePlaystoreNonMinifiedRelease",
+        ):
+            self.assertIn(task, workflow)
+
     def test_store_only_workflow_does_not_duplicate_shared_builds(self):
         workflow = read(".github/workflows/pr-playstore-debug-build.yml")
         self.assertIn("ready_for_review", workflow)
