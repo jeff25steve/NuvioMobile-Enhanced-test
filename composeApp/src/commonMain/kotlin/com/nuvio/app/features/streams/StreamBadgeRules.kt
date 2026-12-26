@@ -295,7 +295,7 @@ object StreamBadgeMatcher {
     fun matchKey(stream: StreamItem): String =
         candidateSources(stream).joinToString(MATCH_KEY_SEPARATOR) { it.orEmpty() }
 
-    private fun candidateSources(stream: StreamItem): List<String?> {
+    internal fun candidateSources(stream: StreamItem): List<String?> {
         val resolve = stream.clientResolve
         val raw = resolve?.stream?.raw
         val parsed = raw?.parsed
