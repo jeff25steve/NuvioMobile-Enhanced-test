@@ -38,12 +38,27 @@ def cache_keys(log):
 def compiler_outcomes(log):
     result = {}
     for task in TASKS:
-        states = {m or "EXECUTED" for m in re.findall(
-            r"(?m)^> Task " + re.escape(task) + r"(?: ([A-Z-]+))?$", log)}
+        # Gradle --info task banners can repeat or interleave. The completion
+        # service emits exactly one authoritative event for each task.
+        states = re.findall(r"(?m)^NUVIO_COMPILER_OUTCOME=" + re.escape(task)
+                            + r"=(EXECUTED|FROM-CACHE|UP-TO-DATE|FAILED|SKIPPED|UNKNOWN)$", log)
         if len(states) != 1:
-            raise QualificationError("Missing or ambiguous actual compiler task outcome")
-        result[task] = states.pop()
+            raise QualificationError("Missing or ambiguous actual compiler finish event")
+        result[task] = states[0]
     return result
+
+
+def failure_diagnostic(log):
+    # Report only fixed categories, never a raw compiler/Gradle line, input,
+    # dependency name, source path or environment value.
+    return {
+        "gradle_failure": "FAILURE: Build failed" in log,
+        "dependency_resolution": bool(re.search(r"Could not resolve (?:all |files|artifact|dependency)", log)),
+        "compiler_ir_failure": "EXPECT_ACTUAL_IR_MISMATCH" in log,
+        "oom": bool(re.search(r"OutOfMemoryError|Java heap space|GC overhead limit exceeded", log)),
+        "host_task_failed": "NUVIO_HOST_TASK_OUTCOME=FAILED" in log,
+        "compiler_event_count": len(re.findall(r"(?m)^NUVIO_COMPILER_OUTCOME=", log)),
+    }
 
 
 def file_hash(path):
@@ -152,9 +167,11 @@ def invocation(checkout, home, cache, init, stage, log):
     if log.stat().st_size > 64*1024*1024:
         raise QualificationError("Raw log outside qualification bounds")
     text = log.read_text(encoding="utf-8", errors="replace")
+    print(json.dumps({"stage": stage, "invocation_ms": elapsed,
+                      "gradle_exit": result.returncode, **failure_diagnostic(text)}, sort_keys=True), flush=True)
     outcomes = compiler_outcomes(text)
-    print(json.dumps({"stage": stage, "invocation_ms": elapsed, "compiler_outcomes": outcomes,
-                      "gradle_exit": result.returncode}, sort_keys=True), flush=True)
+    print(json.dumps({"stage": stage, "compiler_outcomes": outcomes}, sort_keys=True), flush=True)
+
     return result.returncode, elapsed, text, outcomes
 
 
@@ -178,6 +195,103 @@ def host_results(root, log):
             "host_skip": counts["skip"], "host_error": counts["error"]}
 
 
+def write_qualification_init(init):
+    init.write_text("""
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFailureResult
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSkippedResult
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+abstract class QualificationCompilerOutcome implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent)) return
+        def path = event.descriptor.taskPath
+        if (!(path in [':composeApp:compileAndroidMain', ':composeApp:compileAndroidHostTest'])) return
+        def r = event.result
+        def state = 'UNKNOWN'
+        if (r instanceof TaskFailureResult) state = 'FAILED'
+        else if (r instanceof TaskSkippedResult) state = 'SKIPPED'
+        else if (r instanceof TaskSuccessResult) {
+            state = r.upToDate ? 'UP-TO-DATE' : (r.fromCache ? 'FROM-CACHE' : 'EXECUTED')
+        }
+        println("NUVIO_COMPILER_OUTCOME=" + path + "=" + state)
+    }
+}
+if (gradle.parent == null) {
+    def service = gradle.sharedServices.registerIfAbsent('qualificationCompilerOutcome', QualificationCompilerOutcome) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
+}
+gradle.settingsEvaluated { settings ->
+    if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed')
+    settings.buildCache.local {
+        directory = new File(System.getenv('QUALIFICATION_TASK_CACHE'))
+        push = System.getenv('QUALIFICATION_TASK_CACHE_WRITE') == 'true'
+    }
+}
+""")
+
+
+
+def verify_gradle_fixture(root):
+    """Fail before the expensive build if actual finish events are unreliable."""
+    with tempfile.TemporaryDirectory(prefix="host-milestone-fixture-") as tmp:
+        fixture = pathlib.Path(tmp)
+        init = fixture/"qualification.init.gradle"
+        write_qualification_init(init)
+        (fixture/"settings.gradle").write_text("rootProject.name = 'compiler-fixture'\ninclude ':composeApp'\n")
+        project = fixture/"composeApp"
+        project.mkdir()
+        (project/"build.gradle").write_text("""
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.Input
+import org.gradle.api.provider.Property
+import org.gradle.api.file.RegularFileProperty
+
+@CacheableTask
+abstract class CompilerFixture extends DefaultTask {
+    @Input abstract Property<String> getValue()
+    @OutputFile abstract RegularFileProperty getDestination()
+    @TaskAction void writeResult() {
+        def file = destination.get().asFile
+        file.parentFile.mkdirs()
+        file.text = value.get()
+    }
+}
+tasks.register('compileAndroidMain', CompilerFixture) {
+    value = 'main'
+    destination = layout.buildDirectory.file('main.txt')
+}
+tasks.register('compileAndroidHostTest', CompilerFixture) {
+    dependsOn tasks.named('compileAndroidMain')
+    value = 'test'
+    destination = layout.buildDirectory.file('test.txt')
+}
+""")
+        env = dict(os.environ, QUALIFICATION_TASK_CACHE=str(fixture/"cache"),
+                   QUALIFICATION_TASK_CACHE_WRITE="true")
+        command = [str(root/"gradlew"), "-p", str(fixture), TASKS[1], "--build-cache",
+                   "--configuration-cache", "--init-script", str(init), "--console=plain",
+                   "-Dorg.gradle.jvmargs=-Xmx1g -Dfile.encoding=UTF-8", "--max-workers=2"]
+        for index, expected in enumerate(("EXECUTED", "FROM-CACHE")):
+            if index:
+                shutil.rmtree(project/"build")
+            response = subprocess.run(command, cwd=root, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, timeout=180)
+            print(json.dumps({"fixture_invocation": index+1, "gradle_exit": response.returncode,
+                              **failure_diagnostic(response.stdout)}, sort_keys=True), flush=True)
+            if response.returncode or compiler_outcomes(response.stdout) != dict.fromkeys(TASKS, expected):
+                raise QualificationError("Actual Gradle compiler event fixture failed")
+            if (project/"build/main.txt").read_text() != "main" or (project/"build/test.txt").read_text() != "test":
+                raise QualificationError("Gradle fixture output mismatch")
+
 def execute(root):
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise QualificationError("Qualification requires isolated Actions checkout")
@@ -196,14 +310,7 @@ def execute(root):
         original_home = pathlib.Path(os.environ.get("GRADLE_USER_HOME", str(pathlib.Path.home()/".gradle")))
         fresh_home = work/"fresh-home"
         init = work/"local-task-cache.gradle"
-        init.write_text(
-            "gradle.settingsEvaluated { settings ->\n"
-            "    if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed')\n"
-            "    settings.buildCache.local {\n"
-            "        directory = new File(System.getenv('QUALIFICATION_TASK_CACHE'))\n"
-            "        push = System.getenv('QUALIFICATION_TASK_CACHE_WRITE') == 'true'\n"
-            "    }\n"
-            "}\n")
+        write_qualification_init(init)
         subprocess.run(["git", "worktree", "add", "--detach", str(relocated), "HEAD"], cwd=root, check=True)
         try:
             target = relocated/AAR
@@ -289,11 +396,23 @@ class Tests(unittest.TestCase):
                 copy_entries(old,root/"bad",keys)
 
     def test_compiler_outcomes_are_explicit_and_unambiguous(self):
-        log = "\n".join("> Task "+task+" FROM-CACHE" for task in TASKS)
-        self.assertEqual(compiler_outcomes(log), {task:"FROM-CACHE" for task in TASKS})
-        for invalid in ("", log+"\n> Task "+TASKS[0]+" FAILED"):
+        log = "\n".join("NUVIO_COMPILER_OUTCOME="+task+"=FROM-CACHE" for task in TASKS)
+        # Gradle --info can print repeated/interleaved task banners. Only the
+        # exact finish-event contract is authoritative.
+        noisy = log + "\n> Task "+TASKS[0]+"\n> Task "+TASKS[0]+" FROM-CACHE"
+        self.assertEqual(compiler_outcomes(noisy), {task:"FROM-CACHE" for task in TASKS})
+        for invalid in ("", log.splitlines()[0], log+"\n"+log.splitlines()[0],
+                        log+"\nNUVIO_COMPILER_OUTCOME="+TASKS[0]+"=FAILED"):
             with self.assertRaises(QualificationError):
                 compiler_outcomes(invalid)
+
+    def test_failure_diagnostic_is_bounded_and_content_free(self):
+        diagnostic = failure_diagnostic("private text\nFAILURE: Build failed with an exception.\nCould not resolve all files for configuration xyz\n> Task :composeApp:compileAndroidMain FAILED")
+        self.assertEqual(diagnostic, {"gradle_failure": True, "dependency_resolution": True,
+                                      "compiler_ir_failure": False, "oom": False,
+                                      "host_task_failed": False, "compiler_event_count": 0})
+        self.assertNotIn("private", str(diagnostic))
+
 
 
 if __name__ == "__main__":
@@ -301,12 +420,17 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--self-test", action="store_true")
     modes.add_argument("--run", action="store_true")
+    modes.add_argument("--gradle-fixture", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         unittest.main(argv=[__file__])
     else:
         try:
-            execute(pathlib.Path(__file__).resolve().parents[2])
+            root = pathlib.Path(__file__).resolve().parents[2]
+            if args.gradle_fixture:
+                verify_gradle_fixture(root)
+            else:
+                execute(root)
         except (QualificationError, OSError, subprocess.SubprocessError) as error:
             parser.exit(1, "Qualification failed: " + (str(error) if isinstance(error, QualificationError)
                                                        else "qualification command failed") + "\n")
