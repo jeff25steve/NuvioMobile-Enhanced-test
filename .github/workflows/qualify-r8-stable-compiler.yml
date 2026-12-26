@@ -1,0 +1,128 @@
+name: Qualify stable R8 on actual minified Android input
+
+# A narrowly triggered comparison, not another required ordinary build.
+# Both trials use synthetic app properties and a runner-only debug key.
+# No compiler override, APK, mapping, trace or cache is promoted.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-r8-stable-compiler.yml'
+      - 'scripts/ci/qualify-r8-stable-compiler.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r8-stable-qualification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    name: Compare embedded R8 to pinned stable R8 9.6.3
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/qualify-r8-stable-compiler.py --self-test
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Media3 UI SDK and app native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk_root"
+          ndk_root="$sdk_root/ndk/28.2.13676358"
+          valid_ndk() {
+            [[ -s "$ndk_root/source.properties" ]] &&
+              grep -Fqx 'Pkg.Revision = 28.2.13676358' "$ndk_root/source.properties"
+          }
+          for attempt in 1 2 3; do
+            valid_ndk && break
+            sdkmanager --install "ndk;28.2.13676358" || true
+            valid_ndk && break
+            [[ ! -s "$ndk_root/source.properties" && -d "$ndk_root" ]] && rm -rf "$ndk_root"
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          valid_ndk
+          {
+            echo "ANDROID_NDK_HOME=$ndk_root"
+            echo "ANDROID_NDK_ROOT=$ndk_root"
+          } >> "$GITHUB_ENV"
+          echo "$sdk_root/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Set up Java 21 for patched Media3 UI
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI for the actual dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Restore existing Full R8 Cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-registry-full-r8-benchmark-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
+
+      - name: Restore existing pinned cargo-ndk
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-full-r8-benchmark-4.1.2
+
+      - name: Prepare arm64 Rust target and exact cargo-ndk
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          bash scripts/ci/ensure-cargo-ndk.sh
+
+      - name: Fetch and verify the exact published stable R8 compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --retry 3 --connect-timeout 20 --max-time 180 \
+            'https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar' \
+            -o "$RUNNER_TEMP/r8-9.6.3.jar"
+          printf '%s  %s\n' '1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac' \
+            "$RUNNER_TEMP/r8-9.6.3.jar" | sha256sum --check
+
+      - name: Build and verify both full benchmark compiler trials
+        run: python3 scripts/ci/qualify-r8-stable-compiler.py --run "$RUNNER_TEMP/r8-9.6.3.jar"
