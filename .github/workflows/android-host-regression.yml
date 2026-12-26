@@ -115,10 +115,7 @@ jobs:
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Set up Java 27 for the Nuvio application build
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '27'
+        uses: ./.github/actions/android-java27
 
       - name: Verify host outcome instrumentation on configuration-cache miss and hit
         run: bash scripts/tests/test-host-task-outcome-init.sh

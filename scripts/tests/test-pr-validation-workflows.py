@@ -3,7 +3,10 @@
 
 import os
 import pathlib
+import platform
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
@@ -261,15 +264,60 @@ class PrValidationWorkflowTests(unittest.TestCase):
                 workflow = read(f".github/workflows/{workflow_name}.yml")
                 before, after = workflow.split("run: sh tools/media3/prepare-patched-ui-for-app-build.sh", 1)
                 self.assertIn("java-version: '21'", before)
-                self.assertIn("java-version: '27'", after)
+                self.assertIn("uses: ./.github/actions/android-java27", after)
                 self.assertNotIn("java-version: '17'", after)
                 self.assertNotIn("java-version: '21'", after)
                 self.assertNotIn("Gradle 9.9.3", after)
                 if workflow_name == "android-host-regression":
-                    self.assertLess(after.index("java-version: '27'"), after.index(":composeApp:testAndroidHostTest"))
+                    self.assertLess(after.index("uses: ./.github/actions/android-java27"), after.index(":composeApp:testAndroidHostTest"))
                 if "Verify Java and Gradle toolchains" in after:
                     self.assertIn("java.specification.version = 27", after)
                     self.assertIn("Launcher JVM:[[:space:]]+27", after)
+
+    def test_android_java27_uses_one_pinned_verified_release(self):
+        for workflow_name in ("pr-full-debug-build", "pr-playstore-debug-build",
+                              "android-startup-profile-benchmark", "android-startup-profile-benchmark-ci",
+                              "android-host-regression"):
+            with self.subTest(workflow=workflow_name):
+                workflow = read(f".github/workflows/{workflow_name}.yml")
+                expected_count = 2 if workflow_name == "android-startup-profile-benchmark" else 1
+                self.assertEqual(workflow.count("uses: ./.github/actions/android-java27"), expected_count)
+        action = read(".github/actions/android-java27/action.yml")
+        self.assertIn("uses: actions/setup-java@v6", action)
+        self.assertIn("distribution: jdkfile", action)
+        self.assertIn("java-version: '27.0.1+100000004'", action)
+        self.assertIn("force-download: true", action)
+        self.assertIn("cache-jdk: false", action)
+        script = read("scripts/ci/download-android-jdk27.sh")
+        self.assertIn("https://github.com/adoptium/temurin27-binaries/releases/download/jdk-27.0.1.1%2B4/OpenJDK27U-jdk_x64_linux_hotspot_27.0.1.1_4.tar.gz", script)
+        self.assertIn("005e57ee860978acfeeff1be2b30f770664fe2b941e9b803c61c76992086d107", script)
+        self.assertIn("sha256sum --check --strict", script)
+        self.assertNotIn("api.adoptium.net", script)
+
+    @unittest.skipUnless(platform.system() == "Linux" and platform.machine() == "x86_64",
+                         "The pinned archive is Linux x86_64")
+    def test_android_java27_rejects_bad_archive_before_publication(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work)
+            fake_curl = folder / "curl"
+            fake_curl.write_text(
+                '#!/bin/sh\n'
+                'while [ "$#" -gt 0 ]; do\n'
+                '  if [ "$1" = "--output" ]; then printf corrupt > "$2"; exit 0; fi\n'
+                '  shift\n'
+                'done\nexit 2\n'
+            )
+            fake_curl.chmod(0o755)
+            destination = folder / "jdk.tar.gz"
+            p = subprocess.run(
+                ["bash", str(ROOT / "scripts/ci/download-android-jdk27.sh"), str(destination)],
+                env={**os.environ, "PATH": f"{work}:{os.environ['PATH']}"},
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("FAILED", p.stdout)
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(folder.glob("jdk.tar.gz.*")), [])
 
     def test_debug_jobs_reuse_native_tools_without_writing_pr_caches(self):
         for flavor in ("full", "playstore"):
