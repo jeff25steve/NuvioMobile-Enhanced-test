@@ -343,6 +343,38 @@ jobs:
           python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify packaged diagnostics environments
+        if: needs.plan.result == 'success'
+        env:
+          CHECK_FULL_DEBUG: ${{ needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch' }}
+          CHECK_PLAYSTORE_DEBUG: ${{ needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch' }}
+          CHECK_PROFILE: ${{ needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CHECK_FULL_DEBUG" == "true" ]]; then
+            python3 scripts/ci/verify-sentry-environment.py debug --apk androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+          fi
+          if [[ "$CHECK_PLAYSTORE_DEBUG" == "true" ]]; then
+            python3 scripts/ci/verify-sentry-environment.py debug --apk androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          fi
+          if [[ "$CHECK_PROFILE" == "true" ]]; then
+            for flavor in full playstore; do
+              mapfile -t captures < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/nonMinifiedRelease/*" -print)
+              (( ${#captures[@]} >= 1 )) || { echo "Missing $flavor capture APK" >&2; exit 1; }
+              for apk in "${captures[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py production --apk "$apk"
+              done
+              # This lane requests instrumentation, not necessarily its R8 app.
+              # Verify any packaged app produced here; the integration bundle
+              # separately requires and checks both actual R8 benchmark APKs.
+              mapfile -t benchmarks < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/benchmarkRelease/*" -print)
+              for apk in "${benchmarks[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py benchmark --apk "$apk"
+              done
+            done
+          fi
+
       - name: Verify both Macrobenchmark instrumentation APK variants
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash

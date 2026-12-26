@@ -2,6 +2,7 @@
 // Task execution is observed through a configuration-cache-compatible BuildService.
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
+import org.gradle.api.tasks.testing.Test
 import org.gradle.build.event.BuildEventsListenerRegistry
 import org.gradle.tooling.events.FinishEvent
 import org.gradle.tooling.events.OperationCompletionListener
@@ -66,6 +67,12 @@ if (gradle.parent == null) {
                 if (task.path == HostTaskOutcomeService.HOST_TASK_PATH) {
                     outputs.upToDateWhen { false }
                     outputs.cacheIf('Host regression evidence requires a fresh execution') { false }
+                    // The host CI runner already reserves two Gradle workers. Use two
+                    // isolated test JVMs, not concurrent methods in one JVM: tests that
+                    // temporarily alter process-global state remain serial within a worker.
+                    if (task instanceof Test) {
+                        task.maxParallelForks = 2
+                    }
                 }
             }
         }

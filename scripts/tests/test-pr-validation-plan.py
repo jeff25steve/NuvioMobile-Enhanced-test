@@ -277,6 +277,7 @@ class ValidationPlanTests(unittest.TestCase):
     def test_known_contract_tests_select_only_the_workflow_checks(self):
         for name in (
             "test-cargo-ndk-setup.sh",
+            "test-kotlin-compile-metrics.py",
             "test-pr-host-regression-wiring.py",
             "test-pr-validation-media-cache.py",
             "test-pr-validation-ios.py",
@@ -303,6 +304,40 @@ class ValidationPlanTests(unittest.TestCase):
         ], base_ref="main-build-testing")
         self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
                          {"run_benchmark_contracts", "run_full_debug"})
+
+    def test_host_only_instrumentation_keeps_full_host_validation(self):
+        for path in (
+            "scripts/gradle/host-test-outcome.init.gradle",
+            "scripts/tests/test-host-task-outcome-init.sh",
+            "scripts/tests/check-host-test-baseline.py",
+            "scripts/tests/known-host-test-failures.txt",
+            "scripts/tests/test-android-host-junit-summary.sh",
+            "scripts/summarize-android-host-test-results.py",
+        ):
+            with self.subTest(path=path):
+                plan = planner.classify_paths([path], base_ref="main-build-testing")
+                self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                                 {"run_host_regression", "run_benchmark_contracts"})
+                for base_ref in ("enhanced", "", "another-branch"):
+                    plan = planner.classify_paths([path], base_ref=base_ref)
+                    self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
+    def test_host_instrumentation_does_not_mask_app_or_unknown_inputs(self):
+        host = "scripts/gradle/host-test-outcome.init.gradle"
+        for other in ("native/Cargo.lock", "scripts/gradle/unknown.init.gradle",
+                      "scripts/tests/test-host-task-outcome-unknown.sh"):
+            with self.subTest(other=other):
+                plan = planner.classify_paths([host, other], base_ref="main-build-testing")
+                self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+        plan = planner.classify_paths([host, "composeApp/src/commonMain/kotlin/Foo.kt"],
+                                      base_ref="main-build-testing")
+        self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                         {"run_full_debug", "run_playstore_debug",
+                          "run_host_regression", "run_benchmark_contracts"})
+        plan = planner.classify_paths([host, "composeApp/src/androidFull/kotlin/Foo.kt"],
+                                      base_ref="main-build-testing")
+        self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                         {"run_full_debug", "run_host_regression", "run_benchmark_contracts"})
 
     def test_contract_optimization_requires_the_integration_target(self):
         for base_ref in ("enhanced", "", "another-branch"):

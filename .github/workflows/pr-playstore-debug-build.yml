@@ -205,6 +205,11 @@ jobs:
           python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify packaged diagnostics environment
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: python3 scripts/ci/verify-sentry-environment.py debug --apk androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+
       - name: Upload Play Store debug APK
         if: needs.plan.result == 'success'
         uses: actions/upload-artifact@v7
