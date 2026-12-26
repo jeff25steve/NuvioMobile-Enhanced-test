@@ -349,13 +349,54 @@ def subset_aar(source,destination,requested,strict_count=True):
     facts.update(original_aar_bytes=source.stat().st_size,selected_aar_bytes=destination.stat().st_size)
     return facts,chosen
 
-def pinned_aar():
-    home=pathlib.Path(os.environ.get("GRADLE_USER_HOME",str(pathlib.Path.home()/".gradle")))
-    paths=list((home/'caches/modules-2/files-2.1/androidx.compose.material/material-icons-extended-android/1.7.6').glob('*/material-icons-extended-android-1.7.6.aar'))
-    exact=[p for p in paths if p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==PINNED_AAR_SHA]
-    if len(exact)!=1:raise QualificationError("Expected one exact resolved upstream Android icon AAR")
-    return exact[0]
-
+def resolve_icon_graph(root):
+    # Use the actual Gradle artifact view, not an assumed Gradle cache layout.
+    # Exact official component and archive hash were verified by #621.
+    with tempfile.TemporaryDirectory() as d:
+        output=pathlib.Path(d)/'resolved.json';env=os.environ.copy();env['NUVIO_ICON_INPUT_FILE']=str(output)
+        cmd=['./gradlew',':androidApp:nuvioResolveMaterialIconInput','-Pnuvio.android.distribution=playstore','-Pnuvio.ios.distribution=appstore','--init-script','scripts/gradle/qualify-material-icon-input.init.gradle','--no-configuration-cache','--no-build-cache','--console=plain','--max-workers=2','-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC']
+        with tempfile.TemporaryFile() as log:
+            r=subprocess.run(cmd,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,check=False,timeout=420)
+            if log.tell()>32*1024**2:raise QualificationError('Artifact resolution diagnostics exceeded bound')
+            log.seek(0);text=log.read().decode('utf-8',errors='replace')
+            print(json.dumps({'stage':'resolved_actual_icon_graph','gradle_exit':r.returncode,'dependency_failure':'Could not resolve' in text},sort_keys=True),flush=True)
+            if r.returncode:raise QualificationError('Actual artifact graph resolution failed')
+        if not output.is_file() or output.stat().st_size>2*1024**2:raise QualificationError('Missing actual local resolved artifact graph')
+        rows=json.loads(output.read_text())
+    if not isinstance(rows,list) or not 1<=len(rows)<=500:raise QualificationError('Unexpected resolved graph inventory')
+    paths=set();exact=set();refs=set()
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={'coordinate','path'}:raise QualificationError('Malformed actual artifact graph')
+        p=pathlib.Path(row['path']);coordinate=row['coordinate']
+        if not p.is_absolute() or not p.is_file() or p.is_symlink():raise QualificationError('Unexpected resolved artifact')
+        if coordinate=='androidx.compose.material:material-icons-extended-android:1.7.6':
+            if hashlib.sha256(p.read_bytes()).hexdigest()!=PINNED_AAR_SHA:raise QualificationError('Resolved icon input SHA mismatch')
+            exact.add(p);continue
+        paths.add(p)
+    if len(exact)!=1:raise QualificationError('Expected exactly one actual resolved icon AAR')
+    # Preserve icon references from the actual dependencies as well as tracked
+    # application imports. This is conservative, not proof of reflection closure.
+    paths.update((root/'composeApp/libs').glob('*.aar'))
+    scanned=0
+    def jar_refs(z):
+        nonlocal scanned
+        for name,entry in inventory(z).items():
+            if name.endswith('.class'):
+                scanned+=entry.file_size
+                if entry.file_size>32*1024**2 or scanned>2*1024**3:raise QualificationError('Dependency reference scan exceeded bounds')
+                refs.update(class_references(z.read(entry)))
+    for p in paths:
+        if not p.is_file() or p.is_symlink() or p.stat().st_size>256*1024**2:raise QualificationError('Invalid reference-scan artifact')
+        with zipfile.ZipFile(p) as z:
+            if p.suffix=='.jar':jar_refs(z)
+            elif p.suffix=='.aar':
+                for name,entry in inventory(z).items():
+                    if name=='classes.jar' or re.fullmatch(r'libs/[^/]+\.jar',name):
+                        if entry.file_size>128*1024**2:raise QualificationError('Nested reference-scan JAR exceeds bound')
+                        with zipfile.ZipFile(io.BytesIO(z.read(entry))) as j:jar_refs(j)
+            else:raise QualificationError('Unknown resolved artifact format')
+    print(json.dumps({'stage':'actual_resolved_icon_input','component':'androidx.compose.material:material-icons-extended-android:1.7.6','archive_sha256':PINNED_AAR_SHA,'external_reference_count':len(refs),'scanned_class_bytes':scanned},sort_keys=True),flush=True)
+    return next(iter(exact)),refs
 
 def execute(root,distribution):
     if os.environ.get("GITHUB_ACTIONS")!="true" or distribution!="playstore":raise QualificationError("Expected isolated Store qualification")
@@ -367,18 +408,25 @@ def execute(root,distribution):
     subprocess.run(['python3','scripts/ci/prepare-host-runtime-properties.py'],cwd=root,check=True)
     try:
         key=debug_key(); requested=selected_from_source(root)
-        base,classes0,native0,facts0,payload0,dex0,mapping0=run_trial(root,'original-material-icons-extended',BASE_VERSION,key,distribution)
-        refs=actual_references(root,classes0,mapping0);requested.update(refs)
-        upstream=pinned_aar(); proof,chosen=subset_aar(upstream,subset,requested)
-        print(json.dumps({"stage":"actual_icon_graph_cut","source_and_compiled_reference_count":len(requested),"actual_compiled_and_mapping_refs":len(refs),**proof},sort_keys=True),flush=True)
+        upstream,external=resolve_icon_graph(root);requested.update(external)
+        proof,chosen=subset_aar(upstream,subset,requested)
+        print(json.dumps({"stage":"actual_icon_graph_cut","source_and_dependency_reference_count":len(requested),"external_icon_references":len(external),**proof},sort_keys=True),flush=True)
         # Android-only research. The pinned core dependency is exactly the one
         # already selected transitively. No shared cache is edited or written.
         changed=raw.replace(dep,'implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")').replace(marker,marker+'\n                implementation(files("libs/qualification-material-icons-subset.aar"))',1)
         original_build.write_text(changed)
-        candidate,classes1,native1,facts1,payload1,dex1,mapping1=run_trial(root,'exact-material-icon-class-subset',BASE_VERSION,key,distribution)
+        candidate,classes1,native1,facts1,payload1,dex1,mapping1=run_trial(root,'exact-material-icon-class-subset-first',BASE_VERSION,key,distribution)
         refs1=actual_references(root,classes1,mapping1)
+        original_build.write_text(raw);subset.unlink(missing_ok=True)
+        base,classes0,native0,facts0,payload0,dex0,mapping0=run_trial(root,'original-material-icons-extended-second',BASE_VERSION,key,distribution)
+        refs=actual_references(root,classes0,mapping0)
+        # Do not silently drop an original class reference that was actually in
+        # the extended dependency. Verify exact full baseline class inventory.
+        with zipfile.ZipFile(upstream) as a,zipfile.ZipFile(io.BytesIO(a.read('classes.jar'))) as jar:
+            original_icon_classes={n for n in jar.namelist() if n.endswith('.class')}
+        if not (refs&original_icon_classes).issubset(chosen):raise QualificationError('Original compiled/mapped icon reference excluded from candidate')
         found={n for n in refs1 if n in chosen}
-        metrics={"distribution":distribution,"selected_icon_classes":len(chosen),"all_original_compiled_and_mapping_icon_references_preserved":refs==refs1,"candidate_selected_icon_refs":len(found),"native_libraries_exact":native0==native1,"manifest_and_signer_exact":facts0==facts1,"non_code_apk_payload_equal_except_verified_sentry_uuid":payload0==payload1,"unexpected_payload_difference_categories":payload_difference_categories(payload0,payload1),"consumer_class_bytes_exact":{p:h for p,h in classes0.items() if p.endswith('.class')}=={p:h for p,h in classes1.items() if p.endswith('.class')},"dex_exact":dex0==dex1,"apk_delta_bytes":candidate['apk_bytes']-base['apk_bytes'],"dex_delta_bytes":candidate['dex_bytes']-base['dex_bytes'],"kotlin_task_delta_ms":candidate['kotlin_task_ms']-base['kotlin_task_ms'],"r8_task_delta_ms":candidate['r8_task_ms']-base['r8_task_ms'],"wall_delta_ms":candidate['build_wall_ms']-base['build_wall_ms'],"order_confounded_timings":True,"production_change":False}
+        metrics={"distribution":distribution,"selected_icon_classes":len(chosen),"all_original_compiled_and_mapping_icon_references_preserved":refs==refs1,"candidate_selected_icon_refs":len(found),"native_libraries_exact":native0==native1,"manifest_and_signer_exact":facts0==facts1,"non_code_apk_payload_equal_except_verified_sentry_uuid":payload0==payload1,"unexpected_payload_difference_categories":payload_difference_categories(payload0,payload1),"consumer_class_bytes_exact":{p:h for p,h in classes0.items() if p.endswith('.class')}=={p:h for p,h in classes1.items() if p.endswith('.class')},"dex_exact":dex0==dex1,"apk_delta_bytes":candidate['apk_bytes']-base['apk_bytes'],"dex_delta_bytes":candidate['dex_bytes']-base['dex_bytes'],"kotlin_task_delta_ms":candidate['kotlin_task_ms']-base['kotlin_task_ms'],"r8_task_delta_ms":candidate['r8_task_ms']-base['r8_task_ms'],"wall_delta_ms":candidate['build_wall_ms']-base['build_wall_ms'],"order_confounded_timings":True,"candidate_first":True,"production_change":False}
         print(json.dumps(metrics,sort_keys=True),flush=True)
         if not all(metrics[k] for k in ('all_original_compiled_and_mapping_icon_references_preserved','native_libraries_exact','manifest_and_signer_exact','non_code_apk_payload_equal_except_verified_sentry_uuid','consumer_class_bytes_exact')):
             raise QualificationError("Actual icon subset APK or consumer invariant differed")

@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/qualify-material-icon-subset.yml'
       - 'scripts/ci/qualify-material-icon-subset.py'
+      - 'scripts/gradle/qualify-material-icon-input.init.gradle'
   workflow_dispatch:
 
 permissions:
