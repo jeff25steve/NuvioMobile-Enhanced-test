@@ -1,8 +1,8 @@
 diff --git a/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt b/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt
-index c0d9219..614060e 100644
+index c0d9219..60bf82e 100644
 --- a/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt
 +++ b/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SettingsPagesTest.kt
-@@ -204,6 +204,38 @@ class SettingsPagesTest {
+@@ -204,6 +204,72 @@ class SettingsPagesTest {
          compose.onNodeWithText("Hold To Speed").performScrollTo().assertIsNotEnabled()
      }
 
@@ -38,20 +38,56 @@ index c0d9219..614060e 100644
 +        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
 +    }
 +
++    private fun catalogRowProof(state: String, entries: List<SettingsSearchEntry>) {
++        fun digest(values: List<String>): String {
++            val result = java.security.MessageDigest.getInstance("SHA-256")
++            values.forEach { value ->
++                val bytes = value.toByteArray(Charsets.UTF_8)
++                result.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
++                result.update(bytes)
++            }
++            return result.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
++        }
++        entries.forEachIndexed { index, entry ->
++            val target = when (val t = entry.target) {
++                is SettingsSearchTarget.Page -> buildList {
++                    add("page"); add(t.page.name)
++                    val anchor = t.anchor
++                    add((anchor != null).toString())
++                    if (anchor != null) addAll(listOf(anchor.page.name, anchor.key, anchor.title,
++                        anchor.description, anchor.sectionItemIndex.toString()))
++                }
++                SettingsSearchTarget.Collections -> listOf("collections")
++                SettingsSearchTarget.SwitchProfile -> listOf("profile")
++                SettingsSearchTarget.CheckForUpdates -> listOf("updates")
++            }
++            val groups = listOf(
++                digest(listOf(entry.key)),
++                digest(listOf(entry.title, entry.description, entry.page, entry.section, entry.category, entry.contextLabel)),
++                digest(listOf(entry.icon.name)),
++                digest(target),
++                digest(entry.searchTerms),
++            )
++            println("NUVIO_SETTINGS_ROW="+state+":"+index+":"+groups.joinToString(":"))
++        }
++    }
++
      @Test
      fun searchOpensTheMovedControlsAndFiltersUnsupportedBufferOptions() {
          // The legacy navigation-bar controls are visible only while the native liquid-glass tab bar is off.
-@@ -252,11 +284,13 @@ class SettingsPagesTest {
+@@ -252,11 +318,15 @@ class SettingsPagesTest {
                  assertTrue(target is SettingsSearchTarget.Page && target.page == page)
              }
              assertEquals("Services", entries.single { it.key == "tracking" }.category)
 +            println("NUVIO_SETTINGS_SNAPSHOT=initial:"+catalogFingerprint(entries))
++            catalogRowProof("initial", entries)
              PlayerSettingsRepository.setAndroidPlaybackEngine(AndroidPlaybackEngine.Libmpv)
          }
          compose.runOnIdle {
              assertTrue(entries.none { it.target == SettingsSearchTarget.Page(SettingsPage.PlaybackBuffer) })
              assertTrue(entries.any { it.target == SettingsSearchTarget.Page(SettingsPage.PlaybackVideo) })
 +            println("NUVIO_SETTINGS_SNAPSHOT=libmpv:"+catalogFingerprint(entries))
++            catalogRowProof("libmpv", entries)
          }
      }
  }

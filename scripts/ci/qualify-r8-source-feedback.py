@@ -214,7 +214,35 @@ def snapshot_xml(root):
     values=re.findall(r"(?m)^NUVIO_SETTINGS_SNAPSHOT=(initial|libmpv):([0-9a-f]{64})$",text)
     if len(values)!=2 or {k for k,_ in values}!={"initial","libmpv"}:
         raise QualificationError("Expected both fresh exact catalog fingerprints")
-    return dict(values)
+    result={k:{"whole":value,"rows":[]} for k,value in values}
+    rows=re.findall(r"(?m)^NUVIO_SETTINGS_ROW=(initial|libmpv):(\d+):"
+                    +r":".join([r"([0-9a-f]{64})"]*5)+r"$",text)
+    for state,index,*fields in rows:
+        if int(index)!=len(result[state]["rows"]):raise QualificationError("Catalog proof row order incomplete")
+        result[state]["rows"].append(tuple(fields))
+    for state,proof in result.items():
+        keys=[row[0] for row in proof["rows"]]
+        if len(keys)<30 or len(keys)>2000 or len(set(keys))!=len(keys):
+            raise QualificationError("Missing or duplicate catalog row proof")
+    return result
+
+
+def catalog_difference(old,new):
+    result={}
+    for state in ("initial","libmpv"):
+        a,b=old[state],new[state]
+        ar={r[0]:r[1:] for r in a["rows"]};br={r[0]:r[1:] for r in b["rows"]}
+        shared=set(ar)&set(br)
+        fields=("labels","icon","target","terms")
+        changed={k for k in shared if ar[k]!=br[k]}
+        result[state]={"exact":a==b,"old_rows":len(ar),"new_rows":len(br),
+                       "added_rows":len(set(br)-set(ar)),"removed_rows":len(set(ar)-set(br)),
+                       "order_equal":[r[0] for r in a["rows"]]==[r[0] for r in b["rows"]],
+                       "fingerprint_equal":a["whole"]==b["whole"],
+                       **{name+"_changed":sum(ar[k][i]!=br[k][i] for k in shared)
+                          for i,name in enumerate(fields)},
+                       "changed_key_digests":sorted(changed)[:8]}
+    return result
 
 
 def noncode_payload(apk):
@@ -255,13 +283,16 @@ def build_stage(root,label,stage,tasks):
     return elapsed,profiles.pop().read_text(encoding="utf-8")
 
 
-def run_trial(root,label,key):
+def run_trial(root,label,key,host_only=False):
     # Explicit sequential phases avoid competing test JVMs and R8 for memory.
     host_ms,host_profile=build_stage(root,label,"host",[
         ":composeApp:clean",":androidApp:clean",":composeApp:testAndroidHostTest","--tests",TEST_NAME])
     snapshot=snapshot_xml(root)
     metrics={"kotlin_task_ms":profile_task_ms(host_profile,":composeApp:compileAndroidMain"),
              "host_ms":host_ms,**source_metrics(root)}
+    if host_only:
+        print(json.dumps({"label":label,**metrics},sort_keys=True),flush=True)
+        return metrics,snapshot
     r8_ms,apk_profile=build_stage(root,label,"apk",[":androidApp:assemblePlaystoreBenchmarkRelease"])
     rows=re.findall(r':composeApp:compileAndroidMain</td>\s*<td class="numeric">([^<]+)</td>\s*<td>([^<]*)</td>',apk_profile)
     if len(rows)!=1 or rows[0][1].strip()!="UP-TO-DATE":
@@ -292,7 +323,7 @@ PATCH_IDENTITIES={
         "9422505bc88ff41ecaf55e7358d9d15e6041eb4beaa4cb364b2f08042666ea29"),
     "r8-source-feedback-settings-test.patch": (TEST,
         "9cc99150882227118c399808255a907323ff7110c1f9936ad7be8ed1537f74be",
-        "336d4a85231d4eda34100357487cea896806d97dbe1c0a95f44ad21b6c89dac5")
+        "46a2a7f956b39825b97520095455d2a69180b434951636709f6d13126f4820de")
 }
 
 def apply_patch(root,name,reverse=False):
@@ -309,14 +340,14 @@ def apply_patch(root,name,reverse=False):
         raise QualificationError("Unexpected exact patched source identity")
 
 
-def execute(root):
+def execute(root,host_only):
     if os.environ.get("GITHUB_ACTIONS")!="true" or (root/"local.properties").exists() or (root/"local.properties").is_symlink():
         raise QualificationError("Requires fresh isolated synthetic Actions checkout")
     if subprocess.check_output(["git","status","--porcelain","--untracked-files=no"],cwd=root):
         raise QualificationError("Tracked checkout not clean")
     old=(root/SOURCE).read_text()
     subprocess.run(["python3","scripts/ci/prepare-host-runtime-properties.py"],cwd=root,check=True)
-    key=debug_key()
+    key=None if host_only else debug_key()
     test_patch="r8-source-feedback-settings-test.patch"; source_patch="r8-source-feedback-settings.patch"
     apply_patch(root,test_patch)
     candidate=False
@@ -325,14 +356,36 @@ def execute(root):
         apply_patch(root,source_patch); candidate=True
         print(json.dumps(source_contract(old,(root/SOURCE).read_text()),sort_keys=True),flush=True)
         apply_patch(root,source_patch,True);candidate=False
-        baseline=run_trial(root,"original",key)
+        # Reverse order relative to the first full A/B. The expensive APK
+        # phases are parked until the catalog identity uncertainty is resolved.
         apply_patch(root,source_patch);candidate=True
-        changed=run_trial(root,"outlined",key)
-        if baseline[1:]!=changed[1:]:
-            raise QualificationError("Changed catalog, noncode APK content, native bytes or signing facts")
+        changed=run_trial(root,"outlined",key,host_only)
+        apply_patch(root,source_patch,True);candidate=False
+        baseline=run_trial(root,"original",key,host_only)
+        differences=catalog_difference(baseline[1],changed[1])
+        print(json.dumps({"catalog_differences":differences},sort_keys=True),flush=True)
+        if not all(item["exact"] for item in differences.values()):
+            raise QualificationError("Catalog snapshot or ordered row components differ")
+        if host_only:
+            print(json.dumps({"exact_catalog_snapshots":True,"apk_replay_parked":True,
+                              "delta":{k:changed[0][k]-baseline[0][k] for k in baseline[0]}},sort_keys=True),flush=True)
+            return
+        flags={"noncode_payload_equal":baseline[2]==changed[2],"native_equal":baseline[3]==changed[3],
+               "manifest_and_signer_equal":baseline[4]==changed[4]}
+        if not flags["noncode_payload_equal"]:
+            changed_entries=set(baseline[2])^set(changed[2]) | {k for k in set(baseline[2])&set(changed[2]) if baseline[2][k]!=changed[2][k]}
+            categories=collections.Counter(("meta_inf" if k.startswith("META-INF/") else
+                    "resource" if k=="resources.arsc" or k.startswith("res/") else
+                    "manifest" if k=="AndroidManifest.xml" else "assets" if k.startswith("assets/")
+                    else "other") for k in changed_entries)
+            flags["noncode_changed_categories"]=dict(categories)
+        print(json.dumps(flags,sort_keys=True),flush=True)
+        if not all(flags[k] for k in ("noncode_payload_equal","native_equal","manifest_and_signer_equal")):
+            raise QualificationError("Changed noncode APK content, native bytes or signing facts")
         print(json.dumps({"exact_catalog_snapshots":True,"unchanged_noncode_payload":True,
                           "unchanged_native_and_signer":True,
                           "delta":{k:changed[0][k]-baseline[0][k] for k in baseline[0]}},sort_keys=True),flush=True)
+
     finally:
         if candidate:apply_patch(root,source_patch,True)
         apply_patch(root,test_patch,True)
@@ -340,6 +393,17 @@ def execute(root):
 
 
 class Tests(unittest.TestCase):
+    def test_catalog_difference_reports_only_changed_groups(self):
+        old={"initial":{"whole":"a","rows":[("key1","labels","icon","target","terms")]},
+             "libmpv":{"whole":"b","rows":[("key2","labels","icon","target","terms")]}}
+        new={"initial":{"whole":"different","rows":[("key1","changed","icon","target","terms")]},
+             "libmpv":old["libmpv"]}
+        result=catalog_difference(old,new)
+        self.assertEqual(result["initial"]["labels_changed"],1)
+        self.assertEqual(result["initial"]["target_changed"],0)
+        self.assertFalse(result["initial"]["exact"])
+        self.assertTrue(result["libmpv"]["exact"])
+
     def test_source_reference_contract(self):
         old="stringResource(Res.string.a)\n"*400
         new="Res.string.a\n"*400
@@ -366,9 +430,10 @@ if __name__=="__main__":
     modes=parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--self-test",action="store_true")
     modes.add_argument("--run",action="store_true")
+    parser.add_argument("--host-only",action="store_true")
     args=parser.parse_args()
     if args.self_test: unittest.main(argv=[__file__])
     else:
-        try: execute(pathlib.Path(__file__).resolve().parents[2])
+        try: execute(pathlib.Path(__file__).resolve().parents[2],args.host_only)
         except (QualificationError,OSError,subprocess.SubprocessError,ValueError) as e:
             parser.exit(1,"Qualification failed: "+(str(e) if isinstance(e,QualificationError) else "command failed")+"\n")

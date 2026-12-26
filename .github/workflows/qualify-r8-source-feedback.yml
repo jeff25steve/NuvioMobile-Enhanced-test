@@ -102,36 +102,5 @@ jobs:
           distribution: temurin
           java-version: '27'
 
-      - name: Prepare arm64 Rust toolchain identity
-        id: rust-toolchain
-        run: |
-          set -euo pipefail
-          rustup target add aarch64-linux-android
-          echo "cache-key=$(rustc --version | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore existing Store R8 Cargo registry
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-          key: ${{ runner.os }}-cargo-registry-playstore-r8-benchmark-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
-
-      - name: Restore existing Store R8 Cargo target
-        uses: actions/cache/restore@v6
-        with:
-          path: native/target/
-          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-playstore-r8-benchmark-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
-
-      - name: Restore existing pinned cargo-ndk
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.cargo/bin/cargo-ndk
-          key: ${{ runner.os }}-cargo-ndk-playstore-r8-benchmark-4.1.2
-
-      - name: Verify cargo-ndk version
-        run: bash scripts/ci/ensure-cargo-ndk.sh
-
-      - name: Compare original and resource-outlined settings search in real Store builds
-        run: python3 scripts/ci/qualify-r8-source-feedback.py --run
+      - name: Diagnose exact catalog parity in reversed cold Store host trials
+        run: python3 scripts/ci/qualify-r8-source-feedback.py --run --host-only
