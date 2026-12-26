@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Contract tests ensuring the PR planner's Android host lane is actually invoked."""
 
+import os
 import pathlib
+import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -52,11 +56,46 @@ class PrHostRegressionWiringTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.base.ref != 'main-build-testing' &&", job)
         self.assertIn("needs.plan.outputs.run_host_regression == 'true'", job)
 
-    def test_called_workflow_is_reusable_and_receives_required_secrets(self):
+    def test_called_workflow_is_reusable_and_receives_only_cache_encryption_secret(self):
         host = read(".github/workflows/android-host-regression.yml")
         self.assertIn("on:\n  workflow_call:", host)
         self.assertIn("${{ secrets.GRADLE_ENCRYPTION_KEY }}", host)
-        self.assertIn("${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}", host)
+        self.assertNotIn("NUVIO_LOCAL_PROPERTIES_BASE64", host)
+        self.assertNotIn("api.nuvio.tv/.well-known/nuvio", host)
+        self.assertIn("run: python3 scripts/ci/prepare-host-runtime-properties.py", host)
+        self.assertIn("-Pnuvio.android.distribution=playstore", host)
+        self.assertIn("-Pnuvio.ios.distribution=appstore", host)
+        self.assertIn(":composeApp:testAndroidHostTest", host)
+        self.assertIn("scripts/tests/check-host-test-baseline.py", host)
+
+    def test_host_fixture_is_deterministic_and_never_overwrites_or_reads_runtime_values(self):
+        helper = ROOT / "scripts/ci/prepare-host-runtime-properties.py"
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            def invoke(directory, **extra):
+                return subprocess.run([sys.executable, str(helper)], cwd=directory,
+                                      env={"PATH": os.defpath, **extra},
+                                      capture_output=True, text=True)
+            file = pathlib.Path(first) / "local.properties"
+            other = pathlib.Path(second) / "local.properties"
+            self.assertEqual(invoke(first).returncode, 0)
+            fixture = file.read_bytes()
+            self.assertEqual(invoke(second).returncode, 0)
+            self.assertEqual(other.read_bytes(), fixture)
+            self.assertIn(b"NUVIO_ANDROID_DISTRIBUTION=playstore\n", fixture)
+            self.assertIn(b"NUVIO_IOS_DISTRIBUTION=appstore\n", fixture)
+            self.assertIn(b"NUVIO_SUPABASE_URL=https://host-validation.example.invalid\n", fixture)
+            self.assertIn(b"TMDB_API_KEY=synthetic-host-bundled-key\n", fixture)
+            self.assertIn(b"SENTRY_DSN=\n", fixture)
+            self.assertNotEqual(invoke(first).returncode, 0)
+            self.assertEqual(file.read_bytes(), fixture)
+            other.unlink()
+            result = invoke(second, SENTRY_DSN="synthetic-unexpected")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("synthetic-unexpected", result.stdout + result.stderr)
+            self.assertFalse(other.exists())
+            other.symlink_to(pathlib.Path(second) / "missing-target")
+            self.assertNotEqual(invoke(second).returncode, 0)
+            self.assertTrue(other.is_symlink())
 
     def test_pr_validation_contract_workflow_runs_this_contract(self):
         workflow = read(".github/workflows/pr-validation-contracts.yml")
