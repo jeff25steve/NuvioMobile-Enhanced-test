@@ -1,6 +1,7 @@
 package com.nuvio.app.features.calendar
 
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.tracking.TrackingListStatus
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import kotlin.test.Test
@@ -80,6 +81,24 @@ class CalendarTargetsTest {
         )
 
         assertEquals(listOf("watching", "plain", "plan", "completed"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun nuvioLibraryPausedAndDroppedSeriesAreLeftOutEvenWithHistory() {
+        val targets = calendarTargets(
+            library = listOf(
+                library("hold", savedAt = now - day).copy(status = TrackingListStatus.ON_HOLD),
+                library("dropped", savedAt = now - 2 * day).copy(status = TrackingListStatus.DROPPED),
+                library("watching", savedAt = now - 3 * day).copy(status = TrackingListStatus.WATCHING),
+                library("plan", savedAt = now - 4 * day).copy(status = TrackingListStatus.PLAN_TO_WATCH),
+                library("completed", savedAt = now - 5 * day).copy(status = TrackingListStatus.COMPLETED),
+            ),
+            progress = listOf(progress("dropped", lastUpdated = now - day)),
+            watched = listOf(watched("hold", markedAt = now - day)),
+            nowMs = now,
+        )
+
+        assertEquals(listOf("watching", "plan", "completed"), targets.map { it.contentId })
     }
 
     @Test
