@@ -47,6 +47,17 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
             crawl(connection)
         }
 
+    internal suspend fun listItemsOwned(
+        credential: DebridServiceCredential,
+        owner: CloudOwnerOperation,
+        canContinue: () -> Boolean,
+    ): Result<List<CloudLibraryItem>> = cloudLibraryListResult {
+        if (!canContinue()) return@cloudLibraryListResult emptyList()
+        val connection = WebDavRepository.connectionForCredential(owner, credential.provider.id, credential.apiKey)
+            ?: throw IllegalStateException("WebDAV connection not found or changed")
+        crawl(connection, canContinue)
+    }
+
     override suspend fun resolvePlayback(
         apiKey: String,
         item: CloudLibraryItem,
@@ -55,6 +66,26 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         if (!file.playable) return CloudLibraryPlaybackResult.NotPlayable
         val connection = WebDavRepository.connectionForCredential(item.providerId, apiKey)
             ?: return CloudLibraryPlaybackResult.MissingCredentials
+        return resolveConnection(connection, file)
+    }
+
+    internal suspend fun resolvePlaybackOwned(
+        credential: DebridServiceCredential,
+        item: CloudLibraryItem,
+        file: CloudLibraryFile,
+        owner: CloudOwnerOperation,
+        canContinue: () -> Boolean,
+    ): CloudLibraryPlaybackResult {
+        if (credential.provider.id != item.providerId || !file.playable || !canContinue()) {
+            return CloudLibraryPlaybackResult.NotPlayable
+        }
+        val connection = WebDavRepository.connectionForCredential(owner, item.providerId, credential.apiKey)
+            ?: return CloudLibraryPlaybackResult.MissingCredentials
+        if (!canContinue()) return CloudLibraryPlaybackResult.NotPlayable
+        return resolveConnection(connection, file)
+    }
+
+    private fun resolveConnection(connection: WebDavConnection, file: CloudLibraryFile): CloudLibraryPlaybackResult {
         if (!webDavCredentialsAllowed(connection)) {
             return CloudLibraryPlaybackResult.Failed("WebDAV credentials require an HTTPS connection")
         }
@@ -83,18 +114,22 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         )
     }
 
-    private suspend fun crawl(connection: WebDavConnection): List<CloudLibraryItem> = coroutineScope {
+    private suspend fun crawl(
+        connection: WebDavConnection,
+        canContinue: () -> Boolean = { true },
+    ): List<CloudLibraryItem> = coroutineScope {
         val permits = Semaphore(MaxConcurrentRequests)
         val items = mutableListOf<CloudLibraryItem>()
         val seenVideos = mutableSetOf<String>()
         var level = listOf(connection.url to 0)
         var requests = 0
-        while (level.isNotEmpty() && requests < MaxRequests && seenVideos.size < MaxFiles) {
+        while (level.isNotEmpty() && requests < MaxRequests && seenVideos.size < MaxFiles && canContinue()) {
             val batch = level.take(MaxRequests - requests)
             requests += batch.size
             val listed = batch.map { (folderUrl, depth) ->
                 async {
                     permits.withPermit {
+                        if (!canContinue()) return@withPermit Triple(folderUrl, depth, emptyList<WebDavEntry>())
                         val entries = try {
                             WebDavClient.list(connection, folderUrl)
                         } catch (cancelled: CancellationException) {

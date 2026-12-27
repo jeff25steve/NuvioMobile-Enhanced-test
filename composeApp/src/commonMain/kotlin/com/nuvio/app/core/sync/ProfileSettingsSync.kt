@@ -293,7 +293,9 @@ object ProfileSettingsSync {
                 streamBadgeSettings = StreamBadgeSettingsStorage.exportToSyncPayload(),
                 debridSettings = withoutProfileCredentials(
                     PROFILE_DEBRID_SETTINGS_FEATURE,
-                    DebridSettingsStorage.exportToSyncPayload(),
+                    DebridSettingsRepository.readProfileSettingsStorage {
+                        DebridSettingsStorage.exportToSyncPayload()
+                    },
                 ),
                 tmdbSettings = withoutProfileCredentials(
                     PROFILE_TMDB_SETTINGS_FEATURE,
@@ -349,14 +351,15 @@ object ProfileSettingsSync {
         StreamBadgeSettingsStorage.replaceFromSyncPayload(blob.features.streamBadgeSettings)
         StreamBadgeSettingsRepository.onProfileChanged()
 
-        DebridSettingsStorage.replaceFromSyncPayload(
-            preservingLocalProfileCredentials(
-                PROFILE_DEBRID_SETTINGS_FEATURE,
-                blob.features.debridSettings,
-                DebridSettingsStorage.exportToSyncPayload(),
-            ),
-        )
-        DebridSettingsRepository.onProfileChanged()
+        DebridSettingsRepository.replaceProfileSettingsFromSync {
+            DebridSettingsStorage.replaceFromSyncPayload(
+                preservingLocalProfileCredentials(
+                    PROFILE_DEBRID_SETTINGS_FEATURE,
+                    blob.features.debridSettings,
+                    DebridSettingsStorage.exportToSyncPayload(),
+                ),
+            )
+        }
 
         TmdbSettingsStorage.replaceFromSyncPayload(
             preservingLocalProfileCredentials(

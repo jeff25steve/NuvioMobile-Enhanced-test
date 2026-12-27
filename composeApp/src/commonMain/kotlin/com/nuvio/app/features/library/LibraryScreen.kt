@@ -120,6 +120,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
+import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.cloud.effectiveCloudLibraryProviderId
 import com.nuvio.app.features.cloud.reconcileCloudLibrarySelectedItemKey
@@ -149,6 +150,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -835,10 +838,18 @@ fun LibraryScreen(
         if (sourceMode == LibraryViewMode.Servers) serverShelves = loadServerShelves()
     }
 
-    ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys) { screenActive ->
+    val cloudAuthState by AuthRepository.state.collectAsStateWithLifecycle()
+    val cloudProfileRevision by ProfileRepository.profileSettingsRevocations.collectAsStateWithLifecycle()
+    ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys,
+        profileState.activeProfile?.profileIndex, cloudAuthState, cloudProfileRevision) { screenActive ->
         if (screenActive && sourceMode == LibraryViewMode.Cloud) {
-            CloudLibraryRepository.ensureLoaded()
             selectedCloudItemKey = null
+            combine(
+                AuthRepository.openSessionOwnershipChanges,
+                ProfileRepository.profileSettingsAvailability,
+            ) { _, _ -> Unit }.collect {
+                CloudLibraryRepository.ensureLoaded()
+            }
         }
     }
 
