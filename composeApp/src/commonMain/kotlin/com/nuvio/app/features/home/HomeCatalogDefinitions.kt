@@ -24,8 +24,7 @@ data class HomeCatalogDefinition(
     val descriptorSignature: String,
     val serverConnectionId: String? = null,
 ) {
-    val cacheKey: String
-        get() = "$key|$descriptorSignature"
+    val cacheKey: String = "$key|$descriptorSignature"
 
     fun titleFor(showCatalogType: Boolean): String =
         if (showCatalogType) defaultTitle else catalogName
@@ -44,10 +43,20 @@ fun buildAddonCatalogRefreshSignature(addons: List<ManagedAddon>): List<String> 
 
 suspend fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDefinition> {
     val definitions = mutableListOf<HomeCatalogDefinition>()
+    val seenKeys = HashSet<String>()
     for (addon in addons.enabledAddons()) {
         val manifest = addon.manifest ?: continue
+        var prefix: CatalogDescriptorSignature? = null
         for (catalog in manifest.catalogs) {
             if (catalog.extra.any { it.isRequired }) continue
+            val key = "${manifest.id}:${catalog.type}:${catalog.id}"
+            if (!seenKeys.add(key)) continue
+            if (prefix == null) {
+                prefix = CatalogDescriptorSignature().apply {
+                    addAddon(addon)
+                    addManifest(manifest)
+                }
+            }
             val mediaTypeLabel = localizedMediaTypeLabelSuspending(catalog.type)
             val defaultTitle = getString(
                 Res.string.home_catalog_default_title,
@@ -55,7 +64,7 @@ suspend fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCa
                 mediaTypeLabel,
             )
             definitions += HomeCatalogDefinition(
-                key = "${manifest.id}:${catalog.type}:${catalog.id}",
+                key = key,
                 defaultTitle = defaultTitle,
                 catalogName = catalog.name,
                 addonName = addon.displayTitle,
@@ -63,27 +72,18 @@ suspend fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCa
                 type = catalog.type,
                 catalogId = catalog.id,
                 supportsPagination = catalog.supportsPagination(),
-                descriptorSignature = buildHomeCatalogDescriptorSignature(addon, manifest, catalog),
+                descriptorSignature = prefix.signatureFor(catalog),
             )
         }
     }
-    return definitions.distinctBy(HomeCatalogDefinition::key) + ServerCatalog.homeDefinitions()
+    return definitions + ServerCatalog.homeDefinitions()
 }
 
-private fun buildHomeCatalogDescriptorSignature(
-    addon: ManagedAddon,
-    manifest: AddonManifest,
-    catalog: AddonCatalog,
-): String {
-    val signature = CatalogDescriptorSignature()
-    signature.addAddon(addon)
-    signature.addManifest(manifest)
-    signature.addCatalog(catalog)
-    return signature.value()
-}
-
-private class CatalogDescriptorSignature {
-    private var hash = -3750763034362895579L
+private class CatalogDescriptorSignature(private var hash: Long = -3750763034362895579L) {
+    // Fork the state before adding the catalog. A sibling's fields must never
+    // become part of this row's cache identity.
+    fun signatureFor(catalog: AddonCatalog): String =
+        CatalogDescriptorSignature(hash).apply { addCatalog(catalog) }.value()
 
     fun add(value: String?) {
         val text = value.orEmpty()
