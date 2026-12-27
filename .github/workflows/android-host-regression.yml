@@ -14,7 +14,7 @@ env:
   CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
   MIN_GRADLE_VERSION: '9.9.4'
   GRADLE_MAX_WORKERS: '2'
-  # Keep the fixture, buildSrc and suite on one daemon on this ephemeral runner.
+  # Warm one compatible daemon after the independent cache-miss fixture JVM.
   HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
 
 jobs:
