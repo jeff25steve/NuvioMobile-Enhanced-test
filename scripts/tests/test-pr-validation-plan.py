@@ -300,6 +300,14 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertFalse(plan["run_full_debug"])
         self.assertFalse(plan["run_playstore_debug"])
 
+    def test_application_jdk_pin_change_requires_every_app_lane(self):
+        for path in (".github/actions/android-java27/action.yml", "scripts/ci/download-android-jdk27.sh"):
+            with self.subTest(path=path):
+                plan = planner.classify_paths([path], base_ref="main-build-testing")
+                self.assertEqual({k for k in planner.LANE_KEYS if not plan[k]}, {"run_media3_source_tests"})
+                mixed = planner.classify_paths([path, "native/Cargo.lock"], base_ref="main-build-testing")
+                self.assertTrue(all(mixed[k] for k in planner.LANE_KEYS))
+
     def test_pr_workflow_change_runs_contract_validation_without_android_builds(self):
         plan = planner.classify_paths([
             ".github/workflows/pr-full-debug-build.yml",
