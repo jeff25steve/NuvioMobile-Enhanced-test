@@ -151,16 +151,23 @@ grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$WORKFLOW" || 
   echo "FAIL: parallel APK workflow must use the shared host regression workflow." >&2
   exit 1
 }
-grep -Fq '  patched-media3-ui:' "$WORKFLOW" || {
-  echo "FAIL: the APK matrix must have a dedicated patched Media3 UI preparation job." >&2
+if grep -Fq '  patched-media3-ui:' "$WORKFLOW"; then
+  echo "FAIL: benchmark must not duplicate the host's public Media3 UI build." >&2
+  exit 1
+fi
+grep -Fq 'publish_patched_media3_ui: true' "$WORKFLOW" || {
+  echo "FAIL: the fresh host workflow must produce the verified public Media3 UI AAR." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight]' "$WORKFLOW" || {
-  echo "FAIL: patched Media3 UI preparation must wait for preflight." >&2
+grep -Fq 'needs: [preflight, host-tests]' "$WORKFLOW" || {
+  echo "FAIL: no APK matrix leg may start before preflight and host tests pass." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight, host-tests, patched-media3-ui]' "$WORKFLOW" || {
-  echo "FAIL: no APK matrix leg may start before preflight, host tests and patched Media3 UI preparation pass." >&2
+host_gate_line="$(grep -n -F 'Enforce no new Android host regression failures' "$HOST_WORKFLOW" | cut -d: -f1)"
+host_publish_line="$(grep -n -F 'Upload patched Media3 UI AAR' "$HOST_WORKFLOW" | cut -d: -f1)"
+[ -n "$host_gate_line" ] && [ -n "$host_publish_line" ] &&
+  [ "$host_gate_line" -lt "$host_publish_line" ] || {
+  echo "FAIL: public AAR publication must follow the fresh host gate." >&2
   exit 1
 }
 

@@ -150,88 +150,9 @@ jobs:
   host-tests:
     name: Run Android host regression suite
     uses: ./.github/workflows/android-host-regression.yml
+    with:
+      publish_patched_media3_ui: true
     secrets: inherit
-
-  patched-media3-ui:
-    name: Prepare patched Media3 UI 1.11.1 for APK matrix
-    needs: [preflight]
-    if: needs.preflight.outputs.apk_required != 'false'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Restore pinned Media3 UI candidate
-        id: media3-ui-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ runner.temp }}/media3-ui.aar
-          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
-
-      # The cache key is only a lookup hint. Skip source tooling only
-      # for the exact bytes also required by the bootstrap and APK jobs.
-      - name: Check whether Media3 source compilation is necessary
-        id: inspect-ui
-        run: |
-          set -euo pipefail
-          aar="$RUNNER_TEMP/media3-ui.aar"
-          if [[ -f "$aar" && ! -L "$aar" ]] &&
-             [[ "$(sha256sum "$aar" | cut -d ' ' -f1)" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]] &&
-             [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]; then
-            echo "verified=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Set up Android SDK
-        if: steps.inspect-ui.outputs.verified != 'true'
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK 36 for patched Media3 UI
-        if: steps.inspect-ui.outputs.verified != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Set up Java 21
-        if: steps.inspect-ui.outputs.verified != 'true'
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Gradle
-        if: steps.inspect-ui.outputs.verified != 'true'
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: true
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
-
-      - name: Build and verify patched Media3 UI AAR
-        env:
-          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
-        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
-
-      - name: Stage verified Media3 UI for the integration branch
-        if: steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != ''
-        run: install -m 0644 tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar "$RUNNER_TEMP/media3-ui.aar"
-
-      - name: Save verified Media3 UI
-        if: steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != ''
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ runner.temp }}/media3-ui.aar
-          key: ${{ steps.media3-ui-cache.outputs.cache-primary-key }}
-
-      - name: Upload patched Media3 UI AAR
-        uses: actions/upload-artifact@v7
-        with:
-          name: nuvio-patched-media3-ui-1.11.1
-          path: tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
-          if-no-files-found: error
-          retention-days: 1
 
   # ---------------------------------------------------------------------------
   # The four previously isolated build phases now run concurrently on separate
@@ -240,7 +161,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build:
     name: Build ${{ matrix.title }}
-    needs: [preflight, host-tests, patched-media3-ui]
+    needs: [preflight, host-tests]
     if: needs.preflight.outputs.apk_required != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -282,16 +203,64 @@ jobs:
 
       - name: Download patched Media3 UI AAR
         uses: actions/download-artifact@v8
+        continue-on-error: true
         with:
           name: nuvio-patched-media3-ui-1.11.1
           path: tools/media3/repository/androidx/media3/media3-ui/1.11.1
+
+      # A failed-job rerun may outlive the one-day public AAR artifact.
+      # Missing transport is recoverable; present but invalid bytes are not.
+      - name: Check whether the same-run Media3 UI artifact is missing
+        id: media3-ui-fallback
+        run: |
+          set -euo pipefail
+          aar="tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar"
+          if [[ ! -e "$aar" && ! -L "$aar" ]]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore pinned Media3 UI for missing-artifact fallback
+        if: steps.media3-ui-fallback.outputs.required == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Check whether fallback Media3 source compilation is necessary
+        if: steps.media3-ui-fallback.outputs.required == 'true'
+        id: inspect-ui
+        run: |
+          set -euo pipefail
+          aar="$RUNNER_TEMP/media3-ui.aar"
+          if [[ -f "$aar" && ! -L "$aar" ]] &&
+             [[ "$(sha256sum "$aar" | cut -d ' ' -f1)" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]] &&
+             [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify Gradle wrappers before fallback Media3 source build
+        if: steps.media3-ui-fallback.outputs.required == 'true' && steps.inspect-ui.outputs.verified != 'true'
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up Java 21 for fallback Media3 source build
+        if: steps.media3-ui-fallback.outputs.required == 'true' && steps.inspect-ui.outputs.verified != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build and verify fallback patched Media3 UI AAR
+        if: steps.media3-ui-fallback.outputs.required == 'true'
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Verify patched Media3 UI AAR before Gradle resolution
         shell: bash
         run: |
           set -euo pipefail
           aar="tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar"
-          test -s "$aar"
+          [[ -f "$aar" && ! -L "$aar" && -s "$aar" ]]
           [[ "$(sha256sum "$aar" | awk '{ print $1 }')" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
           [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
 
