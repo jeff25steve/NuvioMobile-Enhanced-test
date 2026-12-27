@@ -110,8 +110,7 @@ import com.nuvio.app.features.details.HeroTrailerSurface
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.components.DetailHeroMetaBadge
 import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
-import com.nuvio.app.features.details.selectHeroTrailer
-import com.nuvio.app.features.details.resolveHeroTrailerPlayback
+import com.nuvio.app.features.details.resolveHomeHeroTrailerPlayback
 import com.nuvio.app.features.home.HomeHeroArtworkSource
 import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.MetaPreview
@@ -523,10 +522,8 @@ internal fun HomeHeroSection(
                     val meta = runCatching {
                         MetaDetailsRepository.fetch(currentItem.type, currentItem.id)
                     }.getOrNull()
-                    val trailer = meta?.trailers?.let {
-                        selectHeroTrailer(it, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
-                    } ?: return@async null
-                    resolveHeroTrailerPlayback(trailer, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
+                    val trailers = meta?.trailers ?: return@async null
+                    resolveHomeHeroTrailerPlayback(trailers, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
                 }
                 if (trailerStartDelaySeconds > 0) {
                     delay(trailerStartDelaySeconds.toLong() * 1000L)
