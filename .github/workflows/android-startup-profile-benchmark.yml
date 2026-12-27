@@ -8,6 +8,7 @@ on:
       - main-build-testing
     paths:
       - '.github/workflows/android-startup-profile-benchmark.yml'
+      - '.github/actions/android-java27/**'
       - '.github/workflows/android-startup-profile-benchmark-ci.yml'
       - '.github/workflows/android-startup-benchmark-contract.yml'
       - '.github/workflows/android-host-regression.yml'
@@ -295,10 +296,7 @@ jobs:
           [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
 
       - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '27'
+        uses: ./.github/actions/android-java27
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -624,10 +622,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '27'
+        uses: ./.github/actions/android-java27
 
       # Checkout runs first on purpose: it cleans the workspace.
       - name: Download build outputs

@@ -11,6 +11,7 @@ on:
       - ci/main-build-testing-preflight-20261126
     paths:
       - '.github/workflows/android-startup-profile-benchmark-ci.yml'
+      - '.github/actions/android-java27/**'
       - '.github/workflows/ios-test-build.yml'
       - 'androidApp/**'
       - 'baselineProfile/**'
@@ -114,10 +115,7 @@ jobs:
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Set up Java 27 for the Nuvio application build
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '27'
+        uses: ./.github/actions/android-java27
 
 
       - name: Verify Java and Gradle toolchains

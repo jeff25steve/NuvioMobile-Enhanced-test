@@ -308,6 +308,17 @@ def classify_paths(
             )
             continue
 
+        # The Android application JDK is a real compiler input even though the
+        # pin is delivered through an action/script. Its qualification covers
+        # all app lanes; the separate JDK 21 Media3 producer is unaffected.
+        if path in {".github/actions/android-java27/action.yml", "scripts/ci/download-android-jdk27.sh"}:
+            mark(
+                "run_full_debug", "run_playstore_debug", "run_host_regression",
+                "run_benchmark_contracts", "run_profile_variants",
+                reason=f"Android application JDK changed ({path}); validate all app lanes.",
+            )
+            continue
+
         # Workflow/action changes can invalidate the validation contract.
         if path.startswith(".github/workflows/") or path.startswith(".github/actions/"):
             # CI definition changes need the YAML/contract suite, not APKs or host tests.

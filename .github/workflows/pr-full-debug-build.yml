@@ -216,10 +216,7 @@ jobs:
 
       - name: Set up Java 27 for the Nuvio application build
         if: needs.plan.result == 'success'
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '27'
+        uses: ./.github/actions/android-java27
 
       - name: Prepare runtime properties
         if: needs.plan.result == 'success'
