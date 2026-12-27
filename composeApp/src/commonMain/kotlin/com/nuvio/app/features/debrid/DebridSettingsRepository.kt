@@ -2,7 +2,12 @@ package com.nuvio.app.features.debrid
 
 import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -10,6 +15,13 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+internal class DebridResolverCredentialSnapshot(
+    val token: Any,
+    val credential: DebridServiceCredential,
+) {
+    override fun toString(): String = "DebridResolverCredentialSnapshot"
+}
 
 object DebridSettingsRepository {
     private val _uiState = MutableStateFlow(DebridSettings())
@@ -21,7 +33,11 @@ object DebridSettingsRepository {
         explicitNulls = false
     }
 
-    private data class OwnedCloudSettings(val profileId: Int, val settings: DebridSettings)
+    private data class OwnedCloudSettings(
+        val profileId: Int,
+        val settings: DebridSettings,
+        val resolverToken: Any?,
+    )
     private val cloudSettings = MutableStateFlow<OwnedCloudSettings?>(null)
     private var loadedCloudProfileId: Int? = null
     /** Profile index publication and every local Debrid read/write share the Cloud lock. */
@@ -31,6 +47,38 @@ object DebridSettingsRepository {
             ensureLoadedLocked()
             cloudSettings.value?.takeIf { it.profileId == profileId }?.settings
         }
+
+    /** Opaque notifications only; unrelated formatting/ranking changes retain the resolver token. */
+    internal val resolverCredentialChanges: Flow<Unit> get() = cloudSettings
+        .map { it?.resolverToken }
+        .distinctUntilChanged()
+        .map { Unit }
+        .flowOn(Dispatchers.Default)
+
+    /** Called under the original account and ready-profile lease, independent of Cloud enablement. */
+    internal fun resolverCredentialSnapshotForProfile(profileId: Int): DebridResolverCredentialSnapshot? =
+        CloudLibraryRepository.withCloudSettingsLock {
+            if (ProfileRepository.activeProfileId != profileId) return@withCloudSettingsLock null
+            ensureLoadedLocked()
+            val owned = cloudSettings.value?.takeIf { it.profileId == profileId }
+                ?: return@withCloudSettingsLock null
+            val token = owned.resolverToken ?: return@withCloudSettingsLock null
+            val credential = owned.settings.effectiveResolverCredential() ?: return@withCloudSettingsLock null
+            DebridResolverCredentialSnapshot(token, credential)
+        }
+
+    /** Must be entered after account/profile ownership; never acquire those locks from this block. */
+    internal fun <T> withCurrentResolverCredential(profileId: Int, token: Any, action: () -> T): T? =
+        CloudLibraryRepository.withCloudSettingsLock {
+            val owned = cloudSettings.value ?: return@withCloudSettingsLock null
+            if (ProfileRepository.activeProfileId != profileId || owned.profileId != profileId ||
+                owned.resolverToken !== token
+            ) return@withCloudSettingsLock null
+            action()
+        }
+
+    private fun DebridSettings.effectiveResolverCredential(): DebridServiceCredential? =
+        activeResolverCredential.takeIf { canResolvePlayableLinks }
 
     /** Called under the original user credential dialog's auth and ready-profile lease. */
     internal fun readStoredProviderApiKey(providerId: String): String =
@@ -430,7 +478,17 @@ object DebridSettingsRepository {
         val profileId = loadedCloudProfileId
         val previousSnapshot = cloudSettings.value
         if (profileId != null && profileId == ProfileRepository.activeProfileId) {
-            val previous = previousSnapshot?.takeIf { it.profileId == profileId }?.settings
+            val previousOwner = previousSnapshot?.takeIf { it.profileId == profileId }
+            val previous = previousOwner?.settings
+            val previousCredential = previous?.effectiveResolverCredential()
+            val resolverCredential = settings.effectiveResolverCredential()
+            val resolverToken = nextResolverCredentialToken(
+                previousOwner?.resolverToken,
+                previousCredential?.provider?.id,
+                previousCredential?.apiKey,
+                resolverCredential?.provider?.id,
+                resolverCredential?.apiKey,
+            )
             val changed = if (previous == null) emptySet() else
                 (previous.providerApiKeys.keys + settings.providerApiKeys.keys)
                     .filterTo(mutableSetOf()) { id ->
@@ -444,7 +502,7 @@ object DebridSettingsRepository {
                 changed,
                 disabled,
             ) {
-                cloudSettings.value = OwnedCloudSettings(profileId, settings)
+                cloudSettings.value = OwnedCloudSettings(profileId, settings, resolverToken)
             }
             if (!committed) {
                 loadedCloudProfileId = null
