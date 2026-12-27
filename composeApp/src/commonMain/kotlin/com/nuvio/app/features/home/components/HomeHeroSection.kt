@@ -113,7 +113,6 @@ import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.resolveHeroTrailerPlayback
 import com.nuvio.app.features.home.HomeHeroArtworkSource
-import com.nuvio.app.features.home.HomeHeroMetaLoadEffect
 import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
@@ -387,15 +386,6 @@ internal fun HomeHeroSection(
                 heroVisiblePageIndexes(currentPage, items.size)
                     .map { page -> HeroPageLayer(page = page, itemIndex = page % items.size) }
             }
-            val visibleHeroItems = remember(items, visiblePages) {
-                visiblePages
-                    .map { layer -> items[layer.itemIndex] }
-                    .distinctBy(MetaPreview::stableKey)
-            }
-            HomeHeroMetaLoadEffect(
-                items = visibleHeroItems,
-                retainedItems = items,
-            )
             val currentItem = items[currentPage % items.size]
 
             val activeArtworkUrl = heroArtworkUrl(items[pagerState.targetPage % items.size], effectiveArtworkSource)
