@@ -752,13 +752,6 @@ private fun DiscoverCatalogOption.resolveGenreSelection(requestedGenre: String?)
         else -> null
     }
 
-private fun List<MetaPreview>.previewNames(limit: Int = 5): String {
-    if (isEmpty()) return "[]"
-    return take(limit).joinToString(prefix = "[", postfix = if (size > limit) ", ...]" else "]") { item ->
-        item.name
-    }
-}
-
 private fun String.displayLabel(): String =
     localizedMediaTypeLabel(this)
 
