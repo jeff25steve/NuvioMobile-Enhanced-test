@@ -17,6 +17,28 @@ SPEC.loader.exec_module(planner)
 
 
 class ValidationPlanTests(unittest.TestCase):
+    def test_exact_home_hero_metadata_contract_keeps_required_lanes(self):
+        fixture = "scripts/tests/test-home-hero-metadata-dedup.sh"
+        workflow = (ROOT / ".github/workflows/android-startup-benchmark-contract.yml").read_text(encoding="utf-8")
+        phone = (ROOT / "scripts/tests/test-nuvio-phone-benchmark.sh").read_text(encoding="utf-8")
+        readiness = (ROOT / "scripts/tests/test-android-startup-readiness.sh").read_text(encoding="utf-8")
+        self.assertIn("sh scripts/tests/test-nuvio-phone-benchmark.sh", workflow)
+        self.assertIn('sh "$SCRIPT_DIR/tests/test-android-startup-readiness.sh"', phone)
+        self.assertIn(f'sh "$ROOT_DIR/{fixture}"', readiness)
+        def enabled(paths, base="main-build-testing"):
+            plan = planner.classify_paths(paths, base_ref=base)
+            return {key for key in planner.LANE_KEYS if plan[key]}
+
+        self.assertEqual(enabled([fixture]), {"run_benchmark_contracts"})
+        app = ["composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeHeroMetaRepository.kt",
+               "composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeHeroMetaRepositoryTest.kt"]
+        self.assertEqual(enabled(app + [fixture]), enabled(app) | {"run_benchmark_contracts"})
+        for path in ("native/Cargo.lock", "scripts/tests/test-unknown-native.sh", fixture + ".new"):
+            with self.subTest(path=path):
+                self.assertEqual(enabled(app + [fixture, path]), set(planner.LANE_KEYS))
+        for base in ("", "enhanced"):
+            self.assertEqual(enabled([fixture], base), set(planner.LANE_KEYS))
+
     def test_shared_android_sources_build_both_distributions_and_run_host_tests(self):
         plan = planner.classify_paths([
             "composeApp/src/commonMain/kotlin/com/nuvio/app/Home.kt",

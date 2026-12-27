@@ -51,10 +51,24 @@ grep -Fq 'blank-only detail genre list cannot erase catalog genres' "$UNIT_TEST_
   fail "The hero mapper requires an executable blank genre regression."
 
 # TMDB title language changes must remap presentation without restarting the network effect.
-grep -Fq 'LaunchedEffect(itemKeys, ratingSettings, metadataRevision)' "$META_SOURCE" ||
-  fail "Hero metadata loading must depend on stable carousel identities, rating settings and explicit metadata invalidation."
-grep -Fq 'val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()' "$META_SOURCE" ||
+hero_load_effect="$(awk '
+  /internal fun HomeHeroMetaLoadEffect\(/ { capturing = 1 }
+  capturing && /^}/ { print; exit }
+  capturing { print }
+' "$META_SOURCE")"
+[ -n "$hero_load_effect" ] || fail "Could not extract HomeHeroMetaLoadEffect for owner validation."
+printf '%s\n' "$hero_load_effect" | grep -Fq 'LaunchedEffect(itemKeys, ratingSettings, metadataRevision, ownerAvailability)' ||
+  fail "Hero metadata loading must depend on stable carousel identities, rating settings, explicit metadata invalidation and current owner readiness."
+printf '%s\n' "$hero_load_effect" | grep -Fq 'val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()' ||
   fail "Hero metadata loading must observe the shared metadata cache lifetime."
+printf '%s\n' "$hero_load_effect" | grep -Fq 'val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()' ||
+  fail "Hero metadata loading must observe owner availability."
+printf '%s\n' "$hero_load_effect" | awk '
+  index($0, "LaunchedEffect(itemKeys, ratingSettings, metadataRevision, ownerAvailability)") { effect_seen = 1 }
+  effect_seen && index($0, "if (!ownerAvailability.ready) return@LaunchedEffect") { ready_seen = 1 }
+  effect_seen && index($0, "HomeHeroMetaRepository.load(") { if (!ready_seen) bad_order = 1; loads++ }
+  END { exit !(effect_seen && ready_seen && loads == 1 && !bad_order) }
+' || fail "Hero metadata loading must check current owner readiness before its single repository load."
 if awk '
   /internal fun HomeHeroMetaLoadEffect\(/ { capturing = 1 }
   capturing && /^}/ { print; exit }

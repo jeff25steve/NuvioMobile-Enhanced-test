@@ -1,6 +1,7 @@
 package com.nuvio.app.features.calendar
 
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.library.LibrarySeriesTypes
 import com.nuvio.app.features.mdblist.MDBLIST_DYNAMIC_LIST_KEY_PREFIX
 import com.nuvio.app.features.mdblist.MDBLIST_EXTERNAL_LIST_KEY_PREFIX
 import com.nuvio.app.features.mdblist.MDBLIST_LIKED_LIST_KEY_PREFIX
@@ -130,7 +131,9 @@ internal fun calendarPausedOrDroppedIds(
     library: List<LibraryItem>,
     siblings: Map<String, Set<String>>,
 ): Set<String> = library.asSequence()
-    .filter { it.isPausedOrDropped() }
+    // Only series status can veto an episode target. Keep anime status seeds so
+    // their established, valid series aliases remain excluded as before.
+    .filter { it.type.trim().lowercase() in LibrarySeriesTypes && it.isPausedOrDropped() }
     .flatMap { validCalendarSiblingIds(siblings, it.id) }
     .toHashSet()
 

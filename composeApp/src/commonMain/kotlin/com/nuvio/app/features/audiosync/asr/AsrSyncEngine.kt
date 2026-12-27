@@ -27,10 +27,12 @@ internal class ReferenceSubtitle(
     cues: List<Triple<Long, Long, String>>,
     /** How the target subtitle maps onto this one; null when the reference is the target itself. */
     val bridge: BridgeFit?,
+    private val estimateLocalShift: (SubtitleSpeechTrack, SubtitleSpeechTrack, BridgeFit, Double) -> Double? =
+        SubtitleBridge::localShiftSec,
 ) {
     val matcher = WordAnchorMatcher(cues)
     private val track = SubtitleSpeechTrack.fromCues(cues)
-    private val localShifts = HashMap<Pair<SubtitleSpeechTrack, Int>, Double?>()
+    private val localShifts = HashMap<Pair<SubtitleSpeechTrack, Int>, Double>()
     private val localShiftsLock = SynchronizedObject()
 
     /**
@@ -40,12 +42,13 @@ internal class ReferenceSubtitle(
     fun bridgeShiftSecAt(target: SubtitleSpeechTrack, referenceSec: Double): Double {
         val bridge = bridge ?: return 0.0
         val step = (referenceSec / LOCAL_STEP_SEC).roundToInt()
-        val local = synchronized(localShiftsLock) {
+        return synchronized(localShiftsLock) {
             localShifts.getOrPut(target to step) {
-                SubtitleBridge.localShiftSec(target, track, bridge, step * LOCAL_STEP_SEC)
+                // Both tracks and the bridge are fixed. Cache the whole-file fallback too:
+                // getOrPut treats a stored null as a miss and would repeat the local correlation.
+                estimateLocalShift(target, track, bridge, step * LOCAL_STEP_SEC) ?: bridge.shiftSec
             }
         }
-        return local ?: bridge.shiftSec
     }
 
     private companion object {

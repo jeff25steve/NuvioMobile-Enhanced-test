@@ -9,6 +9,8 @@ import com.nuvio.app.features.addons.AddonHttpClientProvider
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonStorage
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.MetadataOwnerSlot
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -55,6 +57,8 @@ class StreamOrientationTest {
     @get:Rule
     val compose = createComposeRule()
 
+    @Volatile private var fixtureOwnerActive = false
+
     @BeforeTest
     fun initialize() {
         // Host tests share ProfileRepository's singleton state; always start on the
@@ -78,12 +82,15 @@ class StreamOrientationTest {
 
     @AfterTest
     fun clearState() {
+        val hadFixtureOwner = fixtureOwnerActive
+        fixtureOwnerActive = false
         ProfileRepository.clearInMemory()
         PlayerSettingsRepository.clearLocalState()
         StreamsRepository.clear()
         StreamLaunchStore.clear()
         AddonRepository.clearLocalState()
         MetaDetailsRepository.clear()
+        if (hadFixtureOwner) metadataOwnerSlot().clear {}
         BingeGroupCacheRepository.remove("orientation-series")
     }
 
@@ -184,6 +191,13 @@ class StreamOrientationTest {
                 ProfileRepository.activeProfileId,
                 listOf(server.url("/manifest.json").toString()),
             )
+            // The test mounts MainAppContent without AppGate or a real account.
+            // Provide only its ready metadata ownership lease; the actual
+            // MockWebServer metadata and stream requests remain unchanged.
+            fixtureOwnerActive = true
+            assertTrue(metadataOwnerSlot().admit(MetadataAccessOwner(Any()) { action ->
+                if (!fixtureOwnerActive) false else { action(); true }
+            }) {})
             runBlocking {
                 AddonRepository.initialize()
                 withTimeout(5_000) { AddonRepository.awaitManifestsLoaded() }
@@ -214,6 +228,11 @@ class StreamOrientationTest {
             assertNoLandscapeRequest()
         }
     }
+
+    private fun metadataOwnerSlot(): MetadataOwnerSlot =
+        MetaDetailsRepository::class.java.getDeclaredField("ownerSlot")
+            .apply { isAccessible = true }
+            .get(MetaDetailsRepository) as MetadataOwnerSlot
 
     private fun openStreamList(manualSelection: Boolean) {
         openStreamList(

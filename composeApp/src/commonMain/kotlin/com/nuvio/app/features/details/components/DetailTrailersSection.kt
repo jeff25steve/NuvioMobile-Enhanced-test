@@ -43,6 +43,7 @@ import coil3.compose.AsyncImage
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.details.directUrlOrNull
 import com.nuvio.app.features.details.thumbnailUrlOrNull
+import com.nuvio.app.features.details.trailerSubtitleLabel
 import com.nuvio.app.core.ui.Menu
 import com.nuvio.app.core.ui.MenuItem
 import com.nuvio.app.core.ui.NativeLiquidGlassMenuOption
@@ -320,7 +321,7 @@ fun DetailTrailersSection(
 }
 
 @Composable
-private fun TrailerCard(
+internal fun TrailerCard(
     trailer: MetaTrailer,
     fallbackThumbnail: String?,
     cardWidth: androidx.compose.ui.unit.Dp,
@@ -376,10 +377,12 @@ private fun TrailerCard(
             color = MaterialTheme.colorScheme.onSurface,
         )
 
-        val year = trailer.publishedAt?.take(4).orEmpty()
-        if (year.isNotBlank()) {
+        val subtitle = remember(trailer) { trailer.trailerSubtitleLabel() }
+        if (subtitle != null) {
             Text(
-                text = year,
+                text = subtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = metaFontSize),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
