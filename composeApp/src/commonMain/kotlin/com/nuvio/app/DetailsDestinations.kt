@@ -111,7 +111,7 @@ internal fun DetailsDestination(
         },
         onCastClick = { person, avatarTransitionKey ->
             val tmdbId = person.tmdbId?.takeIf { it > 0 } ?: 0
-            val source = MetaDetailsRepository.uiState.value.meta?.takeIf { it.cast.contains(person) }
+            val source = MetaDetailsRepository.currentUiState().meta?.takeIf { it.cast.contains(person) }
             if (tmdbId > 0 || source != null || person.wikiId != null) {
                 navController.navigate(
                     PersonDetailRoute(
@@ -134,7 +134,7 @@ internal fun DetailsDestination(
         },
         onCompanyClick = { company, entityKind ->
             val tmdbId = company.tmdbId?.takeIf { it > 0 } ?: 0
-            val source = MetaDetailsRepository.uiState.value.meta?.takeIf { company in it.productionCompanies || company in it.networks }
+            val source = MetaDetailsRepository.currentUiState().meta?.takeIf { company in it.productionCompanies || company in it.networks }
             if (tmdbId > 0 || source != null || company.wikiId != null) {
                 navController.navigate(
                     EntityBrowseRoute(

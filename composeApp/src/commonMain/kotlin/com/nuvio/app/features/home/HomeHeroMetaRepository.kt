@@ -56,11 +56,11 @@ internal object HomeHeroMetaRepository {
         retainedItems: List<MetaPreview> = items,
         metadataRevision: Long = MetaDetailsRepository.metadataRevision.value,
     ) {
-        if (metadataRevision != MetaDetailsRepository.metadataRevision.value) return
+        if (!MetaDetailsRepository.prepareMetadataOwner(metadataRevision)) return
         // Keep loaded metadata for every item in the bounded carousel; page
         // changes do not replace this stable screen-owned load.
         val keys = retainedItems.mapTo(mutableSetOf(), MetaPreview::stableKey)
-        cache.retain(metadataRevision, keys)
+        if (!MetaDetailsRepository.withCurrentMetadataOwner(metadataRevision) { cache.retain(metadataRevision, keys) }) return
         val permits = Semaphore(DETAILS_FETCH_CONCURRENCY)
         withContext(dispatcher) {
             items.forEach { item ->
@@ -86,7 +86,7 @@ internal object HomeHeroMetaRepository {
         // provider hydration finished. Never suppress the real lookup on that basis.
         if (repositoryCachedDetails == null && cachedMeta?.details == null) {
             val offline = MetaDetailsRepository.peekOfflineForHomeHero(item.type, item.id, metadataRevision)
-            if (offline != null && metadataRevision == MetaDetailsRepository.metadataRevision.value) {
+            if (offline != null) MetaDetailsRepository.withCurrentMetadataOwner(metadataRevision) {
                 cache.update(metadataRevision, key) { current ->
                     if (current.details != null) current
                     else current.copy(details = offline, detailsFromOffline = true)
@@ -97,7 +97,7 @@ internal object HomeHeroMetaRepository {
             val details = async {
                 if (needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)) {
                     permits.withPermit {
-                        if (metadataRevision == MetaDetailsRepository.metadataRevision.value) fetchDetails(item)
+                        if (MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)) fetchDetails(item)
                         else null
                     }
                 } else {
@@ -105,15 +105,16 @@ internal object HomeHeroMetaRepository {
                 }
             }
             launch {
+                if (!MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)) return@launch
                 val ratings = ratingSettings
                     ?.let { settings -> fetchRatings(item, settings) { details.await() } }
                     .orEmpty()
-                if (metadataRevision == MetaDetailsRepository.metadataRevision.value) {
+                MetaDetailsRepository.withCurrentMetadataOwner(metadataRevision) {
                     cache.update(metadataRevision, key) { meta -> meta.copy(ratings = ratings) }
                 }
             }
             val resolved = details.await() ?: return@coroutineScope
-            if (metadataRevision == MetaDetailsRepository.metadataRevision.value) {
+            MetaDetailsRepository.withCurrentMetadataOwner(metadataRevision) {
                 cache.update(metadataRevision, key) { meta -> meta.copy(details = resolved, detailsFromOffline = false) }
             }
         }
@@ -187,13 +188,15 @@ internal fun HomeHeroMetaLoadEffect(items: List<MetaPreview>) {
     }.collectAsStateWithLifecycle()
     val ratingSettings = mdbListSettings.takeIf { it.isActive && it.showOnHero }
     val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()
+    val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()
     val plannedItems = homeHeroMetadataItems(items)
     val itemKeys = plannedItems.map(MetaPreview::stableKey)
     val latestItems = rememberUpdatedState(plannedItems)
 
     // The full bounded carousel identity is stable across page transitions and
     // metadata presentation updates. Explicit cache invalidation still reloads it.
-    LaunchedEffect(itemKeys, ratingSettings, metadataRevision) {
+    LaunchedEffect(itemKeys, ratingSettings, metadataRevision, ownerAvailability) {
+        if (!ownerAvailability.ready) return@LaunchedEffect
         delay(LOAD_DEBOUNCE_MS)
         HomeHeroMetaRepository.load(
             items = latestItems.value,
@@ -219,7 +222,9 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
     }.collectAsStateWithLifecycle()
     val snapshot by HomeHeroMetaRepository.metas.collectAsStateWithLifecycle()
     val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()
-    val metas = snapshot.metasFor(metadataRevision)
+    val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()
+    val metas = if (ownerAvailability.ready && MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)) snapshot.metasFor(metadataRevision)
+        else emptyMap()
     val showMdbListRatings = mdbListSettings.isActive && mdbListSettings.showOnHero
     val useOriginalTitle = tmdbSettings.enabled &&
         tmdbSettings.titleLanguage == TmdbTitleLanguage.ORIGINAL

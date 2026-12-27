@@ -282,7 +282,8 @@ fun MetaDetailsScreen(
         if (active && shuffleWasInactive) shuffleVisit += 1
         shuffleWasInactive = !active
     }
-    val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
+    val uiState = collectCurrentMetaDetailsUiState()
+    val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()
     val displayedMeta = if (preferredMetaProviderKey != null || catalogMetaProviderKey != null) {
         MetaDetailsRepository.peek(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
     } else {
@@ -330,7 +331,7 @@ fun MetaDetailsScreen(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    var autoLoadAttempted by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey) { mutableStateOf(false) }
+    var autoLoadAttempted by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey, ownerAvailability.epoch) { mutableStateOf(false) }
     var observedOfflineState by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey) { mutableStateOf(false) }
     var selectedEpisodeForActions by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
     var selectedEpisodeZoomAnchor by remember(type, id) { mutableStateOf<PosterZoomAnchor?>(null) }
@@ -460,8 +461,8 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(type, id, preferredMetaProviderKey, catalogMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted) {
-        if (!autoLoadAttempted && displayedMeta == null && !uiState.isLoading) {
+    LaunchedEffect(type, id, preferredMetaProviderKey, catalogMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted, ownerAvailability) {
+        if (ownerAvailability.ready && !autoLoadAttempted && displayedMeta == null && !uiState.isLoading) {
             autoLoadAttempted = true
             MetaDetailsRepository.load(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         }
