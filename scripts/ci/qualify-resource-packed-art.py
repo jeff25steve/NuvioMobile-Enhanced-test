@@ -2,6 +2,7 @@
 """Actual ART comparison of variable and fixed-width resource descriptor rows."""
 import argparse
 import importlib.util
+import hashlib
 import json
 import os
 import pathlib
@@ -109,7 +110,7 @@ def pack_outline(sources):
     return rewritten,{'packed_groups':total_groups,'packed_items':total_rows,'per_file_bit_budgets':widths,'encoded_digit_count':old_chars,'packed_digit_count':new_chars,'encoded_source_bytes':sum(len(v.encode()) for v in sources.values()),'packed_source_bytes':sum(len(v.encode()) for v in rewritten.values()),'exact_encoded_source_inverse':True}
 
 def defer_tables(sources):
-    result={}
+    result={};object_names=set()
     for name,text in sources.items():
         table='private val nuvioResourceQualifiers:'
         if table not in text:
@@ -120,6 +121,9 @@ def defer_tables(sources):
         start=text.index(table);end=text.index(decoder)
         if end<=start:raise TrialError('Unexpected table ordering')
         original=text[start:end].rstrip()
+        object_name='NuvioPackedResourceTables'+hashlib.sha256(name.encode()).hexdigest()[:16]
+        if object_name in object_names:raise TrialError('Deferred table class name collision')
+        object_names.add(object_name)
         members=original.replace('private val ','val ').replace('private fun ','fun ')
         names=('nuvioResourceQualifiers','nuvioResourceQualifierIndices','nuvioResourcePath')
         for name_ in names:
@@ -128,8 +132,8 @@ def defer_tables(sources):
         body=text[end:]
         for name_ in names:
             if len(re.findall(r'\b'+name_+r'\b',body))!=1:raise TrialError('Unexpected packed table usage')
-            body=re.sub(r'\b'+name_+r'\b','NuvioPackedResourceTables.'+name_,body)
-        nested='private object NuvioPackedResourceTables {\n'+'\n'.join('    '+line for line in members.splitlines())+'\n}\n'
+            body=re.sub(r'\b'+name_+r'\b',object_name+'.'+name_,body)
+        nested='private object '+object_name+' {\n'+'\n'.join('    '+line for line in members.splitlines())+'\n}\n'
         result[name]=text[:start]+nested+body
     return result
 
@@ -425,10 +429,20 @@ class Tests(unittest.TestCase):
         packed,proof=pack_outline(encoded)
         result=defer_tables(packed)
         self.assertIn('private object NuvioPackedResourceTables',result['fake.kt'])
-        self.assertIn('NuvioPackedResourceTables.nuvioResourceQualifiers',result['fake.kt'])
+        self.assertRegex(result['fake.kt'],r'NuvioPackedResourceTables[0-9a-f]{16}\.nuvioResourceQualifiers')
         self.assertIn(foo.split('\n',1)[1],result['fake.kt'])
         self.assertEqual(proof['packed_groups'],1)
         with self.assertRaises(ORACLE.TrialError):ORACLE.outline({'fake.kt':source},direct_keys={'missing'})
+
+    def test_private_table_classes_are_unique_per_generated_file(self):
+        fixture=ORACLE.Tests().fixture()
+        encoded,_,_=ORACLE.outline({'commonMain/String0.commonMain.kt':fixture,'commonMain/String1.commonMain.kt':fixture})
+        packed,_=pack_outline(encoded)
+        deferred=defer_tables(packed)
+        classes=[re.search(r'private object (NuvioPackedResourceTables[A-Za-z0-9_]+)',text).group(1) for text in deferred.values()]
+        self.assertEqual(len(set(classes)),2)
+        for name,text in zip(classes,deferred.values()):
+            self.assertIn(name+'.nuvioResourcePath',text)
 
     def test_complete_actual_result_is_required(self):
         good='INSTRUMENTATION_CODE: -1\nINSTRUMENTATION_RESULT: descriptor_fingerprint='+'a'*64+'\n'+''.join('INSTRUMENTATION_RESULT: '+k+'='+str({'resource_keys':4786,'resource_items':93637,'representative_keys':64,'holdout_keys':64}.get(k,12))+'\n' for k in METRICS)

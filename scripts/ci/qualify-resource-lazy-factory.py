@@ -252,7 +252,8 @@ def run(root,stage,tasks):
         out.seek(0);log=out.read().decode('utf-8',errors='replace')
         print(json.dumps({'stage':stage,'gradle_exit':process.returncode,'wall_ms':round((time.monotonic()-start)*1000),
              'ir_mismatch':'EXPECT_ACTUAL_IR_MISMATCH' in log,'oom':'OutOfMemoryError' in log,
-             'unresolved_reference':'Unresolved reference' in log,'dependency_failure':'Could not resolve' in log},sort_keys=True),flush=True)
+             'unresolved_reference':'Unresolved reference' in log,'dependency_failure':'Could not resolve' in log,
+             'failure_kind':[marker for marker in ('Redeclaration','Conflicting declarations','Duplicate class','Cannot access','Backend Internal error','IllegalArgumentException','Compilation error','Cannot infer type','Argument type mismatch') if marker.lower() in log.lower()]},sort_keys=True),flush=True)
         if process.returncode:raise TrialError('Actual generated-resource experiment failed')
     after=set(reports.glob('profile-*.html'))-before
     if len(after)!=1:raise TrialError('Expected unique actual Gradle profile')
