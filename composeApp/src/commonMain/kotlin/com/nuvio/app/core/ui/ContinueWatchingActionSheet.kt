@@ -1,6 +1,8 @@
 package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +56,6 @@ fun NuvioContinueWatchingActionSheet(
     onRemove: () -> Unit,
 ) {
     if (item == null) return
-    val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
 
@@ -73,47 +74,74 @@ fun NuvioContinueWatchingActionSheet(
         },
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = nuvioSafeBottomPadding(tokens.spacing.screenHorizontal)),
-        ) {
-            ContinueWatchingSheetHeader(item = item)
-            NuvioBottomSheetDivider()
-            if (showDetailsOption) {
-                NuvioBottomSheetActionRow(
-                    icon = Icons.Default.Info,
-                    title = stringResource(Res.string.cw_action_go_to_details),
-                    onClick = { dismissAfter(onOpenDetails) },
-                )
-            }
-            if (showManualPlayOption && onPlayManually != null) {
-                NuvioBottomSheetActionRow(
-                    icon = Icons.Default.PlayArrow,
-                    title = stringResource(Res.string.play_manually),
-                    onClick = { dismissAfter(onPlayManually) },
-                )
-            }
-            if (!item.isNextUp && onStartFromBeginning != null) {
-                NuvioBottomSheetActionRow(
-                    icon = Icons.Default.Replay,
-                    title = stringResource(Res.string.cw_action_start_from_beginning),
-                    onClick = { dismissAfter(onStartFromBeginning) },
-                )
-            }
-            if (onMarkWatched != null) {
-                NuvioBottomSheetActionRow(
-                    icon = Icons.Default.CheckCircle,
-                    title = stringResource(Res.string.hero_mark_watched),
-                    onClick = { dismissAfter(onMarkWatched) },
-                )
-            }
+        ContinueWatchingActionSheetContent(
+            item = item,
+            showManualPlayOption = showManualPlayOption,
+            showDetailsOption = showDetailsOption,
+            onOpenDetails = onOpenDetails,
+            onStartFromBeginning = onStartFromBeginning,
+            onPlayManually = onPlayManually,
+            onMarkWatched = onMarkWatched,
+            onRemove = onRemove,
+            dismissAfter = ::dismissAfter,
+        )
+    }
+}
+
+@Composable
+internal fun ContinueWatchingActionSheetContent(
+    item: ContinueWatchingItem,
+    showManualPlayOption: Boolean,
+    showDetailsOption: Boolean,
+    onOpenDetails: () -> Unit,
+    onStartFromBeginning: (() -> Unit)?,
+    onPlayManually: (() -> Unit)?,
+    onMarkWatched: (() -> Unit)?,
+    onRemove: () -> Unit,
+    dismissAfter: (() -> Unit) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (usesNativeNuvioBottomSheet) Modifier else Modifier.verticalScroll(rememberScrollState()))
+            .padding(bottom = nuvioSafeBottomPadding(tokens.spacing.screenHorizontal)),
+    ) {
+        ContinueWatchingSheetHeader(item = item)
+        NuvioBottomSheetDivider()
+        if (showDetailsOption) {
             NuvioBottomSheetActionRow(
-                icon = Icons.Default.DeleteOutline,
-                title = stringResource(Res.string.cw_action_remove),
-                onClick = { dismissAfter(onRemove) },
+                icon = Icons.Default.Info,
+                title = stringResource(Res.string.cw_action_go_to_details),
+                onClick = { dismissAfter(onOpenDetails) },
             )
         }
+        if (showManualPlayOption && onPlayManually != null) {
+            NuvioBottomSheetActionRow(
+                icon = Icons.Default.PlayArrow,
+                title = stringResource(Res.string.play_manually),
+                onClick = { dismissAfter(onPlayManually) },
+            )
+        }
+        if (!item.isNextUp && onStartFromBeginning != null) {
+            NuvioBottomSheetActionRow(
+                icon = Icons.Default.Replay,
+                title = stringResource(Res.string.cw_action_start_from_beginning),
+                onClick = { dismissAfter(onStartFromBeginning) },
+            )
+        }
+        if (onMarkWatched != null) {
+            NuvioBottomSheetActionRow(
+                icon = Icons.Default.CheckCircle,
+                title = stringResource(Res.string.hero_mark_watched),
+                onClick = { dismissAfter(onMarkWatched) },
+            )
+        }
+        NuvioBottomSheetActionRow(
+            icon = Icons.Default.DeleteOutline,
+            title = stringResource(Res.string.cw_action_remove),
+            onClick = { dismissAfter(onRemove) },
+        )
     }
 }
 
