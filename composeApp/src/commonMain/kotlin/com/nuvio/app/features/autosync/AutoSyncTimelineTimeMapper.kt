@@ -4,8 +4,8 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
- * Maps original subtitle times onto a retimed AutoSync timeline: the nearest retimed cue boundary
- * when one is close enough, otherwise the timeline's whole-film transform.
+ * Maps original subtitle times onto a retimed AutoSync timeline: use the nearest retimed cue
+ * boundary as a local anchor when close enough, otherwise the timeline's whole-film transform.
  */
 internal interface SubtitleTimeMapping {
     fun mapStartMs(originalMs: Long): Long
@@ -48,7 +48,11 @@ internal class AutoSyncTimelineTimeMapper(private val timeline: AutoSyncTimeline
                 }
             }
             if (best != null && bestError <= BOUNDARY_TOLERANCE_MS) {
-                return best.retimedMs.coerceAtLeast(0L)
+                // Nearby unmatched events (ASS signs, karaoke and SDH) are not the matched
+                // dialogue cue itself. Apply the local correction without snapping away
+                // their original displacement from the anchor.
+                val displacement = ((originalMs - best.originalMs) * timeline.alignmentScale).roundToLong()
+                return (best.retimedMs + displacement).coerceAtLeast(0L)
             }
         }
 

@@ -2,6 +2,9 @@ package com.nuvio.app.features.player
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 
@@ -171,6 +174,9 @@ internal object PlayerQualityResolver {
     suspend fun resolve(
         sourceUrl: String,
         requestHeaders: Map<String, String> = emptyMap(),
+        loadPlaylist: suspend (String, Map<String, String>) -> String = { url, headers ->
+            if (headers.isEmpty()) httpGetText(url) else httpGetTextWithHeaders(url, headers)
+        },
     ): PlayerQualitySelectionState {
         val normalizedUrl = sourceUrl.trim()
         if (!looksLikeHlsPlaylist(normalizedUrl)) {
@@ -187,12 +193,11 @@ internal object PlayerQualityResolver {
                 "requestHeaders=${InAppLogger.headerKeys(requestHeaders)}",
         )
 
-        val playlistText = runCatching {
-            if (requestHeaders.isEmpty()) {
-                httpGetText(normalizedUrl)
-            } else {
-                httpGetTextWithHeaders(url = normalizedUrl, headers = requestHeaders)
-            }
+        val playlistText = runCatchingUnlessCancelled {
+            loadPlaylist(normalizedUrl, requestHeaders)
+        }.also {
+            // A transport may return normally (or report an ordinary error) after its caller is cancelled.
+            currentCoroutineContext().ensureActive()
         }.onFailure { error ->
             log.w(error) { "Failed to fetch HLS master playlist for quality detection" }
             InAppLogger.warn(
@@ -224,6 +229,7 @@ internal object PlayerQualityResolver {
         }
 
         val variants = parsed.variants.mapIndexedNotNull { index, variant ->
+            currentCoroutineContext().ensureActive()
             val sanitized = parsed.buildSanitizedMasterPlaylist(variant)
             val playbackUrl = writeTemporaryHlsPlaylist(sanitized)
             if (playbackUrl == null) {
@@ -239,6 +245,7 @@ internal object PlayerQualityResolver {
             }
         }
 
+        currentCoroutineContext().ensureActive()
         if (variants.isEmpty()) {
             InAppLogger.warn(
                 "Player/Quality",
@@ -478,23 +485,26 @@ internal fun rewriteHlsAttribute(line: String, attributeName: String, value: Str
     }
 }
 
-private fun absolutizeHlsUri(baseUrl: String, uri: String): String {
+internal fun absolutizeHlsUri(baseUrl: String, uri: String): String {
     val trimmed = uri.trim().trim('"')
     if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
         return trimmed
     }
 
-    val schemeSeparator = baseUrl.indexOf("://")
+    // RFC 3986 §5.2: resolve a relative path against the base path, never its
+    // query or fragment (which can themselves contain slash characters).
+    val basePathUrl = baseUrl.substringBefore('#').substringBefore('?')
+    val schemeSeparator = basePathUrl.indexOf("://")
     if (schemeSeparator <= 0) return trimmed
-    val scheme = baseUrl.substring(0, schemeSeparator)
-    val afterScheme = baseUrl.substring(schemeSeparator + 3)
-    val hostEnd = afterScheme.indexOf('/').let { if (it < 0) afterScheme.length else it }
-    val origin = "$scheme://${afterScheme.substring(0, hostEnd)}"
+    val scheme = basePathUrl.substring(0, schemeSeparator)
+    val authorityEnd = basePathUrl.indexOf('/', startIndex = schemeSeparator + 3)
+    val origin = if (authorityEnd < 0) basePathUrl else basePathUrl.substring(0, authorityEnd)
 
     if (trimmed.startsWith("//")) return "$scheme:$trimmed"
     if (trimmed.startsWith('/')) return origin + trimmed
+    if (trimmed.startsWith('?')) return basePathUrl + trimmed
 
-    val directory = baseUrl.substringBeforeLast('/', missingDelimiterValue = baseUrl)
+    val directory = if (authorityEnd < 0) origin else basePathUrl.substringBeforeLast('/')
     return "$directory/$trimmed"
 }
 

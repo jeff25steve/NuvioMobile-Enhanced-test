@@ -148,6 +148,7 @@ internal fun PlayerControlsShell(
     skipBackwardSeconds: Int = PLAYER_SKIP_SECONDS_DEFAULT,
     skipForwardSeconds: Int = PLAYER_SKIP_SECONDS_DEFAULT,
     showSkipButtons: Boolean = true,
+    showEndTime: Boolean = true,
     onResizeModeClick: () -> Unit,
     onSpeedClick: (() -> Unit)? = null,
     speedPickerVisible: Boolean = false,
@@ -396,6 +397,7 @@ internal fun PlayerControlsShell(
                     displayedPositionMs = displayedPositionMs,
                     metrics = metrics,
                     showRemainingTime = showRemainingTime,
+                    showEndTime = showEndTime,
                     onRuntimeClick = onRuntimeClick,
                     resizeMode = resizeMode,
                     onScrubChange = onScrubChange,
@@ -472,6 +474,7 @@ internal fun PlayerControlsShell(
                             )
                         }
                         PlayerEndTimeLabel(
+                            showEndTime = showEndTime,
                             positionMs = displayedPositionMs,
                             durationMs = playbackSnapshot.durationMs,
                             playbackSpeed = playbackSnapshot.playbackSpeed,
@@ -976,6 +979,7 @@ private fun ProgressControls(
     displayedPositionMs: Long,
     metrics: PlayerLayoutMetrics,
     showRemainingTime: Boolean = false,
+    showEndTime: Boolean = true,
     onRuntimeClick: () -> Unit = {},
     resizeMode: PlayerResizeMode,
     onScrubChange: (Long) -> Unit,
@@ -1021,6 +1025,7 @@ private fun ProgressControls(
                 )
             }
             PlayerEndTimeLabel(
+                showEndTime = showEndTime,
                 positionMs = displayedPositionMs,
                 durationMs = playbackSnapshot.durationMs,
                 playbackSpeed = playbackSnapshot.playbackSpeed,
