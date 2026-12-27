@@ -32,14 +32,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -147,13 +145,7 @@ object SearchRepository {
         val loaders: List<suspend () -> HomeCatalogSection> =
             requests.map { request -> suspend { request.toSection(forceRefresh = forceRefresh) } } +
                 serverSearches.map { ref ->
-                    suspend {
-                        ServerCatalog.searchSection(ref, normalizedQuery).also { section ->
-                            require(section.items.isNotEmpty()) {
-                                getString(Res.string.search_error_no_results_for_catalog, section.title)
-                            }
-                        }
-                    }
+                    suspend { ServerCatalog.searchSection(ref, normalizedQuery) }
                 }
         if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
         val requestGeneration = searchGeneration.begin()
@@ -163,71 +155,28 @@ object SearchRepository {
         _uiState.value = SearchUiState(isLoading = true)
 
         activeJob = scope.launch {
-            val resultChannel = Channel<IndexedSearchResult>(Channel.UNLIMITED)
-            val jobs = loaders.mapIndexed { index, load ->
-                launch {
-                    runCatching { load() }
-                        .fold(
-                            onSuccess = { section ->
-                                resultChannel.trySend(
-                                    IndexedSearchResult(
-                                        index = index,
-                                        section = section,
-                                    ),
-                                )
-                            },
-                            onFailure = { error ->
-                                if (error is CancellationException) throw error
-                                resultChannel.trySend(
-                                    IndexedSearchResult(
-                                        index = index,
-                                        error = error,
-                                    ),
-                                )
-                            },
-                        )
-                }
-            }
-            val closeChannelJob = launch {
-                jobs.joinAll()
-                resultChannel.close()
-            }
             val progress = SearchProgressAccumulator(loaders.size)
 
-            try {
-                for (result in resultChannel) {
-                    val sections = progress.record(result) ?: continue
-                    searchGeneration.ifCurrent(requestGeneration) {
-                        _uiState.value = SearchUiState(
-                            isLoading = true,
-                            sections = sections,
-                        )
-                    }
+            searchCatalogFetchResults(loaders).collect { (index, result) ->
+                val indexedResult = IndexedSearchResult(
+                    index = index,
+                    section = result.getOrNull(),
+                    error = result.exceptionOrNull(),
+                )
+                val sections = progress.record(indexedResult) ?: return@collect
+                searchGeneration.ifCurrent(requestGeneration) {
+                    _uiState.value = SearchUiState(
+                        isLoading = true,
+                        sections = sections,
+                    )
                 }
-            } finally {
-                closeChannelJob.cancel()
-                resultChannel.close()
             }
 
             if (!searchGeneration.isCurrent(requestGeneration)) return@launch
 
-            val completedResults = progress.completedResults()
-            val sections = progress.orderedSections()
-            val firstFailure = completedResults.firstNotNullOfOrNull { result -> result.error?.let { it.serverMessage() ?: it.message } }
-            val allFailed = completedResults.isNotEmpty() && completedResults.all { it.error != null }
-
+            val completedState = progress.completedState(hasPendingAddonManifests)
             searchGeneration.ifCurrent(requestGeneration) {
-                _uiState.value = SearchUiState(
-                    isLoading = sections.isEmpty() && hasPendingAddonManifests,
-                    sections = sections,
-                    emptyStateReason = when {
-                        sections.isNotEmpty() -> null
-                        hasPendingAddonManifests -> null
-                        allFailed -> SearchEmptyStateReason.RequestFailed
-                        else -> SearchEmptyStateReason.NoResults
-                    },
-                    errorMessage = if (allFailed) firstFailure else null,
-                )
+                _uiState.value = completedState
             }
         }
     }
@@ -525,10 +474,6 @@ object SearchRepository {
             it.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.SEARCH)
         }
         val items = page.items.withCustomPosterUrls(posterPattern)
-        require(items.isNotEmpty()) {
-            getString(Res.string.search_error_no_results_for_catalog, catalogName)
-        }
-
         return HomeCatalogSection(
             key = "${manifest.id}:search:$type:$catalogId:${query.lowercase()}",
             title = getString(Res.string.discover_catalog_context, catalogName, type.displayLabel()),
@@ -686,14 +631,38 @@ internal class SearchProgressAccumulator(resultCount: Int) {
 
     fun record(result: IndexedSearchResult): List<HomeCatalogSection>? {
         results[result.index] = result
-        if (result.section == null) return null
+        if (result.section?.items.isNullOrEmpty()) return null
         return orderedSections()
     }
 
     fun completedResults(): List<IndexedSearchResult> = results.filterNotNull()
 
     fun orderedSections(): List<HomeCatalogSection> =
-        results.mapNotNull { result -> result?.section }
+        results.mapNotNull { result -> result?.section?.takeIf { it.items.isNotEmpty() } }
+
+    suspend fun completedState(hasPendingAddonManifests: Boolean): SearchUiState {
+        val completedResults = completedResults()
+        val sections = orderedSections()
+        // An empty successful catalog is not an error. When no results can be shown,
+        // however, a real provider failure still needs to offer a retry rather than
+        // claim the search completed exhaustively.
+        val showFailure = sections.isEmpty() && !hasPendingAddonManifests &&
+            completedResults.any { it.error != null }
+        val firstFailure = if (showFailure) completedResults.firstNotNullOfOrNull { result ->
+            result.error?.let { it.serverMessage() ?: it.message }
+        } else null
+        return SearchUiState(
+            isLoading = sections.isEmpty() && hasPendingAddonManifests,
+            sections = sections,
+            emptyStateReason = when {
+                sections.isNotEmpty() -> null
+                hasPendingAddonManifests -> null
+                showFailure -> SearchEmptyStateReason.RequestFailed
+                else -> SearchEmptyStateReason.NoResults
+            },
+            errorMessage = firstFailure,
+        )
+    }
 }
 
 private fun CatalogPage.withUnreleasedFilter(): CatalogPage {

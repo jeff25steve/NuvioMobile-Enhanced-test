@@ -89,6 +89,8 @@ android {
         versionCode = releaseAppVersionCode
         versionName = releaseAppVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // A non-sensitive packaging value, not a shared Kotlin compiler input.
+        manifestPlaceholders["nuvioSentryEnvironment"] = "production"
     }
 
     flavorDimensions += "distribution"
@@ -160,6 +162,9 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            manifestPlaceholders["nuvioSentryEnvironment"] = "debug"
+        }
         getByName("release") {
             val minifyRelease = providers.gradleProperty("releaseMinifyEnabled")
                 .map(String::toBooleanStrict)
@@ -184,6 +189,7 @@ android {
             // Existing custom build types are not given the plugin's default R8 settings.
             // Inherit release inputs, then explicitly retain the optimized benchmark contract.
             initWith(getByName("release"))
+            manifestPlaceholders["nuvioSentryEnvironment"] = "benchmark"
             isMinifyEnabled = true
             isShrinkResources = true
             applicationIdSuffix = ".benchmark"
@@ -193,6 +199,7 @@ android {
             // The Baseline Profile plugin overrides minification off for this profile-capture type.
             // Inherit release dependencies, ProGuard files and common build configuration first.
             initWith(getByName("release"))
+            manifestPlaceholders["nuvioSentryEnvironment"] = "production"
             applicationIdSuffix = ".benchmark"
             signingConfig = signingConfigs.getByName("debug")
         }
@@ -382,7 +389,9 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
     cargoExecutable.set(cargoExecutablePath)
     rustToolchainFingerprint.set(rustToolchainFingerprintProvider)
     toolchainConfigurationFiles.from(cargoToolchainConfigurationFiles)
-    sources.from(fileTree(native) { exclude("target/**", "**/*.md") })
+    // The Go engine has separate inputs and verified outputs in usenet/android.gradle.kts.
+    // Downloading its ABI binaries must not invalidate the Cargo workspace.
+    sources.from(fileTree(native) { exclude("target/**", "usenet/**", "**/*.md") })
     crate = "aiostreams-native-android"
     abis = if (buildsArm64BenchmarkApks) {
         listOf("arm64-v8a")

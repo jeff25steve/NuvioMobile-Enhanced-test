@@ -111,8 +111,12 @@ object ProfileRepository {
     private val _state = MutableStateFlow(ProfileState())
     val state: StateFlow<ProfileState> = _state.asStateFlow()
 
+    private val settingsOwnership = ProfileSettingsOwnership(1)
     @Volatile
     private var activeProfileIndex: Int = 1
+        set(value) {
+            settingsOwnership.publishProfileIndex(value) { field = value }
+        }
     private var loadedCacheForUserId: String? = null
     private val profileCacheLoadMutex = Mutex()
     private val profileCreationMutex = Mutex()
@@ -158,6 +162,7 @@ object ProfileRepository {
             val stored = withContext(Dispatchers.IO) { decodeStoredPayload() }
             if (!isProfileCacheLoadGenerationCurrent(generation, profileCacheGeneration)) return
 
+            if (loadedCacheForUserId != userId) settingsOwnership.invalidate()
             loadedCacheForUserId = userId
             if (stored == null) {
                 _state.value = ProfileState()
@@ -230,6 +235,7 @@ object ProfileRepository {
     fun clearInMemory() {
         synchronized(remoteOperationLock) {
             profileCacheGeneration += 1L
+            settingsOwnership.invalidate()
             loadedCacheForUserId = null
             activeProfileIndex = 1
             _state.value = ProfileState()
@@ -260,29 +266,38 @@ object ProfileRepository {
         return try {
             val result = client.postgrest.rpc("sync_pull_profiles")
             val profiles = result.decodeList<NuvioProfile>().sortedBy { it.profileIndex }
-            val applied = withContext(Dispatchers.IO) {
-                synchronized(remoteOperationLock) {
-                    if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized false
-                    // PIN verifiers and biometric keys are indexed locally, not by backend.
-                    // Serialize their synchronization with account-cleanup invalidation.
-                    syncPinCache(profiles)
-                    if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized false
-                    val activeProfile = profiles.find { it.profileIndex == activeProfileIndex }
-                        ?: profiles.firstOrNull()
-                    _state.value = _state.value.copy(
-                        profiles = profiles,
-                        isLoaded = true,
-                        activeProfile = activeProfile,
-                    )
-                    if (activeProfile != null) activeProfileIndex = activeProfile.profileIndex
-                    persist(
-                        expectedUserId = operationScope.userId,
-                        expectedIsAnonymous = operationScope.isAnonymous,
-                    )
-                    true
+            var applied: Boolean? = null
+            while (applied == null) {
+                // Keep the already-fetched response; wait outside every ownership
+                // lock if the user is still selecting/reloading local settings.
+                settingsOwnership.awaitSelectionSettled()
+                if (!isCurrentRemoteOperation(operationScope)) return null
+                applied = withContext(Dispatchers.IO) {
+                    synchronized(remoteOperationLock) {
+                        if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized false
+                        // PIN verifiers and biometric keys are indexed locally, not by backend.
+                        // Serialize their synchronization with account-cleanup invalidation.
+                        syncPinCache(profiles)
+                        if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized false
+                        settingsOwnership.runIfNotSelecting {
+                            val activeProfile = profiles.find { it.profileIndex == activeProfileIndex }
+                                ?: profiles.firstOrNull()
+                            _state.value = _state.value.copy(
+                                profiles = profiles,
+                                isLoaded = true,
+                                activeProfile = activeProfile,
+                            )
+                            if (activeProfile != null) activeProfileIndex = activeProfile.profileIndex
+                            persist(
+                                expectedUserId = operationScope.userId,
+                                expectedIsAnonymous = operationScope.isAnonymous,
+                            )
+                            true
+                        }
+                    }
                 }
             }
-            profiles.takeIf { applied && isCurrentRemoteOperation(operationScope) }
+            profiles.takeIf { applied == true && isCurrentRemoteOperation(operationScope) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -295,55 +310,79 @@ object ProfileRepository {
         }
     }
 
-    fun selectProfile(profileIndex: Int) {
-        activeProfileIndex = profileIndex
-        CustomPosterUrlRepository.onProfileChanged()
-        val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
-        _state.value = _state.value.copy(
-            activeProfile = selectedProfile,
-            hasEverSelectedProfile = selectedProfile != null || _state.value.hasEverSelectedProfile,
-        )
-        VoiceSearchSettingsRepository.onProfileChanged()
-        persist()
-        WatchedRepository.onProfileChanged(profileIndex)
-        TrackingSettingsRepository.onProfileChanged()
-        ensureTrackingProvidersRegistered()
-        TrackingProviderRegistry.onProfileChanged()
-        TraktLibraryRepository.onProfileChanged()
-        TraktCommentsSettings.onProfileChanged()
-        LibraryRepository.onProfileChanged(profileIndex)
-        LibraryDisplaySettingsRepository.onProfileChanged()
-        WatchProgressRepository.onProfileChanged(profileIndex)
-        AddonRepository.onProfileChanged(profileIndex)
-        if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
-            PluginRepository.onProfileChanged(profileIndex)
+    internal val profileSettingsRevocations: StateFlow<Long> get() = settingsOwnership.revocations
+
+    /** Read the already-loaded cache association only under its exact ready profile lease. */
+    internal fun captureCachedProfileAssociation(owner: ProfileSettingsOwner): CachedProfileAssociation? =
+        settingsOwnership.runIfCurrent(owner) {
+            val row = _state.value.activeProfile
+            cachedProfileAssociation(
+                loadedCacheForUserId, owner.profileId, row?.profileIndex, row?.userId, row?.id,
+            )
         }
-        ThemeSettingsRepository.onProfileChanged()
-        PosterCardStyleRepository.onProfileChanged()
-        CardDepthStyleRepository.onProfileChanged()
-        PlayerSettingsRepository.onProfileChanged()
-        DebridSettingsRepository.onProfileChanged()
-        StreamBadgeSettingsRepository.onProfileChanged()
-        PinnedStreamSourcesRepository.onProfileChanged()
-        P2pSettingsRepository.onProfileChanged()
-        HomeCatalogSettingsRepository.onProfileChanged()
-        HomeRepository.clear()
-        MetaScreenSettingsRepository.onProfileChanged()
-        com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
-        ContinueWatchingPreferencesRepository.onProfileChanged()
-        com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
-        EpisodeReleaseNotificationsRepository.onProfileChanged(profileIndex)
-        TmdbSettingsRepository.onProfileChanged()
-        MdbListSettingsRepository.onProfileChanged()
-        SearchHistoryRepository.onProfileChanged()
-        SearchRepository.reset()
-        CollectionRepository.onProfileChanged()
-        CollectionMobileSettingsRepository.onProfileChanged()
-        DownloadsRepository.onProfileChanged()
-        SmartDownloadsManager.clearLocalState()
-        LiveTvRepository.onProfileChanged()
-        ServerRepository.onProfileChanged()
-        ProfileSettingsSync.onProfileChanged()
+
+    internal fun captureProfileSettingsOwner(profileId: Int): ProfileSettingsOwner? =
+        settingsOwnership.capture(profileId)
+
+    internal fun <T> runIfCurrentSettingsOwner(owner: ProfileSettingsOwner, block: () -> T): T? =
+        settingsOwnership.runIfCurrent(owner, block)
+
+    fun selectProfile(profileIndex: Int) {
+        val settingsOwner = settingsOwnership.beginSelection(profileIndex) {
+            activeProfileIndex = profileIndex
+        }
+        try {
+            CustomPosterUrlRepository.onProfileChanged()
+            val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
+            _state.value = _state.value.copy(
+                activeProfile = selectedProfile,
+                hasEverSelectedProfile = selectedProfile != null || _state.value.hasEverSelectedProfile,
+            )
+            VoiceSearchSettingsRepository.onProfileChanged()
+            persist()
+            WatchedRepository.onProfileChanged(profileIndex)
+            TrackingSettingsRepository.onProfileChanged()
+            ensureTrackingProvidersRegistered()
+            TrackingProviderRegistry.onProfileChanged()
+            TraktLibraryRepository.onProfileChanged()
+            TraktCommentsSettings.onProfileChanged()
+            LibraryRepository.onProfileChanged(profileIndex)
+            LibraryDisplaySettingsRepository.onProfileChanged()
+            WatchProgressRepository.onProfileChanged(profileIndex)
+            AddonRepository.onProfileChanged(profileIndex)
+            if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
+                PluginRepository.onProfileChanged(profileIndex)
+            }
+            ThemeSettingsRepository.onProfileChanged()
+            PosterCardStyleRepository.onProfileChanged()
+            CardDepthStyleRepository.onProfileChanged()
+            PlayerSettingsRepository.onProfileChanged()
+            DebridSettingsRepository.onProfileChanged()
+            StreamBadgeSettingsRepository.onProfileChanged()
+            PinnedStreamSourcesRepository.onProfileChanged()
+            P2pSettingsRepository.onProfileChanged()
+            HomeCatalogSettingsRepository.onProfileChanged()
+            HomeRepository.clear()
+            MetaScreenSettingsRepository.onProfileChanged()
+            com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
+            ContinueWatchingPreferencesRepository.onProfileChanged()
+            com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
+            EpisodeReleaseNotificationsRepository.onProfileChanged(profileIndex)
+            TmdbSettingsRepository.onProfileChanged()
+            MdbListSettingsRepository.onProfileChanged()
+            SearchHistoryRepository.onProfileChanged()
+            SearchRepository.reset()
+            CollectionRepository.onProfileChanged()
+            CollectionMobileSettingsRepository.onProfileChanged()
+            DownloadsRepository.onProfileChanged()
+            SmartDownloadsManager.clearLocalState()
+            LiveTvRepository.onProfileChanged()
+            ServerRepository.onProfileChanged()
+        } catch (error: Throwable) {
+            settingsOwnership.cancelSelection(settingsOwner)
+            throw error
+        }
+        if (settingsOwnership.finishSelection(settingsOwner)) ProfileSettingsSync.onProfileChanged()
     }
 
     suspend fun pushProfiles(profiles: List<ProfilePushPayload>) {
@@ -826,6 +865,7 @@ object ProfileRepository {
 
     private suspend fun applyStoredPayload(stored: StoredProfilePayload) {
         val profiles = stored.profiles.sortedBy { it.profileIndex }
+        settingsOwnership.invalidate()
         activeProfileIndex = stored.activeProfileIndex
         _state.value = ProfileState(
             profiles = profiles,

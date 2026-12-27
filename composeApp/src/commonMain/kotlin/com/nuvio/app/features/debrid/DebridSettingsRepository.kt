@@ -50,6 +50,16 @@ object DebridSettingsRepository {
         return _uiState.value
     }
 
+    /**
+     * Credential dialogs call this only inside their open auth/ready profile fence.
+     * Read the active profile's persisted key, not a possibly older collected UI snapshot.
+     * Storage normalization is identical to the repository's profile reload.
+     */
+    internal fun readStoredProviderApiKey(providerId: String): String =
+        DebridProviders.byId(providerId)?.let { provider ->
+            DebridSettingsStorage.loadProviderApiKey(provider.id)?.trim().orEmpty()
+        }.orEmpty()
+
     fun setEnabled(value: Boolean) {
         ensureLoaded()
         if (value && !hasResolverProvider()) return

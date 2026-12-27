@@ -20,6 +20,18 @@ class HomeHeroMetaRepositoryTest {
     )
 
     @Test
+    fun `bounded carousel metadata plan prioritizes first unique cards`() {
+        val cards = (1..12).map { preview.copy(id = "tt$it") }
+        val duplicate = cards.first().copy(name = "Later duplicate")
+        val plan = homeHeroMetadataItems(listOf(cards.first(), duplicate) + cards.drop(1))
+        assertEquals(cards.take(8), plan)
+        assertEquals(plan.map(MetaPreview::stableKey),
+            homeHeroMetadataItems(plan.map { it.copy(description = "Hydrated synopsis", imdbRating = "8.0") })
+                .map(MetaPreview::stableKey))
+        assertEquals(emptyList(), homeHeroMetadataItems(emptyList()))
+    }
+
+    @Test
     fun `full meta fills hero fields over catalog values`() {
         val merged = preview.withHeroMeta(
             HomeHeroMeta(
@@ -70,6 +82,30 @@ class HomeHeroMetaRepositoryTest {
         assertEquals("52 min", merged.runtime)
         assertEquals("Continuing", merged.status)
         assertEquals(null, merged.ageRating)
+    }
+
+    @Test
+    fun `blank catalog release falls back to actual detail release`() {
+        val details = HomeHeroMeta(
+            details = MetaDetails(id = "tt1", type = "series", name = "Show", releaseInfo = "2014"),
+        )
+
+        assertEquals("2014", preview.copy(releaseInfo = "  ").withHeroMeta(details, false).releaseInfo)
+        assertEquals("2014", preview.copy(releaseInfo = "").withHeroMeta(details, false).releaseInfo)
+        assertEquals("2019", preview.copy(releaseInfo = "2019").withHeroMeta(details, false).releaseInfo)
+    }
+
+    @Test
+    fun `blank-only detail genre list cannot erase catalog genres`() {
+        val blankDetails = HomeHeroMeta(
+            details = MetaDetails(id = "tt1", type = "series", name = "Show", genres = listOf("", " ")),
+        )
+        val realDetails = HomeHeroMeta(
+            details = MetaDetails(id = "tt1", type = "series", name = "Show", genres = listOf(" ", "Crime", "Drama")),
+        )
+
+        assertEquals(listOf("Drama"), preview.withHeroMeta(blankDetails, false).genres)
+        assertEquals(listOf(" ", "Crime", "Drama"), preview.withHeroMeta(realDetails, false).genres)
     }
 
     @Test
@@ -144,6 +180,20 @@ class HomeHeroMetaRepositoryTest {
         )
 
         assertFalse(needsHomeHeroDetailsFetch(null, repositoryCachedDetails))
+    }
+
+    @Test
+    fun `offline fallback remains displayable but cannot suppress provider hydration`() {
+        val offline = MetaDetails(id = "tt1", type = "series", name = "Show",
+            description = "Saved synopsis")
+        val fallback = HomeHeroMeta(details = offline, detailsFromOffline = true)
+        assertTrue(needsHomeHeroDetailsFetch(fallback))
+        assertEquals("Saved synopsis", preview.withHeroMeta(fallback, useOriginalTitle = false).description)
+        val online = offline.copy(ageRating = "TV-MA", imdbRating = "8.4")
+        assertFalse(needsHomeHeroDetailsFetch(fallback, online))
+        assertFalse(needsHomeHeroDetailsFetch(fallback.copy(details = online, detailsFromOffline = false)))
+        assertEquals("TV-MA", preview.withHeroMeta(fallback.copy(details = online, detailsFromOffline = false),
+            useOriginalTitle = false).ageRating)
     }
 
     @Test

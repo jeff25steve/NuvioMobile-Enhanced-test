@@ -1,6 +1,7 @@
 package com.nuvio.app.navigation
 
 import androidx.navigation3.runtime.NavKey
+import com.nuvio.app.features.details.CreditSource
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -58,6 +59,7 @@ data class PersonDetailRoute(
     val personPhoto: String? = null,
     val castAvatarTransitionKey: String? = null,
     val preferCrew: Boolean = false,
+    val creditSource: CreditSource? = null,
 ) : AppRoute {
     override val title: String
         get() = personName
@@ -69,6 +71,7 @@ data class EntityBrowseRoute(
     val entityId: Int,
     val entityName: String,
     val sourceType: String = "tv",
+    val creditSource: CreditSource? = null,
 ) : AppRoute {
     override val title: String
         get() = entityName

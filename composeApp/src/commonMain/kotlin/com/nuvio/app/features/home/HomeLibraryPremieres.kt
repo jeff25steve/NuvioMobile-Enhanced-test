@@ -19,7 +19,6 @@ internal fun libraryPremiereItems(
     showUnairedNextUp: Boolean,
 ): Map<String, Pair<Long, ContinueWatchingItem>> = events.asSequence()
     .filter { it.seasonNumber == 1 && it.episodeNumber == 1 }
-    .distinctBy { it.item.id }
     .mapNotNull { event ->
         val releasedAt = parseEpisodeReleaseEpochMs(event.rawReleaseInfo) ?: return@mapNotNull null
         val hasAired = releasedAt <= nowMs
@@ -31,7 +30,13 @@ internal fun libraryPremiereItems(
         if (!inWindow || nextUpDismissKey(event.item.id, 1, 0) in dismissedNextUpKeys) {
             return@mapNotNull null
         }
-        val episodeTitle = event.title.takeIf(String::isNotBlank)
+        // Calendar event titles name the series. Episode rows (including persisted rows)
+        // carry the episode title after the calendar's fixed S1E1 prefix.
+        val episodeTitle = event.subtitle
+            ?.takeIf { it.startsWith("S1E1 - ") }
+            ?.removePrefix("S1E1 - ")
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
         val item = ContinueWatchingItem(
             parentMetaId = event.item.id,
             parentMetaType = event.item.type,
@@ -62,6 +67,9 @@ internal fun libraryPremiereItems(
         )
         event.item.id to ((if (hasAired) releasedAt else 0L) to item)
     }
+    // A duplicate provider row that is expired or unplayable must not reserve the show ID.
+    // Preserve the first eligible row, as before when every row is valid.
+    .distinctBy { it.first }
     .toMap()
 
 internal fun Map<String, Pair<Long, ContinueWatchingItem>>.withLibraryPremieres(

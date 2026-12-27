@@ -30,8 +30,13 @@ internal fun preferredEpisodeNumberForSeason(
     preferredEpisodeNumber: Int?,
 ): Int? = preferredEpisodeNumber.takeIf { displayedSeasonNumber == preferredSeasonNumber }
 
+private fun MetaVideo.hasEpisodeCoordinates(): Boolean = season != null || episode != null
+
+internal fun MetaDetails.hasDisplayableEpisodes(): Boolean =
+    if (type == "series") videos.any(MetaVideo::hasEpisodeCoordinates) else videos.isNotEmpty()
+
 internal fun MetaDetails.groupedEpisodesForDisplay(): Map<Int, List<MetaVideo>> {
-    val numberedEpisodes = videos.filter { it.season != null || it.episode != null }
+    val numberedEpisodes = videos.filter(MetaVideo::hasEpisodeCoordinates)
     return when {
         numberedEpisodes.isNotEmpty() -> numberedEpisodes
             .sortedWith(metaVideoSeasonEpisodeComparator)

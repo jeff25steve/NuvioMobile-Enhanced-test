@@ -8,6 +8,39 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SeriesContinuityTest {
+    @Test
+    fun startingEpisodeMatchesStableReleasedOrderIncludingDuplicateDefaults() {
+        val random = kotlin.random.Random(143)
+        repeat(300) {
+            val episodes = List(random.nextInt(40)) { index ->
+                WatchingReleasedEpisode(
+                    videoId = "id${random.nextInt(6)}",
+                    seasonNumber = listOf(null, -1, 0, 1, 2).random(random),
+                    episodeNumber = listOf(null, 0, 1, 2, 3).random(random),
+                    title = index.toString(),
+                    releasedDate = if (random.nextBoolean()) "2000-01-01" else "2999-01-01",
+                    available = random.nextBoolean(),
+                )
+            }
+            val default = listOf(null, "id2", "missing").random(random)
+            val released = episodes.sortedWith(
+                compareBy({ normalizeSeasonNumber(it.seasonNumber) }, { it.episodeNumber ?: 0 }),
+            ).filter { isReleasedBy("2026-01-01", it.releasedDate, it.available) }
+            val expected = released.firstOrNull { it.videoId == default }
+                ?: released.firstOrNull { normalizeSeasonNumber(it.seasonNumber) > 0 }
+                ?: released.firstOrNull()
+            val action = decideSeriesPrimaryAction(
+                content = WatchingContentRef("series", "s"),
+                episodes = episodes,
+                progressRecords = emptyList(),
+                watchedRecords = emptyList(),
+                todayIsoDate = "2026-01-01",
+                defaultVideoId = default,
+            )
+            assertEquals(expected?.title, action?.episodeTitle)
+        }
+    }
+
     private val show = WatchingContentRef(type = "series", id = "show")
     private val episodes = listOf(
         WatchingReleasedEpisode(videoId = "ep1", seasonNumber = 1, episodeNumber = 1, title = "Episode 1", releasedDate = "2026-03-01"),

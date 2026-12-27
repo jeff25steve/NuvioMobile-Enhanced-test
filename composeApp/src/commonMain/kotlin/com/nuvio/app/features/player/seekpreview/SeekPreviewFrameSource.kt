@@ -12,6 +12,12 @@ internal fun seekPreviewDisplayAspectRatio(width: Int, height: Int): Float =
         16f / 9f
     }
 
+/** Only call on the decoder worker, before publishing or caching the image. */
+internal fun ImageBitmap.hasPreviewContent(): Boolean =
+    hasSeekPreviewContent(width, height) { pixels, start, count ->
+        readPixels(pixels, startY = start, width = width, height = count)
+    }
+
 internal interface SeekPreviewFrameSource {
     fun frameAt(positionMs: Long, maxWidthPx: Int): ImageBitmap?
 

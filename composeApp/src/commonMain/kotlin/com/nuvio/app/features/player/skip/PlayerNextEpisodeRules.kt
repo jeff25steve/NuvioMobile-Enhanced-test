@@ -18,18 +18,26 @@ object PlayerNextEpisodeRules {
         currentEpisode: Int?,
     ): MetaVideo? {
         if (currentSeason == null || currentEpisode == null) return null
-        val sortedEpisodes = videos
-            .filter { it.season != null && it.episode != null }
-            .sortedWith(
-                compareBy<MetaVideo> { it.season ?: Int.MAX_VALUE }
-                    .thenBy { it.episode ?: Int.MAX_VALUE }
-            )
-
-        val currentIndex = sortedEpisodes.indexOfFirst {
-            it.season == currentSeason && it.episode == currentEpisode
+        var foundCurrent = false
+        var next: MetaVideo? = null
+        var nextSeason = Int.MAX_VALUE
+        var nextEpisode = Int.MAX_VALUE
+        for (video in videos) {
+            val season = video.season ?: continue
+            val episode = video.episode ?: continue
+            if (season < currentSeason || (season == currentSeason && episode < currentEpisode)) continue
+            if (season == currentSeason && episode == currentEpisode) {
+                // Provider aliases for the current logical episode are not a successor.
+                foundCurrent = true
+                continue
+            }
+            if (next == null || season < nextSeason || (season == nextSeason && episode < nextEpisode)) {
+                next = video
+                nextSeason = season
+                nextEpisode = episode
+            }
         }
-        if (currentIndex < 0) return null
-        return sortedEpisodes.getOrNull(currentIndex + 1)
+        return if (foundCurrent) next else null
     }
 
     fun shouldShowNextEpisodeCard(

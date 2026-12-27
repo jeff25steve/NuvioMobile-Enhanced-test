@@ -45,6 +45,20 @@ internal enum class WatchedTrackerHistorySync {
     Skip,
 }
 
+/**
+ * An automatically invalidated series-completion marker is local/Nuvio state,
+ * not a request to erase episode history on connected trackers.
+ */
+internal suspend fun deleteWatchedHistoryTargets(
+    source: WatchProgressSource,
+    trackerHistorySync: WatchedTrackerHistorySync,
+    deleteNuvio: suspend () -> Unit,
+    deleteTrackers: suspend () -> Unit,
+) {
+    if (source.providerId == null) deleteNuvio()
+    if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) deleteTrackers()
+}
+
 internal data class WatchedPushOutcome(
     val nuvioSyncSucceeded: Boolean = false,
     val succeededTrackerProviderIds: Set<TrackingProviderId> = emptySet(),
@@ -358,9 +372,7 @@ object WatchedRepository {
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
             deltaCursorEventId = storedPayload.deltaCursorEventId
             deltaInitialized = storedPayload.deltaInitialized
-            val restoredItems = storedPayload.items
-                .map(WatchedItem::normalizedMarkedAt)
-                .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
+            val restoredItems = restoreWatchedItemsByKey(storedPayload.items)
             val restoredProviderPayloads = storedPayload.providerPayloads.mapNotNull { (storageId, providerPayload) ->
                 TrackingProviderId.fromStorage(storageId)?.let { providerId -> providerId to providerPayload }
             }.toMap()
@@ -368,10 +380,8 @@ object WatchedRepository {
                 nuvioItems.putAll(restoredItems)
                 dirtyNuvioKeys += storedPayload.dirtyWatchedKeys.filter { key -> key in restoredItems }
                 restoredProviderPayloads.forEach { (providerId, providerPayload) ->
-                    val providerItemsByKey = (providerPayload.items + expandProviderWatchedItems(providerPayload.itemGroups))
-                        .map(WatchedItem::normalizedMarkedAt)
-                        .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
-                    providerItems[providerId] = providerItemsByKey.toMutableMap()
+                    val providerItemsByKey = restoreWatchedItemsByKey(providerPayload.items, providerPayload.itemGroups)
+                    providerItems[providerId] = providerItemsByKey
                     dirtyProviderKeys[providerId] = providerPayload.dirtyWatchedKeys
                         .filterTo(mutableSetOf()) { key -> key in providerItemsByKey }
                 }
@@ -381,7 +391,7 @@ object WatchedRepository {
             restoredProviderPayloads.forEach { (providerId, providerPayload) ->
                 providerFullyWatchedSeriesKeys[providerId] = providerPayload.fullyWatchedSeriesKeys
                 providerExtraWatchedKeys[providerId] =
-                    providerPayload.extraWatchedKeys + expandExtraWatchedKeys(providerPayload.extraWatchedKeyGroups)
+                    expandExtraWatchedKeys(providerPayload.extraWatchedKeyGroups, providerPayload.extraWatchedKeys)
             }
             loadedProviders += restoredProviderPayloads.keys
         } else {
@@ -841,10 +851,12 @@ object WatchedRepository {
 
     private fun itemsForSourceSnapshot(source: WatchProgressSource): List<WatchedItem> =
         itemsStore.read { nuvioItems, providerItems, _, _ ->
-            val items = source.providerId
-                ?.let { providerId -> providerItems[providerId]?.values.orEmpty() }
-                ?: nuvioItems.values
-            items.toList()
+            // Select a live view under the lock and detach only the requested history.
+            watchedItemsForSource(
+                source = source,
+                nuvioItems = nuvioItems.values,
+                providerItems = providerItems.mapValues { it.value.values },
+            ).toList()
         }
 
     private fun fullyWatchedSeriesKeysForSource(source: WatchProgressSource): Set<String> =
@@ -1013,7 +1025,11 @@ object WatchedRepository {
         }
     }
 
-    private fun unmarkWatched(items: Collection<WatchedItem>, syncRemote: Boolean) {
+    private fun unmarkWatched(
+        items: Collection<WatchedItem>,
+        syncRemote: Boolean,
+        trackerHistorySync: WatchedTrackerHistorySync = WatchedTrackerHistorySync.Mirror,
+    ) {
         ensureLoaded()
         if (items.isEmpty()) return
         val source = activeSource
@@ -1055,13 +1071,13 @@ object WatchedRepository {
         if (removedItems.isNotEmpty()) {
             publish()
             persist()
-            if (syncRemote) pushDeleteToServer(items = removedItems, source = source)
+            if (syncRemote) pushDeleteToServer(items = removedItems, source = source, trackerHistorySync = trackerHistorySync)
         } else if (source.providerId != null) {
             if (removedExtraKeys) {
                 publish()
                 persist()
             }
-            if (syncRemote) pushDeleteToServer(items = items.toList(), source = source)
+            if (syncRemote) pushDeleteToServer(items = items.toList(), source = source, trackerHistorySync = trackerHistorySync)
         }
     }
 
@@ -1115,7 +1131,11 @@ object WatchedRepository {
                 markWatched(items = listOf(seriesWatchedItem), trackerHistorySync = WatchedTrackerHistorySync.Mirror)
             }
         } else if (hasSeriesWatchedMarker) {
-            unmarkWatched(items = listOf(seriesWatchedItem), syncRemote = true)
+            unmarkWatched(
+                items = listOf(seriesWatchedItem),
+                syncRemote = true,
+                trackerHistorySync = WatchedTrackerHistorySync.Skip,
+            )
         }
     }
 
@@ -1249,9 +1269,10 @@ object WatchedRepository {
     private fun pushDeleteToServer(
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
+        trackerHistorySync: WatchedTrackerHistorySync,
     ) {
         val profileId = currentProfileId
-        ServerWatched.mirror(items, played = false)
+        if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.mirror(items, played = false)
         accountScopeSnapshot().launch {
             runCatching {
                 if (items.isEmpty()) return@runCatching
@@ -1259,6 +1280,7 @@ object WatchedRepository {
                     profileId = profileId,
                     items = items,
                     source = source,
+                    trackerHistorySync = trackerHistorySync,
                 )
             }.onFailure { e ->
                 log.e(e) { "Failed to push watched item delete" }
@@ -1267,27 +1289,18 @@ object WatchedRepository {
     }
 
     private fun publish() {
-        val (nuvioItems, providerItems) = itemsStore.read { storedNuvioItems, storedProviderItems, _, _ ->
-            storedNuvioItems.values.toList() to storedProviderItems.mapValues { (_, itemsByKey) ->
-                itemsByKey.values.toList()
-            }
-        }
-        val items = watchedItemsForSource(
-            source = activeSource,
-            nuvioItems = nuvioItems,
-            providerItems = providerItems,
-        )
-            .normalizedAndSortedByNewestMarkedAt()
-        val fullyWatchedSeriesKeys = fullyWatchedSeriesKeysForSource(activeSource)
+        val source = activeSource
+        val items = itemsForSourceSnapshot(source).normalizedAndSortedByNewestMarkedAt()
+        val fullyWatchedSeriesKeys = fullyWatchedSeriesKeysForSource(source)
         val watchedKeys = items.mapTo(linkedSetOf()) {
             watchedItemKey(it.type, it.id, it.season, it.episode)
         }
         // Merge extra watched keys from providers (e.g. Simkl anime alternate IDs)
-        activeSource.providerId?.let { providerId ->
+        source.providerId?.let { providerId ->
             providerExtraWatchedKeys[providerId]?.let { extraKeys -> watchedKeys += extraKeys }
         }
-        val isLoaded = hasLoadedSource(activeSource)
-        val hasLoadedRemoteItems = activeSource.providerId
+        val isLoaded = hasLoadedSource(source)
+        val hasLoadedRemoteItems = source.providerId
             ?.let(providersLoadedFromRemote::contains)
             ?: nuvioHasLoadedRemote
         _fullyWatchedSeriesKeys.value = fullyWatchedSeriesKeys + expandedSiblingKeys
@@ -1298,7 +1311,7 @@ object WatchedRepository {
             hasLoadedRemoteItems = hasLoadedRemoteItems,
         )
         log.i {
-            "Watched publish source=$activeSource provider=${activeSource.providerId?.storageId ?: "nuvio"} " +
+            "Watched publish source=$source provider=${source.providerId?.storageId ?: "nuvio"} " +
                 "items=${items.size} keys=${watchedKeys.size} fullyWatchedSeries=${fullyWatchedSeriesKeys.size} " +
                 "isLoaded=$isLoaded hasLoadedRemote=$hasLoadedRemoteItems " +
                 "itemKeys=[${diagnosticItemKeySample(items)}] " +
@@ -1487,29 +1500,35 @@ object WatchedRepository {
         profileId: Int,
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
+        trackerHistorySync: WatchedTrackerHistorySync,
     ) {
         val (serverItems, items) = items.partition(ServerWatched::isServerItem)
         ServerWatched.apply(serverItems, played = false)
         if (items.isEmpty()) return
-        if (source.providerId == null) {
-            try {
-                syncAdapter.delete(profileId = profileId, items = items)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                log.e(error) { "Failed to delete watched items from Nuvio Sync" }
-            }
-        }
-
-        TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
-            try {
-                provider.delete(profileId = profileId, items = items)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                log.e(error) { "Failed to delete watched items from ${provider.providerId.storageId}" }
-            }
-        }
+        deleteWatchedHistoryTargets(
+            source = source,
+            trackerHistorySync = trackerHistorySync,
+            deleteNuvio = {
+                try {
+                    syncAdapter.delete(profileId = profileId, items = items)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    log.e(error) { "Failed to delete watched items from Nuvio Sync" }
+                }
+            },
+            deleteTrackers = {
+                TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
+                    try {
+                        provider.delete(profileId = profileId, items = items)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        log.e(error) { "Failed to delete watched items from ${provider.providerId.storageId}" }
+                    }
+                }
+            },
+        )
     }
 
     private fun accountScopeSnapshot(): CoroutineScope =

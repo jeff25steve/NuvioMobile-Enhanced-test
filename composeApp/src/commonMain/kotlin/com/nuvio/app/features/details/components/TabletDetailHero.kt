@@ -68,6 +68,7 @@ import com.nuvio.app.core.ui.featherArtwork
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.detailInitialArtworkAlpha
+import com.nuvio.app.features.details.detailHeroSource
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.player.MiniPlayerController
 import nuvio.composeapp.generated.resources.Res
@@ -174,7 +175,8 @@ private fun BackdropArtwork(
         label = "tablet_detail_hero_gradient_intensity",
     )
     val artworkModifier = Modifier.fillMaxSize()
-    val imageUrl = meta.background ?: meta.poster
+    var backdropFailed by remember(meta.id, meta.background) { mutableStateOf(false) }
+    val imageUrl = detailHeroSource(meta.background, meta.poster, initialArtworkUrl, backdropFailed)
     var backdropLoaded by remember(imageUrl) { mutableStateOf(false) }
     val primaryArtworkAlpha by animateFloatAsState(
         targetValue = if (initialArtworkUrl.isNullOrBlank() || backdropLoaded) 1f else 0f,
@@ -224,7 +226,10 @@ private fun BackdropArtwork(
                     onArtworkResolved()
                     onBackdropLoaded(state.painter, loadedBackdropImageBitmap(state.result))
                 },
-                onError = { onArtworkResolved() },
+                onError = {
+                    onArtworkResolved()
+                    if (imageUrl == meta.background?.trim()) backdropFailed = true
+                },
             )
         } else if (initialArtworkUrl.isNullOrBlank()) {
             Box(

@@ -11,6 +11,7 @@ import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
+import java.lang.ref.WeakReference
 
 internal object PlayerPictureInPictureManager {
     private data class SessionState(
@@ -20,7 +21,12 @@ internal object PlayerPictureInPictureManager {
     )
 
     private var sessionState = SessionState()
-    private var lastAppliedSessionState: SessionState? = null
+    private data class AppliedParams(
+        val activity: WeakReference<Activity>,
+        val state: SessionState,
+    )
+
+    private var lastAppliedParams: AppliedParams? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var wasInPictureInPictureMode = false
     private var pendingPictureInPictureExitCheck: Runnable? = null
@@ -85,9 +91,11 @@ internal object PlayerPictureInPictureManager {
 
     private fun applyPictureInPictureParams(activity: Activity) {
         if (!activity.canUsePictureInPicture()) return
-        if (sessionState == lastAppliedSessionState) return
+        val lastApplied = lastAppliedParams
+        // Android stores these params per Activity, not per playback session.
+        if (lastApplied?.activity?.get() === activity && lastApplied.state == sessionState) return
         if (runCatching { activity.setPictureInPictureParams(buildParams()) }.isSuccess) {
-            lastAppliedSessionState = sessionState
+            lastAppliedParams = AppliedParams(WeakReference(activity), sessionState)
         }
     }
 

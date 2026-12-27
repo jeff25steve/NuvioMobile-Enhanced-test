@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -72,7 +73,7 @@ fun DetailCastSection(
             ) {
                 itemsIndexed(
                     items = cast,
-                    key = { index, person -> "${person.name}-${person.role.orEmpty()}-${person.photo.orEmpty()}-$index" },
+                    key = { index, person -> "${person.name}-$index" },
                 ) { index, person ->
                     val sharedTransitionKey = person.tmdbId
                         ?.takeIf { it > 0 }
@@ -83,7 +84,7 @@ fun DetailCastSection(
                         sizing = sizing,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
-                        onClick = if (onCastClick != null && person.tmdbId != null && person.tmdbId > 0) {
+                        onClick = if (onCastClick != null && person.name.isNotBlank()) {
                             { onCastClick(person, sharedTransitionKey) }
                         } else {
                             null
@@ -160,12 +161,14 @@ private fun CastItem(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (person.photo != null) {
+            val failed = remember(person.photo) { mutableStateOf(false) }
+            if (person.photo != null && !failed.value) {
                 AsyncImage(
                     model = avatarRequest ?: person.photo,
                     contentDescription = person.name,
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
+                    onError = { failed.value = true },
                 )
             } else {
                 Text(
@@ -176,29 +179,33 @@ private fun CastItem(
                 )
             }
         }
-        Text(
-            text = person.name,
-            modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = sizing.nameLabelSize,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (!person.role.isNullOrBlank()) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = person.role,
+                text = person.name,
                 modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = sizing.subLabelSize,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = sizing.nameLabelSize,
+                    fontWeight = FontWeight.SemiBold,
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                minLines = 2,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (!person.role.isNullOrBlank()) {
+                Text(
+                    text = person.role,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = sizing.subLabelSize,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -215,28 +222,28 @@ private fun castSectionSizing(maxWidthDp: Float): CastSectionSizing =
     when {
         maxWidthDp >= 1200f -> CastSectionSizing(
             avatarSize = 100.dp,
-            itemWidth = 112.dp,
+            itemWidth = 128.dp,
             avatarGap = 20.dp,
             nameLabelSize = 16.sp,
             subLabelSize = 14.sp,
         )
         maxWidthDp >= 840f -> CastSectionSizing(
             avatarSize = 90.dp,
-            itemWidth = 102.dp,
+            itemWidth = 116.dp,
             avatarGap = 18.dp,
             nameLabelSize = 15.sp,
             subLabelSize = 13.sp,
         )
         maxWidthDp >= 600f -> CastSectionSizing(
             avatarSize = 85.dp,
-            itemWidth = 98.dp,
+            itemWidth = 108.dp,
             avatarGap = 16.dp,
             nameLabelSize = 14.sp,
             subLabelSize = 12.sp,
         )
         else -> CastSectionSizing(
             avatarSize = 80.dp,
-            itemWidth = 92.dp,
+            itemWidth = 104.dp,
             avatarGap = 16.dp,
             nameLabelSize = 14.sp,
             subLabelSize = 12.sp,

@@ -20,11 +20,10 @@ internal class PlaybackReopenSession(
         private set
     var resumeGeneration: Int = 0
         private set
-    private var resumeAlreadyAttempted: Boolean = false
+    private var lastReopenedPositionMs: Long? = null
 
     fun onReady() {
         fallbackStartPositionMs = null
-        resumeAlreadyAttempted = false
     }
 
     fun prepareStartPositionMs(decoderFallbackMs: Long? = null): Long? =
@@ -38,9 +37,10 @@ internal class PlaybackReopenSession(
             failure = failure,
             positionMs = positionMs,
             durationMs = durationMs,
-            resumeAlreadyAttempted = resumeAlreadyAttempted,
+            // READY clears the prepare override but doesn't prove that playback moved.
+            resumeAlreadyAttempted = fallbackStartPositionMs != null || lastReopenedPositionMs == positionMs,
         ) ?: return false
-        resumeAlreadyAttempted = true
+        lastReopenedPositionMs = reopenAtMs
         probeAttempted = true
         fallbackStartPositionMs = reopenAtMs
         resumeGeneration += 1

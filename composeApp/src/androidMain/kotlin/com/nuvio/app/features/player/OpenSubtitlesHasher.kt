@@ -2,8 +2,7 @@ package com.nuvio.app.features.player
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.InputStream
-import java.net.HttpURLConnection
+import com.nuvio.app.features.downloads.parseDownloadContentRange
 
 /**
  * Calculates the OpenSubtitles file hash for a video stream.
@@ -30,9 +29,9 @@ internal object OpenSubtitlesHasher {
             val fileSize = getContentLength(url, headers) ?: return@withContext null
             if (fileSize < CHUNK_SIZE * 2) return@withContext null
 
-            val headSum = readChunkSum(url, headers, offset = 0, length = CHUNK_SIZE)
+            val headSum = readChunkSum(url, headers, offset = 0, fileSize = fileSize)
                 ?: return@withContext null
-            val tailSum = readChunkSum(url, headers, offset = fileSize - CHUNK_SIZE, length = CHUNK_SIZE)
+            val tailSum = readChunkSum(url, headers, offset = fileSize - CHUNK_SIZE, fileSize = fileSize)
                 ?: return@withContext null
 
             Result(
@@ -68,7 +67,7 @@ internal object OpenSubtitlesHasher {
     }
 
     /**
-     * Reads exactly [length] bytes from a range request and returns the LE-long sum,
+     * Reads exactly [CHUNK_SIZE] bytes from a range request and returns the LE-long sum,
      * or `null` when the server did not honour the range, the read was short, or an
      * I/O error occurred.
      */
@@ -76,7 +75,7 @@ internal object OpenSubtitlesHasher {
         url: String,
         headers: Map<String, String>,
         offset: Long,
-        length: Long,
+        fileSize: Long,
     ): Long? {
         val connection = PlayerPlaybackNetworking.openConnection(
             url = url,
@@ -84,26 +83,30 @@ internal object OpenSubtitlesHasher {
             method = "GET",
             connectTimeoutMs = CONNECT_TIMEOUT_MS,
             readTimeoutMs = READ_TIMEOUT_MS,
-            range = "bytes=$offset-${offset + length - 1}",
+            range = "bytes=$offset-${offset + CHUNK_SIZE - 1}",
         )
         return try {
             val code = connection.responseCode
             if (code != 206) return null
-            val stream: InputStream = connection.inputStream ?: return null
-            val buf = ByteArray(LONG_SIZE)
-            var sum = 0L
-            var consumed = 0L
-            while (consumed < length) {
-                var read = 0
-                while (read < LONG_SIZE) {
-                    val n = stream.read(buf, read, LONG_SIZE - read)
-                    if (n < 0) return null // short read
-                    read += n
+            val range = connection.getHeaderField("Content-Range")
+                ?.let(::parseDownloadContentRange) ?: return null
+            if (range.firstByte != offset || range.byteCount != CHUNK_SIZE) return null
+            if (range.completeLength != null && range.completeLength != fileSize) return null
+
+            connection.inputStream.buffered().use { stream ->
+                val buf = ByteArray(LONG_SIZE)
+                var sum = 0L
+                repeat((CHUNK_SIZE / LONG_SIZE).toInt()) {
+                    var read = 0
+                    while (read < LONG_SIZE) {
+                        val n = stream.read(buf, read, LONG_SIZE - read)
+                        if (n <= 0) return null
+                        read += n
+                    }
+                    sum += buf.toLongLE()
                 }
-                sum += buf.toLongLE()
-                consumed += LONG_SIZE
+                sum
             }
-            sum
         } catch (_: Exception) {
             null
         } finally {

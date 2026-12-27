@@ -141,6 +141,25 @@ internal fun List<StreamItem>.sortedForGroupedDisplay(): List<StreamItem> =
         ),
     )
 
+/** Each scraper publishes one source at a time into an already sorted plugin group. */
+internal fun List<StreamItem>.mergeScraperStreams(incoming: List<StreamItem>): List<StreamItem> {
+    if (incoming.isEmpty()) return this
+    if (isEmpty()) return incoming.sortedForGroupedDisplay()
+    val name = incoming.first().sourceName
+    val source = name.orEmpty().lowercase()
+    // Mixed batches and colliding source names need the full stable tie-break order.
+    if (incoming.any { it.sourceName != name }) return (this + incoming).sortedForGroupedDisplay()
+    val match = binarySearch { it.sourceName.orEmpty().lowercase().compareTo(source) }
+    if (match >= 0) return (this + incoming).sortedForGroupedDisplay()
+
+    val insertion = -match - 1
+    return buildList(size + incoming.size) {
+        addAll(this@mergeScraperStreams.subList(0, insertion))
+        addAll(incoming.sortedForGroupedDisplay())
+        addAll(this@mergeScraperStreams.subList(insertion, this@mergeScraperStreams.size))
+    }
+}
+
 private fun String.fallbackRepositoryLabel(): String {
     val withoutQuery = substringBefore("?")
     val withoutManifest = withoutQuery.removeSuffix("/manifest.json")

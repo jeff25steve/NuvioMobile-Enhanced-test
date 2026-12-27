@@ -524,69 +524,95 @@ fun NativeProfileSwitcherPopup(
                             )
                             .padding(tokens.spacing.sheetPadding),
                     ) {
-                        Column(
-                            modifier = Modifier.verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.cardPadding),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                profiles.forEachIndexed { index, profile ->
-                                    PopupProfileBubble(
-                                        profile = profile,
-                                        avatars = avatars,
-                                        isActive = profile.profileIndex == activeProfile?.profileIndex,
-                                        isSelected = pinProfile?.profileIndex == profile.profileIndex,
-                                        delayMs = index * 50,
-                                        onBoundsChanged = {},
-                                        onClick = { chooseProfile(profile) },
-                                    )
+                        NativeProfileSwitcherPopupContent(
+                            profiles = profiles,
+                            avatars = avatars,
+                            activeProfileIndex = activeProfile?.profileIndex,
+                            pinProfile = pinProfile,
+                            onProfileClick = { chooseProfile(it) },
+                            onAddProfileRequested = {
+                                showPopup = false
+                                onDismissRequest()
+                                onAddProfileRequested()
+                            },
+                            onPinVerified = { profile ->
+                                showPopup = false
+                                onDismissRequest()
+                                if (profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex) {
+                                    onProfileSelected(profile)
                                 }
-
-                                if (profiles.size < MAX_PROFILES) {
-                                    PopupAddProfileBubble(
-                                        delayMs = profiles.size * 50,
-                                        onClick = {
-                                            showPopup = false
-                                            onDismissRequest()
-                                            onAddProfileRequested()
-                                        },
-                                    )
-                                }
-                            }
-
-                            AnimatedVisibility(
-                                visible = pinProfile != null,
-                                enter = expandVertically(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                                ) + fadeIn(tween(200)),
-                                exit = shrinkVertically(tween(150)) + fadeOut(tween(100)),
-                            ) {
-                                pinProfile?.let { profile ->
-                                    InlinePinEntry(
-                                        profileName = profile.name,
-                                        onVerified = {
-                                            showPopup = false
-                                            onDismissRequest()
-                                            if (profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex) {
-                                                onProfileSelected(profile)
-                                            }
-                                        },
-                                        onCancel = { pinProfile = null },
-                                        verifyPin = { pin ->
-                                            ProfileRepository.verifyPin(profile.profileIndex, pin)
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                            },
+                            onPinCancelled = { pinProfile = null },
+                            verifyPin = { profile, pin ->
+                                ProfileRepository.verifyPin(profile.profileIndex, pin)
+                            },
+                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NativeProfileSwitcherPopupContent(
+    profiles: List<NuvioProfile>,
+    avatars: List<AvatarCatalogItem>,
+    activeProfileIndex: Int?,
+    pinProfile: NuvioProfile?,
+    onProfileClick: (NuvioProfile) -> Unit,
+    onAddProfileRequested: () -> Unit,
+    onPinVerified: (NuvioProfile) -> Unit,
+    onPinCancelled: () -> Unit,
+    verifyPin: suspend (NuvioProfile, String) -> PinVerifyResult,
+) {
+    val tokens = MaterialTheme.nuvio
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.cardPadding),
+            verticalAlignment = Alignment.Top,
+        ) {
+            profiles.forEachIndexed { index, profile ->
+                PopupProfileBubble(
+                    profile = profile,
+                    avatars = avatars,
+                    isActive = profile.profileIndex == activeProfileIndex,
+                    isSelected = pinProfile?.profileIndex == profile.profileIndex,
+                    delayMs = index * 50,
+                    onBoundsChanged = {},
+                    onClick = { onProfileClick(profile) },
+                )
+            }
+
+            if (profiles.size < MAX_PROFILES) {
+                PopupAddProfileBubble(
+                    delayMs = profiles.size * 50,
+                    onClick = onAddProfileRequested,
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = pinProfile != null,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(tween(150)) + fadeOut(tween(100)),
+        ) {
+            pinProfile?.let { profile ->
+                InlinePinEntry(
+                    profileName = profile.name,
+                    onVerified = { onPinVerified(profile) },
+                    onCancel = onPinCancelled,
+                    verifyPin = { pin -> verifyPin(profile, pin) },
+                )
             }
         }
     }
