@@ -41,11 +41,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
@@ -185,32 +183,22 @@ object PlayerStreamsRepository {
         episode: Int?,
         parentMetaId: String? = null,
         timeoutMs: Long,
-    ): List<StreamItem> {
-        val requestKey = withContext(Dispatchers.Main.immediate) {
-            loadEpisodeStreams(
+    ): List<StreamItem> = awaitIndependentEpisodeStreams(timeoutMs) { owner, state ->
+        withContext(Dispatchers.Main.immediate) {
+            fetchStreams(
                 type = type,
                 videoId = videoId,
                 season = season,
                 episode = episode,
+                forceRefresh = false,
                 parentMetaId = parentMetaId,
+                stateFlow = state,
+                requestKeyHolder = { null },
+                setRequestKey = {},
+                jobHolder = { null },
+                setJob = {},
+                searchScope = CoroutineScope(owner.coroutineContext + Dispatchers.Default),
             )
-            episodeStreamsRequestKey
-        } ?: return emptyList()
-
-        withTimeoutOrNull(timeoutMs) {
-            _episodeStreamsState.first { state ->
-                episodeStreamsRequestKey != requestKey ||
-                    state.emptyStateReason != null ||
-                    (state.groups.isNotEmpty() && !state.isAnyLoading)
-            }
-        }
-
-        return withContext(Dispatchers.Main.immediate) {
-            if (episodeStreamsRequestKey != requestKey) {
-                emptyList()
-            } else {
-                _episodeStreamsState.value.groups.flatMap { it.streams }
-            }
         }
     }
 
@@ -318,6 +306,7 @@ object PlayerStreamsRepository {
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
         onRequestStarted: () -> Unit = {},
+        searchScope: CoroutineScope = scope,
     ) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
@@ -472,7 +461,7 @@ object PlayerStreamsRepository {
             isAnyLoading = isInitiallyLoading,
         )
 
-        val job = scope.launch {
+        val job = searchScope.launch {
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
             val installedAddonNames = installedAddonOrder.toSet()
             val pluginRemainingByAddonId = pluginProviderGroups
