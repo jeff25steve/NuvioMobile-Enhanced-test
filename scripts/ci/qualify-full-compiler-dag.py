@@ -111,7 +111,11 @@ def audit_archive(path, app, cache, app_dirs, cache_dirs):
                     with tar.extractfile(member) as f:verify_app_origin(f.read(),path.name)
                     metadata+=1; continue
                 if parts[0]=='tree-destinationDirectory': kind='app'
-                elif re.fullmatch(r'tree-taskBuildCacheableOutputDirectory(?:\$[A-Za-z0-9_]+)?',parts[0]): kind='cache'
+                # Gradle 9.9.4 URI-encodes the internal Kotlin 2.5.0
+                # output getter name. Admit exactly the canonical root from
+                # the observed producer, or the unsuffixed property only.
+                elif parts[0] in ('tree-taskBuildCacheableOutputDirectory',
+                                  'tree-taskBuildCacheableOutputDirectory%24kotlin_gradle_plugin_common'): kind='cache'
                 else:
                     # No path text printed: only safe known-root categories are exported.
                     raise TrialError('Unknown task cache output-property root digest '+hashlib.sha256(parts[0].encode()).hexdigest())

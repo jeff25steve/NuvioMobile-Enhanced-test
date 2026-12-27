@@ -38,6 +38,20 @@ class FullDagTests(unittest.TestCase):
                    ('tree-taskBuildCacheableOutputDirectory',None),('tree-taskBuildCacheableOutputDirectory/lookups.bin',b'lookup')]
             self.archive(p,valid)
             self.assertEqual(m.audit_archive(p,app,cache,{'','com'},{''})['app_files'],1)
+            # Gradle's TarBuildCacheEntryPacker URI-encodes the internal KGP
+            # output property's JVM-mangled '$' as '%24'. The exact observed
+            # Kotlin 2.5.0 property is admissible, never a generic suffix.
+            root='tree-taskBuildCacheableOutputDirectory'
+            encoded=root+'%24kotlin_gradle_plugin_common'
+            self.assertEqual(self.sha(encoded.encode()),'a66a9646ea69484be7fa118812791b6fcdac2a1a05b5dd4db36ad31ea5eb2a12')
+            actual=[(name.replace(root,encoded),data) for name,data in valid]
+            self.archive(p,actual)
+            self.assertEqual(m.audit_archive(p,app,cache,{'','com'},{''})['cache_files'],1)
+            for other in (root+'$kotlin_gradle_plugin_common',root+'%24unknown',root+'%2524kotlin_gradle_plugin_common',root+'%24kotlin_gradle_plugin_common/../escape'):
+                self.archive(p,[(name.replace(root,other),data) for name,data in valid])
+                with self.assertRaises(m.TrialError):m.audit_archive(p,app,cache,{'','com'},{''})
+            self.archive(p,actual+[(root,None)])
+            with self.assertRaises(m.TrialError):m.audit_archive(p,app,cache,{'','com'},{''})
             for entries in (valid+[('tree-other/secret',b'other')],valid+[('tree-destinationDirectory/unexpected',None)],valid+[('tree-destinationDirectory/com/App.class',b'classes')],
                             valid+[('tree-taskBuildCacheableOutputDirectory/../escape',b'bad')],
                             valid[:-1],valid[:-1]+[('tree-taskBuildCacheableOutputDirectory/lookups.bin',b'changed')],
