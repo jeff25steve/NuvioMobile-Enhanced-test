@@ -4,13 +4,15 @@ name: Test Media3 1.11.1 Common, Extractor, UI and ExoPlayer Patches
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [main-build-testing]
+    branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**', 'dot/fix-*', 'dot/perf-*', dot/ci-pin-android-temurin27]
 
 permissions:
   contents: read
 
 concurrency:
-  group: media3-1.11.1-source-tests-${{ github.event.pull_request.head.sha || github.ref }}
+  # New revisions replace obsolete work on this PR. Keep explicit reruns
+  # separate so replaying an older revision cannot cancel the current head.
+  group: media3-1.11.1-source-tests-${{ github.run_attempt > 1 && format('rerun-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -21,13 +23,16 @@ jobs:
     outputs:
       run_media3_source_tests: ${{ steps.validation-plan.outputs.run_media3_source_tests }}
     steps:
-      # The classifier is loaded from the PR base commit, not the candidate.
-      # This prevents a PR from weakening the rules used to classify its own diff.
+      # Always load the classifier from maintained main-build-testing, not
+      # the stacked base or candidate whose exact event diff it classifies.
       - name: Checkout trusted base validation code
         uses: actions/checkout@v7
         with:
           ref: main-build-testing
           path: trusted
+          # Keep merge-base history and trees. The no-renames path diff needs no source blobs.
+          sparse-checkout: scripts/ci/pr-validation-plan.py
+          sparse-checkout-cone-mode: false
           fetch-depth: 0
           persist-credentials: false
 
@@ -36,11 +41,27 @@ jobs:
         working-directory: trusted
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
+          git fetch --filter=blob:none --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
             echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
           }
+          # A stacked base can advance independently of its child. Fetch only
+          # a missing exact event commit, never substitute a mutable base tip.
+          # Keep the trusted main checkout unchanged and retain fail-open.
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::warning::Invalid event commit identity; the trusted planner will fail open."
+              continue
+            fi
+            if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$sha^{commit}" 2>/dev/null; then
+              git fetch --filter=blob:none --no-tags origin "$sha" || {
+                echo "::warning::Exact event commit unavailable; the trusted planner will fail open."
+              }
+            fi
+          done
 
       # The maintained integration branch must always contain the trusted
       # planner. Never fall back to executing planner code supplied by the PR.
@@ -69,8 +90,8 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
-  test-source-patches:
-    name: Apply source patches and run common/extractor/UI/ExoPlayer host tests
+  test-media3-jvm:
+    name: Media3 host tests (${{ matrix.shard }})
     needs: plan
     if: >-
       always() &&
@@ -81,9 +102,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
 
+    # Serial JUnit case times from #592 split ~347s / ~314s. Keep each
+    # runner's original worker cap. The renderer also warms ExoPlayer dependencies.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: formats
+            tasks: :lib-common:test :lib-extractor:test :lib-ui:test
+          - shard: playback
+            tasks: :lib-exoplayer:test
     env:
+      HOST_TASKS: ${{ matrix.tasks }}
+      SHARD: ${{ matrix.shard }}
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
-      FFMPEG_SOURCE_COMMIT: 6a99270c64693cc15df80e2fc8ce6b1628a954b5
 
     steps:
       - name: Reject an invalid validation plan
@@ -167,6 +199,108 @@ jobs:
           sh -n tools/media3/verify-apk-16k.sh
           sh tools/media3/tests/test-downmix-math.sh
 
+      - name: Checkout pinned custom Media3 source
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git media3-source
+          git -C media3-source fetch --depth 1 origin "$MEDIA3_SOURCE_COMMIT"
+          git -C media3-source checkout --detach "$MEDIA3_SOURCE_COMMIT"
+          test "$(git -C media3-source rev-parse HEAD)" = "$MEDIA3_SOURCE_COMMIT"
+
+      - name: Apply reviewed Nuvio source patches
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/media3/apply-patches.sh "$GITHUB_WORKSPACE/media3-source"
+
+      - name: Self-test Media3 JUnit diagnostics
+        if: needs.plan.result == 'success'
+        run: python3 scripts/ci/summarize-media3-junit.py --self-test
+
+      - name: Run FFmpeg renderer JVM policy regression
+        if: needs.plan.result == 'success' && matrix.shard == 'playback'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd media3-source
+          ./gradlew --no-daemon --stacktrace --max-workers=2 :lib-decoder-ffmpeg:test
+
+      - name: Run common, extractor, UI and ExoPlayer host tests
+        id: host_tests
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd media3-source
+          read -ra tasks <<< "$HOST_TASKS"
+          ./gradlew --no-daemon --stacktrace --max-workers=2 "${tasks[@]}"
+
+      - name: Verify host test reports after successful Gradle run
+        if: steps.host_tests.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -ra tasks <<< "$HOST_TASKS"
+          if [[ "$SHARD" == playback ]]; then tasks+=(:lib-decoder-ffmpeg:test); fi
+          for task in "${tasks[@]}"; do
+            module="${task#:lib-}"
+            module="${module%:test}"
+            report="$(find media3-source/libraries -path "media3-source/libraries/${module//-/_}/buildout/test-results/testDebugUnitTest/*.xml" -type f -size +0c -print -quit)"
+            if [[ -z "$report" ]]; then
+              echo "Missing JUnit report for $task" >&2
+              exit 1
+            fi
+            echo "Verified JUnit report: $report"
+          done
+
+      - name: Upload host test reports
+        if: always() && needs.plan.result == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: media3-1.11.1-source-test-reports-${{ matrix.shard }}
+          path: |
+            media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/
+            media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summarize Media3 JUnit failures
+        if: always() && needs.plan.result == 'success'
+        run: python3 scripts/ci/summarize-media3-junit.py --allow-empty
+
+  # The native FATE build uses a different pinned checkout and no JVM outputs.
+  # Both jobs must pass; run them on independent standard runners to overlap validation.
+  test-ffmpeg-fate:
+    name: Apply FFmpeg decoder patches and run TrueHD/Opus FATE regressions
+    needs: plan
+    if: >-
+      always() &&
+      (needs.plan.result != 'success' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        needs.plan.outputs.run_media3_source_tests == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    env:
+      FFMPEG_SOURCE_COMMIT: 6a99270c64693cc15df80e2fc8ce6b1628a954b5
+
+    steps:
+      - name: Reject an invalid validation plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The PR validation planner failed. Refusing to report Media3 patch qualification as successful."
+          exit 1
+
+      - name: Checkout Nuvio migration branch
+        if: needs.plan.result == 'success'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Checkout pinned FFmpeg 9.1 decoder source
         if: needs.plan.result == 'success'
         shell: bash
@@ -206,35 +340,6 @@ jobs:
           after="$(git -C ffmpeg-source diff --binary HEAD | sha256sum | awk '{ print $1 }')"
           test "$before" = "$after"
 
-      - name: Checkout pinned custom Media3 source
-        if: needs.plan.result == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git media3-source
-          git -C media3-source fetch --depth 1 origin "$MEDIA3_SOURCE_COMMIT"
-          git -C media3-source checkout --detach "$MEDIA3_SOURCE_COMMIT"
-          test "$(git -C media3-source rev-parse HEAD)" = "$MEDIA3_SOURCE_COMMIT"
-
-      - name: Apply reviewed Nuvio source patches
-        if: needs.plan.result == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh tools/media3/apply-patches.sh "$GITHUB_WORKSPACE/media3-source"
-
-      - name: Self-test Media3 JUnit diagnostics
-        if: needs.plan.result == 'success'
-        run: python3 scripts/ci/summarize-media3-junit.py --self-test
-
-      - name: Run FFmpeg renderer JVM policy regression
-        if: needs.plan.result == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd media3-source
-          ./gradlew --no-daemon --stacktrace --max-workers=2 :lib-decoder-ffmpeg:test
-
       - name: Run FFmpeg 9.1 TrueHD and Opus FATE regressions
         if: needs.plan.result == 'success'
         shell: bash
@@ -264,42 +369,26 @@ jobs:
             fate-opus-testvector02 \
             fate-opus-silk-lbrr-mono
 
-      - name: Run common, extractor, UI and ExoPlayer host tests
-        id: host_tests
-        if: needs.plan.result == 'success'
-        shell: bash
+  # Preserve the existing check and reject skipped, failed or cancelled dependencies.
+  test-source-patches:
+    name: Apply source patches and run common/extractor/UI/ExoPlayer host tests
+    needs: [plan, test-media3-jvm, test-ffmpeg-fate]
+    if: >-
+      always() &&
+      (needs.plan.result != 'success' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        needs.plan.outputs.run_media3_source_tests == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every source qualification job
+        if: >-
+          always() && (
+          needs.plan.result != 'success' ||
+          needs.test-media3-jvm.result != 'success' ||
+          needs.test-ffmpeg-fate.result != 'success')
         run: |
-          set -euo pipefail
-          cd media3-source
-          ./gradlew --no-daemon --stacktrace --max-workers=2 \
-            :lib-common:test \
-            :lib-extractor:test \
-            :lib-ui:test \
-            :lib-exoplayer:test
-
-      - name: Verify host test reports after successful Gradle run
-        if: steps.host_tests.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          report="$(find media3-source/libraries -path '*/buildout/test-results/testDebugUnitTest/*.xml' -type f -print -quit)"
-          if [[ -z "$report" ]]; then
-            echo "Gradle host tests succeeded but produced no XML JUnit reports." >&2
-            exit 1
-          fi
-          echo "Verified JUnit report: $report"
-
-      - name: Upload host test reports
-        if: always() && needs.plan.result == 'success'
-        uses: actions/upload-artifact@v7
-        with:
-          name: media3-1.11.1-source-test-reports
-          path: |
-            media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/
-            media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Summarize Media3 JUnit failures
-        if: always() && needs.plan.result == 'success'
-        run: python3 scripts/ci/summarize-media3-junit.py --allow-empty
+          echo "::error::Media3 source qualification incomplete or failed."
+          exit 1
+      - run: echo "Both JVM shards and native FATE passed."

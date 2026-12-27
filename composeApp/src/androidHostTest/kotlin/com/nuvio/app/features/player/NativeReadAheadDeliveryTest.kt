@@ -67,8 +67,9 @@ class NativeReadAheadDeliveryTest {
             }
         }
         val budget = NativeReadAheadMemoryBudget(65536, { false })
+        var mapped: ByteBuffer? = null
         val source = NativeReadAheadDataSource(upstream, budget, File(".")) { _, size ->
-            NativeBlock(ByteBuffer.allocate(size)) { releases.incrementAndGet() }
+            NativeBlock(ByteBuffer.allocate(size).also { mapped = it }) { releases.incrementAndGet() }
         }
         try {
             source.open(spec)
@@ -77,13 +78,20 @@ class NativeReadAheadDeliveryTest {
             source.close()
             assertEquals(0L, budget.reservedBytes)
             assertEquals(1, releases.get())
+            // With the old producer still blocked, a sibling must have the entire budget.
+            budget.openWindow().use { sibling ->
+                assertNotNull(sibling.reserve(65536)).close()
+            }
         } finally {
             resume.countDown()
             source.close()
         }
         assertTrue(returned.await(5, TimeUnit.SECONDS))
         assertEquals(1, releases.get())
+        // Heap-backed test mapping lets us verify the late scratch byte never reaches its old tail.
+        assertEquals(0.toByte(), assertNotNull(mapped).get(1024))
     }
+
 
     @Test(timeout = 15000)
     fun lateReaderDrainsWhileFirstReaderIsPausedWithAllCapacity() {

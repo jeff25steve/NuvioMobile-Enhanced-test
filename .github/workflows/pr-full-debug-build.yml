@@ -3,7 +3,7 @@ name: PR Full Debug Build
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [enhanced, main-build-testing]
+    branches: [enhanced, main-build-testing, 'fix/**', 'perf/**', 'quality/**', 'dot/fix-*', 'dot/perf-*', dot/ci-pin-android-temurin27]
   workflow_dispatch:
 
 permissions:
@@ -27,8 +27,8 @@ jobs:
       run_media3_source_tests: ${{ steps.validation-plan.outputs.run_media3_source_tests }}
       mode: ${{ steps.validation-plan.outputs.mode }}
     steps:
-      # The classifier is loaded from the PR base commit, not the candidate.
-      # This prevents a PR from weakening the rules used to classify its own diff.
+      # Always load the classifier from maintained main-build-testing, not
+      # the stacked base or candidate whose exact event diff it classifies.
       - name: Checkout trusted base validation code
         uses: actions/checkout@v7
         with:
@@ -37,6 +37,9 @@ jobs:
           # against the exact enhanced base SHA supplied to the planner.
           ref: main-build-testing
           path: trusted
+          # Keep merge-base history and trees. The no-renames path diff needs no source blobs.
+          sparse-checkout: scripts/ci/pr-validation-plan.py
+          sparse-checkout-cone-mode: false
           fetch-depth: 0
           persist-credentials: false
 
@@ -45,11 +48,27 @@ jobs:
         working-directory: trusted
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
+          git fetch --filter=blob:none --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
             echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
           }
+          # A stacked base can advance independently of its child. Fetch only
+          # a missing exact event commit, never substitute a mutable base tip.
+          # Keep the trusted main checkout unchanged and retain fail-open.
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::warning::Invalid event commit identity; the trusted planner will fail open."
+              continue
+            fi
+            if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$sha^{commit}" 2>/dev/null; then
+              git fetch --filter=blob:none --no-tags origin "$sha" || {
+                echo "::warning::Exact event commit unavailable; the trusted planner will fail open."
+              }
+            fi
+          done
 
       # The maintained integration branch must always contain the trusted
       # planner. Never fall back to executing planner code supplied by the PR.
@@ -78,13 +97,16 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
+  # The startup contract owns the same host suite for integration and stacked PRs.
+  # Keep the independent dispatch and the host gate for enhanced PRs here.
   android-host-regression:
     name: Android host regression suite
     needs: plan
     if: >-
       needs.plan.result == 'success' &&
-      (needs.plan.outputs.run_host_regression == 'true' ||
-       github.event_name == 'workflow_dispatch')
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.base.ref == 'enhanced' &&
+        needs.plan.outputs.run_host_regression == 'true'))
     uses: ./.github/workflows/android-host-regression.yml
     secrets: inherit
 
@@ -194,16 +216,23 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      - name: Restore pinned Media3 UI candidate
+        if: needs.plan.result == 'success'
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
         if: needs.plan.result == 'success'
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
-      - name: Restore Java 17 for the Nuvio application build
+      - name: Set up Java 27 for the Nuvio application build
         if: needs.plan.result == 'success'
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
+        uses: ./.github/actions/android-java27
 
       - name: Prepare runtime properties
         if: needs.plan.result == 'success'
@@ -242,14 +271,13 @@ jobs:
 
       - name: Set up Rust
         if: needs.plan.result == 'success'
-        run: |
-          set -euo pipefail
-          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
+        uses: ./.github/actions/android-rust
 
       # Shared-source PRs build both distributions on this runner. Keep each
       # distribution in its own Gradle invocation: composeApp enforces one
       # nuvio.android.distribution value per invocation.
+      # Validate each debug output before uploading it. Keep the final provenance
+      # gate after ALL builds and bind it to the bytes uploaded at each boundary.
       - name: Build Full debug APK
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
@@ -259,6 +287,20 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
+          apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+
+      - name: Upload Full debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
+        id: upload-full
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Build Play Store debug APK on the shared runner
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
@@ -269,6 +311,20 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
+          apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+
+      - name: Upload Play Store debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        id: upload-playstore
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
 
       # Profiling artifacts are expensive and are not needed to validate an
       # ordinary feature/debug change. The full integration-branch benchmark
@@ -320,6 +376,40 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
+      - name: Summarize Kotlin compiler phase costs
+        if: always() && needs.plan.result == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never publish the raw Kotlin reports (they include Gradle properties).
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify packaged diagnostics environments
+        if: needs.plan.result == 'success'
+        env:
+          CHECK_PROFILE: ${{ needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CHECK_PROFILE" == "true" ]]; then
+            for flavor in full playstore; do
+              mapfile -t captures < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/nonMinifiedRelease/*" -print)
+              (( ${#captures[@]} >= 1 )) || { echo "Missing $flavor capture APK" >&2; exit 1; }
+              for apk in "${captures[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py production --apk "$apk"
+              done
+              # This lane requests instrumentation, not necessarily its R8 app.
+              # Verify any packaged app produced here; the integration bundle
+              # separately requires and checks both actual R8 benchmark APKs.
+              mapfile -t benchmarks < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/benchmarkRelease/*" -print)
+              for apk in "${benchmarks[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py benchmark --apk "$apk"
+              done
+            done
+          fi
+
       - name: Verify both Macrobenchmark instrumentation APK variants
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
@@ -347,25 +437,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload Full debug APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@v7
-        with:
-          path: androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload Play Store debug APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@v7
-        with:
-          path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-
       - name: Generate APK provenance manifest
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
         env:
@@ -386,6 +457,29 @@ jobs:
             args+=(--apk "playstore-debug=$playstore_apk")
           fi
           python3 scripts/ci/apk_provenance.py --output "$manifest_dir/provenance.json" "${args[@]}"
+
+      - name: Verify generated APK provenance against built files
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          CHECK_FULL: ${{ needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch' }}
+          CHECK_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch' }}
+          FULL_DIGEST: ${{ steps.upload-full.outputs.artifact-digest }}
+          PLAYSTORE_DIGEST: ${{ steps.upload-playstore.outputs.artifact-digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          # Unarchived uploads use the raw APK's SHA-256. Require every planned
+          # artifact even if a later build has removed or replaced its local file.
+          if [[ "$CHECK_FULL" == true ]]; then
+            args+=(--apk "full-debug=$full_apk" --uploaded-sha256 "full-debug=$FULL_DIGEST")
+          fi
+          if [[ "$CHECK_PLAYSTORE" == true ]]; then
+            args+=(--apk "playstore-debug=$playstore_apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST")
+          fi
+          python3 scripts/ci/verify_apk_provenance.py --manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json" "${args[@]}"
 
       - name: Upload APK provenance manifest
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')

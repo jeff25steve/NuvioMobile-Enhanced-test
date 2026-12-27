@@ -15,6 +15,25 @@ class DuplicateSafeLazyKeysTest {
     }
 
     @Test
+    fun `generated keys never collide with existing literal keys`() {
+        val input = listOf("item", "item#0", "item", "item#1")
+        val result = input.withDuplicateSafeLazyKeys { it }
+        val keys = result.map { it.lazyKey }
+
+        assertEquals(keys.size, keys.toSet().size)
+        assertEquals("item#0", keys[1])
+        assertEquals("item#1", keys[3])
+        assertEquals(keys, input.withDuplicateSafeLazyKeys { it }.map { it.lazyKey })
+    }
+
+    @Test
+    fun `distinct base keys with identical string forms stay distinct`() {
+        val input: List<Any> = listOf(1, "1", 1, "1")
+        val keys = input.withDuplicateSafeLazyKeys { it }.map { it.lazyKey }
+        assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test
     fun `key cache reuses one projection for the same source instance`() {
         val source = listOf("duplicate", "other", "duplicate")
         var keyCalls = 0

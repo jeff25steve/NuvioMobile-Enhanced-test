@@ -79,6 +79,7 @@ data class DiscoverCatalogOption(
     val genreRequired: Boolean = false,
     val supportsPagination: Boolean = false,
     val server: CatalogTarget.Server? = null,
+    val legacySelectionKey: String? = null,
 )
 
 internal data class DiscoverCatalogChoices(

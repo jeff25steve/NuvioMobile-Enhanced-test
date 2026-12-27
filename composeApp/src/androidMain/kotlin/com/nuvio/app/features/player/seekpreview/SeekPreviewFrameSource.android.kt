@@ -214,8 +214,9 @@ private class NativeSeekPreviewFeed(
                     jpeg?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
                 }
                 if (jpeg == null || bitmap != null) {
+                    val visible = bitmap?.takeIf { it.hasPreviewContent() }
                     main.post {
-                        if (!closed.get()) onThumbnail(at, bitmap, error)
+                        if (!closed.get()) onThumbnail(at, visible, error)
                     }
                 }
             }

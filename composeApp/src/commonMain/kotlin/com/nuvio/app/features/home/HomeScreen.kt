@@ -33,6 +33,7 @@ import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.DynamicArtworkBackground
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
@@ -161,6 +162,10 @@ fun HomeScreen(
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    // One stable, bounded carousel load; page transitions must not cancel slow details.
+    if (homeSettingsUiState.heroEnabled && animateCollectionGifs && LocalScreenActive.current) {
+        HomeHeroMetaLoadEffect(homeUiState.heroItems)
+    }
     val homeListState = rememberLazyListState()
     val continueWatchingListState = rememberLazyListState()
     val upcomingListState = rememberLazyListState()
@@ -1166,6 +1171,7 @@ fun HomeScreen(
                                     trailerStartUnmuted = homeSettingsUiState.heroTrailerStartUnmuted,
                                     showImdbRating = homeHeroState.showImdbRating,
                                     showMdbListRatings = homeHeroState.showMdbListRatings,
+                                    ratingOrder = homeHeroState.ratingOrder,
                                     onItemClick = onHeroPosterClick,
                                     onActiveArtworkChange = onActiveHeroArtworkChange,
                                 )

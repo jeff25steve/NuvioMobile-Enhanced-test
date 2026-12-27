@@ -30,12 +30,15 @@ internal fun isLibraryCalendarEpisodeWatched(
     return animeWatched(videoId, episode)
 }
 
+private fun LibraryCalendarEvent.seriesArtworkUrl(): String? =
+    item.banner?.takeIf(String::isNotBlank) ?: item.poster?.takeIf(String::isNotBlank)
+
 internal fun libraryCalendarArtworkUrl(
     event: LibraryCalendarEvent,
     useEpisodeThumbnails: Boolean,
 ): String? {
-    val seriesArtwork = event.item.banner ?: event.item.poster
-    val thumbnail = event.episodeThumbnailUrl
+    val seriesArtwork = event.seriesArtworkUrl()
+    val thumbnail = event.episodeThumbnailUrl?.takeIf(String::isNotBlank)
     return if (useEpisodeThumbnails) thumbnail ?: seriesArtwork else seriesArtwork ?: thumbnail
 }
 
@@ -46,6 +49,6 @@ internal fun shouldBlurLibraryCalendarArtwork(
     isWatched: Boolean,
 ): Boolean =
     blurUnwatchedEpisodes &&
-        useEpisodeThumbnails &&
         !event.episodeThumbnailUrl.isNullOrBlank() &&
+        (useEpisodeThumbnails || event.seriesArtworkUrl() == null) &&
         !isWatched

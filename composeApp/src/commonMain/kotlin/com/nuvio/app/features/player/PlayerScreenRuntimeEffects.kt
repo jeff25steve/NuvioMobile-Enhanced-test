@@ -846,6 +846,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         shuffleSettings,
         profileId,
         parentMetaId,
+        parentMetaType,
         activeSeasonNumber,
         activeEpisodeNumber,
         watchProgressUiState.entries,
@@ -892,6 +893,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 metaId = parentMetaId,
                 episode = nextVideo,
             )
+            val hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)
             NextEpisodeInfo(
                 videoId = nextVideo.id,
                 season = nextSeason,
@@ -900,13 +902,35 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 thumbnail = nextVideo.thumbnail,
                 overview = nextVideo.overview,
                 released = nextVideo.released,
-                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released),
+                hasAired = hasAired,
                 isWatched = isWatched,
-                unairedMessage = if (!PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)) {
+                unairedMessage = if (!hasAired) {
                     "$airsPrefix ${nextVideo.released ?: tbaLabel}"
                 } else null,
             )
         } else null
+
+        // Watch-progress/metadata changes usually refresh this selection, but an ended or paused
+        // player may otherwise keep an unaired card indefinitely. Wait for this candidate only,
+        // without selecting a new episode or changing the existing autoplay/card transition policy.
+        val candidate = nextEpisodeInfo ?: return@LaunchedEffect
+        val ownerProfile = profileId
+        val ownerMetaId = parentMetaId
+        val ownerMetaType = parentMetaType
+        val ownerVideos = playerMetaVideos
+        refreshNextEpisodeAtRelease(
+            candidate = candidate,
+            isCurrent = {
+                nextEpisodeInfo === candidate &&
+                    profileId == ownerProfile &&
+                    parentMetaId == ownerMetaId &&
+                    parentMetaType == ownerMetaType &&
+                    playerMetaVideos == ownerVideos &&
+                    activeSeasonNumber == curSeason &&
+                    activeEpisodeNumber == curEpisode
+            },
+            publish = { nextEpisodeInfo = it },
+        )
     }
 
     LaunchedEffect(playbackSnapshot.isEnded) {
@@ -934,6 +958,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         playerSettingsUiState.stillWatchingEnabled,
         playerSettingsUiState.stillWatchingEpisodeThreshold,
         nextEpisodeCardDismissed,
+        showEpisodesPanel,
     ) {
         val shouldShow = nextEpisodeInfo != null &&
             !nextEpisodeCardDismissed &&

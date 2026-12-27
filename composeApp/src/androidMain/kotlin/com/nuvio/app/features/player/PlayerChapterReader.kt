@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -45,16 +46,20 @@ internal object PlayerChapterReader {
         sourceUrl: String,
         dataSourceFactory: DataSource.Factory,
     ): List<PlayerChapter> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val reader = ChapterByteReader(Uri.parse(sourceUrl), dataSourceFactory) { isActive }
-            val head = reader.read(0L, 12) ?: return@runCatching emptyList<PlayerChapter>()
+            val head = reader.read(0L, 12) ?: return@withContext emptyList<PlayerChapter>()
             val chapters = when {
                 head.isMatroska() -> readMatroskaChapters(reader)
                 head.isMp4() -> readMp4Chapters(reader)
                 else -> emptyList()
             }
             chapters.normalized()
-        }.getOrDefault(emptyList())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     private fun List<PlayerChapter>.normalized(): List<PlayerChapter> {
@@ -95,7 +100,7 @@ internal object PlayerChapterReader {
         private var window = ByteArray(0)
 
         fun read(position: Long, length: Int): ByteArray? {
-            if (length <= 0 || position < 0L) return null
+            if (length <= 0 || position < 0L || !isActive()) return null
             if (position >= windowStart && position + length <= windowStart + window.size) {
                 val offset = (position - windowStart).toInt()
                 return window.copyOfRange(offset, offset + length)
@@ -112,6 +117,7 @@ internal object PlayerChapterReader {
             requests += 1
             val dataSource = factory.createDataSource()
             return try {
+                if (!isActive()) return null
                 dataSource.open(
                     DataSpec.Builder()
                         .setUri(uri)
@@ -122,11 +128,19 @@ internal object PlayerChapterReader {
                 val buffer = ByteArray(length)
                 var total = 0
                 while (total < length) {
-                    val read = dataSource.read(buffer, total, length - total)
-                    if (read == C.RESULT_END_OF_INPUT) break
+                    if (!isActive()) return null
+                    val remaining = length - total
+                    val read = dataSource.read(buffer, total, remaining)
+                    if (!isActive()) return null
+                    // A nonempty read must make progress or reach EOF. A broken source
+                    // returning zero must not spin forever, especially after cancellation.
+                    if (read == C.RESULT_END_OF_INPUT || read == 0) break
+                    if (read < 0 || read > remaining) return null
                     total += read
                 }
                 if (total == length) buffer else buffer.copyOf(total)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 null
             } finally {

@@ -8,6 +8,38 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class SmartStreamRankingTest {
+    @Test
+    fun bestOnlyMatchesFullRankingAcrossFallbacksFiltersAndTies() {
+        val device = SmartDeviceProfile(
+            SmartScreenInfo(1920, 1080, emptySet(), true, false, false, externalDisplay = false, isTablet = false),
+            onWifi = true,
+            memoryMb = 8192,
+        )
+        val random = kotlin.random.Random(412)
+        repeat(150) { trial ->
+            val rows = List(random.nextInt(35)) { index ->
+                stream(
+                    "Provider",
+                    listOf("1080p", "4K HEVC", "720p", "cam", "Unknown").random(random),
+                    if (index % 7 == 0) null else "https://example.com/$trial/$index",
+                    cacheState = listOf(null, StreamDebridCacheState.NOT_CACHED, StreamDebridCacheState.CACHED).random(random),
+                ).copy(behaviorHints = StreamBehaviorHints(bingeGroup = if (index % 3 == 0) "same" else null))
+            }
+            val settings = SmartStreamSettings(filters = SmartStreamFilters(instantOnly = trial % 4 == 0))
+            fun rank(bestOnly: Boolean) = SmartStreamRanking.rankForAutoPlay(
+                streams = rows,
+                settings = settings,
+                device = device,
+                debridEnabled = true,
+                isEpisode = true,
+                preferredBingeGroup = "same",
+                bestOnly = bestOnly,
+            )
+            val full = rank(false)
+            assertEquals(full.copy(ranked = full.ranked.take(1)), rank(true))
+        }
+    }
+
 
     @Test
     fun `known runtime metadata replaces the category fallback`() {
