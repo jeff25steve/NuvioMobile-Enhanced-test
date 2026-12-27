@@ -366,7 +366,10 @@ def execute(root,distribution):
         if source is None or COMPONENT not in baseline_graph:raise QualificationError('Missing actual session component')
         proof=subset_session(source,subset)
         print(json.dumps({'stage':'exact_session_root_cut',**proof,'all_noncode_aar_entries_exact':True},sort_keys=True),flush=True)
-        build.write_text(raw.replace(dep,'implementation(files("libs/qualification-media3-session-root.aar"))'))
+        # The actual first graph comparison showed that the removed module
+        # selected androidx.media:media:1.7.0 over Cast's 1.6.0. Preserve the
+        # exact original version explicitly rather than downgrade it.
+        build.write_text(raw.replace(dep,'implementation(files("libs/qualification-media3-session-root.aar"))\n                implementation("androidx.media:media:1.7.0")'))
         candidate_graph,unexpected=resolve_graph(root)
         expected=dict(baseline_graph);expected.pop(COMPONENT)
         if unexpected is not None or candidate_graph!=expected:
