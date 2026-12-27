@@ -1,21 +1,29 @@
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import groovy.json.JsonOutput
 
 // Research-only exact resolved external module graph, never raw Gradle properties.
 gradle.projectsEvaluated {
     def app = gradle.rootProject.findProject(':androidApp')
-    if (app == null) throw new GradleException('Android app project missing')
+    // Init scripts also run in buildSrc and composite builds; only the owning root has androidApp.
+    if (app == null) return
     app.tasks.register('nuvioQualifyIconRuntimeGraph') {
         doLast {
             def distribution = System.getenv('NUVIO_ICON_GRAPH_DISTRIBUTION')
             if (!(distribution in ['full', 'playstore'])) throw new GradleException('Invalid distribution')
             def configuration = app.configurations.getByName(distribution + 'BenchmarkReleaseRuntimeClasspath')
-            def modules = configuration.incoming.resolutionResult.allComponents
+            if (!configuration.canBeResolved) throw new GradleException('Expected resolvable benchmark runtime graph')
+            def resolution = configuration.incoming.resolutionResult
+            if (resolution.allDependencies.any { it instanceof UnresolvedDependencyResult }) throw new GradleException('Unresolved benchmark dependency graph')
+            def modules = resolution.allComponents
                 .collect { it.id }
                 .findAll { it instanceof ModuleComponentIdentifier }
-                .collect { "${it.group}:${it.module}:${it.version}" }
+                .collect { "${it.group}:${it.module}:${it.version}".toString() }
                 .toSet().sort()
             if (modules.isEmpty() || modules.size() > 2000) throw new GradleException('Unexpected external graph size')
-            new File(System.getenv('NUVIO_ICON_GRAPH_OUTPUT')).text = groovy.json.JsonOutput.toJson(modules)
+            def out = System.getenv('NUVIO_ICON_GRAPH_OUTPUT')
+            if (!out || new File(out).exists()) throw new GradleException('Missing fresh temporary graph path')
+            new File(out).text = JsonOutput.toJson(modules)
         }
     }
 }

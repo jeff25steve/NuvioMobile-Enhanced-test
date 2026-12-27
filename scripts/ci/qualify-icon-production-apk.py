@@ -51,7 +51,7 @@ def invoke(root,cmd,label,env=None,required=True,log_path=None,timeout=1400):
         out.seek(0);log=out.read()
     text=log.decode(errors='replace')
     print(json.dumps({'stage':label,'gradle_exit':r.returncode,'wall_ms':round((time.monotonic()-start)*1000),
-        'failure_kind':[m for m in ('Unresolved reference','Duplicate class','Could not resolve','OutOfMemoryError','EXPECT_ACTUAL_IR_MISMATCH','Missing class','Configuration cache problems') if m in text]},sort_keys=True),flush=True)
+        'failure_kind':[m for m in ('Unresolved reference','Duplicate class','Could not resolve','OutOfMemoryError','EXPECT_ACTUAL_IR_MISMATCH','Missing class','Configuration cache problems','Android app project missing','Expected resolvable benchmark runtime graph','Unresolved benchmark dependency graph','Could not find method','Could not get unknown property','Task with path','not found in','A problem occurred','Execution failed for task','Could not compile initialization script') if m in text]},sort_keys=True),flush=True)
     if log_path is not None:log_path.write_bytes(log)
     if required and r.returncode:raise TrialError('Actual qualification task failed: '+label)
 
