@@ -263,10 +263,17 @@ internal object AutoSyncSubtitleCueParser {
             var scanPos = textPos
             while (scanPos < len) {
                 val nEnd = lineEndAt(text, scanPos, len)
+                val emptyLine = nEnd == scanPos
                 val ntStart = trimStartIndex(text, scanPos, nEnd)
                 val ntEnd = trimEndIndex(text, ntStart, nEnd)
                 scanPos = nEnd + 1
-                if (ntStart >= ntEnd) break
+                if (emptyLine) break
+                if (ntStart >= ntEnd) {
+                    // Space and tab-only lines are legal WebVTT payload. Retain the
+                    // forgiving separator behavior only when the next cue is recognizable.
+                    if (webVttTimingFollows(text, scanPos, len)) break
+                    continue
+                }
                 if (textBuf.isNotEmpty()) textBuf.append('\n')
                 textBuf.append(text, ntStart, ntEnd)
             }
@@ -279,6 +286,22 @@ internal object AutoSyncSubtitleCueParser {
             pos = scanPos
         }
         return cues
+    }
+
+    /** A malformed whitespace-only separator may precede a timing line or cue identifier. */
+    private fun webVttTimingFollows(text: String, startPos: Int, len: Int): Boolean {
+        var pos = startPos
+        repeat(2) {
+            if (pos >= len) return false
+            val end = lineEndAt(text, pos, len)
+            val tStart = trimStartIndex(text, pos, end)
+            val tEnd = trimEndIndex(text, tStart, end)
+            if (tStart >= tEnd) return false
+            val range = parseStartEndTimeMsRange(text, tStart, tEnd)
+            if (range != null) return range.second > range.first
+            pos = end + 1
+        }
+        return false
     }
 
     private class AssFieldLayout(
