@@ -167,7 +167,7 @@ internal fun MetaPreview.withHeroMeta(
             ?: details?.releaseInfo?.takeIf { it.isNotBlank() },
         logo = details?.logo?.takeIf { it.isNotBlank() } ?: logo,
         genres = details?.genres?.takeIf { values -> values.any { it.isNotBlank() } } ?: genres,
-        imdbRating = details?.imdbRating?.takeIf { it.isNotBlank() } ?: imdbRating,
+        imdbRating = details?.imdbRating.validHeroImdbScore() ?: imdbRating.validHeroImdbScore(),
         runtime = details?.runtime?.takeIf { it.isNotBlank() } ?: runtime,
         status = details?.status?.takeIf { it.isNotBlank() } ?: status,
         ageRating = details?.ageRating?.takeIf { it.isNotBlank() } ?: ageRating,
@@ -175,6 +175,13 @@ internal fun MetaPreview.withHeroMeta(
         externalRatings = meta.ratings,
     )
 }
+
+// Match the supported IMDb scale and the hero's existing positive-score display rule.
+// Provider sentinel strings must not hide an already available catalogue score.
+private fun String?.validHeroImdbScore(): String? =
+    this?.takeIf { raw ->
+        raw.trim().toDoubleOrNull()?.let { it > 0.0 && it <= 10.0 } == true
+    }
 
 /** Match the bounded Home carousel and keep its first item highest priority. */
 internal fun homeHeroMetadataItems(items: List<MetaPreview>): List<MetaPreview> =

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.home
 
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaDetailsParser
 import com.nuvio.app.features.details.MetaExternalRating
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -82,6 +83,36 @@ class HomeHeroMetaRepositoryTest {
         assertEquals("52 min", merged.runtime)
         assertEquals("Continuing", merged.status)
         assertEquals(null, merged.ageRating)
+    }
+
+    @Test
+    fun `invalid detail scores cannot erase a valid catalogue score`() {
+        val catalog = HomeCatalogParser.parseCatalogResponse(
+            """{"metas":[{"id":"tt1","type":"series","name":"Show","imdbRating":"7.1"}]}""",
+        ).items.single()
+        for (rating in listOf("N/A", "0", "-1", "10.1", "NaN", "Infinity")) {
+            val details = MetaDetailsParser.parse(
+                """{"meta":{"id":"tt1","type":"series","name":"Show","imdbRating":"$rating"}}""",
+            )
+            assertEquals(rating, details.imdbRating)
+            assertEquals("7.1", catalog.withHeroMeta(HomeHeroMeta(details = details), false).imdbRating, rating)
+        }
+    }
+
+    @Test
+    fun `valid detail score wins without inventing a rating when both are invalid`() {
+        val catalog = HomeCatalogParser.parseCatalogResponse(
+            """{"metas":[{"id":"tt1","type":"series","name":"Show","imdbRating":"N/A"}]}""",
+        ).items.single()
+        val invalid = MetaDetailsParser.parse(
+            """{"meta":{"id":"tt1","type":"series","name":"Show","imdbRating":"0"}}""",
+        )
+        val valid = MetaDetailsParser.parse(
+            """{"meta":{"id":"tt1","type":"series","name":"Show","imdbRating":" 10.0 "}}""",
+        )
+        assertEquals(null, catalog.withHeroMeta(HomeHeroMeta(details = invalid), false).imdbRating)
+        assertEquals(" 10.0 ", catalog.withHeroMeta(HomeHeroMeta(details = valid), false).imdbRating)
+        assertEquals(" 10.0 ", preview.withHeroMeta(HomeHeroMeta(details = valid), false).imdbRating)
     }
 
     @Test
