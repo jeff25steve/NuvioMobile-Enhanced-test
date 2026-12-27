@@ -74,8 +74,9 @@ def grouped_items(text,matches):
         else:result.append([m])
     return result
 
-def outline(sources):
+def outline(sources,direct_keys=None):
     """Encode each complete generated resource descriptor list, not each item call."""
+    direct_keys=set(direct_keys or ());direct_seen=set();direct_groups=0
     global_signatures=set();global_qualifiers=set();rewritten={};original_bytes=0;total_items=0;total_groups=0;encoded_groups=0;local_descriptors=0
     for name,text in sorted(sources.items()):
         if 'nuvioResourceItems' in text or 'nuvioResourceQualifier' in text:raise TrialError('Unexpected helper name collision')
@@ -91,6 +92,14 @@ def outline(sources):
             right=re.match(r'\s*,?\s*\)',text[group[-1].end():])
             if not left or not right:raise TrialError('Unexpected complete resource descriptor set grammar')
             begin=cursor+left.start();end=group[-1].end()+right.end()
+            direct=False
+            if direct_keys:
+                keymatch=re.search(r'StringResource\s*\(\s*"string:([A-Za-z0-9_]+)"\s*,\s*"([A-Za-z0-9_]+)"\s*,\s*$',text[cursor:begin])
+                if not keymatch or keymatch[1]!=keymatch[2]:raise TrialError('Unknown selective resource key grammar')
+                key=keymatch[1]
+                if key in direct_keys:
+                    if key in direct_seen:raise TrialError('Duplicate selected resource key')
+                    direct_seen.add(key);direct=True;direct_groups+=1
             rows=[];values=[]
             for m in group:
                 items=tuple(re.findall(QUAL,m['qual']));canonical=','.join(items)
@@ -105,7 +114,7 @@ def outline(sources):
                 row=(signatures[key],offset,size);rows.append(row);values.extend(row)
             if len(set(rows))!=len(rows):raise TrialError('Unexpected duplicate resource descriptor')
             # Preserve the original small-list fast path.
-            if len(group)<=2:
+            if len(group)<=2 or direct:
                 out.append(text[cursor:end]);cursor=end;continue
             encoded=encode_unsigned(values)
             if decode_unsigned(encoded)!=values:raise TrialError('Encoded integer roundtrip failed')
@@ -131,8 +140,9 @@ def outline(sources):
             helper.append(KOTLIN_DECODER)
             rewritten[name]=new+'\n'+'\n'.join(helper)+'\n';local_descriptors+=len(signatures)
         else:rewritten[name]=new
+    if direct_seen!=direct_keys:raise TrialError('Selected direct descriptor key missing')
     if total_items<1 or encoded_groups<1:raise TrialError('No matching actual generated descriptor groups')
-    metrics={'string_accessor_files':len(sources),'item_calls':total_items,'resource_groups':total_groups,'encoded_groups':encoded_groups,
+    metrics={'string_accessor_files':len(sources),'item_calls':total_items,'resource_groups':total_groups,'encoded_groups':encoded_groups,'direct_groups':direct_groups,
              'unique_qualifier_sets':len(global_qualifiers),'unique_qualifier_path_pairs':len(global_signatures),'local_descriptor_entries':local_descriptors,
              'original_source_bytes':original_bytes,'outlined_source_bytes':sum(len(v.encode()) for v in rewritten.values()),
              'inverse_source_exact':True,'strategy':'file-local-encoded-resource-rows'}

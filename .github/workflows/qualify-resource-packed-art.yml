@@ -3,26 +3,24 @@ name: Qualify fixed-width packed resource rows on actual Android ART
 # Research only. Generated resource snapshots compiled into isolated synthetic
 # minified APK; no product changes or classfile/cache/APK publication.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main-build-testing]
+  push:
+    branches: [dot/ci-qualify-packed-resource-art]
     paths:
       - '.github/workflows/qualify-resource-packed-art.yml'
       - 'scripts/ci/qualify-resource-packed-art.py'
       - 'scripts/ci/qualify-resource-lazy-factory.py'
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: resource-packed-art-qualification-${{ github.event.pull_request.number || github.ref }}
+  group: resource-packed-art-qualification-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   qualify:
-    name: Compare original variable-length and packed descriptors on Android ART
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    name: Compare original packed and hot-direct hybrid descriptors on Android ART
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-packed-resource-art'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -100,7 +98,7 @@ jobs:
           printf 'no\n' | avdmanager create avd --force --name nuvio-resource-art --package 'system-images;android-35;google_apis;x86_64'
           nohup "$sdk_root/emulator/emulator" -avd nuvio-resource-art -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/resource-art-emulator.log" 2>&1 &
           timeout 240 adb -s emulator-5554 wait-for-device
-          for i in {1..120}; do
+          for _ in {1..120}; do
             if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then exit 0; fi
             sleep 2
           done

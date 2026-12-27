@@ -18,8 +18,8 @@ ORACLE=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(ORACLE)
 APP='resourceArtProbe'
 PACKAGE='com.nuvio.resourceart'
 COMPONENT=PACKAGE+'/.ArtProbeInstrumentation'
-VARIANTS=('original','encoded','packed')
-METRICS=('resource_keys','resource_items','first_access_ns','first_access_alloc_bytes','representative_keys','representative_hash','representative_access_ns','representative_access_alloc_bytes','all_keys_access_ns','all_keys_alloc_bytes')
+VARIANTS=('original','packed','hybrid')
+METRICS=('resource_keys','resource_items','first_access_ns','first_access_alloc_bytes','representative_keys','representative_hash','representative_access_ns','representative_access_alloc_bytes','holdout_keys','holdout_hash','holdout_access_ns','holdout_access_alloc_bytes','all_keys_access_ns','all_keys_alloc_bytes')
 class TrialError(RuntimeError):pass
 
 # Per-file fixed-width row representation. 64 consecutive ASCII digits 63..126
@@ -108,6 +108,31 @@ def pack_outline(sources):
     if total_groups<1:raise TrialError('No actual packed groups')
     return rewritten,{'packed_groups':total_groups,'packed_items':total_rows,'per_file_bit_budgets':widths,'encoded_digit_count':old_chars,'packed_digit_count':new_chars,'encoded_source_bytes':sum(len(v.encode()) for v in sources.values()),'packed_source_bytes':sum(len(v.encode()) for v in rewritten.values()),'exact_encoded_source_inverse':True}
 
+def defer_tables(sources):
+    result={}
+    for name,text in sources.items():
+        table='private val nuvioResourceQualifiers:'
+        if table not in text:
+            result[name]=text;continue
+        decoder='private fun nuvioPackedResourceItems('
+        if text.count(table)!=1 or text.count(decoder)!=1 or 'NuvioPackedResourceTables' in text:
+            raise TrialError('Unexpected table deferral source shape')
+        start=text.index(table);end=text.index(decoder)
+        if end<=start:raise TrialError('Unexpected table ordering')
+        original=text[start:end].rstrip()
+        members=original.replace('private val ','val ').replace('private fun ','fun ')
+        names=('nuvioResourceQualifiers','nuvioResourceQualifierIndices','nuvioResourcePath')
+        for name_ in names:
+            if len(re.findall(r'\b'+name_+r'\b',members))!=1:
+                raise TrialError('Unexpected table member reference')
+        body=text[end:]
+        for name_ in names:
+            if len(re.findall(r'\b'+name_+r'\b',body))!=1:raise TrialError('Unexpected packed table usage')
+            body=re.sub(r'\b'+name_+r'\b','NuvioPackedResourceTables.'+name_,body)
+        nested='private object NuvioPackedResourceTables {\n'+'\n'.join('    '+line for line in members.splitlines())+'\n}\n'
+        result[name]=text[:start]+nested+body
+    return result
+
 PROBE='''@file:OptIn(org.jetbrains.compose.resources.InternalResourceApi::class)
 package com.nuvio.resourceoracle
 
@@ -142,6 +167,18 @@ __REPRESENTATIVE_GETTERS__
     val subsetNs=System.nanoTime()-subsetTimeStart
     val subsetAllocation=allocated()-subsetAllocationStart
     check(representativeCount==64 && subsetAllocation>=0)
+    var holdoutCount=0
+    var holdoutHash=0
+    fun touchHoldout(resource: StringResource) {
+        holdoutCount++
+        holdoutHash=31*holdoutHash+resource.key.hashCode()
+    }
+    val holdoutAllocationStart=allocated()
+    val holdoutTimeStart=System.nanoTime()
+__HOLDOUT_GETTERS__
+    val holdoutNs=System.nanoTime()-holdoutTimeStart
+    val holdoutAllocation=allocated()-holdoutAllocationStart
+    check(holdoutCount==64 && holdoutAllocation>=0)
     val a1 = allocated()
     val t1 = System.nanoTime()
     val resources = Res.allStringResources
@@ -186,6 +223,10 @@ __REPRESENTATIVE_GETTERS__
         putLong("representative_hash",representativeHash.toUInt().toLong())
         putLong("representative_access_ns",subsetNs)
         putLong("representative_access_alloc_bytes",subsetAllocation)
+        putInt("holdout_keys",holdoutCount)
+        putLong("holdout_hash",holdoutHash.toUInt().toLong())
+        putLong("holdout_access_ns",holdoutNs)
+        putLong("holdout_access_alloc_bytes",holdoutAllocation)
         putLong("all_keys_access_ns",allNs)
         putLong("all_keys_alloc_bytes",allAlloc)
     }
@@ -249,17 +290,24 @@ dependencies { implementation(project(":resourceOracle")) }
     return app
 
 
-def representative_getters(root):
+def select_getters(root):
     base=root/'composeApp/src/commonMain/kotlin/com/nuvio/app'
-    rels=('App.kt','AppGateOverlay.kt','MainAppContent.kt','RootTabHost.kt','MainTabsDestination.kt','features/home/HomeScreen.kt','features/library/LibraryScreen.kt')
-    keys=[];seen={'action_back'}
-    for rel in rels:
-        p=base/rel
-        if not p.is_file() or p.is_symlink():raise TrialError('Missing representative app source')
-        for key in re.findall(r'\bRes\s*\.\s*string\s*\.\s*`?([A-Za-z0-9_]+)`?',p.read_text()):
-            if key not in seen:seen.add(key);keys.append(key)
-    if len(keys)<64:raise TrialError('Insufficient representative app direct getters')
-    return '\n'.join(f'    touch(Res.string.`{key}`)' for key in keys[:64])
+    hot_rels=('App.kt','AppGateOverlay.kt','MainAppContent.kt','RootTabHost.kt','MainTabsDestination.kt','features/home/HomeScreen.kt','features/library/LibraryScreen.kt')
+    holdout_rels=('features/details/MetaDetailsScreen.kt','features/player/PlayerScreen.kt','features/search/SearchScreen.kt','features/player/PlayerControls.kt','features/player/PlayerControlActions.kt')
+    def keys_for(rels,excluded):
+        keys=[];seen=set(excluded)
+        for rel in rels:
+            p=base/rel
+            if not p.is_file() or p.is_symlink():raise TrialError('Missing representative app source')
+            for key in re.findall(r'\bRes\s*\.\s*string\s*\.\s*`?([A-Za-z0-9_]+)`?',p.read_text()):
+                if key not in seen:seen.add(key);keys.append(key)
+        return keys
+    hot=keys_for(hot_rels,{'action_back'})
+    direct=set(hot)|{'action_back'}
+    holdout=keys_for(holdout_rels,direct)
+    if not 64<=len(hot)<=300 or len(holdout)<64:raise TrialError('Unexpected independent getter fixture size')
+    return direct,'\n'.join(f'    touch(Res.string.`{key}`)' for key in hot[:64]),'\n'.join(f'    touchHoldout(Res.string.`{key}`)' for key in holdout[:64])
+
 
 def compile_apks(root,dest):
     if os.environ.get('GITHUB_ACTIONS')!='true' or (root/'local.properties').exists() or any(name in os.environ for name in ('NUVIO_LOCAL_PROPERTIES_BASE64','LOCAL_PROPERTIES_BASE64')):raise TrialError('Expected isolated hosted synthetic checkout')
@@ -274,12 +322,18 @@ def compile_apks(root,dest):
         packed,proof=pack_outline(encoded)
         if helper or metrics['item_calls']!=93637 or proof['packed_groups']!=4539:raise TrialError('Actual descriptor workload changed')
         print(json.dumps({'stage':'fixed_width_static_oracle',**proof},sort_keys=True),flush=True)
-        variants={'original':files,'encoded':{**files,**{pathlib.Path(p):v for p,v in encoded.items()}},'packed':{**files,**{pathlib.Path(p):v for p,v in packed.items()}}}
-        representative=representative_getters(root)
+        direct,representative,holdout=select_getters(root)
+        selective,unused,selective_metrics=ORACLE.outline(strings,direct_keys=direct)
+        hybrid,hybrid_proof=pack_outline(selective)
+        hybrid=defer_tables(hybrid)
+        if unused or selective_metrics['direct_groups']!=len(direct) or hybrid_proof['packed_groups']!=selective_metrics['encoded_groups']:
+            raise TrialError('Unexpected selective descriptor inventory')
+        print(json.dumps({'stage':'hybrid_static_oracle','direct_keys':len(direct),**hybrid_proof},sort_keys=True),flush=True)
+        variants={'original':files,'packed':{**files,**{pathlib.Path(p):v for p,v in packed.items()}},'hybrid':{**files,**{pathlib.Path(p):v for p,v in hybrid.items()}}}
         mod=ORACLE.make_module(root);created.append(mod)
         app=make_app(root);created.append(app)
-        for variant in VARIANTS:
-            ORACLE.write_sources(mod,variants[variant]);probe=mod/'src/androidMain/kotlin/com/nuvio/resourceoracle/ArtProbe.kt';probe.parent.mkdir(parents=True,exist_ok=True);probe.write_text(PROBE.replace('__REPRESENTATIVE_GETTERS__',representative))
+        for variant in ('hybrid','packed','original'):
+            ORACLE.write_sources(mod,variants[variant]);probe=mod/'src/androidMain/kotlin/com/nuvio/resourceoracle/ArtProbe.kt';probe.parent.mkdir(parents=True,exist_ok=True);probe.write_text(PROBE.replace('__REPRESENTATIVE_GETTERS__',representative).replace('__HOLDOUT_GETTERS__',holdout))
             profile=ORACLE.run(root,'build_minified_art_'+variant,[f':{ORACLE.MODULE}:clean',f':{APP}:clean',f':{APP}:assembleRelease'])
             apks=list((app/'build/outputs/apk/release').glob('*.apk'))
             if len(apks)!=1 or apks[0].is_symlink() or apks[0].stat().st_size>64*1024**2:raise TrialError('Unexpected synthetic ART APK')
@@ -308,7 +362,7 @@ def parse_result(text):
         else:
             if not value.isdigit():raise TrialError('Invalid actual ART count')
             results[key]=int(value)
-    if results['resource_keys']!=4786 or results['resource_items']!=93637 or results['representative_keys']!=64:raise TrialError('Unexpected actual descriptor workload')
+    if results['resource_keys']!=4786 or results['resource_items']!=93637 or results['representative_keys']!=64 or results['holdout_keys']!=64:raise TrialError('Unexpected actual descriptor workload')
     return results
 
 
@@ -323,8 +377,8 @@ def run_apks(dest):
     if adb('shell','getprop','sys.boot_completed').strip()!='1':raise TrialError('Android emulator not ready')
     sdk=adb('shell','getprop','ro.build.version.sdk').strip()
     if sdk!='35':raise TrialError('Unexpected fixed ART SDK')
-    measurements={v:[] for v in VARIANTS};fingerprints=set();representative_hashes=set()
-    orders=(('original','encoded','packed'),('packed','original','encoded'),('encoded','packed','original'),('original','packed','encoded'),('encoded','original','packed'),('packed','encoded','original'))
+    measurements={v:[] for v in VARIANTS};fingerprints=set();representative_hashes=set();holdout_hashes=set()
+    orders=(('original','packed','hybrid'),('hybrid','original','packed'),('packed','hybrid','original'),('original','hybrid','packed'),('packed','original','hybrid'),('hybrid','packed','original'))
     for index,order in enumerate(orders):
         for variant in order:
             apk=dest/(variant+'.apk')
@@ -334,9 +388,9 @@ def run_apks(dest):
             if 'Success' not in adb('shell','cmd','package','compile','--reset',PACKAGE):raise TrialError('ART compilation state reset not confirmed')
             adb('shell','am','force-stop',PACKAGE)
             result=parse_result(adb('shell','am','instrument','-w','-r',COMPONENT,timeout=180))
-            fingerprints.add(result['descriptor_fingerprint']);representative_hashes.add(result['representative_hash']);measurements[variant].append(result)
+            fingerprints.add(result['descriptor_fingerprint']);representative_hashes.add(result['representative_hash']);holdout_hashes.add(result['holdout_hash']);measurements[variant].append(result)
             print(json.dumps({'stage':'art_resource_cold_process','round':index+1,'variant':variant,'sdk':sdk,**{k:v for k,v in result.items() if k!='descriptor_fingerprint'}},sort_keys=True),flush=True)
-    if len(fingerprints)!=1 or len(representative_hashes)!=1:raise TrialError('Actual ART ordered descriptor or representative getter fingerprints differ')
+    if len(fingerprints)!=1 or len(representative_hashes)!=1 or len(holdout_hashes)!=1:raise TrialError('Actual ART ordered descriptor or representative getter fingerprints differ')
     for v,rows in measurements.items():
         summary={k:round(statistics.median(r[k] for r in rows)) for k in METRICS}
         print(json.dumps({'stage':'art_resource_median','variant':v,'trials':len(rows),'exact_runtime_descriptor_fingerprint':True,**summary,'physical_phone_claim':False,'full_app_startup_claim':False},sort_keys=True),flush=True)
@@ -360,8 +414,24 @@ class Tests(unittest.TestCase):
         self.assertTrue(proof['exact_encoded_source_inverse'])
         self.assertNotIn('nuvioReadResourceNumber',transformed['fake.kt'])
         self.assertIn('nuvioPackedResourceItems',transformed['fake.kt'])
+    def test_selective_direct_literal_and_deferred_tables(self):
+        foo=ORACLE.Tests().fixture()
+        bar=foo.split('\n',1)[1].replace('string:foo','string:bar').replace('"foo"','"bar"')
+        source=foo+bar
+        encoded,_,m=ORACLE.outline({'fake.kt':source},direct_keys={'foo'})
+        self.assertEqual(m['direct_groups'],1)
+        self.assertEqual(m['encoded_groups'],1)
+        self.assertIn(foo.split('\n',1)[1],encoded['fake.kt'])
+        packed,proof=pack_outline(encoded)
+        result=defer_tables(packed)
+        self.assertIn('private object NuvioPackedResourceTables',result['fake.kt'])
+        self.assertIn('NuvioPackedResourceTables.nuvioResourceQualifiers',result['fake.kt'])
+        self.assertIn(foo.split('\n',1)[1],result['fake.kt'])
+        self.assertEqual(proof['packed_groups'],1)
+        with self.assertRaises(ORACLE.TrialError):ORACLE.outline({'fake.kt':source},direct_keys={'missing'})
+
     def test_complete_actual_result_is_required(self):
-        good='INSTRUMENTATION_CODE: -1\nINSTRUMENTATION_RESULT: descriptor_fingerprint='+'a'*64+'\n'+''.join('INSTRUMENTATION_RESULT: '+k+'='+str({'resource_keys':4786,'resource_items':93637,'representative_keys':64}.get(k,12))+'\n' for k in METRICS)
+        good='INSTRUMENTATION_CODE: -1\nINSTRUMENTATION_RESULT: descriptor_fingerprint='+'a'*64+'\n'+''.join('INSTRUMENTATION_RESULT: '+k+'='+str({'resource_keys':4786,'resource_items':93637,'representative_keys':64,'holdout_keys':64}.get(k,12))+'\n' for k in METRICS)
         self.assertEqual(parse_result(good)['resource_items'],93637)
         for invalid in (good.replace('-1','0'),good.replace('93637','1'),good+'INSTRUMENTATION_RESULT: first_access_ns=999\n',good+'INSTRUMENTATION_RESULT: failure_type=bad\n'):
             with self.assertRaises(TrialError):parse_result(invalid)
