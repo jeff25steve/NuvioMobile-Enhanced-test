@@ -602,6 +602,8 @@ object StreamsRepository {
                                         )
                                     }
                                 },
+                                beforeMerge = current.groups,
+                                scraperRows = completion.streams,
                             )
                             val anyLoading = updated.any { it.isLoading }
                             current.copy(

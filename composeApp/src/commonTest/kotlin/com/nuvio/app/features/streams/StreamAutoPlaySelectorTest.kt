@@ -42,6 +42,36 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun scraperMergesProbeOnlyIncomingRowsWhenThePriorGroupMatches() {
+        var reads = 0
+        fun counted(count: Int) = object : AbstractList<StreamItem>() {
+            private val item = stream("Plugin", url = "https://example.org/row")
+            override val size = count
+            override fun get(index: Int): StreamItem {
+                reads++
+                return item
+            }
+        }
+        val order = StreamGroupOrder(listOf("First"), emptySet())
+        val first = group("a", "First")
+        val plugin = group("plugin", "Plugin", streams = counted(100))
+        val before = order.order(listOf(first, plugin))
+        assertEquals(100, reads)
+        val larger = plugin.copy(streams = counted(110))
+        val after = order.order(listOf(first, larger), before, counted(10))
+        assertTrue(after.last() === larger)
+        assertEquals(110, reads)
+        val direct = stream("Plugin", directDebrid = true)
+        val promoted = larger.copy(streams = listOf(direct) + larger.streams)
+        assertTrue(order.order(listOf(first, promoted), after, listOf(direct)).first() === promoted)
+        // The previous slot now belongs to another group. Recheck the whole group.
+        val readsBeforeRetry = reads
+        val retry = order.order(listOf(first, larger), before, counted(10))
+        assertTrue(retry.last() === larger)
+        assertEquals(readsBeforeRetry + 110, reads)
+    }
+
+    @Test
     fun progressiveOrderingMatchesStableBucketsForMixedProviders() {
         val random = kotlin.random.Random(4719)
         val preferred = setOf("priority", DOWNLOADED_ADDON_ID)

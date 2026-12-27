@@ -30,7 +30,11 @@ internal class StreamGroupOrder(
         else -> installedRanks[group.addonName] ?: Int.MAX_VALUE
     }
 
-    fun order(groups: List<AddonStreamGroup>): List<AddonStreamGroup> {
+    fun order(
+        groups: List<AddonStreamGroup>,
+        beforeMerge: List<AddonStreamGroup>? = null,
+        scraperRows: List<StreamItem>? = null,
+    ): List<AddonStreamGroup> {
         if (entries.size != groups.size) entries.clear()
         var ordered = true
         var lastRank = Int.MIN_VALUE
@@ -38,7 +42,15 @@ internal class StreamGroupOrder(
             if (index == entries.size) {
                 entries.add(Entry(group, rank(group)))
             } else if (entries[index].group !== group) {
-                entries[index] = Entry(group, rank(group))
+                val old = entries[index]
+                // A scraper merge keeps every prior row. Adding no direct
+                // add-on stream cannot change that group's priority.
+                val samePriority = beforeMerge?.getOrNull(index) === old.group &&
+                    scraperRows != null &&
+                    group.addonId == old.group.addonId && group.addonName == old.group.addonName &&
+                    group.streams.size == old.group.streams.size + scraperRows.size &&
+                    scraperRows.none { it.isDirectDebridStream && it.isInstalledAddonStream }
+                entries[index] = Entry(group, if (samePriority) old.rank else rank(group))
             }
             val rank = entries[index].rank
             if (rank < lastRank) ordered = false
