@@ -31,12 +31,18 @@ internal suspend fun progressiveMetadata(
         val (number, body) = show(id) ?: return@async null
         body.objectOrNull()?.let { number to it }
     }
-    val wiki = async {
+    val imdb = async {
         val id = identity.await() ?: return@async null
-        facts(id)?.objectOrNull()
+        if (!id.startsWith("tvdb:")) return@async id
+        val (number, data) = maze.await() ?: return@async null
+        meta.mazeImdbBridge(id, number, data)
+    }
+    val wiki = async {
+        val code = imdb.await() ?: return@async null
+        facts(code)?.objectOrNull()
     }
 
-    val pending = mutableListOf<Deferred<*>>(identity, provider, maze, wiki)
+    val pending = mutableListOf<Deferred<*>>(identity, provider, maze, imdb, wiki)
     var visible = meta
     var local = emptyList<MetaPreview>()
     while (pending.isNotEmpty()) {
@@ -48,15 +54,16 @@ internal suspend fun progressiveMetadata(
         val base = if (provider in pending) meta else provider.await()
         var next = base
         if (id != null) {
-            if (identity in ready && meta.hasCatalogGaps(settings)) {
-                local = meta.matchingPreviews(catalog, id)
+            val code = if (imdb in pending) null else imdb.await()
+            if (code != null && imdb in ready && meta.hasCatalogGaps(settings)) {
+                local = meta.matchingPreviews(catalog, code)
             }
             if (maze !in pending) maze.await()?.let { (number, data) ->
                 next = runCatching { base.withMazeDetails(data, id, settings, number) }.getOrDefault(base)
             }
-            if (wiki !in pending) wiki.await()?.let { data ->
+            if (code != null && wiki !in pending) wiki.await()?.let { data ->
                 pictures.clear()
-                next = runCatching { next.withWikiDetails(data, id, settings, pictures) }.getOrDefault(next)
+                next = runCatching { next.withWikiDetails(data, code, settings, pictures) }.getOrDefault(next)
             }
             if (local.isNotEmpty()) next = next.fillPreviewGaps(local, settings)
         }
