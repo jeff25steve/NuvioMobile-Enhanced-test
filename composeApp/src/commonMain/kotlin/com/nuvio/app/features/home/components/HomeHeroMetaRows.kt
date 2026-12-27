@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,9 +28,12 @@ import com.nuvio.app.features.details.components.ImdbRatingSourceLabel
 import com.nuvio.app.features.details.components.ImdbYellow
 import com.nuvio.app.features.details.components.RatingsRow
 import com.nuvio.app.features.details.components.formatOneDecimal
-import com.nuvio.app.features.details.formatRuntimeForDisplay
+import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.home.MetaPreview
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.details_runtime_hours_minutes
+import nuvio.composeapp.generated.resources.details_runtime_hours_only
+import nuvio.composeapp.generated.resources.details_runtime_minutes_only
 import nuvio.composeapp.generated.resources.media_movie
 import nuvio.composeapp.generated.resources.media_series
 import org.jetbrains.compose.resources.stringResource
@@ -54,7 +58,7 @@ internal fun HomeHeroMetaRows(
         else -> item.type.replaceFirstChar(Char::uppercase)
     }
     val genre = if (inlineGenre) item.genres.firstOrNull { it.isNotBlank() }?.trim() else null
-    val runtime = formatRuntimeForDisplay(item.runtime)?.takeIf { it.isNotBlank() }
+    val runtime = heroRuntimeForDisplay(item.runtime)
     val release = item.releaseInfo?.takeIf { it.isNotBlank() }?.let(::formatReleaseDateForDisplay)
     val status = item.status?.trim()?.takeIf { it.isNotBlank() }
         ?.let { localizedMediaStatusLabel(it, isSeries).uppercase() }
@@ -66,59 +70,54 @@ internal fun HomeHeroMetaRows(
         ?.toDoubleOrNull()
         ?.takeIf { it > 0.0 }
         ?.let(::formatOneDecimal)
+    // Keep the same reading order as the cinematic hero: title facts first,
+    // age/status/language next, then external ratings. A movie's standalone
+    // IMDb score belongs with its facts when there is enough room; language
+    // alone is not a reason to move it to the badge row.
+    val primaryImdbRating = imdbRating?.takeIf { !compact && !isSeries && badges.isEmpty() }
+    val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
-    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, horizontalAlignment)
-    val separateRatings = compact || isSeries || (inlineGenre && (badges.isNotEmpty() || language != null))
+    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp, horizontalAlignment)
+    val hasSecondary = badges.isNotEmpty() || secondaryImdbRating != null || language != null
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Keep separators inside their group so a wrap cannot strand a dot.
+        // Preserve the regular layout's explicit row hierarchy, but let
+        // individual facts wrap at actual measured width, even with localized
+        // long dates, genres or large accessibility text. Separators belong
+        // to the following fact, so they cannot be stranded on their own.
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, horizontalAlignment),
+            horizontalArrangement = rowArrangement,
             verticalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
-            maxItemsInEachRow = if (separateRatings) 1 else 2,
         ) {
-            Row(
-                horizontalArrangement = rowArrangement,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HeroMetaText(text = typeLabel)
-                genre?.let {
-                    HeroMetaDot()
-                    HeroMetaText(text = it, modifier = Modifier.weight(1f, fill = false))
-                }
-                runtime?.let {
-                    HeroMetaDot()
-                    HeroMetaText(text = it)
-                }
-                release?.let {
-                    HeroMetaDot()
-                    HeroMetaText(text = it)
-                }
+            HeroMetaText(text = typeLabel)
+            genre?.let { HeroMetaFact(separated = !compact) { HeroMetaText(text = it) } }
+            runtime?.let { HeroMetaFact(separated = !compact) { HeroMetaText(text = it) } }
+            release?.let { HeroMetaFact(separated = !compact) { HeroMetaText(text = it) } }
+            primaryImdbRating?.let {
+                HeroMetaFact(separated = true) { HeroImdbRating(rating = it) }
             }
-            if (badges.isNotEmpty() || imdbRating != null || language != null) {
-                Row(
-                    horizontalArrangement = rowArrangement,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (badges.isNotEmpty()) {
-                        DetailHeroMetaBadge(
-                            text = badges.first(),
-                            secondaryText = badges.getOrNull(1),
-                            contentColor = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    imdbRating?.let {
-                        if (badges.isNotEmpty()) HeroMetaDot()
+        }
+        if (hasSecondary) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = rowArrangement,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (badges.isNotEmpty()) HeroStatusBadge(badges)
+                secondaryImdbRating?.let {
+                    HeroMetaFact(separated = !compact && badges.isNotEmpty()) {
                         HeroImdbRating(rating = it)
                     }
-                    language?.let {
-                        if (badges.isNotEmpty() || imdbRating != null) HeroMetaDot()
+                }
+                language?.let {
+                    HeroMetaFact(separated = !compact && (badges.isNotEmpty() || secondaryImdbRating != null)) {
                         HeroMetaText(text = it)
                     }
                 }
@@ -133,6 +132,46 @@ internal fun HomeHeroMetaRows(
             )
         }
     }
+}
+
+// Use Compose's localized resources directly rather than blocking the UI
+// thread through the synchronous details formatter's runBlocking bridge.
+@Composable
+private fun heroRuntimeForDisplay(rawRuntime: String?): String? {
+    val normalized = rawRuntime?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val totalMinutes = remember(normalized) { parseRuntimeMinutes(normalized) } ?: return normalized
+    if (totalMinutes <= 0) return null
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours > 0 && minutes > 0 -> stringResource(Res.string.details_runtime_hours_minutes, hours, minutes)
+        hours > 0 -> stringResource(Res.string.details_runtime_hours_only, hours)
+        else -> stringResource(Res.string.details_runtime_minutes_only, minutes)
+    }
+}
+
+@Composable
+private fun HeroMetaFact(separated: Boolean, content: @Composable () -> Unit) {
+    if (separated) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeroMetaDot()
+            content()
+        }
+    } else {
+        content()
+    }
+}
+
+@Composable
+private fun HeroStatusBadge(badges: List<String>) {
+    DetailHeroMetaBadge(
+        text = badges.first(),
+        secondaryText = badges.getOrNull(1),
+        contentColor = MaterialTheme.colorScheme.onBackground,
+    )
 }
 
 @Composable
