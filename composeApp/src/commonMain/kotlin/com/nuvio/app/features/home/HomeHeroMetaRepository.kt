@@ -73,16 +73,20 @@ internal object HomeHeroMetaRepository {
         permits: Semaphore,
         metadataRevision: Long,
     ) {
+        if (metadataRevision != MetaDetailsRepository.metadataRevision.value) return
         val key = item.stableKey()
         val cachedMeta = cache.snapshot.value.metasFor(metadataRevision)[key]
         // Other app surfaces may already have populated the shared details cache.
         // Reuse it instead of issuing a second provider lookup for a Home card.
         val repositoryCachedDetails = cachedMeta?.details
-            ?: MetaDetailsRepository.peek(item.type, item.id)
+            ?: MetaDetailsRepository.peekForHomeHero(item.type, item.id, metadataRevision)
         coroutineScope {
             val details = async {
                 if (needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)) {
-                    permits.withPermit { fetchDetails(item) }
+                    permits.withPermit {
+                        if (metadataRevision == MetaDetailsRepository.metadataRevision.value) fetchDetails(item)
+                        else null
+                    }
                 } else {
                     cachedMeta?.details ?: repositoryCachedDetails
                 }
@@ -91,10 +95,14 @@ internal object HomeHeroMetaRepository {
                 val ratings = ratingSettings
                     ?.let { settings -> fetchRatings(item, settings) { details.await() } }
                     .orEmpty()
-                cache.update(metadataRevision, key) { meta -> meta.copy(ratings = ratings) }
+                if (metadataRevision == MetaDetailsRepository.metadataRevision.value) {
+                    cache.update(metadataRevision, key) { meta -> meta.copy(ratings = ratings) }
+                }
             }
             val resolved = details.await() ?: return@coroutineScope
-            cache.update(metadataRevision, key) { meta -> meta.copy(details = resolved) }
+            if (metadataRevision == MetaDetailsRepository.metadataRevision.value) {
+                cache.update(metadataRevision, key) { meta -> meta.copy(details = resolved) }
+            }
         }
     }
 

@@ -149,8 +149,11 @@ object MetaDetailsRepository {
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
         val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
+        // The visible request may finish after an explicit cache clear, but its
+        // old metadata must never become shared data in the new cache lifetime.
+        val cacheWrite = cachedMetaByRequestKey.captureWriter()
         ServerItemRef.parse(id)?.let { ref ->
-            loadServerMeta(requestKey, ref)
+            loadServerMeta(requestKey, ref, cacheWrite)
             return
         }
         val currentState = _uiState.value
@@ -242,9 +245,9 @@ object MetaDetailsRepository {
                             providerKey = pinnedProviderKey,
                             attemptedAtEpochMs = WatchedClock.nowEpochMs(),
                         )
-                        cachedMetaByRequestKey[requestKey] = cachedEntry.copy(
+                        cacheWrite(requestKey, cachedEntry.copy(
                             preferredProviderRefresh = attemptState,
-                        )
+                        ))
                         InAppLogger.warn(
                             "Metadata/MetaDetailsRepository",
                             "Preferred metadata refresh failed provider=$pinnedProviderKey type=$type id=$id; retaining cached source=${cachedEntry.source}",
@@ -286,6 +289,7 @@ object MetaDetailsRepository {
                         mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                         requestJob = requestJob,
+                        cacheWrite = cacheWrite,
                     )
                 }
                 return
@@ -335,15 +339,13 @@ object MetaDetailsRepository {
                     )
                 }
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-                cachedMetaByRequestKey[requestKey] = cachedMetaByRequestKey[requestKey]
-                    ?.copy(
+                cacheWrite(
+                    requestKey,
+                    (cachedMetaByRequestKey[requestKey] ?: cachedEntry).copy(
                         metaScreenMeta = enrichedMeta,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
-                    )
-                    ?: cachedEntry.copy(
-                        metaScreenMeta = enrichedMeta,
-                        metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
-                    )
+                    ),
+                )
                 val displayMeta = enrichedMeta.withUnreleasedFilter()
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                 _uiState.value = MetaDetailsUiState(meta = displayMeta)
@@ -355,7 +357,7 @@ object MetaDetailsRepository {
             ?.takeIf { isMetaForRequestedItem(it, type, id) }
         val isOffline = NetworkStatusRepository.uiState.value.isOfflineLike
 
-        if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline")) return
+        if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline", cacheWrite)) return
         if (savedOfflineMeta != null) {
             if (currentState.meta?.type != type || currentState.meta.id != id) {
                 log.d { "Using saved download metadata while refreshing for type=$type id=$id" }
@@ -426,11 +428,12 @@ object MetaDetailsRepository {
                         mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                         requestJob = requestJob,
+                        cacheWrite = cacheWrite,
                     )
                     return@launchActiveLoad
                 }
 
-                if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta")) return@launchActiveLoad
+                if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta", cacheWrite)) return@launchActiveLoad
 
                 log.w { "No addon provides meta for type=$type id=$id" }
                 InAppLogger.warn("Metadata/MetaDetailsRepository", "No addon provides meta type=$type id=$id lookup=$metaLookupId")
@@ -473,6 +476,7 @@ object MetaDetailsRepository {
                     mdbListSettings = mdbListSettings,
                     metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                     requestJob = requestJob,
+                    cacheWrite = cacheWrite,
                 )
                 return@launchActiveLoad
             }
@@ -493,6 +497,7 @@ object MetaDetailsRepository {
                     mdbListSettings = mdbListSettings,
                     metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                     requestJob = requestJob,
+                    cacheWrite = cacheWrite,
                 )
                 return@launchActiveLoad
             }
@@ -507,6 +512,7 @@ object MetaDetailsRepository {
                     id = id,
                     requestKey = requestKey,
                     reason = "Failed to load meta from all providers",
+                    cacheWrite = cacheWrite,
                     preferredProviderRefresh = preferredRefreshState,
                 )
             ) return@launchActiveLoad
@@ -526,15 +532,16 @@ object MetaDetailsRepository {
         id: String,
         requestKey: String,
         reason: String,
+        cacheWrite: (String, CachedMetaEntry) -> Boolean,
         preferredProviderRefresh: PreferredProviderRefreshState? = null,
     ): Boolean {
         val matchingSavedMeta = savedMeta?.takeIf { isMetaForRequestedItem(it, type, id) } ?: return false
         log.i { "$reason, using saved download metadata type=$type id=$id" }
-        cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+        cacheWrite(requestKey, CachedMetaEntry(
             baseMeta = matchingSavedMeta,
             source = MetaDetailsSource.Offline,
             preferredProviderRefresh = preferredProviderRefresh,
-        )
+        ))
         _uiState.value = MetaDetailsUiState(meta = matchingSavedMeta.withUnreleasedFilter())
         activeRequestKey = requestKey
         return true
@@ -551,7 +558,17 @@ object MetaDetailsRepository {
             activeRequestKey == requestKey && it.type == type && it.id == id
         }
         if (currentMeta != null) return currentMeta
+        return peekSharedMetadata(type, id, requestKey)
+    }
 
+    /** Home's cross-surface cache must not treat a still-visible detail UI as fresh shared metadata. */
+    internal fun peekForHomeHero(type: String, id: String, expectedRevision: Long): MetaDetails? {
+        if (expectedRevision != metadataRevision.value) return null
+        val cached = peekSharedMetadata(type, id, metaDetailsRequestKey(type, id, null))
+        return cached.takeIf { expectedRevision == metadataRevision.value }
+    }
+
+    private fun peekSharedMetadata(type: String, id: String, requestKey: String): MetaDetails? {
         val cachedEntry = cachedMetaByRequestKey[requestKey]
         if (cachedEntry != null) {
             val cachedMeta = cachedEntry.metaScreenMeta
@@ -787,7 +804,9 @@ object MetaDetailsRepository {
     private const val MIN_BACKGROUND_BACKOFF_MS = 30_000L
     private const val MAX_BACKGROUND_BACKOFF_MS = 15L * 60_000L
 
-    private fun loadServerMeta(requestKey: String, ref: ServerItemRef) {
+    private fun loadServerMeta(
+        requestKey: String, ref: ServerItemRef, cacheWrite: (String, CachedMetaEntry) -> Boolean,
+    ) {
         if (_uiState.value.isLoading && activeRequestKey == requestKey) return
         _uiState.value = MetaDetailsUiState(
             isLoading = true,
@@ -801,10 +820,10 @@ object MetaDetailsRepository {
                     if (!isCurrentLoad(requestKey, requestJob)) return@fold
                     val meta = details.meta
                     ServerUserStateProjection.apply(details)
-                    cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+                    cacheWrite(requestKey, CachedMetaEntry(
                         baseMeta = meta,
                         source = MetaDetailsSource.Server,
-                    )
+                    ))
                     OfflineMetadataRepository.onMetaLoaded(meta)
                     _uiState.value = MetaDetailsUiState(meta = meta)
                 },
@@ -1088,6 +1107,7 @@ object MetaDetailsRepository {
         mdbListSettings: com.nuvio.app.features.mdblist.MdbListSettings,
         metaScreenSettingsFingerprint: String,
         requestJob: Job,
+        cacheWrite: (String, CachedMetaEntry) -> Boolean,
     ) {
         if (!isCurrentLoad(requestKey, requestJob)) return
         val cachedEntry = CachedMetaEntry(
@@ -1095,7 +1115,7 @@ object MetaDetailsRepository {
             source = source,
             preferredProviderRefresh = preferredProviderRefresh,
         )
-        cachedMetaByRequestKey[requestKey] = cachedEntry
+        cacheWrite(requestKey, cachedEntry)
         OfflineMetadataRepository.onMetaLoaded(meta)
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
@@ -1120,10 +1140,10 @@ object MetaDetailsRepository {
             )
         }
         if (!isCurrentLoad(requestKey, requestJob)) return
-        cachedMetaByRequestKey[requestKey] = cachedEntry.copy(
+        cacheWrite(requestKey, cachedEntry.copy(
             metaScreenMeta = enrichedMeta,
             metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
-        )
+        ))
         val displayMeta = enrichedMeta.withUnreleasedFilter()
         if (!isCurrentLoad(requestKey, requestJob)) return
         _uiState.value = MetaDetailsUiState(meta = displayMeta)
