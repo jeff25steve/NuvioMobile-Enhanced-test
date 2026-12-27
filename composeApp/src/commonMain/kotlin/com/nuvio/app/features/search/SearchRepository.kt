@@ -419,11 +419,30 @@ object SearchRepository {
 
     fun loadMoreDiscover() {
         val current = _discoverUiState.value
-        if (current.isLoading || current.nextSkip == null) return
+        if (current.isLoading || !current.canLoadMore) return
         loadDiscoverFeed(
             reset = false,
             forceRefresh = false,
         )
+    }
+
+    fun retryDiscoverPage(catalogKey: String?, genre: String?, skip: Int?) {
+        if (!_discoverUiState.value.canRetryPage(catalogKey, genre, skip)) return
+        loadDiscoverFeed(
+            reset = false,
+            forceRefresh = true,
+        )
+    }
+
+    fun refreshDiscoverAfterReconnect(addons: List<ManagedAddon>) {
+        val current = _discoverUiState.value
+        when (current.reconnectAction()) {
+            DiscoverReconnectAction.RetryFailedPage -> retryDiscoverPage(
+                current.selectedCatalogKey, current.selectedGenre, current.nextSkip,
+            )
+            DiscoverReconnectAction.KeepLoadingPage -> Unit
+            DiscoverReconnectAction.RefreshFeed -> refreshDiscover(addons, forceRefresh = true)
+        }
     }
 
     internal fun buildSearchRequests(
@@ -624,12 +643,10 @@ object SearchRepository {
                             "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip url=$requestUrl"
                     }
                     discoverGeneration.ifCurrent(requestGeneration) {
-                        _discoverUiState.value = latest.copy(
-                            items = if (reset) emptyList() else latest.items,
-                            isLoading = false,
-                            nextSkip = null,
-                            emptyStateReason = DiscoverEmptyStateReason.RequestFailed,
-                            errorMessage = error.message ?: discoverLoadFailureFallback,
+                        _discoverUiState.value = latest.withPageFailure(
+                            reset = reset,
+                            requestedSkip = requestedSkip,
+                            message = error.message ?: discoverLoadFailureFallback,
                         )
                     }
                 },

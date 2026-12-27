@@ -70,6 +70,8 @@ internal object HomeCatalogParser {
                     landscapePoster = landscapePoster,
                     runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
                     status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
+                    ageRating = meta.ageRating(),
+                    language = meta.nonBlankText("language"),
                     alternateTitles = parseAlternateTitles(meta),
                 )
                 add(item)
@@ -108,6 +110,17 @@ internal object HomeCatalogParser {
             },
         )
     }
+
+    // Catalog previews support the same certification precedence as detailed metadata.
+    private fun JsonObject.ageRating(): String? {
+        nonBlankText("ageRating")?.let { return it }
+        val extras = this["app_extras"] as? JsonObject ?: return null
+        return extras.nonBlankText("certificationLocal") ?: extras.nonBlankText("certification")
+    }
+
+    private fun JsonObject.nonBlankText(name: String): String? =
+        (this[name] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)
+            ?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
 
     private fun JsonObject.string(name: String): String? =
         (this[name] as? JsonPrimitive)?.contentOrNull
