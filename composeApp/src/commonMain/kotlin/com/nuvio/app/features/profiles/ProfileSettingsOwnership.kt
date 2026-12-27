@@ -4,6 +4,8 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** A ready local settings selection, not just a reusable numeric profile index. */
 internal data class ProfileSettingsOwner(val profileId: Int, val revision: Long)
@@ -17,36 +19,62 @@ internal class ProfileSettingsOwnership(initialProfileId: Int) {
     private val lock = SynchronizedObject()
     private var profileId = initialProfileId
     private var revision = 0L
+    private val mutableRevocations = MutableStateFlow(0L)
+    val revocations = mutableRevocations.asStateFlow()
+
+    private fun notifyRevocation(next: Long) {
+        mutableRevocations.update { maxOf(it, next) }
+    }
     private var ready = false
     private val selectingState = MutableStateFlow(false)
     private var selecting: Boolean
         get() = selectingState.value
         set(value) { selectingState.value = value }
 
-    fun publishProfileIndex(next: Int, publish: () -> Unit) = synchronized(lock) {
-        if (next != profileId) {
-            profileId = next
-            revision += 1
-            ready = false
-            selecting = false
+    fun publishProfileIndex(next: Int, publish: () -> Unit) {
+        var changed: Long? = null
+        try {
+            synchronized(lock) {
+                if (next != profileId) {
+                    profileId = next
+                    revision += 1
+                    changed = revision
+                    ready = false
+                    selecting = false
+                }
+                publish()
+            }
+        } finally {
+            changed?.let(::notifyRevocation)
         }
-        publish()
     }
 
     /** Even selecting the same index again reloads settings and invalidates older reads. */
-    fun beginSelection(next: Int, publish: () -> Unit): ProfileSettingsOwner = synchronized(lock) {
-        profileId = next
-        revision += 1
-        ready = false
-        selecting = true
-        publish()
-        ProfileSettingsOwner(profileId, revision)
+    fun beginSelection(next: Int, publish: () -> Unit): ProfileSettingsOwner {
+        var changed: Long? = null
+        try {
+            return synchronized(lock) {
+                profileId = next
+                revision += 1
+                changed = revision
+                ready = false
+                selecting = true
+                publish()
+                ProfileSettingsOwner(profileId, revision)
+            }
+        } finally {
+            changed?.let(::notifyRevocation)
+        }
     }
 
-    fun invalidate() = synchronized(lock) {
-        revision += 1
-        ready = false
-        selecting = false
+    fun invalidate() {
+        val next = synchronized(lock) {
+            revision += 1
+            ready = false
+            selecting = false
+            revision
+        }
+        notifyRevocation(next)
     }
 
     fun finishSelection(owner: ProfileSettingsOwner): Boolean = synchronized(lock) {
