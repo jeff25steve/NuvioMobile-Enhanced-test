@@ -220,6 +220,34 @@ def timed_build_command(distribution="playstore", transformed=False):
     ]
 
 
+def failure_summary(text):
+    lines=text.splitlines();chosen=[x for x in lines if x.lstrip().startswith(('e:','error:','Error:'))][:8]
+    start=next((i for i,line in enumerate(lines) if line.strip()=='* What went wrong:'),None)
+    if start is not None:chosen+=lines[start+1:start+5]
+    result=[]
+    for line in chosen:
+        if not line.strip() or line.lstrip().startswith('* '):continue
+        line=re.sub(r'(?i)\b(?:https?://|file:)[^\s]+','<url>',line)
+        line=re.sub(r'(?i)(password|token|secret|authorization|dsn|api[_-]?key)\s*[:=]\s*[^\s]+',r'\1=<redacted>',line)
+        line=re.sub(r'(?<![A-Za-z0-9])(?:/[^\s:]+|[A-Za-z]:\\[^\s]+)','<path>',line)
+        line=re.sub(r'"(?:\\.|[^"\\])*"','<quoted>',line)
+        line=re.sub(r'[A-Za-z0-9_+/=-]{48,}','<opaque>',line)
+        result.append(line.strip()[:250])
+    return result
+
+
+def verify_transform_task(root):
+    # Cheap actual build-logic and source grammar proof before spending the
+    # full cold Kotlin/R8 invocation. No compiler exclusion or generator edit.
+    cmd=['./gradlew',':composeApp:compactCommonResourceAccessors','-Pnuvio.android.distribution=playstore','-Pnuvio.ios.distribution=appstore','-Pnuvio.resource.compaction=shared','--configuration-cache','--no-build-cache','--console=plain','--stacktrace','--max-workers=2','-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC']
+    with tempfile.TemporaryFile() as log:
+        r=subprocess.run(cmd,cwd=root,stdout=log,stderr=subprocess.STDOUT,check=False,timeout=420)
+        if log.tell()>32*1024**2:raise QualificationError('Compaction task diagnostic exceeds bound')
+        log.seek(0);text=log.read().decode('utf-8',errors='replace')
+        print(json.dumps({'stage':'actual_supported_compaction_task','gradle_exit':r.returncode,'failure_summary':failure_summary(text) if r.returncode else []},sort_keys=True),flush=True)
+        if r.returncode:raise QualificationError('Actual supported compaction task failed')
+    verify_actual_transform(root)
+
 def run_trial(root, label, version, key, distribution, transformed=False):
     profile_root = root / "build/reports/profile"
     old_profiles = set(profile_root.glob("profile-*.html"))
@@ -236,7 +264,7 @@ def run_trial(root, label, version, key, distribution, transformed=False):
         run=subprocess.run(command,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,check=False,timeout=1400)
         if log.tell()>64*1024**2:raise QualificationError("Build diagnostic exceeds bound")
         log.seek(0);text=log.read().decode("utf-8",errors="replace")
-        print(json.dumps({"label":label,"gradle_exit":run.returncode,"ir_mismatch":"EXPECT_ACTUAL_IR_MISMATCH" in text,"oom":"OutOfMemoryError" in text,"dependency_failure":"Could not resolve" in text},sort_keys=True),flush=True)
+        print(json.dumps({"label":label,"gradle_exit":run.returncode,"ir_mismatch":"EXPECT_ACTUAL_IR_MISMATCH" in text,"oom":"OutOfMemoryError" in text,"dependency_failure":"Could not resolve" in text,"unresolved_reference":"Unresolved reference" in text,"conflicting_declarations":"Conflicting declarations" in text,"compaction_task_reported": "Compose resource compaction:" in text,"failure_summary":failure_summary(text) if run.returncode else []},sort_keys=True),flush=True)
         if run.returncode:raise QualificationError("Actual minified compatibility build failed")
     new_profiles = set(profile_root.glob("profile-*.html")) - old_profiles
     if len(new_profiles) != 1:
@@ -309,6 +337,7 @@ def execute(root,distribution):
     subprocess.run(["python3","scripts/ci/prepare-host-runtime-properties.py"],cwd=root,check=True)
     try:
         key=debug_key()
+        verify_transform_task(root)
         candidate,classes1,native1,facts1,payload1=run_trial(root,"supported-shared-compaction-first",BASE_VERSION,key,distribution,transformed=True)
         asset_root=root/'composeApp/build/generated/compose/resourceGenerator/preparedResources'
         asset1=ORACLE.sha_tree(asset_root);original_sources=verify_actual_transform(root)
@@ -381,6 +410,13 @@ class Tests(unittest.TestCase):
             self.assertIn(b"io.sentry.build-tool=gradle",normalized)
             for invalid in (good.replace(expected.encode(),b"00000000-0000-0000-0000-000000000000"),good+good,good.replace(b"io.sentry.build-tool=gradle",b"io.sentry.build-tool=other")):
                 with self.assertRaises(QualificationError):verified_sentry_metadata(invalid,mapping)
+    def test_safe_failure_summary_redacts_paths_and_values(self):
+        reason=failure_summary('e: file:///home/runner/checkout/Foo.kt:9:1 Conflicting declarations: "sensitive_value"\n* What went wrong:\nExecution failed for task ":composeApp:compileAndroidMain".\npassword=secretval\n')
+        combined=' '.join(reason)
+        self.assertIn('Conflicting declarations',combined)
+        self.assertNotIn('/home/runner',combined)
+        self.assertNotIn('sensitive_value',combined)
+        self.assertNotIn('secretval',combined)
     def test_fixed_store_command(self):
         command=timed_build_command("playstore")
         self.assertIn(":androidApp:assemblePlaystoreBenchmarkRelease",command)
