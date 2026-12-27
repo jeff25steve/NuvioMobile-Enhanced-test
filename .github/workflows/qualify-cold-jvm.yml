@@ -1,4 +1,4 @@
-name: Qualify cold compiler JVM thresholds
+name: Qualify cold compiler JVM reuse
 
 # Synthetic, read-only experiment. Never promote outputs into a trusted build.
 on:
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        first: [default, scaled]
+        first: [default, candidate]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -136,4 +136,4 @@ jobs:
           ./gradlew --version | tee "$RUNNER_TEMP/gradle-version"
           grep -Fx 'Gradle 9.9.4' "$RUNNER_TEMP/gradle-version"
           grep -E '^Launcher JVM:[[:space:]]+27[.]' "$RUNNER_TEMP/gradle-version"
-          python3 scripts/ci/qualify-cold-jvm.py "$FIRST"
+          python3 scripts/ci/qualify-cold-jvm.py "$FIRST" --experiment aot

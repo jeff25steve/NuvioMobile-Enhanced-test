@@ -13,8 +13,8 @@ import re
 import runpy
 import subprocess
 import tempfile
-import uuid
 import time
+import uuid
 import zipfile
 
 FLAG = "-XX:CompileThresholdScaling=3.0"
@@ -27,7 +27,16 @@ AFTER = "4c2e6c70bd2edf9b2ca147ab49f59370f633bf6cff4e9ef1c7135c8d5923b632"
 TICKS = os.sysconf("SC_CLK_TCK")
 
 
-def command(scaled, marker):
+def check_replay(log):
+    if "Using AOT-linked classes: true" not in log:
+        raise ValueError("JDK 27 did not link the training archive")
+
+
+def command(scaled, marker, cache=None):
+    if scaled and cache:
+        raise ValueError("Do not mix JIT threshold and AOT trials")
+    replay = (f" -XX:AOTMode=on -XX:AOTCache={cache}"
+              f" -Xlog:aot=info:file={cache}.log") if cache else ""
     extra = " " + marker + (" " + FLAG if scaled else "")
     return [
         "./gradlew", ":composeApp:clean", ":androidApp:clean",
@@ -38,7 +47,7 @@ def command(scaled, marker):
         "--console=plain", "--max-workers=2", "-Dorg.gradle.vfs.watch=false",
         "-Pkotlin.daemon.useFallbackStrategy=false",
         "-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" + extra,
-        "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" + extra,
+        "-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" + extra + replay,
     ]
 
 
@@ -49,7 +58,17 @@ def stat_fields(row):
     return head.split("(", 1)[1], int(fields[11]) + int(fields[12]), int(fields[19])
 
 
-def sample(processes, scaled, marker):
+def check_jvm(args, role, scaled, cache):
+    flags = [a for a in args if a.startswith(b"-XX:CompileThresholdScaling=")]
+    if flags != ([FLAG.encode()] if scaled else []):
+        raise ValueError("Unexpected compiler JVM threshold")
+    aot = sorted(a for a in args if a.startswith((b"-XX:AOTMode=", b"-XX:AOTCache=")))
+    expected = [f"-XX:AOTCache={cache}".encode(), b"-XX:AOTMode=on"] if cache and role == KOTLIN else []
+    if aot != expected:
+        raise ValueError("Unexpected compiler JVM archive")
+
+
+def sample(processes, scaled, marker, cache):
     for proc in Path("/proc").glob("[0-9]*"):
         try:
             if (proc / "comm").read_text().strip() != "java":
@@ -69,9 +88,7 @@ def sample(processes, scaled, marker):
             continue
         key = (role, proc.name, birth)
         if key not in processes:
-            flags = [a for a in args if a.startswith(b"-XX:CompileThresholdScaling=")]
-            if flags != ([FLAG.encode()] if scaled else []):
-                raise ValueError("Unexpected compiler JVM threshold")
+            check_jvm(args, role, scaled, cache)
             processes[key] = ({}, [])
         threads, points = processes[key]
         for task in (proc / "task").glob("*/stat"):
@@ -163,19 +180,19 @@ def oracle():
     return {"classes": files, "mapping": digest(mapping), "signer": cert, "payload": entries}
 
 
-def build(scaled):
+def build(scaled, cache=None):
     reports = Path("build/reports/kotlin-build")
     old = set(reports.glob("*.txt"))
     # HotSpot preserves this per-run marker in both command lines. Gradle can
     # consume arbitrary -D properties before launching the daemon.
     marker = f"-XX:ErrorFile={os.environ['RUNNER_TEMP']}/hs_err_%p_{uuid.uuid4().hex}.log"
     processes = {}
-    print("Starting", "scaled" if scaled else "default", flush=True)
+    print("Starting", "AOT" if cache else "scaled" if scaled else "default", flush=True)
     start = time.monotonic()
     with tempfile.TemporaryFile() as output:
-        with subprocess.Popen(command(scaled, marker), stdout=output, stderr=subprocess.STDOUT) as proc:
+        with subprocess.Popen(command(scaled, marker, cache), stdout=output, stderr=subprocess.STDOUT) as proc:
             while proc.poll() is None:
-                sample(processes, scaled, marker)
+                sample(processes, scaled, marker, cache)
                 time.sleep(0.5)
         wall = round(time.monotonic() - start, 2)
         output.seek(0)
@@ -185,7 +202,9 @@ def build(scaled):
                               "resolution": "Could not resolve" in log,
                               "daemon": "Kotlin daemon" in log}))
             raise RuntimeError("Gradle build failed")
-    metrics = {"scaled": scaled, "build_s": wall}
+    if cache:
+        check_replay(Path(f"{cache}.log").read_text())
+    metrics = {"scaled": scaled, "aot": bool(cache), "build_s": wall}
     for task in (KOTLIN, R8):
         begin, end = interval(log, task)
         (points,) = [rows for (role, _, _), (_, rows) in processes.items() if role == task]
@@ -205,9 +224,65 @@ def build(scaled):
     return oracle()
 
 
-def prepare_edit():
+def training_classpath(marker):
+    # The 2.4.21 buildSrc daemon is a different compiler. Never use its profile.
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if (proc / "comm").read_text().strip() != "java":
+                continue
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if marker.encode() in args and b"org.jetbrains.kotlin.daemon.KotlinCompileDaemon" in args:
+            cp = os.fsdecode(args[args.index(b"-cp") + 1])
+            if "kotlin-compiler-embeddable-2.5.0.jar" not in cp:
+                raise ValueError("Unexpected Kotlin daemon in training run")
+            return proc, cp
+    return None
+
+
+def training_command(cmd, config):
+    return [*cmd[:-1], cmd[-1] + f" -XX:AOTMode=record -XX:AOTConfiguration={config}"]
+
+
+def train(cmd, output, cache):
+    # Record the pre-edit compiler only. An isolated temporary directory on this
+    # runner owns the executable archive for its entire life. No cache transport.
+    config = cache.with_suffix(".config")
+    marker = f"-XX:AOTConfiguration={config}"
+    cmd = training_command(cmd, config)
+    daemon = None
+    with subprocess.Popen(cmd, stdout=output, stderr=subprocess.STDOUT) as build_process:
+        while build_process.poll() is None:
+            daemon = daemon or training_classpath(marker)
+            time.sleep(0.5)
+    if build_process.returncode or daemon is None:
+        raise ValueError("Expected successful Kotlin 2.5.0 training")
+    proc, cp = daemon
+    started = time.monotonic()
+    while proc.exists():
+        try:
+            if not (proc / "cmdline").read_bytes():
+                break
+        except FileNotFoundError:
+            break
+        if time.monotonic() - started > 120:
+            raise TimeoutError("Training JVM did not exit")
+        time.sleep(0.5)
+    if not config.stat().st_size:
+        raise ValueError("Missing Kotlin training data")
+    subprocess.run(["java", "-Xmx6g", "-Xms1g", "-XX:+UseParallelGC", "-ea",
+                    "--add-exports", "java.base/sun.nio.ch=ALL-UNNAMED", "-XX:AOTMode=create",
+                    marker, f"-XX:AOTCache={cache}", "-cp", cp], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(json.dumps({"archive_bytes": cache.stat().st_size,
+                      "flush_and_create_s": round(time.monotonic() - started, 2)}), flush=True)
+
+
+def prepare_edit(cache):
     # Replay the real merged #556 change. Compile the exact preimage once, then
     # force clean builds of the postimage in fresh VMs, with no task-cache hits.
+    preparation = time.monotonic()
     previous = Path(os.environ["RUNNER_TEMP"]) / "PublicDetails.before"
     if SOURCE.is_symlink() or digest(SOURCE).hex() != AFTER or digest(previous).hex() != BEFORE:
         raise ValueError("Unexpected #556 source pair")
@@ -217,10 +292,17 @@ def prepare_edit():
         cmd = command(False, "-Dnuvio.cold.trial=before")
         cmd[2:4] = [KOTLIN]
         with tempfile.TemporaryFile() as output:
-            subprocess.run(cmd, stdout=output, stderr=subprocess.STDOUT, check=True)
+            if cache:
+                # Prepare buildSrc once without supplying application AOT options.
+                subprocess.run([cmd[0], "help", *cmd[3:]], stdout=output,
+                               stderr=subprocess.STDOUT, check=True)
+                train(cmd, output, cache)
+            else:
+                subprocess.run(cmd, stdout=output, stderr=subprocess.STDOUT, check=True)
             output.seek(0)
             start, end = interval(output.read().decode(errors="replace"), KOTLIN)
-        print(json.dumps({"pre_edit_kotlin_ms": end - start}), flush=True)
+        print(json.dumps({"pre_edit_kotlin_ms": end - start,
+                          "preparation_s": round(time.monotonic() - preparation, 2)}), flush=True)
         return classes(Path.cwd())
     finally:
         SOURCE.write_bytes(current)
@@ -228,14 +310,18 @@ def prepare_edit():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("first", choices=["default", "scaled"])
+    parser.add_argument("first", choices=["default", "candidate"])
+    parser.add_argument("--experiment", required=True, choices=["threshold", "aot"])
     args = parser.parse_args()
     if os.getenv("GITHUB_ACTIONS") != "true" or Path("local.properties").exists():
         raise SystemExit("Require a fresh synthetic CI checkout")
     subprocess.run(["python3", "scripts/ci/prepare-host-runtime-properties.py"], check=True)
-    before = prepare_edit()
-    first = args.first == "scaled"
-    a, b = build(first), build(not first)
+    with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as folder:
+        cache = Path(folder) / "kotlin.aot" if args.experiment == "aot" else None
+        before = prepare_edit(cache)
+        first = args.first == "candidate"
+        a, b = [build(candidate and cache is None, cache if candidate else None)
+                for candidate in (first, not first)]
     changed = {p for p in before.keys() | a["classes"].keys()
                if p.parts[0] == "composeApp" and p.suffix == ".class"
                and before.get(p) != a["classes"].get(p)}
