@@ -71,6 +71,8 @@ data class BatchDownloadPlan(
     val visibleSeason: Int = availableSeasons.firstOrNull() ?: 0,
     val seasonPlans: Map<Int, PlannedSeasonEpisodes> = emptyMap(),
     val isSingleTitle: Boolean = false,
+    /** Session identity survives immutable plan copies, but not closing and reopening a dialog. */
+    internal val planInstance: Any = Any(),
 ) {
     val totalSelectedCount: Int
         get() = selectedEpisodeKeys.size
@@ -78,6 +80,17 @@ data class BatchDownloadPlan(
     fun isSeasonSelected(season: Int): Boolean =
         episodesBySeason[season].orEmpty().any { it.batchKey(season) in selectedEpisodeKeys }
 
+}
+
+internal fun updateBatchSeasonPlan(
+    current: BatchDownloadPlan?,
+    expected: BatchDownloadPlan,
+    season: Int,
+    transform: (PlannedSeasonEpisodes?) -> PlannedSeasonEpisodes?,
+): BatchDownloadPlan? {
+    if (current == null || current.planInstance !== expected.planInstance || current.meta.id != expected.meta.id) return current
+    val updated = transform(current.seasonPlans[season]) ?: return current
+    return current.copy(seasonPlans = current.seasonPlans + (season to updated))
 }
 
 /** Result of [BatchDownloadCoordinator.queuePlan]. */
@@ -94,12 +107,15 @@ fun MetaVideo.batchKey(season: Int): String = batchEpisodeKey(season, episode)
 private fun List<DownloadItem>.downloadFor(logicalKey: String): DownloadItem? =
     firstOrNull { it.logicalContentKey == logicalKey && it.status != DownloadStatus.Failed }
 
-private fun findEpisodeDownload(downloads: List<DownloadItem>, metaId: String, episode: MetaVideo, season: Int): DownloadItem? =
-    downloads.downloadFor(buildLogicalKey(
+private fun batchEpisodeLogicalKey(metaId: String, episode: MetaVideo, season: Int): String =
+    buildLogicalKey(
         parentMetaId = metaId,
         seasonNumber = episode.episode?.let { episode.season ?: season },
         episodeNumber = episode.episode,
-    ))
+    )
+
+private fun findEpisodeDownload(downloads: List<DownloadItem>, metaId: String, episode: MetaVideo, season: Int): DownloadItem? =
+    downloads.downloadFor(batchEpisodeLogicalKey(metaId, episode, season))
 
 fun isBatchEpisodeDownloaded(
     currentDownloads: List<DownloadItem>,
@@ -111,14 +127,6 @@ fun isBatchEpisodeDownloaded(
 
 internal fun isBatchEpisodeUnavailable(currentDownloads: List<DownloadItem>, metaId: String, episode: MetaVideo, season: Int): Boolean =
     findEpisodeDownload(currentDownloads, metaId, episode, season) != null
-
-private fun isBatchEpisodeInProgress(
-    currentDownloads: List<DownloadItem>,
-    metaId: String,
-    episode: MetaVideo,
-    season: Int,
-): Boolean = findEpisodeDownload(currentDownloads, metaId, episode, season)
-    .let { it != null && it.status != DownloadStatus.Completed }
 
 /** Short quality label for a stream, e.g. "1080p" or "WEB-DL"; null when nothing is known. */
 internal fun DebridStreamFacts.qualityBadge(): String? =
@@ -277,9 +285,16 @@ object BatchDownloadCoordinator {
         _activePlan.update { current ->
             if (current == null) return@update null
             val keys = current.selectedEpisodeKeys.toMutableSet()
-            for (episode in current.episodesBySeason[season].orEmpty()) {
+            val episodes = current.episodesBySeason[season].orEmpty()
+            val statuses = batchDownloadStatuses(
+                currentDownloads,
+                episodes.filter { it.episode != null }.mapTo(mutableSetOf()) {
+                    batchEpisodeLogicalKey(current.meta.id, it, season)
+                },
+            )
+            for (episode in episodes) {
                 val key = batchEpisodeKey(season, episode.episode ?: continue)
-                val unavailable = isBatchEpisodeUnavailable(currentDownloads, current.meta.id, episode, season)
+                val unavailable = batchEpisodeLogicalKey(current.meta.id, episode, season) in statuses
                 if (shouldSelect(episode, unavailable)) keys += key else keys -= key
             }
             current.copy(selectedEpisodeKeys = keys)
@@ -300,8 +315,9 @@ object BatchDownloadCoordinator {
         loadSourcesForSeason(seasonsToSource.first())
     }
 
-    private fun loadSourcesForSeason(season: Int) {
+    private fun loadSourcesForSeason(season: Int, expected: BatchDownloadPlan? = null) {
         val plan = _activePlan.value ?: return
+        if (expected != null && plan.planInstance !== expected.planInstance) return
         val parentJob = planJob ?: return
         val existingPlan = plan.seasonPlans[season]
         if (existingPlan?.isPlanning == true) return
@@ -312,7 +328,7 @@ object BatchDownloadCoordinator {
         val initialItems = buildInitialPlannedItems(plan, season, currentDownloads, previousItems)
         if (initialItems.isEmpty()) return
         val episodesToLoad = initialItems.filter { it.status == EpisodePlanStatus.Loading }.map { it.episode }
-        updateSeasonPlan(plan.meta.id, season) {
+        updateSeasonPlan(plan, season) {
             PlannedSeasonEpisodes(season = season, episodes = initialItems, isPlanning = episodesToLoad.isNotEmpty())
         }
         if (episodesToLoad.isEmpty()) return
@@ -325,19 +341,25 @@ object BatchDownloadCoordinator {
         season: Int,
         currentDownloads: List<DownloadItem>,
         previousItems: Map<MetaVideo, PlannedEpisodeItem>,
-    ): List<PlannedEpisodeItem> = plan.episodesBySeason[season].orEmpty().filter { episode ->
-        plan.isSingleTitle || episode.batchKey(season) in plan.selectedEpisodeKeys
-    }.map { episode ->
-            val isDownloaded = isBatchEpisodeDownloaded(currentDownloads, plan.meta.id, episode, season)
-            val inProgress = isBatchEpisodeInProgress(currentDownloads, plan.meta.id, episode, season)
+    ): List<PlannedEpisodeItem> {
+        val episodes = plan.episodesBySeason[season].orEmpty().filter { episode ->
+            plan.isSingleTitle || episode.batchKey(season) in plan.selectedEpisodeKeys
+        }
+        val statuses = batchDownloadStatuses(
+            currentDownloads,
+            episodes.mapTo(mutableSetOf()) { batchEpisodeLogicalKey(plan.meta.id, it, season) },
+        )
+        return episodes.map { episode ->
+            val status = statuses[batchEpisodeLogicalKey(plan.meta.id, episode, season)]
             val previous = previousItems[episode]
             when {
-                isDownloaded -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyDownloaded)
-                inProgress -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyInProgress)
+                status == DownloadStatus.Completed -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyDownloaded)
+                status != null -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyInProgress)
                 previous != null -> previous
                 else -> PlannedEpisodeItem(episode, EpisodePlanStatus.Loading)
             }
         }
+    }
 
     private fun launchSourceLoading(
         plan: BatchDownloadPlan,
@@ -364,7 +386,7 @@ object BatchDownloadCoordinator {
                             }.getOrElse { emptyList() }
                             val selection = StreamSourcePrefillSelector.selectForBatch(streams, preferredResolution)
 
-                            updateEpisode(plan.meta.id, season, episode) { item ->
+                            updateEpisode(plan, season, episode) { item ->
                                 if (item.status == EpisodePlanStatus.AlreadyDownloaded) item
                                 else if (selection == null) {
                                     item.copy(allAvailableStreams = streams, status = EpisodePlanStatus.NoSourceFound)
@@ -374,23 +396,23 @@ object BatchDownloadCoordinator {
                                 }
                             }
                         } finally {
-                            updateEpisode(plan.meta.id, season, episode) { item ->
+                            updateEpisode(plan, season, episode) { item ->
                                 if (item.status == EpisodePlanStatus.Loading) item.copy(status = EpisodePlanStatus.NoSourceFound) else item
                             }
                         }
                     }
                 }
             }.joinAll()
-            updateSeasonPlan(plan.meta.id, season) { it?.copy(isPlanning = false) }
-            // Re-run to include episodes selected while the source requests were in flight.
-            loadSourcesForSeason(season)
+            updateSeasonPlan(plan, season) { it?.copy(isPlanning = false) }
+            // Re-run only the same open plan to include episodes selected during loading.
+            loadSourcesForSeason(season, expected = plan)
         }
     }
 
     fun overrideEpisodeStream(season: Int, episode: MetaVideo, stream: StreamItem) {
         val plan = _activePlan.value ?: return
         val facts = DebridStreamMetadata.facts(stream, DebridStreamPreferences())
-        updateEpisode(plan.meta.id, season, episode) {
+        updateEpisode(plan, season, episode) {
             it.withSelectedStream(stream, facts, StreamSourcePrefillSelector.sizeBytes(stream))
         }
     }
@@ -403,28 +425,24 @@ object BatchDownloadCoordinator {
     )
 
     /**
-     * Updates one season of the open plan. Ignored when the open plan is for another title,
-     * so late results from a closed plan can't land in a new one.
+     * Updates a season only for the same open plan, including when a dialog is reopened
+     * for the very same title before cancelled source callbacks have unwound.
      */
     private fun updateSeasonPlan(
-        metaId: String,
+        expected: BatchDownloadPlan,
         season: Int,
         transform: (PlannedSeasonEpisodes?) -> PlannedSeasonEpisodes?,
     ) {
-        _activePlan.update { current ->
-            if (current == null || current.meta.id != metaId) return@update current
-            val updated = transform(current.seasonPlans[season]) ?: return@update current
-            current.copy(seasonPlans = current.seasonPlans + (season to updated))
-        }
+        _activePlan.update { current -> updateBatchSeasonPlan(current, expected, season, transform) }
     }
 
     private fun updateEpisode(
-        metaId: String,
+        expected: BatchDownloadPlan,
         season: Int,
         episode: MetaVideo,
         transform: (PlannedEpisodeItem) -> PlannedEpisodeItem,
     ) {
-        updateSeasonPlan(metaId, season) { seasonPlan ->
+        updateSeasonPlan(expected, season) { seasonPlan ->
             seasonPlan?.copy(
                 episodes = seasonPlan.episodes.map { if (it.episode == episode) transform(it) else it },
             )
