@@ -1,0 +1,25 @@
+// Use Gradle's task timestamps, independent of buffered console output.
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+abstract class ColdJvmTiming implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent)) return
+        def path = event.descriptor.taskPath
+        if (!(path in [':composeApp:compileAndroidMain', ':androidApp:minifyPlaystoreBenchmarkReleaseWithR8'])) return
+        def result = event.result
+        def executed = result instanceof TaskSuccessResult && !result.upToDate && !result.fromCache
+        println "COLD_JVM ${path} ${result.startTime} ${result.endTime} ${executed ? 'EXECUTED' : 'SKIPPED'}"
+    }
+}
+
+if (gradle.parent == null) {
+    def timing = gradle.sharedServices.registerIfAbsent('nuvioColdJvmTiming', ColdJvmTiming) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(timing)
+}
