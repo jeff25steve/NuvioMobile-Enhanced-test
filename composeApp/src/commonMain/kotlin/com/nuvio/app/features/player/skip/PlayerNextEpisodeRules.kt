@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player.skip
 
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import com.nuvio.app.core.time.isEpisodeReleaseAired
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 
@@ -18,18 +20,26 @@ object PlayerNextEpisodeRules {
         currentEpisode: Int?,
     ): MetaVideo? {
         if (currentSeason == null || currentEpisode == null) return null
-        val sortedEpisodes = videos
-            .filter { it.season != null && it.episode != null }
-            .sortedWith(
-                compareBy<MetaVideo> { it.season ?: Int.MAX_VALUE }
-                    .thenBy { it.episode ?: Int.MAX_VALUE }
-            )
-
-        val currentIndex = sortedEpisodes.indexOfFirst {
-            it.season == currentSeason && it.episode == currentEpisode
+        var foundCurrent = false
+        var next: MetaVideo? = null
+        var nextSeason = Int.MAX_VALUE
+        var nextEpisode = Int.MAX_VALUE
+        for (video in videos) {
+            val season = video.season ?: continue
+            val episode = video.episode ?: continue
+            if (season < currentSeason || (season == currentSeason && episode < currentEpisode)) continue
+            if (season == currentSeason && episode == currentEpisode) {
+                // Provider aliases for the current logical episode are not a successor.
+                foundCurrent = true
+                continue
+            }
+            if (next == null || season < nextSeason || (season == nextSeason && episode < nextEpisode)) {
+                next = video
+                nextSeason = season
+                nextEpisode = episode
+            }
         }
-        if (currentIndex < 0) return null
-        return sortedEpisodes.getOrNull(currentIndex + 1)
+        return if (foundCurrent) next else null
     }
 
     fun shouldShowNextEpisodeCard(
@@ -157,31 +167,11 @@ object PlayerNextEpisodeRules {
     private const val MOVIE_RECOMMENDATION_FIRST_MS = 4L * 60_000L
     private const val MOVIE_RECOMMENDATION_FINAL_MS = 30_000L
 
-    fun hasEpisodeAired(raw: String?): Boolean {
-        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return true
-        val dateStr = when {
-            value.length >= 10 -> value.substring(0, 10)
-            else -> return true
-        }
-        // Parse YYYY-MM-DD
-        val parts = dateStr.split("-")
-        if (parts.size != 3) return true
-        val year = parts[0].toIntOrNull() ?: return true
-        val month = parts[1].toIntOrNull() ?: return true
-        val day = parts[2].toIntOrNull() ?: return true
+    fun hasEpisodeAired(raw: String?): Boolean =
+        hasEpisodeAired(raw, EpisodeReleaseDatePlatform.nowEpochMs())
 
-        val today = currentDateComponents()
-        return compareDate(year, month, day, today.year, today.month, today.day) <= 0
-    }
-
-    private fun compareDate(
-        y1: Int, m1: Int, d1: Int,
-        y2: Int, m2: Int, d2: Int,
-    ): Int {
-        if (y1 != y2) return y1.compareTo(y2)
-        if (m1 != m2) return m1.compareTo(m2)
-        return d1.compareTo(d2)
-    }
+    internal fun hasEpisodeAired(raw: String?, nowEpochMs: Long): Boolean =
+        isEpisodeReleaseAired(raw, nowEpochMs) ?: true
 
     val OUTRO_SEGMENT_TYPES = setOf("outro", "ed", "mixed-ed")
 
@@ -230,7 +220,3 @@ object PlayerNextEpisodeRules {
         }
     }
 }
-
-internal expect fun currentDateComponents(): DateComponents
-
-data class DateComponents(val year: Int, val month: Int, val day: Int)

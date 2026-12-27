@@ -7,6 +7,13 @@ package com.nuvio.app.features.streams
  */
 object FilenameEpisodeMatcher {
 
+    internal fun target(filename: String, season: Int?, episode: Int?): String {
+        // An unknown target episode is not episode zero (which can be a real special).
+        if (episode == null) return filename
+        val (currentSeason, currentEpisode) = extractSeasonEpisode(filename) ?: return filename
+        return buildNextFilename(filename, currentSeason, currentEpisode, season, episode) ?: filename
+    }
+
     fun buildNextFilename(
         filename: String,
         currentSeason: Int?,
@@ -51,7 +58,7 @@ object FilenameEpisodeMatcher {
     }
 
     private val sXeY = object : EpisodePattern {
-        private val regex = Regex("""(?i)(S)\s*(\d{1,3})\s*(E)\s*(\d{1,4})""")
+        private val regex = Regex("""(?i)(S\s*)(\d{1,3})(\s*E\s*)(\d{1,4})""")
         override fun replace(filename: String, currentSeason: Int?, currentEpisode: Int, nextSeason: Int?, nextEpisode: Int): String? {
             if (currentSeason == null) return null
             val match = regex.find(filename) ?: return null
@@ -95,4 +102,29 @@ object FilenameEpisodeMatcher {
     }
 
     private val patterns = listOf(sXeY, seasonXepisode, episodeOnly)
+}
+
+internal fun List<AddonStreamGroup>.preferredEpisodeStream(
+    bingeGroup: String,
+    expectedFilename: String?,
+    infoHash: String?,
+): StreamItem? {
+    if (expectedFilename == null && infoHash == null) return null
+    var firstHashMatch: StreamItem? = null
+    for (group in this) {
+        for (stream in group.streams) {
+            if (stream.behaviorHints.bingeGroup != bingeGroup) continue
+            if (expectedFilename != null &&
+                FilenameEpisodeMatcher.matches(stream.behaviorHints.filename, expectedFilename)
+            ) return stream
+            // A later filename match outranks even the first matching torrent.
+            if (firstHashMatch == null && infoHash != null &&
+                stream.infoHash?.equals(infoHash, ignoreCase = true) == true
+            ) {
+                if (expectedFilename == null) return stream
+                firstHashMatch = stream
+            }
+        }
+    }
+    return firstHashMatch
 }

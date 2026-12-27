@@ -7,6 +7,29 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 class LocalTitleMatcherTest {
+    @Test
+    fun rankingOnlyComparesNearBestCandidates() {
+        val lower = List(3_997) { index -> "catalog-$index" to (850 - index % 20) }
+        val scored = lower + listOf("best-a" to 980, "best-b" to 980, "near" to 946)
+        var comparisons = 0
+        val comparator = Comparator<String> { first, second ->
+            comparisons++
+            first.compareTo(second)
+        }
+        assertEquals(listOf("best-a" to 980, "best-b" to 980, "near" to 946), rankLocalVoiceScoreWindow(scored, comparator))
+        assertTrue(comparisons <= 3, "Only near-best candidates may use metadata tie comparisons: $comparisons")
+    }
+
+    @Test
+    fun scoreWindowPreservesThresholdBoundaryAndStableTies() {
+        val comparator = Comparator<String> { _, _ -> 0 }
+        val scored = listOf("below" to 785, "equal-b" to 820, "at-window" to 785, "equal-a" to 820, "within" to 786)
+        assertEquals(listOf("equal-b" to 820, "equal-a" to 820, "within" to 786), rankLocalVoiceScoreWindow(scored, comparator))
+        assertEquals(emptyList(), rankLocalVoiceScoreWindow(listOf("weak" to 819), comparator))
+        assertEquals(emptyList(), rankLocalVoiceScoreWindow(emptyList(), comparator))
+    }
+
+
     private fun candidate(
         id: String,
         type: String,

@@ -18,7 +18,8 @@ internal fun parseEpisodeReleaseLocalDate(
     localDateAtEpochMs: (Long) -> String? = EpisodeReleaseDatePlatform::localIsoDateAtEpochMs,
 ): String? {
     val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    parseIsoCalendarDate(value)?.let { return it }
+    if (value.length < 10) return null
+    if (value.length == 10) return parseIsoCalendarDate(value)
 
     parseZonedIsoDateTimeToEpochMs(value)?.let { epochMs ->
         return localDateAtEpochMs(epochMs)
@@ -37,12 +38,13 @@ internal fun parseEpisodeReleaseLocalDate(
  */
 internal fun parseEpisodeReleaseEpochMs(raw: String?): Long? {
     val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    // Catalogue years and date-only releases cannot be timestamps. Parse the
+    // calendar components just once before converting a plain date to UTC.
+    if (value.length < 10) return null
+    if (value.length == 10) return isoDateAtUtcMidnightEpochMs(value)
     return parseZonedIsoDateTimeToEpochMs(value)
         ?: parseLocalIsoDateTimeToEpochMs(value)
-        ?: parseIsoCalendarDate(value)?.let(::isoDateAtUtcMidnightEpochMs)
-        ?: EmbeddedIsoDateRegex.find(value)?.value
-            ?.let(::parseIsoCalendarDate)
-            ?.let(::isoDateAtUtcMidnightEpochMs)
+        ?: EmbeddedIsoDateRegex.find(value)?.value?.let(::isoDateAtUtcMidnightEpochMs)
 }
 
 internal fun isEpisodeReleaseAired(
@@ -63,12 +65,17 @@ internal fun daysUntilEpisodeRelease(
 }
 
 internal fun parseIsoCalendarDate(value: String?): String? {
-    val date = value?.trim()?.takeIf(IsoDateRegex::matches) ?: return null
+    val date = value?.trim() ?: return null
+    return parseCalendarComponents(date) { _, _, _ -> date }
+}
+
+private inline fun <T> parseCalendarComponents(date: String, valid: (Int, Int, Int) -> T): T? {
+    if (date.length != 10 || !IsoDateRegex.matches(date)) return null
     val year = date.substring(0, 4).toIntOrNull() ?: return null
     val month = date.substring(5, 7).toIntOrNull()?.takeIf { it in 1..12 } ?: return null
     val day = date.substring(8, 10).toIntOrNull() ?: return null
     if (day !in 1..daysInMonth(year, month)) return null
-    return date
+    return valid(year, month, day)
 }
 
 internal fun parseZonedIsoDateTimeToEpochMs(value: String): Long? {
@@ -141,7 +148,8 @@ private fun parseOffsetMs(value: String): Long? {
     return sign * (hours * MillisPerHour + minutes * MillisPerMinute)
 }
 
-private fun isoDateAtUtcMidnightEpochMs(date: String): Long = isoEpochDay(date) * MillisPerDay
+private fun isoDateAtUtcMidnightEpochMs(date: String): Long? =
+    parseCalendarComponents(date) { year, month, day -> isoEpochDay(year, month, day) * MillisPerDay }
 
 internal fun isoEpochDay(date: String): Long = isoEpochDay(
     year = date.substring(0, 4).toInt(),

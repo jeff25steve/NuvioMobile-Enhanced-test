@@ -10,7 +10,7 @@ import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
-import com.nuvio.app.features.watchprogress.WatchProgressEntry
+import com.nuvio.app.features.watchprogress.WatchProgressUiState
 
 @Composable
 internal fun PlayerScreenModalHosts(
@@ -92,7 +92,7 @@ internal fun PlayerScreenModalHosts(
     parentMetaId: String,
     activeSeasonNumber: Int?,
     activeEpisodeNumber: Int?,
-    watchProgressByVideoId: Map<String, WatchProgressEntry>,
+    watchProgressUiState: WatchProgressUiState,
     watchedKeys: Set<String>,
     blurUnwatchedEpisodes: Boolean,
     episodeStreamsPanelState: EpisodeStreamsPanelState,
@@ -246,7 +246,7 @@ internal fun PlayerScreenModalHosts(
             parentMetaId = parentMetaId,
             currentSeason = activeSeasonNumber,
             currentEpisode = activeEpisodeNumber,
-            progressByVideoId = watchProgressByVideoId,
+            watchProgressUiState = watchProgressUiState,
             watchedKeys = watchedKeys,
             blurUnwatchedEpisodes = blurUnwatchedEpisodes,
             episodeStreamsState = episodeStreamsPanelState.copy(

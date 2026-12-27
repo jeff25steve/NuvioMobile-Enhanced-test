@@ -2,6 +2,9 @@ package com.nuvio.app.features.home
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -26,9 +29,12 @@ internal fun <T, R> homeCatalogFetchResults(
         launch {
             for (request in workQueue) {
                 val result = try {
-                    Result.success(fetch(request))
+                    Result.success(coroutineScope { fetch(request) })
                 } catch (cancellation: CancellationException) {
-                    throw cancellation
+                    // A provider can cancel its own request without cancelling the pool.
+                    // Keep the worker alive for queued requests, but never swallow caller cancellation.
+                    currentCoroutineContext().ensureActive()
+                    Result.failure(cancellation)
                 } catch (error: Exception) {
                     Result.failure(error)
                 }

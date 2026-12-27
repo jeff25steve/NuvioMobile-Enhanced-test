@@ -27,7 +27,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.nuvio.app.features.player.seekpreview.rememberSeekPreviewController
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -216,11 +221,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         )
 
         if (shouldInspectHls && !useNativeAdaptivePlayback) {
-            val resolved = runCatching {
+            val resolved = runCatchingUnlessCancelled {
                 PlayerQualityResolver.resolve(
                     sourceUrl = resolvingSourceUrl,
                     requestHeaders = resolvingHeaders,
                 )
+            }.also {
+                currentCoroutineContext().ensureActive()
             }.getOrElse { error ->
                 InAppLogger.warn(
                     "Player/Quality",
@@ -236,6 +243,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
 
             if (activeSourceUrl != resolvingSourceUrl ||
                 activeSourceAudioUrl != resolvingAudioUrl ||
+                activeSourceHeaders != resolvingHeaders ||
                 activeTorrentInfoHash != resolvingTorrentInfoHash
             ) {
                 InAppLogger.debug(
@@ -290,11 +298,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvingAudioUrl = activeSourceAudioUrl
         val resolvingHeaders = activeSourceHeaders
         val resolvingTorrentInfoHash = activeTorrentInfoHash
-        val resolved = runCatching {
+        val resolved = runCatchingUnlessCancelled {
             PlayerQualityResolver.resolve(
                 sourceUrl = resolvingSourceUrl,
                 requestHeaders = resolvingHeaders,
             )
+        }.also {
+            currentCoroutineContext().ensureActive()
         }.getOrElse { error ->
             InAppLogger.warn(
                 "Player/Quality",
@@ -578,6 +588,21 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     modifier: Modifier,
 ) {
     val isInPip = rememberIsInPictureInPicture()
+    val scrubScope = rememberCoroutineScope()
+    val scrubController = playerController
+    val scrubSource = activePlaybackIdentity
+    val scrubSeeks = remember(this, scrubController, scrubSource) {
+        PlayerScrubSeeks(scrubScope, { withFrameNanos { Unit } }) { target ->
+            if (isScrubbingTimeline && isExoPlayerScrubbing && !isPartyControlLocked &&
+                playerController === scrubController && activePlaybackIdentity == scrubSource
+            ) {
+                scrubController?.seekTo(target)
+            }
+        }
+    }
+    DisposableEffect(scrubSeeks) {
+        onDispose { scrubSeeks.cancel() }
+    }
     val seekPreview = rememberSeekPreviewController(
         url = activePlaybackSourceUrl?.takeIf {
             playerSettingsUiState.seekPreviewEnabled &&
@@ -684,6 +709,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             skipBackwardSeconds = playerSettingsUiState.skipBackwardSeconds,
             skipForwardSeconds = playerSettingsUiState.skipForwardSeconds,
             showSkipButtons = playerSettingsUiState.showSkipButtons,
+            showEndTime = playerSettingsUiState.showEndTime,
             onResizeModeClick = { cycleResizeMode() },
             onSpeedClick = if (!isLiveTvPlayback) {
                 {
@@ -875,10 +901,11 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 if (isExoPlayerScrubbing && !isPartyControlLocked &&
                     playerController?.supportsInteractiveScrubbing == true
                 ) {
-                    playerController?.seekTo(positionMs)
+                    scrubSeeks.offer(positionMs)
                 }
             },
             onScrubFinished = { positionMs ->
+                scrubSeeks.cancel()
                 val targetMs = if (isPartyControlLocked) ownSeekTarget(positionMs) else positionMs
                 if (targetMs == null) {
                     isScrubbingTimeline = false
@@ -898,6 +925,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 isExoPlayerScrubbing = enabled &&
                     !isPartyControlLocked &&
                     playerController?.supportsInteractiveScrubbing == true
+                if (!isExoPlayerScrubbing) scrubSeeks.cancel()
                 playerController?.setScrubbingMode(
                     isExoPlayerScrubbing,
                     fractionalSeekTolerance.takeIf { isExoPlayerScrubbing },
@@ -1310,7 +1338,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         parentMetaId = parentMetaId,
         activeSeasonNumber = activeSeasonNumber,
         activeEpisodeNumber = activeEpisodeNumber,
-        watchProgressByVideoId = watchProgressUiState.byVideoIdForContent(parentMetaId),
+        watchProgressUiState = watchProgressUiState,
         watchedKeys = watchedUiState.watchedKeys,
         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
         episodeStreamsPanelState = episodeStreamsPanelState,

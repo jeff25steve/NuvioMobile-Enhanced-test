@@ -19,6 +19,7 @@ import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepositor
 import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.CardDepthStyleStorage
 import com.nuvio.app.core.ui.PosterCardStyleRepository
@@ -80,8 +81,14 @@ object ProfileSettingsSync {
     @Volatile
     private var isServerSyncInFlight: Boolean = false
 
+    private data class ObservedProfileSignature(
+        val owner: ProfileSettingsOwner,
+        val identity: AuthSessionIdentity,
+        val value: String,
+    )
+
     @Volatile
-    private var skipNextPushSignature: String? = null
+    private var skipNextPushSignature: ObservedProfileSignature? = null
 
     private var observeJob: Job? = null
 
@@ -110,17 +117,19 @@ object ProfileSettingsSync {
     suspend fun pull(profileId: Int): Boolean {
         ensureRepositoriesLoaded()
         return syncMutex.withLock {
-            val identity = AuthRepository.captureSessionIdentity()
+            val identity = AuthRepository.captureOpenSessionIdentity()
                 ?.takeIf { session -> !session.isAnonymous }
                 ?: return@withLock false
-            if (!isCurrentProfileScope(profileId, identity)) {
+            val owner = ProfileRepository.captureProfileSettingsOwner(profileId) ?: return@withLock false
+            if (!isCurrentProfileScope(profileId, identity, owner)) {
                 log.d { "pull(profileId=$profileId) — skipped because account/profile scope changed" }
                 return@withLock false
             }
             isServerSyncInFlight = true
             try {
-                val localBlob = exportSettingsBlob()
-                if (!isCurrentProfileScope(profileId, identity)) return@withLock false
+                val localBlob = withProfileSettingsScope(identity, owner) { exportSettingsBlob() }
+                    ?: return@withLock false
+                if (!isCurrentProfileScope(profileId, identity, owner)) return@withLock false
                 val localSignature = buildSignature(localBlob)
 
                 val params = buildJsonObject {
@@ -128,7 +137,7 @@ object ProfileSettingsSync {
                     put("p_platform", MOBILE_SYNC_PLATFORM)
                 }
                 val result = SupabaseProvider.client.postgrest.rpc("sync_pull_profile_settings_blob", params)
-                if (!isCurrentProfileScope(profileId, identity)) return@withLock false
+                if (!isCurrentProfileScope(profileId, identity, owner)) return@withLock false
                 val response = result.decodeList<SettingsBlobResponse>()
                     .firstOrNull { item -> item.profileId == profileId }
                 val remoteJson = response?.settingsJson
@@ -152,15 +161,12 @@ object ProfileSettingsSync {
                         return@withLock false
                     }
 
-                    var applied = false
-                    val identityCurrent = AuthRepository.runIfSessionIdentityCurrent(identity) {
-                        if (ProfileRepository.activeProfileId == profileId) {
-                            applyRemoteBlob(remoteBlob)
-                            skipNextPushSignature = currentObservedStateSignature()
-                            applied = true
-                        }
-                    }
-                    if (!identityCurrent || !applied) return@withLock false
+                    val applied = withProfileSettingsScope(identity, owner) {
+                        applyRemoteBlob(remoteBlob)
+                        skipNextPushSignature = ObservedProfileSignature(owner, identity, buildSignature(exportSettingsBlob()))
+                        true
+                    } == true
+                    if (!applied) return@withLock false
                 } finally {
                     isApplyingRemoteBlob = false
                 }
@@ -179,18 +185,23 @@ object ProfileSettingsSync {
         }
     }
 
-    suspend fun pushCurrentProfileToRemote(): Boolean {
+    suspend fun pushCurrentProfileToRemote(): Boolean = pushCurrentProfileToRemote(null)
+
+    private suspend fun pushCurrentProfileToRemote(expected: ObservedProfileSignature?): Boolean {
         ensureRepositoriesLoaded()
         return syncMutex.withLock {
             val profileId = ProfileRepository.activeProfileId
-            val identity = AuthRepository.captureSessionIdentity()
+            val identity = AuthRepository.captureOpenSessionIdentity()
                 ?.takeIf { session -> !session.isAnonymous }
                 ?: return@withLock false
+            val owner = ProfileRepository.captureProfileSettingsOwner(profileId) ?: return@withLock false
+            if (expected != null && (expected.owner != owner || expected.identity != identity)) return@withLock false
             try {
-                if (!isCurrentProfileScope(profileId, identity)) return@withLock false
-                val blob = exportSettingsBlob()
-                if (!isCurrentProfileScope(profileId, identity)) return@withLock false
-                pushToRemoteLocked(profileId, blob, identity)
+                if (!isCurrentProfileScope(profileId, identity, owner)) return@withLock false
+                val blob = withProfileSettingsScope(identity, owner) { exportSettingsBlob() }
+                    ?: return@withLock false
+                if (!isCurrentProfileScope(profileId, identity, owner)) return@withLock false
+                pushToRemoteLocked(profileId, blob, identity, owner)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -232,7 +243,7 @@ object ProfileSettingsSync {
                 .drop(1)
                 .debounce(PUSH_DEBOUNCE_MS)
                 .collect {
-                    val signature = currentObservedStateSignature()
+                    val signature = currentObservedStateSignature() ?: return@collect
                     if (signature == lastSyncedSignature) return@collect
                     if (signature == skipNextPushSignature) {
                         skipNextPushSignature = null
@@ -242,7 +253,7 @@ object ProfileSettingsSync {
                     val authState = AuthRepository.state.value
                     if (authState !is AuthState.Authenticated || authState.isAnonymous) return@collect
                     if (isApplyingRemoteBlob || isServerSyncInFlight) return@collect
-                    if (pushCurrentProfileToRemote()) lastSyncedSignature = signature
+                    if (pushCurrentProfileToRemote(signature)) lastSyncedSignature = signature
                 }
         }
     }
@@ -251,8 +262,9 @@ object ProfileSettingsSync {
         profileId: Int,
         blob: MobileProfileSettingsBlob,
         expectedIdentity: AuthSessionIdentity,
+        owner: ProfileSettingsOwner,
     ): Boolean {
-        if (!isCurrentProfileScope(profileId, expectedIdentity)) return false
+        if (!isCurrentProfileScope(profileId, expectedIdentity, owner)) return false
         val params = buildJsonObject {
             put("p_profile_id", profileId)
             put("p_platform", MOBILE_SYNC_PLATFORM)
@@ -260,13 +272,12 @@ object ProfileSettingsSync {
             putSyncOriginClientId()
         }
         SupabaseProvider.client.postgrest.rpc("sync_push_profile_settings_blob", params)
-        if (!isCurrentProfileScope(profileId, expectedIdentity)) return false
+        if (!isCurrentProfileScope(profileId, expectedIdentity, owner)) return false
         log.d { "pushToRemoteLocked(profileId=$profileId) — success" }
         return true
     }
 
     private fun exportSettingsBlob(): MobileProfileSettingsBlob {
-        ensureRepositoriesLoaded()
         return MobileProfileSettingsBlob(
             features = MobileProfileSettingsFeatures(
                 themeSettings = ThemeSettingsStorage.exportToSyncPayload(),
@@ -282,7 +293,9 @@ object ProfileSettingsSync {
                 streamBadgeSettings = StreamBadgeSettingsStorage.exportToSyncPayload(),
                 debridSettings = withoutProfileCredentials(
                     PROFILE_DEBRID_SETTINGS_FEATURE,
-                    DebridSettingsStorage.exportToSyncPayload(),
+                    DebridSettingsRepository.readProfileSettingsStorage {
+                        DebridSettingsStorage.exportToSyncPayload()
+                    },
                 ),
                 tmdbSettings = withoutProfileCredentials(
                     PROFILE_TMDB_SETTINGS_FEATURE,
@@ -338,14 +351,15 @@ object ProfileSettingsSync {
         StreamBadgeSettingsStorage.replaceFromSyncPayload(blob.features.streamBadgeSettings)
         StreamBadgeSettingsRepository.onProfileChanged()
 
-        DebridSettingsStorage.replaceFromSyncPayload(
-            preservingLocalProfileCredentials(
-                PROFILE_DEBRID_SETTINGS_FEATURE,
-                blob.features.debridSettings,
-                DebridSettingsStorage.exportToSyncPayload(),
-            ),
-        )
-        DebridSettingsRepository.onProfileChanged()
+        DebridSettingsRepository.replaceProfileSettingsFromSync {
+            DebridSettingsStorage.replaceFromSyncPayload(
+                preservingLocalProfileCredentials(
+                    PROFILE_DEBRID_SETTINGS_FEATURE,
+                    blob.features.debridSettings,
+                    DebridSettingsStorage.exportToSyncPayload(),
+                ),
+            )
+        }
 
         TmdbSettingsStorage.replaceFromSyncPayload(
             preservingLocalProfileCredentials(
@@ -384,16 +398,28 @@ object ProfileSettingsSync {
         EpisodeReleaseNotificationsRepository.applyFromSyncEnabled(blob.features.notificationsSettings.episodeReleaseAlertsEnabled)
     }
 
+    private fun <T> withProfileSettingsScope(
+        identity: AuthSessionIdentity,
+        owner: ProfileSettingsOwner,
+        block: () -> T,
+    ): T? {
+        var result: T? = null
+        AuthRepository.runIfOpenSessionIdentityCurrent(identity) {
+            result = ProfileRepository.runIfCurrentSettingsOwner(owner, block)
+        }
+        return result
+    }
+
     private fun isCurrentProfileScope(
         profileId: Int,
         expectedIdentity: AuthSessionIdentity,
-    ): Boolean =
-        isAuthSessionIdentityCurrentForProfile(
-            expectedProfileId = profileId,
-            currentProfileId = ProfileRepository.activeProfileId,
-            expectedIdentity = expectedIdentity,
-            currentIdentity = AuthRepository.captureSessionIdentity(),
-        )
+        owner: ProfileSettingsOwner,
+    ): Boolean = isAuthSessionIdentityCurrentForProfile(
+        expectedProfileId = profileId,
+        currentProfileId = ProfileRepository.activeProfileId,
+        expectedIdentity = expectedIdentity,
+        currentIdentity = AuthRepository.captureOpenSessionIdentity(),
+    ) && ProfileRepository.runIfCurrentSettingsOwner(owner) { true } == true
 
     private fun ensureRepositoriesLoaded() {
         ThemeSettingsRepository.ensureLoaded()
@@ -416,7 +442,13 @@ object ProfileSettingsSync {
     private fun buildSignature(blob: MobileProfileSettingsBlob): String =
         json.encodeToString(MobileProfileSettingsBlob.serializer(), blob)
 
-    private fun currentObservedStateSignature(): String = buildSignature(exportSettingsBlob())
+    private fun currentObservedStateSignature(): ObservedProfileSignature? {
+        val identity = AuthRepository.captureOpenSessionIdentity()?.takeIf { !it.isAnonymous } ?: return null
+        val owner = ProfileRepository.captureProfileSettingsOwner(ProfileRepository.activeProfileId) ?: return null
+        return withProfileSettingsScope(identity, owner) {
+            ObservedProfileSignature(owner, identity, buildSignature(exportSettingsBlob()))
+        }
+    }
 
 }
 

@@ -29,8 +29,6 @@ import kotlin.math.pow
  * [NightMode.OFF], where it only copies, so a level change applies to the next buffer without
  * reconfiguring the audio sink. Encoded passthrough audio is left alone.
  */
-internal enum class NightMode { OFF, LIGHT, MEDIUM, STRONG }
-
 internal class NightModeAudioProcessor(
     private val modeProvider: () -> NightMode,
 ) : BaseAudioProcessor() {

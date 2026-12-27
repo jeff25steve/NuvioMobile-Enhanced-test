@@ -770,6 +770,10 @@ internal fun SimklSyncSnapshot.resolveAnimeVideoCanonicalContentId(videoId: Stri
     return resolveCanonicalContentId("${parsed.prefix}:${parsed.id}")
 }
 
+/** Whether a video's watch classification can depend on the live Simkl anime snapshot. */
+internal fun hasSimklAnimeVideoIdentity(videoId: String): Boolean =
+    parseSimklAnimeVideoId(videoId) != null
+
 private fun parseSimklAnimeVideoId(videoId: String): SimklAnimeVideoIdParts? {
     val trimmed = videoId.trim()
     if (trimmed.isBlank()) return null

@@ -148,6 +148,7 @@ internal fun PlayerControlsShell(
     skipBackwardSeconds: Int = PLAYER_SKIP_SECONDS_DEFAULT,
     skipForwardSeconds: Int = PLAYER_SKIP_SECONDS_DEFAULT,
     showSkipButtons: Boolean = true,
+    showEndTime: Boolean = true,
     onResizeModeClick: () -> Unit,
     onSpeedClick: (() -> Unit)? = null,
     speedPickerVisible: Boolean = false,
@@ -396,6 +397,7 @@ internal fun PlayerControlsShell(
                     displayedPositionMs = displayedPositionMs,
                     metrics = metrics,
                     showRemainingTime = showRemainingTime,
+                    showEndTime = showEndTime,
                     onRuntimeClick = onRuntimeClick,
                     resizeMode = resizeMode,
                     onScrubChange = onScrubChange,
@@ -472,6 +474,7 @@ internal fun PlayerControlsShell(
                             )
                         }
                         PlayerEndTimeLabel(
+                            showEndTime = showEndTime,
                             positionMs = displayedPositionMs,
                             durationMs = playbackSnapshot.durationMs,
                             playbackSpeed = playbackSnapshot.playbackSpeed,
@@ -976,6 +979,7 @@ private fun ProgressControls(
     displayedPositionMs: Long,
     metrics: PlayerLayoutMetrics,
     showRemainingTime: Boolean = false,
+    showEndTime: Boolean = true,
     onRuntimeClick: () -> Unit = {},
     resizeMode: PlayerResizeMode,
     onScrubChange: (Long) -> Unit,
@@ -1021,6 +1025,7 @@ private fun ProgressControls(
                 )
             }
             PlayerEndTimeLabel(
+                showEndTime = showEndTime,
                 positionMs = displayedPositionMs,
                 durationMs = playbackSnapshot.durationMs,
                 playbackSpeed = playbackSnapshot.playbackSpeed,
@@ -1275,6 +1280,7 @@ internal fun PlayerSeekBar(
     val bufferedFraction = playerBufferedFraction(bufferedPositionMs, durationMs)
     val chapterMarks = remember(chapters, durationMs) { chapters.chapterMarkFractions(durationMs) }
     val seekDescription = stringResource(Res.string.player_seek_position)
+    var lastDragMs by remember(seekDurationMs) { mutableStateOf<Long?>(null) }
     val seekState = remember(seekDurationMs) { SliderState(trackRange = 0f..seekDurationMs.toFloat()) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -1322,8 +1328,16 @@ internal fun PlayerSeekBar(
                         .onSizeChanged { trackWidthPx = it.width }
                         .semantics { contentDescription = seekDescription },
                     state = seekState,
-                    onValueChange = { value -> onScrubChange(value.toLong()) },
-                    onValueChangeFinished = { onScrubFinished(framePositionMs.coerceIn(0L, seekDurationMs)) },
+                    onValueChange = { value ->
+                        val target = value.toLong().coerceIn(0L, seekDurationMs)
+                        lastDragMs = target
+                        onScrubChange(target)
+                    },
+                    onValueChangeFinished = {
+                        // The final pointer event can precede recomposition of framePositionMs.
+                        onScrubFinished((lastDragMs ?: framePositionMs).coerceIn(0L, seekDurationMs))
+                        lastDragMs = null
+                    },
                     enabled = durationMs > 0L,
                     interactionSource = interactionSource,
                     track = { sliderState -> PlayerProgressTrack(sliderState, bufferedFraction, chapterMarks) },

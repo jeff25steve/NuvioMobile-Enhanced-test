@@ -2,6 +2,8 @@ package com.nuvio.app.core.ui
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class PosterImagePrefetchTest {
     @Test
@@ -120,5 +122,92 @@ class PosterImagePrefetchTest {
         }
         assertEquals(mapOf(9 to "replacement"), active)
         assertEquals(listOf("stale-first", "stale-second"), disposed)
+    }
+
+    @Test
+    fun disposingARequestGroupDisposesEveryChildExactlyOnce() {
+        val disposed = mutableListOf<String>()
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
+
+        group.add("primary")
+        group.add("fallback")
+
+        group.dispose()
+
+        assertEquals(listOf("primary", "fallback"), disposed)
+        assertTrue(group.isDisposed)
+    }
+
+    @Test
+    fun disposingARequestGroupTwiceDoesNotDisposeChildrenTwice() {
+        val disposed = mutableListOf<String>()
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
+        group.add("primary")
+
+        group.dispose()
+        group.dispose()
+
+        assertEquals(listOf("primary"), disposed)
+    }
+
+    @Test
+    fun addingAChildAfterDisposalDisposesItImmediately() {
+        val disposed = mutableListOf<String>()
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
+        group.dispose()
+
+        group.add("late")
+
+        assertEquals(listOf("late"), disposed)
+        assertTrue(group.isDisposed)
+    }
+
+    @Test
+    fun lateFallbackRequestCannotBeRetainedAfterTheWindowLeaves() {
+        val disposed = mutableListOf<String>()
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
+        group.add("primary")
+
+        group.dispose()
+        group.add("fallback")
+
+        assertEquals(listOf("primary", "fallback"), disposed)
+        assertTrue(group.isDisposed)
+    }
+
+    @Test
+    fun aDistinctFallbackUrlIsPrefetched() {
+        assertEquals(
+            "https://images.example/original.jpg",
+            resolvePosterPrefetchFallbackUrl(
+                imageUrl = "https://images.example/custom.jpg",
+                fallbackImageUrl = "https://images.example/original.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun blankOrDuplicateFallbackUrlsAreNotPrefetched() {
+        assertEquals(
+            null,
+            resolvePosterPrefetchFallbackUrl(
+                imageUrl = "https://images.example/poster.jpg",
+                fallbackImageUrl = " ",
+            ),
+        )
+        assertEquals(
+            null,
+            resolvePosterPrefetchFallbackUrl(
+                imageUrl = "https://images.example/poster.jpg",
+                fallbackImageUrl = "https://images.example/poster.jpg",
+            ),
+        )
+        assertEquals(
+            null,
+            resolvePosterPrefetchFallbackUrl(
+                imageUrl = "https://images.example/poster.jpg",
+                fallbackImageUrl = null,
+            ),
+        )
     }
 }

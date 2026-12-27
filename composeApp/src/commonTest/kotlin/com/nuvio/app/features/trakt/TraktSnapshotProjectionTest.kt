@@ -51,6 +51,49 @@ class TraktSnapshotProjectionTest {
     )
 
     @Test
+    fun `newest playback wins even when older duplicate is within history tolerance`() {
+        val newest = episodePlayback(1, sugar, 2, 1, 65f, "2026-12-09T20:00:00.800Z")
+        val older = episodePlayback(2, sugar, 2, 1, 12f, "2026-12-09T20:00:00.100Z")
+        for (playback in listOf(listOf(newest, older), listOf(older, newest))) {
+            val state = snapshot(playback = playback)
+            val projected = TraktSnapshotProjection.create(state)
+            val row = projected.progress.single()
+            assertEquals(65f, row.progressPercent)
+            assertEquals(newest.pausedAtMs, row.lastUpdatedEpochMs)
+            assertEquals(projected.progress, TraktSnapshotProjection.Empty.withUpdatedPlayback(state).progress)
+        }
+    }
+
+    @Test
+    fun `completed newest playback does not resurrect older resume row`() {
+        val latest = episodePlayback(1, sugar, 1, 8, 95f, "2026-12-09T20:00:00Z")
+        val older = episodePlayback(2, sugar, 1, 8, 35f, "2026-12-08T20:00:00Z")
+        val projection = TraktSnapshotProjection.create(snapshot(shows = listOf(sugar), playback = listOf(older, latest)))
+        val row = projection.progress.single()
+        assertEquals(WatchProgressSourceTraktHistory, row.source)
+        assertTrue(row.isCompleted)
+    }
+
+    @Test
+    fun `duplicate history keeps most recent completed row`() {
+        val old = sugar.copy(episodes = listOf(watchedEpisode(1, 8, "2026-06-11T20:00:00Z")))
+        val recent = sugar.copy(episodes = listOf(watchedEpisode(1, 8, "2026-12-09T20:00:00Z")))
+        for (shows in listOf(listOf(old, recent), listOf(recent, old))) {
+            val row = TraktSnapshotProjection.create(snapshot(shows = shows)).progress.single()
+            assertEquals(ms("2026-12-09T20:00:00Z"), row.lastUpdatedEpochMs)
+            assertEquals(WatchProgressSourceTraktHistory, row.source)
+        }
+    }
+
+    @Test
+    fun `watch history tolerance still supports a nearly simultaneous paused rewatch`() {
+        val paused = episodePlayback(1, sugar, 1, 8, 25f, "2026-06-11T19:59:59.600Z")
+        val row = TraktSnapshotProjection.create(snapshot(shows = listOf(sugar), playback = listOf(paused))).progress.single()
+        assertEquals(WatchProgressSourceTraktPlayback, row.source)
+        assertEquals(25f, row.progressPercent)
+    }
+
+    @Test
     fun `watched episodes are published under every show id`() {
         val projection = TraktSnapshotProjection.create(snapshot(shows = listOf(truthBeTold)))
 

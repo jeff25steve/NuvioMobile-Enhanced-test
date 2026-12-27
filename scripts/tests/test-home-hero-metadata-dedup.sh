@@ -26,24 +26,35 @@ count_fixed() {
 }
 
 # HomeHeroMetaRepository is the one owner of Home carousel detail loading.
-[ "$(count_fixed 'MetaDetailsRepository.fetch(type = item.type, id = item.id)' "$META_SOURCE")" -eq 1 ] ||
+[ "$(count_fixed 'MetaDetailsRepository.fetchForHomeHero(type = item.type, id = item.id)' "$META_SOURCE")" -eq 1 ] ||
   fail "Home hero metadata must have exactly one centralized MetaDetailsRepository fetch path."
 grep -Fq 'needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)' "$META_SOURCE" ||
   fail "The hero repository must reuse details already loaded into its own state."
-grep -Fq 'MetaDetailsRepository.peek(item.type, item.id)' "$META_SOURCE" ||
-  fail "The shared hero loader must reuse details already in the global metadata cache."
+grep -Fq 'MetaDetailsRepository.peekForHomeHero(item.type, item.id, metadataRevision)' "$META_SOURCE" ||
+  fail "The shared hero loader must reuse details from the current shared metadata cache lifetime."
+if grep -Fq 'MetaDetailsRepository.peek(item.type, item.id)' "$META_SOURCE"; then
+  fail "The hero loader must not repopulate its cache from still-visible, invalidated detail UI."
+fi
 grep -Fq 'cachedMeta?.details' "$META_SOURCE" ||
   fail "Existing hero detail payloads must be reused instead of fetched again."
 grep -Fq 'description = description?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
   fail "The shared hero mapper must preserve a non-empty catalogue synopsis."
 grep -Fq 'details?.description?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
   fail "The shared hero mapper must fill a missing synopsis from metadata."
-grep -Fq 'releaseInfo = releaseInfo ?: details?.releaseInfo' "$META_SOURCE" ||
-  fail "The shared hero mapper must retain the previous release-information fallback."
+grep -Fq 'releaseInfo = releaseInfo?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
+  fail "The shared hero mapper must preserve meaningful catalogue release information."
+grep -Fq '?: details?.releaseInfo?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
+  fail "The shared hero mapper must fill a blank catalogue release from meaningful details."
+grep -Fq 'blank catalog release falls back to actual detail release' "$UNIT_TEST_SOURCE" ||
+  fail "The hero mapper requires an executable blank release regression."
+grep -Fq 'blank-only detail genre list cannot erase catalog genres' "$UNIT_TEST_SOURCE" ||
+  fail "The hero mapper requires an executable blank genre regression."
 
 # TMDB title language changes must remap presentation without restarting the network effect.
-grep -Fq 'LaunchedEffect(itemKeys, retainedItemKeys, ratingSettings)' "$META_SOURCE" ||
-  fail "Hero metadata loading must depend on visible item identities, retained carousel identities and rating settings."
+grep -Fq 'LaunchedEffect(itemKeys, ratingSettings, metadataRevision)' "$META_SOURCE" ||
+  fail "Hero metadata loading must depend on stable carousel identities, rating settings and explicit metadata invalidation."
+grep -Fq 'val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()' "$META_SOURCE" ||
+  fail "Hero metadata loading must observe the shared metadata cache lifetime."
 if awk '
   /internal fun HomeHeroMetaLoadEffect\(/ { capturing = 1 }
   capturing && /^}/ { print; exit }
@@ -74,18 +85,23 @@ fi
 [ "$(count_fixed 'MetaDetailsRepository.fetch(currentItem.type, currentItem.id)' "$HERO_SOURCE")" -eq 1 ] ||
   fail "The optional, explicitly gated trailer resolver must retain its independent metadata lookup."
 
-# Home must load and render the same shared hero repository state.
-[ "$(count_fixed 'HomeHeroMetaLoadEffect(' "$HERO_SOURCE")" -eq 1 ] ||
-  fail "The Home hero must own one shared metadata loading effect."
-grep -Fq 'heroVisiblePageIndexes(currentPage, items.size)' "$HERO_SOURCE" ||
-  fail "Home hero metadata loading must follow the rendered previous/current/next page window."
-grep -Fq 'retainedItems = items' "$HERO_SOURCE" ||
-  fail "The Home hero metadata cache must retain off-window carousel item metadata."
-grep -Fq 'distinctBy(MetaPreview::stableKey)' "$HERO_SOURCE" ||
-  fail "A carousel item repeated on both sides of a two-item pager must only load once."
-if grep -Fq 'HomeHeroMetaLoadEffect(homeUiState.heroItems)' "$HOME_SCREEN_SOURCE"; then
-  fail "HomeScreen must not prefetch details for the entire carousel outside the visible window."
-fi
+# One stable screen-owned bounded load; the pager may not restart it.
+[ "$(count_fixed 'HomeHeroMetaLoadEffect(' "$HOME_SCREEN_SOURCE")" -eq 1 ] ||
+  fail "Home must own exactly one carousel metadata loading effect."
+[ "$(count_fixed 'HomeHeroMetaLoadEffect(' "$HERO_SOURCE")" -eq 0 ] ||
+  fail "The pager must not restart carousel metadata work on each page."
+grep -Fq 'HomeHeroMetaLoadEffect(homeUiState.heroItems)' "$HOME_SCREEN_SOURCE" ||
+  fail "Home must hydrate the same raw carousel items that it renders."
+grep -Fq 'homeSettingsUiState.heroEnabled && animateCollectionGifs && LocalScreenActive.current' "$HOME_SCREEN_SOURCE" ||
+  fail "Retained background tabs must not own a carousel metadata load."
+grep -Fq 'items.distinctBy(MetaPreview::stableKey).take(HOME_HERO_METADATA_LIMIT)' "$META_SOURCE" ||
+  fail "The carousel must deduplicate and explicitly bound its metadata plan."
+grep -Fq 'private const val HOME_HERO_METADATA_LIMIT = 8' "$META_SOURCE" ||
+  fail "The metadata plan must remain bounded to eight carousel items."
+grep -Fq 'private const val DETAILS_FETCH_CONCURRENCY = 4' "$META_SOURCE" ||
+  fail "The existing provider admission bound must remain four."
+grep -Fq 'ratingOrder = homeHeroState.ratingOrder' "$HOME_SCREEN_SOURCE" ||
+  fail "Home must forward the configured rating order to its hero."
 grep -Fq 'rememberHomeHeroState(homeUiState.heroItems)' "$HOME_SCREEN_SOURCE" ||
   fail "Home must render the hero from its shared metadata state."
 
@@ -93,6 +109,7 @@ for expected in \
   'catalog synopsis remains preferred' \
   'original title preference is applied without reloading hero metadata' \
   'loaded hero details do not need another lookup' \
+  'bounded carousel metadata plan prioritizes first unique cards' \
   'releaseInfo = "2014"' \
   'assertEquals("A detailed synopsis", merged.description)' \
   'assertEquals("2014", merged.releaseInfo)'; do

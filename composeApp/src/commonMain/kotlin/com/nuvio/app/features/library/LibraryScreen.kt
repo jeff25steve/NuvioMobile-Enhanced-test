@@ -120,6 +120,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
+import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.cloud.effectiveCloudLibraryProviderId
 import com.nuvio.app.features.cloud.reconcileCloudLibrarySelectedItemKey
@@ -149,6 +150,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -653,46 +656,68 @@ fun LibraryScreen(
         }
     }
     val activeSavedSearchQuery = savedSearchQuery.takeIf { sourceMode == LibraryViewMode.Saved }.orEmpty()
-    val verticalProjection = remember(
+    val projectionSource = uiState.sourceMode
+    val projectionSectionKey = displaySettings.selectedSectionKey
+    val projectionType = displaySettings.selectedType
+    val projectionGenre = libraryGenre
+    val projectionYear = libraryYear
+    val projectionRanks = providerOrders.ranks
+    val usesFacetedProjection = sourceMode.showsLibrarySections && libraryLayoutUsesFacetedControls(displaySettings.layoutMode)
+    // Reuse a complete ordered projection once naturally requested, without
+    // sorting extra titles if a selective query is the first view of changed facets.
+    val verticalProjectionReuse = remember(
         displayedModeSections,
-        uiState.sourceMode,
-        activeSavedSearchQuery,
-        libraryGenre,
-        libraryYear,
-        libraryWatchedFilter,
-        watchedUiState.watchedKeys,
-        fullyWatchedSeriesKeys,
-        displaySettings,
+        projectionSource,
+        projectionGenre,
+        projectionYear,
+        projectionSectionKey,
+        projectionType,
+        visibleSortOption,
         sourceMode,
-        providerOrders,
+        usesFacetedProjection,
+        projectionRanks,
     ) {
-        if (sourceMode.showsLibrarySections && libraryLayoutUsesFacetedControls(displaySettings.layoutMode)) {
-            buildLibraryVerticalProjection(
-                sections = displayedModeSections,
-                sourceMode = uiState.sourceMode,
-                selectedSectionKey = displaySettings.selectedSectionKey,
-                selectedType = displaySettings.selectedType,
-                sortOption = visibleSortOption,
-                providerOrders = providerOrders.ranks,
-                selectedGenre = libraryGenre,
-                selectedYear = libraryYear,
-                watchedFilter = libraryWatchedFilter,
-                searchQuery = activeSavedSearchQuery,
-                isWatched = { item ->
-                    WatchingState.isPosterWatched(
-                        watchedKeys = watchedUiState.watchedKeys,
-                        item = item.toMetaPreview(),
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    )
-                },
-            )
-        } else {
-            LibraryVerticalProjection(
-                availableSections = emptyList(),
-                selectedSectionKey = null,
-                availableTypes = emptyList(),
-                selectedType = null,
-                entries = emptyList(),
+        LibraryVerticalProjectionReuse { query, watchedFilter, isWatched ->
+            if (usesFacetedProjection) {
+                buildLibraryVerticalProjection(
+                    sections = displayedModeSections,
+                    sourceMode = projectionSource,
+                    selectedSectionKey = projectionSectionKey,
+                    selectedType = projectionType,
+                    sortOption = visibleSortOption,
+                    providerOrders = projectionRanks,
+                    selectedGenre = projectionGenre,
+                    selectedYear = projectionYear,
+                    watchedFilter = watchedFilter,
+                    searchQuery = query,
+                    isWatched = isWatched,
+                )
+            } else {
+                LibraryVerticalProjection(
+                    availableSections = emptyList(),
+                    selectedSectionKey = null,
+                    availableTypes = emptyList(),
+                    selectedType = null,
+                    entries = emptyList(),
+                )
+            }
+        }
+    }
+    val usesWatchedFilter = libraryWatchedFilter != LibraryWatchedFilter.ALL
+    val projectionWatchedKeys = if (usesWatchedFilter) watchedUiState.watchedKeys else emptySet()
+    val projectionWatchedSeriesKeys = if (usesWatchedFilter) fullyWatchedSeriesKeys else emptySet()
+    val verticalProjection = remember(
+        verticalProjectionReuse,
+        activeSavedSearchQuery,
+        libraryWatchedFilter,
+        projectionWatchedKeys,
+        projectionWatchedSeriesKeys,
+    ) {
+        verticalProjectionReuse.project(activeSavedSearchQuery, libraryWatchedFilter) { item ->
+            WatchingState.isPosterWatched(
+                watchedKeys = projectionWatchedKeys,
+                item = item.toMetaPreview(),
+                fullyWatchedSeriesKeys = projectionWatchedSeriesKeys,
             )
         }
     }
@@ -813,10 +838,18 @@ fun LibraryScreen(
         if (sourceMode == LibraryViewMode.Servers) serverShelves = loadServerShelves()
     }
 
-    ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys) { screenActive ->
+    val cloudAuthState by AuthRepository.state.collectAsStateWithLifecycle()
+    val cloudProfileRevision by ProfileRepository.profileSettingsRevocations.collectAsStateWithLifecycle()
+    ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys,
+        profileState.activeProfile?.profileIndex, cloudAuthState, cloudProfileRevision) { screenActive ->
         if (screenActive && sourceMode == LibraryViewMode.Cloud) {
-            CloudLibraryRepository.ensureLoaded()
             selectedCloudItemKey = null
+            combine(
+                AuthRepository.openSessionOwnershipChanges,
+                ProfileRepository.profileSettingsAvailability,
+            ) { _, _ -> Unit }.collect {
+                CloudLibraryRepository.ensureLoaded()
+            }
         }
     }
 
@@ -857,8 +890,7 @@ fun LibraryScreen(
         networkStatusUiState.condition,
     ) {
         if (!isLibraryScreenActive || !sourceMode.showsLibrarySections) return@LaunchedEffect
-        val requestedKeys = mutableSetOf<String>()
-        snapshotFlow {
+        val visibleMetadataItems = snapshotFlow {
             val visibleSectionKeys = activeScrollState.layoutInfo.visibleItemsInfo
                 .mapNotNull { info -> info.key as? String }
                 .toSet()
@@ -871,41 +903,40 @@ fun LibraryScreen(
             } else {
                 emptyMap()
             }
-            visibleSectionKeys to visibleHorizontalItemKeys
-        }.collect { (visibleKeys, visibleHorizontalItemKeys) ->
-            val candidates = libraryVisibleMetadataItems(
+            libraryVisibleMetadataItems(
                 layoutMode = displaySettings.layoutMode,
-                visibleItemKeys = visibleKeys,
+                visibleItemKeys = visibleSectionKeys,
                 columns = libraryGridColumns,
                 sections = horizontalSectionsForDisplay,
                 projection = verticalProjection,
                 projectionEntryIndexes = verticalProjectionEntryIndexes,
                 horizontalVisibleItemKeys = visibleHorizontalItemKeys,
                 previewLimit = LIBRARY_SECTION_PREVIEW_LIMIT,
-            )
-            retainVisibleMetadataRequestKeys(requestedKeys, candidates)
-            val missingItems = candidates.filter { item ->
-                val key = item.libraryReleaseInfoKey()
-                item.releaseInfo.isNullOrBlank() && key !in hydratedReleaseInfo && requestedKeys.add(key)
+            ).filter { item ->
+                item.releaseInfo.isNullOrBlank() && item.libraryReleaseInfoKey() !in hydratedReleaseInfo
             }
-            libraryMetadataResults(missingItems) { item ->
-                val peeked = MetaDetailsRepository.peek(item.type, item.id)
+        }
+        libraryMetadataResults(
+            items = visibleMetadataItems,
+            keyOf = LibraryItem::libraryReleaseInfoKey,
+        ) { item ->
+            val peeked = MetaDetailsRepository.peek(item.type, item.id)
+                ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
+            if (peeked != null) {
+                peeked
+            } else try {
+                // Keep metadata lookups out of active playback while preserving requests
+                // for posters that remain visible as the viewport changes.
+                PlaybackActivity.awaitIdle()
+                MetaDetailsRepository.fetch(item.type, item.id)
                     ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
-                val fetched = if (peeked != null) peeked else try {
-                    // Keep metadata lookups out of active playback while allowing each
-                    // completed visible poster to update the UI independently.
-                    PlaybackActivity.awaitIdle()
-                    MetaDetailsRepository.fetch(item.type, item.id)
-                        ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Throwable) {
-                    null
-                }
-                fetched?.let { item.libraryReleaseInfoKey() to it }
-            }.collect { (key, releaseInfo) ->
-                hydratedReleaseInfo = hydratedReleaseInfo + (key to releaseInfo)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                null
             }
+        }.collect { (key, releaseInfo) ->
+            hydratedReleaseInfo = hydratedReleaseInfo + (key to releaseInfo)
         }
     }
 

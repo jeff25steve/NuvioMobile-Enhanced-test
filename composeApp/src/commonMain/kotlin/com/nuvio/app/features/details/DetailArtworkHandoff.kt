@@ -44,3 +44,16 @@ internal fun nextDetailArtworkFallback(
     val nextIndex = if (failed == null) 0 else candidates.indexOf(failed) + 1
     return candidates.getOrNull(nextIndex)
 }
+
+/** Only request a second destination when there is no handoff layer left to show. */
+internal fun detailHeroSource(
+    background: String?,
+    poster: String?,
+    initialArtwork: String?,
+    backdropFailed: Boolean,
+): String? {
+    val wide = background?.trim()?.takeIf(String::isNotEmpty)
+    if (wide != null && !backdropFailed) return wide
+    if (backdropFailed && !initialArtwork.isNullOrBlank()) return null
+    return poster?.trim()?.takeIf { it.isNotEmpty() && it != wide }
+}

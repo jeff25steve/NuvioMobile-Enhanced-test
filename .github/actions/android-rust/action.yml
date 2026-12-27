@@ -1,0 +1,22 @@
+name: Prepare Android Rust for debug builds
+description: Reuse the integration branch's Cargo downloads and pinned tool without saving PR state
+runs:
+  using: composite
+  steps:
+    # Match the full-profile-capture producer. Never restore its ARM64-only target directory.
+    - uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: ${{ runner.os }}-cargo-registry-full-profile-capture-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
+    - uses: actions/cache/restore@v6
+      with:
+        path: ~/.cargo/bin/cargo-ndk
+        key: ${{ runner.os }}-cargo-ndk-full-profile-capture-4.1.2
+    - shell: bash
+      run: |
+        set -euo pipefail
+        rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+        bash scripts/ci/ensure-cargo-ndk.sh

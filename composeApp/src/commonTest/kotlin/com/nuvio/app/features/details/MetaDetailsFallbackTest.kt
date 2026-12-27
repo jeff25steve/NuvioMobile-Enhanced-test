@@ -7,6 +7,22 @@ import kotlin.test.assertNotNull
 
 class MetaDetailsFallbackTest {
     @Test
+    fun firstNumberedEpisodeIsEnoughToPublishWithoutReadingTheRest() = runTest {
+        var reads = 0
+        val videos = object : AbstractList<MetaVideo>() {
+            override val size = 1000
+            override fun get(index: Int): MetaVideo {
+                reads++
+                return MetaVideo(id = "e$index", title = "Episode", season = 1, episode = index + 1)
+            }
+        }
+        val series = MetaDetails(id = "id", name = "Title", type = "series", videos = videos)
+        val result = resolveMetaFromManifests("series", listOf(1, 2)) { series }
+        assertEquals(1, result?.manifest)
+        assertEquals(1, reads)
+    }
+
+    @Test
     fun seriesWithoutEpisodesFallsThroughAndMergesPreferredMetadata() = runTest {
         val preferred = MetaDetails(
             id = "tt123",

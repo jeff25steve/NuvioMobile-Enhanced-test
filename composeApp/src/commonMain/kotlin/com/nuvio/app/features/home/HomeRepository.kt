@@ -23,6 +23,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +38,7 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlin.math.absoluteValue
 import kotlin.random.Random
 import kotlin.time.Clock
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.milliseconds
 
 
 /**
@@ -105,9 +106,7 @@ object HomeRepository {
     private var currentDefinitions: List<HomeCatalogDefinition> = emptyList()
     private var cachedSections: Map<String, HomeCatalogSection> = emptyMap()
     private val posterOverlayCache = HomePosterOverlayCache()
-    private var cachedCollectionHeroItems: List<MetaPreview> = emptyList()
-    private var collectionHeroJob: Job? = null
-    private var collectionHeroRequestKey: String? = null
+    private val collectionHeroFallback = HomeCollectionHeroFallback<MetaPreview>(scope)
     private var lastPublishedCatalogHeroEmpty: Boolean = true
     private var lastErrorMessage: String? = null
     private var lastPublishedEntries: List<Pair<String, HomeCatalogSection>> = emptyList()
@@ -116,7 +115,6 @@ object HomeRepository {
     private var refreshPreparationGeneration = 0L
     private var snapshotSaveJob: Job? = null
     private var lastRefreshAddonSignature: List<String>? = null
-    private var collectionHeroResolving: Boolean = false
 
     fun preloadSnapshot() {
         val profileKey = HomeSnapshotStore.currentProfileKey() ?: return
@@ -204,17 +202,13 @@ object HomeRepository {
             val loadedSections = linkedMapOf<String, HomeCatalogSection>().apply {
                 putAll(cachedSections)
             }
-            val heroSourceKeys = prioritizedRequests
+            val pendingHeroKeys = prioritizedRequests
                 .filter { definition ->
                     settingsSnapshot.heroEnabled &&
                         settingsSnapshot.preferences[definition.key]?.heroSourceEnabled != false
                 }
                 .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
-            val attemptedKeys = mutableSetOf<String>()
-            var heroSourcesPublished = false
             var firstErrorMessage: String? = null
-            var publishedOnce = false
-            var lastPublishMark = TimeSource.Monotonic.markNow()
             homeCatalogFetchResults(
                 requests = prioritizedRequests,
                 maxConcurrent = HOME_CATALOG_MAX_CONCURRENT_FETCHES,
@@ -222,32 +216,36 @@ object HomeRepository {
                 withTimeoutOrNull(HOME_CATALOG_FETCH_TIMEOUT_MS) {
                     request.toSection(forceRefresh = force)
                 } ?: throw IllegalStateException("Catalog request timed out: ${request.defaultTitle}")
-            }.collect { (request, result) ->
-                if (activeRequestKey != requestKey) return@collect
-
-                result.getOrNull()?.let { section -> loadedSections[request.cacheKey] = section }
-                if (firstErrorMessage == null) {
-                    firstErrorMessage = result.exceptionOrNull()?.message
-                }
-                attemptedKeys += request.cacheKey
-                val heroSourcesResolved = attemptedKeys.containsAll(heroSourceKeys)
-                cachedSections = loadedSections.toMap()
-                lastErrorMessage = firstErrorMessage
-                if (
-                    !publishedOnce ||
-                    lastPublishMark.elapsedNow().inWholeMilliseconds >= HOME_CATALOG_PUBLISH_THROTTLE_MS ||
-                    (heroSourcesResolved && !heroSourcesPublished)
-                ) {
-                    publishedOnce = true
-                    lastPublishMark = TimeSource.Monotonic.markNow()
-                    publishCurrentState(
-                        isLoading = true,
-                        requestKey = requestKey,
-                        heroSourcesResolved = heroSourcesResolved,
-                    )
-                    heroSourcesPublished = heroSourcesResolved
-                }
-            }
+            }.collectHomeCatalogUpdates(
+                interval = HOME_CATALOG_PUBLISH_THROTTLE_MS.milliseconds,
+                record = { (request, result) ->
+                    if (activeRequestKey != requestKey) return@collectHomeCatalogUpdates false
+                    val key = request.cacheKey
+                    val section = result.getOrNull()
+                    if (section != null) {
+                        loadedSections[key] = section
+                        cachedSections = loadedSections.toMap()
+                    }
+                    if (firstErrorMessage == null) {
+                        firstErrorMessage = result.exceptionOrNull()?.message
+                    }
+                    lastErrorMessage = firstErrorMessage
+                    val heroReady = pendingHeroKeys.remove(key) && pendingHeroKeys.isEmpty()
+                    // An empty or failed provider must not spend the first useful row's turn.
+                    heroReady || (_uiState.value.sections.isEmpty() &&
+                        !section?.items.isNullOrEmpty() &&
+                        settingsSnapshot.preferences[request.key]?.enabled != false)
+                },
+                publish = {
+                    if (activeRequestKey == requestKey) {
+                        publishCurrentState(
+                            isLoading = true,
+                            requestKey = requestKey,
+                            heroSourcesResolved = pendingHeroKeys.isEmpty(),
+                        )
+                    }
+                },
+            )
 
             if (activeRequestKey != requestKey) return@launch
 
@@ -293,17 +291,13 @@ object HomeRepository {
         currentDefinitions = emptyList()
         cachedSections = emptyMap()
         posterOverlayCache.clear()
-        cachedCollectionHeroItems = emptyList()
-        collectionHeroJob?.cancel()
-        collectionHeroJob = null
-        collectionHeroRequestKey = null
+        collectionHeroFallback.clear()
         lastPublishedCatalogHeroEmpty = true
         lastErrorMessage = null
         lastPublishedEntries = emptyList()
         snapshotSaveJob?.cancel()
         snapshotSaveJob = null
         lastRefreshAddonSignature = null
-        collectionHeroResolving = false
         _uiState.value = HomeUiState()
         restoreSnapshot()
     }
@@ -401,7 +395,7 @@ object HomeRepository {
         if (snapshot.heroEnabled && !heroSourcesResolved) {
             _uiState.value = HomeUiState(
                 isLoading = isLoading,
-                heroItems = _uiState.value.heroItems,
+                heroItems = if (keepVisibleHeroWhilePending) _uiState.value.heroItems else emptyList(),
                 sections = sections,
                 errorMessage = if (sections.isEmpty()) lastErrorMessage else null,
             )
@@ -425,16 +419,17 @@ object HomeRepository {
             .take(HOME_HERO_ITEM_LIMIT)
         lastPublishedCatalogHeroEmpty = snapshot.heroEnabled && catalogHeroItems.isEmpty()
         val visibleHeroItems = _uiState.value.heroItems
+        val collectionHero = collectionHeroFallback.snapshot
         val heroItems = if (snapshot.heroEnabled) {
             if (
                 keepVisibleHeroWhilePending &&
                 visibleHeroItems.isNotEmpty() &&
-                isHeroResolutionPending(isLoading) &&
+                isHeroResolutionPending(isLoading, collectionHero.resolving) &&
                 (catalogHeroItems.isEmpty() || visibleHeroItems.allComeFrom(heroSourceItems))
             ) {
                 visibleHeroItems
             } else {
-                catalogHeroItems.ifEmpty { cachedCollectionHeroItems }
+                catalogHeroItems.ifEmpty { collectionHero.items }
             }
         } else {
             emptyList()
@@ -448,7 +443,7 @@ object HomeRepository {
         )
     }
 
-    private fun isHeroResolutionPending(isLoading: Boolean): Boolean {
+    private fun isHeroResolutionPending(isLoading: Boolean, collectionHeroResolving: Boolean): Boolean {
         if (isLoading || collectionHeroResolving) return true
         val refreshSignature = lastRefreshAddonSignature ?: return false
         val addons = AddonRepository.uiState.value.addons
@@ -528,13 +523,22 @@ object HomeRepository {
         refreshSources: Boolean,
         requestKey: String?,
     ) {
-        if (!lastPublishedCatalogHeroEmpty) return
+        if (requestKey != currentRequestKey) return
         val snapshot = HomeCatalogSettingsRepository.snapshot()
-        if (!snapshot.heroEnabled) return
+        if (!snapshot.heroEnabled) {
+            collectionHeroFallback.clear()
+            return
+        }
+        if (!lastPublishedCatalogHeroEmpty) return
         val collections = enabledCollectionsForHero(snapshot)
         if (collections.isEmpty()) {
-            cachedCollectionHeroItems = emptyList()
-            collectionHeroRequestKey = null
+            collectionHeroFallback.clear {
+                publishCurrentState(
+                    isLoading = _uiState.value.isLoading,
+                    requestKey = requestKey,
+                    keepVisibleHeroWhilePending = false,
+                )
+            }
             return
         }
 
@@ -544,40 +548,36 @@ object HomeRepository {
             snapshot = snapshot,
             requestKey = requestKey,
         )
-        if (!refreshSources && collectionHeroRequestKey == nextRequestKey) return
-
-        collectionHeroJob?.cancel()
-        collectionHeroRequestKey = nextRequestKey
-        cachedCollectionHeroItems = emptyList()
-        collectionHeroResolving = true
-        publishCurrentState(
-            isLoading = _uiState.value.isLoading,
-            requestKey = requestKey,
-        )
-
-        collectionHeroJob = scope.launch {
-            val sources = collectionHeroSources(collections)
-            val sourceResults = sources.map { source ->
-                async {
-                    runCatching {
-                        source.resolveCollectionHeroItems(
-                            addons = addons,
-                            forceRefresh = forceRefresh,
-                        )
-                    }.getOrDefault(emptyList())
+        collectionHeroFallback.refresh(
+            key = nextRequestKey,
+            refreshSources = refreshSources,
+            load = {
+                val sources = collectionHeroSources(collections)
+                val sourceResults = coroutineScope {
+                    sources.map { source ->
+                        async {
+                            runCatching {
+                                source.resolveCollectionHeroItems(
+                                    addons = addons,
+                                    forceRefresh = forceRefresh,
+                                )
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
                 }
-            }.awaitAll()
-            val random = Random((nextRequestKey.hashCode()).absoluteValue + 7)
-            cachedCollectionHeroItems = roundRobinCollectionHeroItems(sourceResults)
-                .distinctBy { item -> item.stableKey() }
-                .shuffled(random)
-                .take(HOME_HERO_ITEM_LIMIT)
-            collectionHeroResolving = false
-            publishCurrentState(
-                isLoading = _uiState.value.isLoading,
-                requestKey = requestKey,
-            )
-        }
+                val random = Random((nextRequestKey.hashCode()).absoluteValue + 7)
+                roundRobinCollectionHeroItems(sourceResults)
+                    .distinctBy { item -> item.stableKey() }
+                    .shuffled(random)
+                    .take(HOME_HERO_ITEM_LIMIT)
+            },
+            onChanged = {
+                publishCurrentState(
+                    isLoading = _uiState.value.isLoading,
+                    requestKey = requestKey,
+                )
+            },
+        )
     }
 
     private fun enabledCollectionsForHero(snapshot: HomeCatalogSettingsSnapshot): List<Collection> {

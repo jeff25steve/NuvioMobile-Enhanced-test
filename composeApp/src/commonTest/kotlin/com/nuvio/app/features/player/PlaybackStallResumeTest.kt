@@ -68,6 +68,28 @@ class PlaybackStallResumeTest {
     }
 
     @Test
+    fun readyWithoutPlaybackProgressDoesNotReopenAtTheSamePositionAgain() {
+        val session = PlaybackReopenSession(initialPositionMs = 30_000L)
+        val stalledPositionMs = 47_500L
+        val durationMs = 180_000L
+        session.onReady()
+
+        assertTrue(session.onFailure(PlaybackSourceFailure.ClosedStream, stalledPositionMs, durationMs))
+        assertEquals(stalledPositionMs, session.prepareStartPositionMs())
+
+        session.onReady()
+
+        assertFalse(session.isReopening())
+        assertFalse(session.onFailure(PlaybackSourceFailure.ClosedStream, stalledPositionMs, durationMs))
+        assertEquals(1, session.resumeGeneration)
+
+        val laterPositionMs = 54_000L
+        assertTrue(session.onFailure(PlaybackSourceFailure.ClosedStream, laterPositionMs, durationMs))
+        assertEquals(laterPositionMs, session.prepareStartPositionMs())
+        assertEquals(2, session.resumeGeneration)
+    }
+
+    @Test
     fun stuckPlayerWithoutKnownVodDurationDoesNotReopen() {
         val session = PlaybackReopenSession(initialPositionMs = 0L)
 

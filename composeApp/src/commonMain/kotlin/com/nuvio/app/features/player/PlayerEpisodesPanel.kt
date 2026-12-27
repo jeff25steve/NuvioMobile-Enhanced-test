@@ -52,7 +52,7 @@ import com.nuvio.app.features.party.partyMediaKey
 import com.nuvio.app.features.streams.SharedStream
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
-import com.nuvio.app.features.watchprogress.WatchProgressEntry
+import com.nuvio.app.features.watchprogress.WatchProgressUiState
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
 import nuvio.composeapp.generated.resources.Res
@@ -78,7 +78,7 @@ fun PlayerEpisodesPanel(
     parentMetaId: String,
     currentSeason: Int?,
     currentEpisode: Int?,
-    progressByVideoId: Map<String, WatchProgressEntry>,
+    watchProgressUiState: WatchProgressUiState,
     watchedKeys: Set<String>,
     blurUnwatchedEpisodes: Boolean,
     episodeStreamsState: EpisodeStreamsPanelState,
@@ -134,7 +134,7 @@ fun PlayerEpisodesPanel(
                     parentMetaId = parentMetaId,
                     currentSeason = currentSeason,
                     currentEpisode = currentEpisode,
-                    progressByVideoId = progressByVideoId,
+                    watchProgressUiState = watchProgressUiState,
                     watchedKeys = watchedKeys,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
                     onSeasonSelected = onSeasonSelected,
@@ -159,7 +159,7 @@ private fun EpisodesListPanelContent(
     parentMetaId: String,
     currentSeason: Int?,
     currentEpisode: Int?,
-    progressByVideoId: Map<String, WatchProgressEntry>,
+    watchProgressUiState: WatchProgressUiState,
     watchedKeys: Set<String>,
     blurUnwatchedEpisodes: Boolean,
     onSeasonSelected: (Int) -> Unit,
@@ -167,6 +167,9 @@ private fun EpisodesListPanelContent(
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
+    val progressByVideoId = remember(watchProgressUiState.entries, parentMetaId) {
+        watchProgressUiState.byVideoIdForContent(parentMetaId)
+    }
     val groupedEpisodes = remember(episodes) {
         episodes
             .filter { it.season != null || it.episode != null }

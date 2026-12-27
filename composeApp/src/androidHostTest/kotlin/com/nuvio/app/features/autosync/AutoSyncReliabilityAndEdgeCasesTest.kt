@@ -1,6 +1,7 @@
 package com.nuvio.app.features.autosync
 
 import android.app.Application
+import com.nuvio.app.features.addons.AddonHttpClientProvider
 import com.nuvio.app.features.player.SubtitleSyncCue
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
@@ -17,9 +18,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -30,6 +33,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class AutoSyncReliabilityAndEdgeCasesTest {
+    @Before
+    fun initializeSubtitleClient() {
+        AddonHttpClientProvider.initialize(RuntimeEnvironment.getApplication())
+    }
 
     @Test
     fun activityTimelineWordBoundaryBitOperationsAreExact() {
@@ -417,6 +424,30 @@ class AutoSyncReliabilityAndEdgeCasesTest {
             val resolved = AutomaticSubtitleSync.findTimelineRetime(mkvUrl, srtUrl, emptyMap(), preferredLanguage = "en")!!
             assertTrue(resolved.timeline.confident)
             assertTrue(abs(resolved.timeline.alignmentInterceptMs - 5_640.0) <= 30.0)
+        }
+    }
+
+    @Test
+    fun unrelatedQuietIndexedTimelineRemainsUnmatched() = runBlocking {
+        val reference = realisticMovieCues(110, startMs = 60_000L, stepMinMs = 30_000L, stepSpreadMs = 45_000L, seed = 707)
+        val unrelated = realisticMovieCues(110, startMs = 60_000L, stepMinMs = 30_000L, stepSpreadMs = 45_000L, seed = 909)
+        val mkv = buildMkv(listOf(MkvTrackSpec(3, "S_TEXT/UTF8", "eng", "English", events = reference.map { it.startTimeMs to (it.endTimeMs - it.startTimeMs) })))
+        serveMkvAndSrt(mkv, "/quiet-unrelated.mkv", buildSrt(unrelated), "/unrelated.srt") { mkvUrl, srtUrl ->
+            var referenceReady = false
+            assertNull(AutomaticSubtitleSync.findTimelineRetime(mkvUrl, srtUrl, emptyMap(), preferredLanguage = "en",
+                onReferenceReady = { referenceReady = true }, allowLiveReference = false))
+            assertTrue("The comparable quiet reference must actually be evaluated", referenceReady)
+        }
+    }
+
+    @Test
+    fun quietCommentaryDoesNotBecomeAReferenceEvenWithMatchingTiming() = runBlocking {
+        val quiet = realisticMovieCues(110, startMs = 60_000L, stepMinMs = 30_000L, stepSpreadMs = 45_000L, seed = 707)
+        val mkv = buildMkv(listOf(MkvTrackSpec(3, "S_TEXT/UTF8", "eng", "English Commentary", events = quiet.map { it.startTimeMs to (it.endTimeMs - it.startTimeMs) })))
+        serveMkvAndSrt(mkv, "/quiet-commentary.mkv", buildSrt(shiftCues(quiet, -5_640L)), "/commentary.srt") { mkvUrl, srtUrl ->
+            var outcome: AutoSyncAnalysisOutcome? = null
+            assertNull(AutomaticSubtitleSync.findTimelineRetime(mkvUrl, srtUrl, emptyMap(), preferredLanguage = "en", onAnalysisOutcome = { outcome = it }, allowLiveReference = false))
+            assertEquals(AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE, outcome)
         }
     }
 

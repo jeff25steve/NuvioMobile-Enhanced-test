@@ -23,12 +23,15 @@ def included = gradle.includedBuild('included-build')
 tasks.register('testAndroidHostTest') {
     dependsOn included.task(':composeApp:testAndroidHostTest')
     def marker = layout.buildDirectory.file('execution-count.txt')
+    def processMarker = layout.buildDirectory.file('process-identity.txt')
     outputs.file(marker)
+    outputs.file(processMarker)
     doLast {
         def file = marker.get().asFile
         file.parentFile.mkdirs()
         int count = file.exists() ? file.text.trim().toInteger() : 0
         file.text = "${count + 1}\n"
+        processMarker.get().asFile.text = "${ProcessHandle.current().pid()}:${java.lang.management.ManagementFactory.runtimeMXBean.startTime}\n"
         if (failThisRun) {
             throw new GradleException('Intentional host outcome fixture failure')
         }
@@ -56,12 +59,24 @@ tasks.register('testAndroidHostTest') {
 }
 GRADLE
 
+# Keep the first cache-miss JVM independent from the cache-hit replay.
+# CI warms one compatible daemon for the latter fixture calls and following builds.
+# Standalone callers still leave no daemon behind.
+daemon_args=(--no-daemon)
+if [[ -n "${HOST_GRADLE_JVMARGS:-}" ]]; then
+    daemon_args=(--daemon "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false)
+fi
+
 run_gradle() {
     local log="$1"
     shift
     local status
+    local -a invocation_args=("${daemon_args[@]}")
+    if [[ -n "${HOST_GRADLE_JVMARGS:-}" && "$log" == "$FIRST_LOG" ]]; then
+        invocation_args=(--no-daemon "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false)
+    fi
     set +e
-    "$ROOT_DIR/gradlew" --no-daemon --console=plain --configuration-cache \
+    "$ROOT_DIR/gradlew" "${invocation_args[@]}" --console=plain --configuration-cache \
         --init-script "$INIT_SCRIPT" -p "$FIXTURE" \
         :composeApp:testAndroidHostTest "$@" > "$log" 2>&1
     status=$?
@@ -98,6 +113,9 @@ grep -Fq 'Configuration cache entry stored' "$FIRST_LOG" || {
     exit 1
 }
 
+first_process="$(cat "$FIXTURE/composeApp/build/process-identity.txt")"
+[[ "$first_process" =~ ^[0-9]+:[0-9]+$ ]] || { echo "FAIL: missing first fixture JVM identity." >&2; exit 1; }
+
 SECOND_LOG="$FIXTURE/second.log"
 run_gradle "$SECOND_LOG" || {
     cat "$SECOND_LOG" >&2
@@ -107,6 +125,11 @@ assert_one_outcome "$SECOND_LOG" SUCCESS
 grep -Fq 'Reusing configuration cache' "$SECOND_LOG" || {
     cat "$SECOND_LOG" >&2
     echo "FAIL: second fixture invocation did not reuse the configuration cache." >&2
+    exit 1
+}
+second_process="$(cat "$FIXTURE/composeApp/build/process-identity.txt")"
+[[ "$second_process" =~ ^[0-9]+:[0-9]+$ && "$first_process" != "$second_process" ]] || {
+    echo "FAIL: configuration-cache replay must cross an independent Gradle JVM process." >&2
     exit 1
 }
 [[ "$(cat "$FIXTURE/composeApp/build/execution-count.txt")" == 2 ]] || {
