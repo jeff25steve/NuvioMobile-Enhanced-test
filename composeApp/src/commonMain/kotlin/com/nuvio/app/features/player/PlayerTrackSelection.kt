@@ -555,46 +555,59 @@ internal fun findPersistedSubtitleTrackIndex(
     tracks: List<SubtitleTrack>,
     preference: PersistedPlayerTrackPreference,
 ): Int {
-    preference.subtitleTrackId?.takeIf { it.isNotBlank() }?.let { trackId ->
-        tracks.firstOrNull { it.id == trackId }?.let { return it.index }
-    }
+    fun knownLanguage(language: String?): String? =
+        language?.trim()?.takeIf { it.isNotBlank() && !it.equals("und", ignoreCase = true) }
 
-    val languageCandidates = preference.subtitleLanguage?.takeIf { it.isNotBlank() }?.let { language ->
-        tracks.indices.filter { index ->
-            SubtitleLanguageMatching.matchesLanguageCode(tracks[index].language, language) ||
-                subtitleTrackMatchesLanguage(tracks[index], language)
-        }
-    }.orEmpty()
-    val forcedFiltered = if (preference.subtitleIsForced == true) {
-        languageCandidates.filter { index -> tracks[index].isForced }
-    } else {
-        languageCandidates
-    }
-    if (forcedFiltered.size == 1) return tracks[forcedFiltered.first()].index
-    if (forcedFiltered.size > 1) {
-        val targetVariant = SubtitleLanguageMatching.detectTrackLanguageVariant(
-            language = preference.subtitleLanguage,
-            name = preference.subtitleName,
-            trackId = preference.subtitleTrackId,
-        )
-        val variantMatch = forcedFiltered.firstOrNull { index ->
-            SubtitleLanguageMatching.detectTrackLanguageVariant(
-                language = tracks[index].language,
-                name = tracks[index].label,
-                trackId = tracks[index].id,
-            ) == targetVariant
-        }
-        return tracks[variantMatch ?: forcedFiltered.first()].index
-    }
-
-    preference.subtitleName?.takeIf { it.isNotBlank() }?.let { name ->
-        val nameMatches = tracks.filter { it.label.equals(name, ignoreCase = true) }
-        val forcedNameMatches = if (preference.subtitleIsForced == true) {
-            nameMatches.filter { it.isForced }
+    val targetLanguage = knownLanguage(preference.subtitleLanguage)
+    fun matchesLanguage(track: SubtitleTrack, target: String): Boolean {
+        // Explicit language metadata is stronger evidence than a reused container-local ID.
+        val trackLanguage = knownLanguage(track.language)
+        return if (trackLanguage != null) {
+            SubtitleLanguageMatching.matchesLanguageCode(trackLanguage, target) ||
+                (SubtitleLanguageMatching.normalizeLanguageCode(trackLanguage).substringBefore('-') ==
+                    SubtitleLanguageMatching.normalizeLanguageCode(target).substringBefore('-') &&
+                    subtitleTrackMatchesLanguage(track, target))
         } else {
-            nameMatches
+            subtitleTrackMatchesLanguage(track, target)
         }
-        forcedNameMatches.firstOrNull()?.let { return it.index }
+    }
+
+    val eligibleTracks = tracks.filter { track ->
+        preference.subtitleIsForced == null || track.isForced == preference.subtitleIsForced
+    }
+    val exactId = preference.subtitleTrackId?.takeIf { it.isNotBlank() }
+
+    if (targetLanguage != null) {
+        val languageMatches = eligibleTracks.filter { matchesLanguage(it, targetLanguage) }
+        languageMatches.firstOrNull { it.id == exactId }?.let { return it.index }
+        if (languageMatches.size == 1) return languageMatches.first().index
+        if (languageMatches.size > 1) {
+            val targetVariant = SubtitleLanguageMatching.detectTrackLanguageVariant(
+                language = preference.subtitleLanguage,
+                name = preference.subtitleName,
+                trackId = preference.subtitleTrackId,
+            )
+            val variantMatch = languageMatches.firstOrNull { track ->
+                SubtitleLanguageMatching.detectTrackLanguageVariant(
+                    language = track.language,
+                    name = track.label,
+                    trackId = track.id,
+                ) == targetVariant
+            }
+            return (variantMatch ?: languageMatches.first()).index
+        }
+
+        // Missing language metadata is not a contradiction. Keep an exact ID as a last
+        // resort, but never let it beat positive language evidence or a forced mismatch.
+        eligibleTracks.firstOrNull {
+            it.id == exactId && knownLanguage(it.language) == null
+        }?.let { return it.index }
+        return -1
+    }
+
+    eligibleTracks.firstOrNull { it.id == exactId }?.let { return it.index }
+    preference.subtitleName?.takeIf { it.isNotBlank() }?.let { name ->
+        eligibleTracks.firstOrNull { it.label.equals(name, ignoreCase = true) }?.let { return it.index }
     }
     return -1
 }
