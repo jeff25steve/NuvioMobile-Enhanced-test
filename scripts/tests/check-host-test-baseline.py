@@ -38,7 +38,25 @@ def load_baseline(path: Path = BASELINE_FILE) -> tuple[set[str], int]:
     return entries, int(raw_count)
 
 
-def read_failures(results_dir: Path, expected_tests: int) -> tuple[int, set[str], list[str]]:
+def load_skip_baseline(path: Path = BASELINE_FILE) -> set[str]:
+    """Accept only the explicitly measured skipped testcase identities."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    counts = [line.partition(":")[2].strip() for line in lines if line.startswith("# skip-count:")]
+    entries = [line.removeprefix("# skip:").strip() for line in lines if line.startswith("# skip:")]
+    if len(counts) != 1 or not counts[0].isdecimal():
+        raise RuntimeError("Known host-test baseline must declare exactly one valid skip-count.")
+    if len(entries) != int(counts[0]) or len(set(entries)) != len(entries):
+        raise RuntimeError("Known host-test skip count and distinct identities do not match.")
+    for identity in entries:
+        classname, separator, method = identity.partition("#")
+        if not separator or not method or not re.fullmatch(r"[A-Za-z0-9_$.]+", classname) or "." not in classname:
+            raise RuntimeError("Malformed known host-test skip identity.")
+    return set(entries)
+
+
+def read_failures(
+    results_dir: Path, expected_tests: int, allowed_skips: set[str] | None = None,
+) -> tuple[int, set[str], list[str]]:
     reports = sorted(results_dir.rglob("TEST-*.xml"))
     if not reports:
         raise RuntimeError(f"No JUnit XML reports found under {results_dir}")
@@ -48,6 +66,8 @@ def read_failures(results_dir: Path, expected_tests: int) -> tuple[int, set[str]
     details: list[str] = []
     seen_cases: dict[str, Path] = {}
     failure_classnames: dict[str, str] = {}
+    skips: set[str] = set()
+    errors = 0
     for report in reports:
         try:
             root = ET.parse(report).getroot()
@@ -71,6 +91,14 @@ def read_failures(results_dir: Path, expected_tests: int) -> tuple[int, set[str]
 
             failure = case.find("failure")
             error = case.find("error")
+            skipped = case.find("skipped")
+            terminals = sum(len(case.findall(tag)) for tag in ("failure", "error", "skipped"))
+            if terminals > 1:
+                raise RuntimeError("Conflicting terminal outcomes in host testcase XML.")
+            if skipped is not None:
+                skips.add(identity)
+            if error is not None:
+                errors += 1
             if failure is not None or error is not None:
                 key = f"{full_classname.rsplit('.', 1)[-1]}#{name}"
                 previous_classname = failure_classnames.get(key)
@@ -89,6 +117,19 @@ def read_failures(results_dir: Path, expected_tests: int) -> tuple[int, set[str]
             f"Incomplete host suite: found {total_tests} unique tests; expected at least "
             f"{expected_tests}."
         )
+    if errors:
+        raise RuntimeError(f"Host testcase error detected in {errors} case(s); known assertion failures do not allow test errors.")
+    if allowed_skips is not None:
+        unexpected = skips - allowed_skips
+        if unexpected:
+            raise RuntimeError(
+                f"Unexpected skipped host test count: {len(unexpected)}; inspect the fresh JUnit diagnostics."
+            )
+        missing = allowed_skips - seen_cases.keys()
+        if missing:
+            raise RuntimeError(
+                f"Known skipped host testcase identities missing from the fresh inventory: {len(missing)}."
+            )
     return total_tests, failures, details
 
 
@@ -146,7 +187,8 @@ def compare(
     gradle_log: Path | None = None,
 ) -> tuple[int, set[str], set[str]]:
     baseline, expected_tests = load_baseline(baseline_file)
-    total_tests, failures, details = read_failures(results_dir, expected_tests)
+    allowed_skips = load_skip_baseline(baseline_file)
+    total_tests, failures, details = read_failures(results_dir, expected_tests, allowed_skips)
     if gradle_log is None:
         gradle_log = REPO_ROOT / "benchmark-diagnostics/host-tests/gradle.log"
     if not gradle_log.is_file():
@@ -178,7 +220,7 @@ def self_test() -> None:
         duplicate_dir.mkdir()
         baseline = root / "baseline.txt"
         gradle_log = root / "gradle.log"
-        baseline.write_text("# test-count: 2\nKnownTest#known\n", encoding="utf-8")
+        baseline.write_text("# test-count: 2\n# skip-count: 0\nKnownTest#known\n", encoding="utf-8")
 
         if load_baseline(baseline) != ({"KnownTest#known"}, 2):
             raise RuntimeError("Self-test failed to load the declared host suite size.")
@@ -225,6 +267,110 @@ def self_test() -> None:
             total, _, unexpected = compare(root, baseline, gradle_log)
         if total != 3 or unexpected != {"NewTest#new"}:
             raise RuntimeError("Self-test failed to detect a newly introduced host-test failure.")
+
+        # A fresh test task can still silently lose coverage through a new
+        # assumption or disabled test. A count-preserving skip must not pass.
+        report.write_text(
+            '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+            '<testcase classname="sample.PassTest" name="pass"><skipped/></testcase></testsuite>',
+            encoding="utf-8",
+        )
+        try:
+            compare(root, baseline, gradle_log)
+        except RuntimeError as error:
+            if "Unexpected skipped host test" not in str(error):
+                raise
+        else:
+            raise RuntimeError("Self-test accepted a newly skipped testcase.")
+
+        allowed_skip_baseline = root / "allowed-skip-baseline.txt"
+        allowed_skip_baseline.write_text(
+            "# test-count: 2\n# skip-count: 1\n# skip: sample.PassTest#pass\nKnownTest#known\n",
+            encoding="utf-8",
+        )
+        with redirect_stdout(io.StringIO()):
+            total, _, unexpected = compare(root, allowed_skip_baseline, gradle_log)
+        if total != 2 or unexpected:
+            raise RuntimeError("Self-test rejected the exact existing skipped testcase.")
+
+        report.write_text(
+            '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+            '<testcase classname="other.PassTest" name="pass"><skipped/></testcase></testsuite>',
+            encoding="utf-8",
+        )
+        try:
+            compare(root, allowed_skip_baseline, gradle_log)
+        except RuntimeError as error:
+            if "Unexpected skipped host test" not in str(error):
+                raise
+        else:
+            raise RuntimeError("Self-test accepted a skipped testcase from a different class.")
+
+        report.write_text(
+            '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+            '<testcase classname="sample.PassTest" name="pass"/></testsuite>',
+            encoding="utf-8",
+        )
+        with redirect_stdout(io.StringIO()):
+            total, _, unexpected = compare(root, allowed_skip_baseline, gradle_log)
+        if total != 2 or unexpected:
+            raise RuntimeError("Self-test rejected a recovered skip that now executes.")
+
+        report.write_text(
+            '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+            '<testcase classname="sample.OtherTest" name="other"/></testsuite>',
+            encoding="utf-8",
+        )
+        try:
+            compare(root, allowed_skip_baseline, gradle_log)
+        except RuntimeError as error:
+            if "identities missing" not in str(error):
+                raise
+        else:
+            raise RuntimeError("Self-test accepted a missing known skip hidden by another testcase.")
+
+        report.write_text(
+            '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/><skipped/></testcase>'
+            '<testcase classname="sample.PassTest" name="pass"/></testsuite>',
+            encoding="utf-8",
+        )
+        try:
+            compare(root, baseline, gradle_log)
+        except RuntimeError as error:
+            if "Conflicting terminal outcomes" not in str(error):
+                raise
+        else:
+            raise RuntimeError("Self-test accepted a conflicting failed and skipped testcase.")
+
+        for text in (
+            "# test-count: 2\nKnownTest#known\n",
+            "# test-count: 2\n# skip-count: 1\nKnownTest#known\n",
+            "# test-count: 2\n# skip-count: 2\n# skip: sample.PassTest#pass\n# skip: sample.PassTest#pass\nKnownTest#known\n",
+        ):
+            malformed = root / "malformed-skip-baseline.txt"
+            malformed.write_text(text, encoding="utf-8")
+            try:
+                compare(root, malformed, gradle_log)
+            except RuntimeError as error:
+                if "skip" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted malformed skip evidence.")
+
+        # A previously known assertion failure changing into a test error is
+        # not the verified baseline regression.
+        report.write_text(
+            '<testsuite><testcase classname="sample.KnownTest" name="known"><error message="crashed"/></testcase>'
+            '<testcase classname="sample.PassTest" name="pass"/></testsuite>',
+            encoding="utf-8",
+        )
+        try:
+            compare(root, baseline, gradle_log)
+        except RuntimeError as error:
+            if "Host testcase error" not in str(error):
+                raise
+        else:
+            raise RuntimeError("Self-test accepted an error under a known assertion-failure identity.")
 
         report.write_text(
             '<testsuite><testcase classname="first.KnownTest" name="known"><failure message="first"/></testcase>'
