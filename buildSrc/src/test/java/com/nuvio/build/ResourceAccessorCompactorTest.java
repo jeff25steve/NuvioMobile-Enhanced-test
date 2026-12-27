@@ -56,6 +56,16 @@ public class ResourceAccessorCompactorTest {
         }
     }
 
+    @Test public void repeatedOrEquivalentQualifiersFailClosed() {
+        String duplicate=fixture().replace("LanguageQualifier(\"fr\"), )", "LanguageQualifier(\"fr\"), LanguageQualifier(\"fr\"), )");
+        assertFalse(ResourceAccessorCompactor.compact(duplicate,true).changed());
+        String first="LanguageQualifier(\"fr\"), RegionQualifier(\"FR\"), )";
+        String reverse="RegionQualifier(\"FR\"), LanguageQualifier(\"fr\"), )";
+        String equivalent=fixture().replaceFirst(java.util.regex.Pattern.quote("LanguageQualifier(\"fr\"), )"), first)
+            .replace("LanguageQualifier(\"fr\"), ), \"${MD}values-fr/strings.commonMain.cvr\", 15, 5)",reverse+", \"${MD}values-fr/strings.commonMain.cvr\", 10, 3)");
+        assertFalse(ResourceAccessorCompactor.compact(equivalent,true).changed());
+        assertFalse(ResourceAccessorCompactor.compact(fixture().replace("lazy {", "lazy(LazyThreadSafetyMode.NONE) {"),false).changed());
+    }
     @Test public void preservesSmallGroupsAndHandlesLargeIntegers() {
         String small = fixture().replace("  ResourceItem(setOf(LanguageQualifier(\"fr\"), ), \"${MD}values-fr/strings.commonMain.cvr\", 10, 3),\n", "")
                                 .replace("  ResourceItem(setOf(LanguageQualifier(\"fr\"), ), \"${MD}values-fr/strings.commonMain.cvr\", 15, 5),\n", "");

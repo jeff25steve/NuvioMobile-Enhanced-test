@@ -221,20 +221,9 @@ def timed_build_command(distribution="playstore", transformed=False):
 
 
 def failure_summary(text):
-    lines=text.splitlines();chosen=[x for x in lines if x.lstrip().startswith(('e:','error:','Error:'))][:8]
-    start=next((i for i,line in enumerate(lines) if line.strip()=='* What went wrong:'),None)
-    if start is not None:chosen+=lines[start+1:start+5]
-    result=[]
-    for line in chosen:
-        if not line.strip() or line.lstrip().startswith('* '):continue
-        line=re.sub(r'(?i)\b(?:https?://|file:)[^\s]+','<url>',line)
-        line=re.sub(r'(?i)(password|token|secret|authorization|dsn|api[_-]?key)\s*[:=]\s*[^\s]+',r'\1=<redacted>',line)
-        line=re.sub(r'(?<![A-Za-z0-9])(?:/[^\s:]+|[A-Za-z]:\\[^\s]+)','<path>',line)
-        line=re.sub(r'"(?:\\.|[^"\\])*"','<quoted>',line)
-        line=re.sub(r'[A-Za-z0-9_+/=-]{48,}','<opaque>',line)
-        result.append(line.strip()[:250])
-    return result
-
+    # Fixed categories only: never publish arbitrary compiler source messages.
+    categories=('Conflicting declarations','REDECLARATION','Unresolved reference','Duplicate class','Configuration cache problems','Could not resolve','Could not create task','Expected exact Compose accessor source root','Original Compose accessor root still present','Unexpected generated resource','Execution failed for task','Kotlin compiler error','OutOfMemoryError','EXPECT_ACTUAL_IR_MISMATCH')
+    return [name for name in categories if name in text]
 
 def verify_transform_task(root):
     # Cheap actual build-logic and source grammar proof before spending the

@@ -1,6 +1,5 @@
 import com.nuvio.build.toKotlinStringLiteral
 import com.nuvio.build.CompactResourceAccessorsTask
-import com.nuvio.build.ExcludeResourceSourceDirectory
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -673,8 +672,20 @@ if (resourceCompactionMode != "off") {
         mode.set(resourceCompactionMode)
     }
     kotlin.sourceSets.named("commonMain").configure {
-        kotlin.exclude(ExcludeResourceSourceDirectory(originalAccessors.get().asFile.absolutePath))
-        kotlin.srcDir(compactedAccessors.flatMap { it.outputDirectory })
+        // KGP's Android compiler takes source directory roots rather than
+        // this SourceDirectorySet's file exclusion predicate. The real
+        // opt-in trial proved both roots were compiled (REDECLARATION).
+        // Snapshot all existing roots and their producer dependencies, then
+        // replace exactly the one Compose accessor root as a whole.
+        val originalRoot = originalAccessors.get().asFile.absoluteFile.normalize()
+        val roots = kotlin.srcDirs.map { it.absoluteFile.normalize() }.toSet()
+        require(originalRoot in roots) { "Expected exact Compose accessor source root before compaction" }
+        val producingTasks = kotlin.sourceDirectories.buildDependencies.getDependencies(null)
+        val retainedRoots = project.files(roots - originalRoot).builtBy(producingTasks)
+        kotlin.setSrcDirs(listOf(retainedRoots, compactedAccessors.flatMap { it.outputDirectory }))
+        require(originalRoot !in kotlin.srcDirs.map { it.absoluteFile.normalize() }) {
+            "Original Compose accessor root still present after compaction"
+        }
     }
 }
 

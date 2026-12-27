@@ -10,8 +10,9 @@ on:
       - '.github/workflows/qualify-resource-compaction-integration.yml'
       - 'scripts/ci/qualify-resource-compaction-integration.py'
       - 'scripts/ci/qualify-resource-lazy-factory.py'
-      - 'buildSrc/**'
-      - 'composeApp/build.gradle.kts'
+      - 'buildSrc/src/main/java/com/nuvio/build/ResourceAccessorCompactor.java'
+      - 'buildSrc/src/main/java/com/nuvio/build/CompactResourceAccessorsTask.java'
+      - 'buildSrc/src/test/java/com/nuvio/build/ResourceAccessorCompactorTest.java'
   workflow_dispatch:
 
 permissions:

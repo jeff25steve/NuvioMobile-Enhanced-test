@@ -17,7 +17,7 @@ public final class ResourceAccessorCompactor {
     private ResourceAccessorCompactor() {}
     public record Result(String source, int items, int encodedGroups, int sharedGroups, boolean changed) {}
     private record Descriptor(List<String> qualifiers, String path) {}
-    private record Row(int index, int offset, int size) {}
+    private record SemanticRow(Set<String> qualifiers, String path, int offset, int size) {}
     private static final String PREFIX = "composeResources/nuvio.composeapp.generated.resources/";
     private static final String QUALIFIER = "(?:LanguageQualifier|RegionQualifier|ScriptQualifier)\\(\"[A-Za-z0-9_-]+\"\\)|(?:ThemeQualifier|DensityQualifier)\\.[A-Z0-9_]+";
     private static final Pattern QUAL = Pattern.compile(QUALIFIER);
@@ -93,7 +93,7 @@ public final class ResourceAccessorCompactor {
     private static void require(boolean value) { if (!value) throw new IllegalArgumentException("Unexpected generated resource grammar"); }
 
     private static Result compactKnown(String source, boolean shared) {
-        require(source.length()<=8*1024*1024 && !source.contains("nuvioResourceItems") && !source.contains("nuvioResourceQualifier") && !source.contains("nuvioLazyStringResource"));
+        require(source.length()<=8*1024*1024 && Pattern.compile("(?m)^package nuvio\\.composeapp\\.generated\\.resources\\s*$").matcher(source).results().count()==1 && !source.contains("nuvioResourceItems") && !source.contains("nuvioResourceQualifier") && !source.contains("nuvioResourcePath") && !source.contains("nuvioReadResourceNumber") && !source.contains("nuvioLazyStringResource"));
         Matcher md=MD.matcher(source);
         require(md.find() && PREFIX.equals(md.group(1)) && !md.find());
         var matches=ITEM.matcher(source).results().toList();
@@ -119,10 +119,12 @@ public final class ResourceAccessorCompactor {
             Matcher right=SET_END.matcher(source).region(last.end(),source.length());
             require(left.find() && right.find());
             int begin=left.start(),end=right.end();
-            List<Integer> values=new ArrayList<>(group.size()*3);Set<Row> rows=new HashSet<>();
+            require(group.size()<=1024);
+            List<Integer> values=new ArrayList<>(group.size()*3);Set<SemanticRow> rows=new HashSet<>();
             for (var item:group) {
                 var q=QUAL.matcher(item.group(1)).results().map(MatchResult::group).toList();
                 require(item.group(1).replaceAll("[\\s,]+","").equals(String.join(",",q).replaceAll("[\\s,]+","")));
+                require(new HashSet<>(q).size()==q.size());
                 String path=PREFIX+item.group(2);
                 for (String part:path.split("/",-1)) require(!part.isEmpty() && !part.equals(".") && !part.equals(".."));
                 int offset=Integer.parseInt(item.group(3)),size=Integer.parseInt(item.group(4));
@@ -130,12 +132,13 @@ public final class ResourceAccessorCompactor {
                 var descriptor=new Descriptor(q,path);
                 int index=descriptors.computeIfAbsent(descriptor,k->descriptors.size());
                 qualifiers.computeIfAbsent(q,k->qualifiers.size());
-                require(rows.add(new Row(index,offset,size)));
+                require(rows.add(new SemanticRow(Set.copyOf(q),path,offset,size)));
+                require(descriptors.size()<=1024 && qualifiers.size()<=256);
                 values.add(index);values.add(offset);values.add(size);
             }
             if (group.size()<=2) { out.append(source,cursor,end);cursor=end;continue; }
             String payload=encode(values);
-            require(decode(payload).equals(values));
+            require(payload.length()<=60_000 && decode(payload).equals(values));
             String call="nuvioResourceItems(\""+payload+"\", "+group.size()+")";
             inverse.computeIfAbsent(call,k->new ArrayDeque<>()).add(source.substring(begin,end));
             out.append(source,cursor,begin).append(call);cursor=end;encodedGroups++;
@@ -147,9 +150,10 @@ public final class ResourceAccessorCompactor {
             return Matcher.quoteReplacement(originals.removeFirst());
         });
         require(restored.equals(source) && inverse.values().stream().allMatch(ArrayDeque::isEmpty));
+        var matchesLazy=LAZY.matcher(encoded).results().toList();require(matchesLazy.size()==encodedGroups);
+        for(var match:matchesLazy)require(match.group(1).equals(match.group(2)) && Integer.parseInt(match.group(4))>=3);
         int sharedGroups=0;
         if (shared) {
-            var matchesLazy=LAZY.matcher(encoded).results().toList();require(matchesLazy.size()==encodedGroups);
             Map<String,String> lazyInverse=new HashMap<>();
             String result=LAZY.matcher(encoded).replaceAll(m->{
                 require(m.group(1).equals(m.group(2)) && Integer.parseInt(m.group(4))>=3);
