@@ -2,10 +2,13 @@ package com.nuvio.app.features.profiles
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.ThemeSettingsStorage
 import org.junit.Rule
@@ -70,10 +74,19 @@ class NativeProfileSwitcherCompactTest {
         var attempted = 0
         compose.setContent {
             NuvioTheme {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    // Constrain the actual popup body, without a remote avatar/profile repository
-                    // or platform popup positioning dependency in the fixture.
-                    Box(Modifier.size(260.dp, 220.dp).clipToBounds()) {
+                val tokens = MaterialTheme.nuvio
+                Box(
+                    Modifier.fillMaxSize().background(tokens.colors.background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Reproduce the actual popup's sheet surface and padding while keeping
+                    // the same constrained body, without repositories or window positioning.
+                    Box(
+                        Modifier.background(tokens.colors.surfaceSheet, tokens.shapes.sheet)
+                            .padding(tokens.spacing.sheetPadding)
+                            .size(260.dp, 220.dp)
+                            .clipToBounds(),
+                    ) {
                         NativeProfileSwitcherPopupContent(
                             profiles = profiles,
                             avatars = emptyList(),
