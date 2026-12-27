@@ -50,8 +50,7 @@ class LiveTvXmltvStreamingTest {
         for (split in 0..xml.length) {
             val parser = XmltvGuideParser(0, Long.MAX_VALUE)
             parser.accept(xml.take(split))
-            parser.accept(xml.drop(split))
-            assertEquals(expected, parser.finish(), "split at $split")
+            assertEquals(expected, parser.finish(xml.drop(split)), "split at $split")
         }
         assertEquals(expected, parseGzippedXmltvGuide(gzip(xml), 0, Long.MAX_VALUE))
     }
@@ -72,6 +71,17 @@ class LiveTvXmltvStreamingTest {
         assertEquals("one.ca", truncated.epgKeysByName["one"])
         bytes[bytes.size - 8] = (bytes[bytes.size - 8].toInt() xor 1).toByte()
         assertFailsWith<ZipException> { parseGzippedXmltvGuide(bytes, 0, Long.MAX_VALUE) }
+    }
+
+    @Test
+    fun finalChunkCompletesEarlierRecordsAndIgnoresUnfinishedTails() {
+        val parser = XmltvGuideParser(0, Long.MAX_VALUE)
+        parser.accept("""<programme channel="one" start="20260101000000 +0000"><title>One</title></prog""")
+        val tail = """ramme><channel id="two"><programme channel="two">""" + "x".repeat(256 * 1024)
+        val guide = parser.finish(tail)
+        assertEquals(setOf("one"), guide.programsByEpgKey.keys)
+        assertEquals("One", guide.programsByEpgKey.getValue("one").single().title)
+        assertTrue(guide.epgKeysByName.isEmpty())
     }
 
     @Test

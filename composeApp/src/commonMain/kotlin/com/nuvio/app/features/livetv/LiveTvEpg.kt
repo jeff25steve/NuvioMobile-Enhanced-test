@@ -44,14 +44,18 @@ internal suspend fun fetchXmltvGuide(url: String, nowMillis: Long): LiveTvEpgGui
 
 internal fun parseGzippedXmltvGuide(bytes: ByteArray, windowStartMillis: Long, windowEndMillis: Long): LiveTvEpgGuide {
     val parser = XmltvGuideParser(windowStartMillis, windowEndMillis)
-    readLiveTvGzip(bytes, LIVE_TV_EPG_MAX_XML_BYTES, parser::accept)
-    return parser.finish()
+    // Hold one block so a complete document (including the iOS decoder's single
+    // block) never needs to copy an unfinished tail for a read that won't come.
+    var last: String? = null
+    readLiveTvGzip(bytes, LIVE_TV_EPG_MAX_XML_BYTES) { chunk ->
+        last?.let(parser::accept)
+        last = chunk
+    }
+    return parser.finish(last)
 }
 
 internal fun parseXmltvGuide(xml: String, windowStartMillis: Long, windowEndMillis: Long): LiveTvEpgGuide {
-    val parser = XmltvGuideParser(windowStartMillis, windowEndMillis)
-    parser.accept(xml)
-    return parser.finish()
+    return XmltvGuideParser(windowStartMillis, windowEndMillis).finish(xml)
 }
 
 internal class XmltvGuideParser(
@@ -75,8 +79,8 @@ internal class XmltvGuideParser(
     }
 
     fun accept(chunk: String) {
-        channels.accept(chunk, ::channel)
-        listings.accept(chunk, ::programme)
+        channels.accept(chunk, isLast = false, ::channel)
+        listings.accept(chunk, isLast = false, ::programme)
     }
 
     private fun channel(openTag: String, text: CharSequence, from: Int, end: Int) {
@@ -108,7 +112,11 @@ internal class XmltvGuideParser(
         )
     }
 
-    fun finish(): LiveTvEpgGuide {
+    fun finish(last: String? = null): LiveTvEpgGuide {
+        if (last != null) {
+            channels.accept(last, isLast = true, ::channel)
+            listings.accept(last, isLast = true, ::programme)
+        }
         val finalized = programs
             .mapValues { (_, list) -> finalizeEpgPrograms(list, windowStartMillis) }
             .filterValues { it.isNotEmpty() }
@@ -131,7 +139,7 @@ private class XmltvElements(name: String) {
     private var tagEnd = -1
     private var searchFrom = 0
 
-    fun accept(chunk: String, consume: (String, CharSequence, Int, Int) -> Unit) {
+    fun accept(chunk: String, isLast: Boolean, consume: (String, CharSequence, Int, Int) -> Unit) {
         val text: CharSequence = if (pending.isEmpty()) chunk else pending.append(chunk)
         var start = 0
         while (true) {
@@ -165,6 +173,7 @@ private class XmltvElements(name: String) {
             tagEnd = -1
             searchFrom = 0
         }
+        if (isLast) return
         if (tagEnd >= 0) tagEnd -= start
         searchFrom = (searchFrom - start).coerceAtLeast(0)
         if (text === pending && (pending.length <= 128 * 1024 || start < pending.length / 2)) {
