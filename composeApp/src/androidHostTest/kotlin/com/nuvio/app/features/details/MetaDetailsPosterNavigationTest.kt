@@ -222,6 +222,13 @@ class MetaDetailsPosterNavigationTest {
         assertEquals(recommendation.poster, poster.rawPosterUrl)
     }
 
+    // The existing fixture injects internal cache data directly; obtain the
+    // corresponding private slot without exposing a production testing seam.
+    private fun metadataOwnerSlot(): MetadataOwnerSlot =
+        MetaDetailsRepository::class.java.getDeclaredField("ownerSlot")
+            .apply { isAccessible = true }
+            .get(MetaDetailsRepository) as MetadataOwnerSlot
+
     private fun cache(
         meta: MetaDetails,
         enriched: Boolean = false,
