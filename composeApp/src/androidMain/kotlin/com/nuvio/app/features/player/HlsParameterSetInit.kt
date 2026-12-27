@@ -1,8 +1,11 @@
 package com.nuvio.app.features.player
 
 import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.DataReader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.UriUtil
+import java.io.InterruptedIOException
 import okio.ByteString.Companion.toByteString
 
 /**
@@ -21,9 +24,10 @@ import okio.ByteString.Companion.toByteString
 @OptIn(UnstableApi::class)
 internal object HlsParameterSetInit {
 
-    /** Most bytes read from the start of a segment. Reading normally stops far earlier, see [isSegmentHeadConclusive]. */
+    /** Most bytes read from the start of a segment. Reading normally stops far earlier, see [scanSegmentHead]. */
     const val SEGMENT_HEAD_BYTES = 64 * 1024
 
+    private const val SEGMENT_HEAD_STEP_BYTES = 4 * 1024
     private const val TS_PACKET_SIZE = 188
     private const val TS_PAYLOAD_SIZE = TS_PACKET_SIZE - 4
     private const val TS_SYNC_BYTE = 0x47
@@ -65,14 +69,12 @@ internal object HlsParameterSetInit {
     fun withParameterSetInit(
         playlist: String,
         baseUri: String,
-        fetchHead: (uri: String) -> ByteArray?
+        fetchHead: (uri: String) -> SegmentHead?
     ): String? {
         val segmentUris = eligibleSegmentUris(playlist) ?: return null
-        val second = fetchHead(UriUtil.resolve(baseUri, segmentUris[1]))?.let(::scanSegmentHead)
-            ?: return null
+        val second = fetchHead(UriUtil.resolve(baseUri, segmentUris[1])) ?: return null
         if (!second.reachedFirstSlice || !second.firstSliceIsIdr || second.hasParameterSets) return null
-        val first = fetchHead(UriUtil.resolve(baseUri, segmentUris[0]))?.let(::scanSegmentHead)
-            ?: return null
+        val first = fetchHead(UriUtil.resolve(baseUri, segmentUris[0])) ?: return null
         if (!first.hasParameterSets || first.videoPid != second.videoPid) return null
         val init = buildInitSegment(first) ?: return null
         return insertInitSegment(playlist, "data:video/mp2t;base64," + init.toByteString().base64())
@@ -137,32 +139,26 @@ internal object HlsParameterSetInit {
     }
 
     /** Reads the tables and the parameter sets ahead of the first video slice, or null if not H.264 TS. */
-    fun scanSegmentHead(data: ByteArray): SegmentHead? = scan(data).head
-
-    /**
-     * Whether [data], the start of a segment, already holds all [scanSegmentHead] can tell: it has
-     * reached the first video slice, or it is clearly not an H.264 transport stream. The parameter
-     * sets and the first slice usually sit in the first couple of KiB.
-     */
-    fun isSegmentHeadConclusive(data: ByteArray): Boolean = scan(data).conclusive
-
-    private class Scan(val head: SegmentHead?, val conclusive: Boolean)
-
-    private fun scan(data: ByteArray): Scan {
-        val start = findSyncOffset(data)
-            ?: return Scan(head = null, conclusive = data.size >= SYNC_CHECK_PACKETS * TS_PACKET_SIZE)
+    fun scanSegmentHead(source: DataReader): SegmentHead? {
+        val packets = PacketReader(source)
+        if (!packets.findSync()) return null
+        val data = packets.data
         var pmtPid = -1
         var videoPid = -1
         var patPacket: ByteArray? = null
         var pmtPacket: ByteArray? = null
-        val videoData = java.io.ByteArrayOutputStream()
+        val video = ParameterSets()
         var inVideoPes = false
 
-        var offset = start
-        while (offset + TS_PACKET_SIZE <= data.size) {
-            val packetStart = offset
-            offset += TS_PACKET_SIZE
-            if (data.u8(packetStart) != TS_SYNC_BYTE) break
+        while (true) {
+            val packetStart = packets.nextPacket()
+            if (packetStart < 0) break
+            if (data.u8(packetStart) != TS_SYNC_BYTE) {
+                // A broken sequence ends parsing. Preserve the probe's read bound and I/O failure
+                // handling for this inconclusive prefix, without revisiting any previous packet.
+                while (packets.nextPacket() >= 0) { /* discard */ }
+                break
+            }
             val unitStart = data.u8(packetStart + 1) and 0x40 != 0
             val pid = ((data.u8(packetStart + 1) and 0x1F) shl 8) or data.u8(packetStart + 2)
             val adaptation = (data.u8(packetStart + 3) shr 4) and 0x3
@@ -177,34 +173,29 @@ internal object HlsParameterSetInit {
                     patPacket = data.copyOfRange(packetStart, packetEnd)
                 }
                 pid == pmtPid && unitStart && pmtPacket == null -> {
-                    videoPid = parseH264Pid(data, payload, packetEnd) ?: return Scan(head = null, conclusive = true)
+                    videoPid = parseH264Pid(data, payload, packetEnd) ?: return null
                     pmtPacket = data.copyOfRange(packetStart, packetEnd)
                 }
                 pid == videoPid && videoPid >= 0 -> {
                     if (unitStart) {
                         val esStart = pesPayloadStart(data, payload, packetEnd)
                         inVideoPes = esStart != null
-                        if (esStart != null) videoData.write(data, esStart, packetEnd - esStart)
-                    } else if (inVideoPes) {
-                        videoData.write(data, payload, packetEnd - payload)
+                        payload = esStart ?: continue
                     }
+                    if (inVideoPes && video.consume(data, payload, packetEnd)) break
                 }
             }
         }
 
-        val pat = patPacket ?: return Scan(head = null, conclusive = false)
-        val pmt = pmtPacket ?: return Scan(head = null, conclusive = false)
-        val parameterSets = scanParameterSets(videoData.toByteArray())
-        val head = SegmentHead(
-            pat,
-            pmt,
+        return SegmentHead(
+            patPacket ?: return null,
+            pmtPacket ?: return null,
             videoPid,
-            parameterSets.sps,
-            parameterSets.pps,
-            parameterSets.reachedFirstSlice,
-            parameterSets.firstSliceIsIdr,
+            video.sps,
+            video.pps,
+            reachedFirstSlice = video.firstSliceType != 0,
+            firstSliceIsIdr = video.firstSliceType == 5,
         )
-        return Scan(head, conclusive = parameterSets.reachedFirstSlice)
     }
 
     /** The init segment: the PAT and PMT, one video PES with the SPS and PPS, padded for sniffing. */
@@ -224,62 +215,107 @@ internal object HlsParameterSetInit {
         return out.toByteArray()
     }
 
-    private class ParameterSets(
-        val sps: ByteArray?,
-        val pps: ByteArray?,
-        val reachedFirstSlice: Boolean,
-        val firstSliceIsIdr: Boolean,
-    )
+    /** Keep only the unread end of a read, with room for the next full request. */
+    private class PacketReader(private val source: DataReader) {
+        private val syncSpan = (SYNC_CHECK_PACKETS - 1) * TS_PACKET_SIZE
+        val data = ByteArray(SEGMENT_HEAD_STEP_BYTES + syncSpan)
+        private var position = 0
+        private var limit = 0
+        private var remaining = SEGMENT_HEAD_BYTES
 
-    private fun scanParameterSets(es: ByteArray): ParameterSets {
+        fun findSync(): Boolean {
+            repeat(TS_PACKET_SIZE) {
+                if (!ensure(syncSpan + 1)) return false
+                if ((0 until SYNC_CHECK_PACKETS).all { data.u8(position + it * TS_PACKET_SIZE) == TS_SYNC_BYTE }) {
+                    return true
+                }
+                position++
+            }
+            return false
+        }
+
+        fun nextPacket(): Int {
+            if (!ensure(TS_PACKET_SIZE)) return -1
+            val start = position
+            position += TS_PACKET_SIZE
+            return start
+        }
+
+        private fun ensure(count: Int): Boolean {
+            while (limit - position < count) {
+                if (remaining == 0) return false
+                val request = minOf(SEGMENT_HEAD_STEP_BYTES, remaining)
+                if (limit + request > data.size) {
+                    data.copyInto(data, 0, position, limit)
+                    limit -= position
+                    position = 0
+                }
+                val read = source.read(data, limit, request)
+                if (read == C.RESULT_END_OF_INPUT) return false
+                if (read == 0) throw InterruptedIOException("HLS segment inspection made no read progress")
+                limit += read
+                remaining -= read
+            }
+            return true
+        }
+    }
+
+    /** Annex B start codes and parameter sets may straddle any number of TS or PES boundaries. */
+    private class ParameterSets {
         var sps: ByteArray? = null
         var pps: ByteArray? = null
-        var startCode = findStartCode(es, 0)
-        while (startCode >= 0) {
-            val nalStart = startCode + 3
-            if (nalStart >= es.size) break
-            val type = es.u8(nalStart) and 0x1F
-            // Types 1 to 5 are coded slices, but only type 5 is an IDR that can start an
-            // independently decodable segment after a seek or fresh extractor.
-            if (type in 1..5) {
-                return ParameterSets(
-                    sps,
-                    pps,
-                    reachedFirstSlice = true,
-                    firstSliceIsIdr = type == 5,
-                )
-            }
-            val next = findStartCode(es, nalStart)
-            // A unit is only complete once the next one starts.
-            if (next < 0) break
-            var nalEnd = next
-            // Zero bytes before a start code belong to it, never to the unit.
-            while (nalEnd > nalStart && es[nalEnd - 1].toInt() == 0) nalEnd--
-            when (type) {
-                NAL_TYPE_SPS -> if (sps == null) sps = es.copyOfRange(nalStart, nalEnd)
-                NAL_TYPE_PPS -> if (pps == null) pps = es.copyOfRange(nalStart, nalEnd)
-            }
-            startCode = next
-        }
-        return ParameterSets(sps, pps, reachedFirstSlice = false, firstSliceIsIdr = false)
-    }
+        var firstSliceType = 0
 
-    private fun findStartCode(data: ByteArray, from: Int): Int {
-        var i = from
-        while (i + 2 < data.size) {
-            if (data[i].toInt() == 0 && data[i + 1].toInt() == 0 && data[i + 2].toInt() == 1) return i
-            i++
-        }
-        return -1
-    }
+        private var zeros = 0
+        private var expectHeader = false
+        private var capturing = 0
+        private var unit = ByteArray(128)
+        private var size = 0
 
-    private fun findSyncOffset(data: ByteArray): Int? =
-        (0 until minOf(TS_PACKET_SIZE, data.size)).firstOrNull { candidate ->
-            (0 until SYNC_CHECK_PACKETS).all { packet ->
-                val index = candidate + packet * TS_PACKET_SIZE
-                index < data.size && data.u8(index) == TS_SYNC_BYTE
+        /** Only retain the first SPS and PPS. Stop at the first coded slice, including non-IDR. */
+        fun consume(data: ByteArray, start: Int, end: Int): Boolean {
+            var i = start
+            while (i < end) {
+                if (capturing == 0 && !expectHeader && zeros == 0) {
+                    // A byte above 1 cannot be part of 00 00 01. With no pending prefix,
+                    // skip all three possible starts that would have to include that byte.
+                    while (i + 2 < end && data.u8(i + 2) > 1) i += 3
+                    if (i == end) break
+                }
+                val value = data.u8(i)
+                if (value == 1 && zeros >= 2) {
+                    // A unit is complete only at the next start code. All preceding zeros belong to it.
+                    when (capturing) {
+                        NAL_TYPE_SPS -> sps = unit.copyOf(size - zeros)
+                        NAL_TYPE_PPS -> pps = unit.copyOf(size - zeros)
+                    }
+                    size = 0
+                    capturing = 0
+                    expectHeader = true
+                } else {
+                    if (expectHeader) {
+                        expectHeader = false
+                        val type = value and 0x1F
+                        when (type) {
+                            in 1..5 -> {
+                                firstSliceType = type
+                                return true
+                            }
+                            NAL_TYPE_SPS -> if (sps == null) capturing = type
+                            NAL_TYPE_PPS -> if (pps == null) capturing = type
+                        }
+                    }
+                    if (capturing != 0) {
+                        if (size == unit.size) unit = unit.copyOf(size * 2)
+                        unit[size++] = data[i]
+                    }
+                }
+                zeros = if (value == 0) zeros + 1 else 0
+                i++
             }
+            return false
         }
+    }
 
     /** Start of a section in a packet payload, past its pointer field. */
     private fun sectionStart(data: ByteArray, payload: Int, end: Int): Int? {

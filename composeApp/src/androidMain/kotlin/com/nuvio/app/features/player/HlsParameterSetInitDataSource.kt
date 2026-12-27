@@ -108,7 +108,7 @@ internal class HlsParameterSetInitDataSource(
         upstream.close()
     }
 
-    private fun fetchSegmentHead(uri: String): ByteArray? {
+    private fun fetchSegmentHead(uri: String): HlsParameterSetInit.SegmentHead? {
         val source = createSegmentSource()
         return try {
             source.open(
@@ -117,17 +117,7 @@ internal class HlsParameterSetInitDataSource(
                     .setLength(HlsParameterSetInit.SEGMENT_HEAD_BYTES.toLong())
                     .build()
             )
-            // Some hosts throttle segments, so stop as soon as the start of the segment says enough.
-            val head = ByteArrayOutputStream()
-            val step = ByteArray(SEGMENT_HEAD_STEP_BYTES)
-            while (head.size() < HlsParameterSetInit.SEGMENT_HEAD_BYTES) {
-                val read = source.read(step, 0, minOf(step.size, HlsParameterSetInit.SEGMENT_HEAD_BYTES - head.size()))
-                if (read == C.RESULT_END_OF_INPUT) break
-                if (read == 0) throw InterruptedIOException("HLS segment inspection made no read progress")
-                head.write(step, 0, read)
-                if (HlsParameterSetInit.isSegmentHeadConclusive(head.toByteArray())) break
-            }
-            head.toByteArray()
+            HlsParameterSetInit.scanSegmentHead(source)
         } catch (e: java.io.IOException) {
             Log.w(TAG, "Could not read the start of ${InAppLogger.redactUrl(uri)}", e)
             null
@@ -149,7 +139,6 @@ internal class HlsParameterSetInitDataSource(
 
     private companion object {
         const val CHECK_TIMEOUT_MS = 3_000L
-        const val SEGMENT_HEAD_STEP_BYTES = 4 * 1024
         const val PLAYLIST_READ_CHUNK_BYTES = 16 * 1024
 
         fun isPlaylist(uri: Uri, headers: Map<String, List<String>>): Boolean {
