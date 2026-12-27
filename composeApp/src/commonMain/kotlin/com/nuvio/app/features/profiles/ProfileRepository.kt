@@ -9,6 +9,7 @@ import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
+import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
@@ -113,6 +114,11 @@ object ProfileRepository {
 
     @Volatile
     private var activeProfileIndex: Int = 1
+        set(value) {
+            if (field != value) {
+                CloudLibraryRepository.publishProfileOwnershipChange { field = value }
+            }
+        }
     private var loadedCacheForUserId: String? = null
     private val profileCacheLoadMutex = Mutex()
     private val profileCreationMutex = Mutex()

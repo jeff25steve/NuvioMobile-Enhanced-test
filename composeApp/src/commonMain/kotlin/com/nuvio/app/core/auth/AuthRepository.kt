@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.core.concurrency.cancelAndJoinNonCancellable
 import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.core.network.ServerConfigurationRepository
@@ -157,6 +158,25 @@ object AuthRepository {
                 currentSupabaseUserId = supabaseUserId,
             )
         }
+    }
+
+    /** Cloud requests must not begin while account reset is closing the old session. */
+    internal fun captureOpenSessionIdentity(): AuthSessionIdentity? {
+        var identity: AuthSessionIdentity? = null
+        sessionOperationGate.runIfOpen { identity = captureSessionIdentity() }
+        return identity
+    }
+
+    /** Commit only under the same open account lifecycle and session generation. */
+    internal fun runIfOpenSessionIdentityCurrent(
+        expected: AuthSessionIdentity,
+        action: () -> Unit,
+    ): Boolean {
+        var committed = false
+        sessionOperationGate.runIfOpen {
+            committed = runIfSessionIdentityCurrent(expected, action)
+        }
+        return committed
     }
 
     private fun isCurrentSessionIdentity(expected: AuthSessionIdentity): Boolean {
@@ -404,6 +424,7 @@ object AuthRepository {
                 return false
             }
             sessionGeneration.invalidate()
+            CloudLibraryRepository.invalidateOwnership()
             trustNextSessionWithoutValidation = false
             return true
         } catch (error: Throwable) {

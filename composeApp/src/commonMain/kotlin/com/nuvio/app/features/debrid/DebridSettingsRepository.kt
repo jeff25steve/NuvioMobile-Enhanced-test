@@ -1,8 +1,12 @@
 package com.nuvio.app.features.debrid
 
+import com.nuvio.app.features.cloud.CloudLibraryRepository
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -17,6 +21,27 @@ object DebridSettingsRepository {
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
+    }
+
+    private data class OwnedCloudSettings(val profileId: Int, val settings: DebridSettings)
+    private val cloudSettings = MutableStateFlow<OwnedCloudSettings?>(null)
+    private var loadedCloudProfileId: Int? = null
+    private val loadLock = SynchronizedObject()
+
+    /** Do not label old-profile settings with a new profile index during reload. */
+    internal fun cloudSnapshotForProfile(profileId: Int): DebridSettings? {
+        ensureLoaded()
+        if (ProfileRepository.activeProfileId != profileId) return null
+        if (cloudSettings.value?.profileId != profileId) {
+            synchronized(loadLock) {
+                if (ProfileRepository.activeProfileId == profileId && cloudSettings.value?.profileId != profileId) {
+                    loadFromDiskLocked()
+                }
+            }
+        }
+        return cloudSettings.value?.takeIf {
+            it.profileId == profileId && ProfileRepository.activeProfileId == profileId
+        }?.settings
     }
 
     private var hasLoaded = false
@@ -281,7 +306,12 @@ object DebridSettingsRepository {
         }
     }
 
-    private fun loadFromDisk() {
+    private fun loadFromDisk() = synchronized(loadLock) { loadFromDiskLocked() }
+
+    private fun loadFromDiskLocked() {
+        val requestedProfileId = ProfileRepository.activeProfileId
+        val requestedGeneration = CloudLibraryRepository.captureOwnershipGeneration()
+        loadedCloudProfileId = null
         hasLoaded = true
         providerApiKeys = DebridProviders.all()
             .mapNotNull { provider ->
@@ -350,11 +380,15 @@ object DebridSettingsRepository {
             DebridTemplateKind.DESCRIPTION,
         )
         formatServerResults = DebridSettingsStorage.loadFormatServerResults() ?: false
-        publish()
+        loadedCloudProfileId = requestedProfileId.takeIf {
+            it == ProfileRepository.activeProfileId &&
+                requestedGeneration == CloudLibraryRepository.captureOwnershipGeneration()
+        }
+        publish(requestedGeneration)
     }
 
-    private fun publish() {
-        _uiState.value = DebridSettings(
+    private fun publish(expectedOwnershipGeneration: Long? = null) {
+        val settings = DebridSettings(
             enabled = enabled,
             cloudLibraryEnabled = cloudLibraryEnabled,
             providerApiKeys = providerApiKeys,
@@ -371,6 +405,30 @@ object DebridSettingsRepository {
             streamDescriptionTemplate = streamDescriptionTemplate,
             formatServerResults = formatServerResults,
         )
+        val profileId = loadedCloudProfileId
+        val previousSnapshot = cloudSettings.value
+        if (profileId != null && profileId == ProfileRepository.activeProfileId) {
+            val previous = previousSnapshot?.takeIf { it.profileId == profileId }?.settings
+            val changed = if (previous == null) emptySet() else
+                (previous.providerApiKeys.keys + settings.providerApiKeys.keys)
+                    .filterTo(mutableSetOf()) { previous.providerApiKeys[it] != settings.providerApiKeys[it] }
+            val disabled = previous?.cloudLibraryEnabled == true && !settings.cloudLibraryEnabled
+            val committed = CloudLibraryRepository.commitCloudSettings(
+                profileId,
+                expectedOwnershipGeneration ?: CloudLibraryRepository.captureOwnershipGeneration(),
+                changed,
+                disabled,
+            ) {
+                cloudSettings.value = OwnedCloudSettings(profileId, settings)
+            }
+            if (!committed) {
+                loadedCloudProfileId = null
+                cloudSettings.compareAndSet(previousSnapshot, null)
+            }
+        } else {
+            cloudSettings.compareAndSet(previousSnapshot, null)
+        }
+        _uiState.value = settings
     }
 
     private fun saveStreamPreferences() {

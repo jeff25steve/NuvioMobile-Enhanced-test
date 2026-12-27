@@ -24,11 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +43,10 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.cloud.CloudLibraryRepository
+import com.nuvio.app.features.cloud.CloudOwnerOperation
 import com.nuvio.app.features.cloud.WebDavConnection
 import com.nuvio.app.features.cloud.WebDavException
 import com.nuvio.app.features.cloud.WebDavRepository
@@ -76,12 +80,14 @@ import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.webDavSettingsContent(isTablet: Boolean) {
     item {
-        val connections by remember {
-            WebDavRepository.reload()
-            WebDavRepository.connections
-        }.collectAsStateWithLifecycle()
-        var editing by remember { mutableStateOf<WebDavConnection?>(null) }
-        var adding by remember { mutableStateOf(false) }
+        val connections by WebDavRepository.connections.collectAsStateWithLifecycle()
+        val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+        val authState by AuthRepository.state.collectAsStateWithLifecycle()
+        val profileId = profileState.activeProfile?.profileIndex ?: ProfileRepository.activeProfileId
+        LaunchedEffect(profileId, authState) { WebDavRepository.reload() }
+        var editing by remember(profileId, authState) { mutableStateOf<WebDavConnection?>(null) }
+        var adding by remember(profileId, authState) { mutableStateOf(false) }
+        var editOwner by remember(profileId, authState) { mutableStateOf<CloudOwnerOperation?>(null) }
 
         SettingsSection(
             title = stringResource(Res.string.webdav_section_connected),
@@ -103,7 +109,14 @@ internal fun LazyListScope.webDavSettingsContent(isTablet: Boolean) {
                         description = connection.url,
                         icon = Icons.Rounded.FolderShared,
                         isTablet = isTablet,
-                        onClick = { editing = connection },
+                        onClick = {
+                            val operation = CloudLibraryRepository.captureOwnerOperation()
+                            val current = operation?.let { WebDavRepository.connectionForEdit(it, connection) }
+                            if (current != null) {
+                                editOwner = operation
+                                editing = current
+                            }
+                        },
                     )
                 }
             }
@@ -116,16 +129,22 @@ internal fun LazyListScope.webDavSettingsContent(isTablet: Boolean) {
                 description = stringResource(Res.string.webdav_add_description),
                 icon = Icons.Rounded.Add,
                 isTablet = isTablet,
-                onClick = { adding = true },
+                onClick = {
+                    editOwner = CloudLibraryRepository.captureOwnerOperation()
+                    adding = editOwner != null
+                },
             )
         }
 
-        if (adding || editing != null) {
+        val owner = editOwner
+        if ((adding || editing != null) && owner != null) {
             WebDavConnectionSheet(
                 existing = editing,
+                owner = owner,
                 onDismiss = {
                     adding = false
                     editing = null
+                    editOwner = null
                 },
             )
         }
@@ -136,15 +155,18 @@ internal fun LazyListScope.webDavSettingsContent(isTablet: Boolean) {
 @Composable
 private fun WebDavConnectionSheet(
     existing: WebDavConnection?,
+    owner: CloudOwnerOperation,
     onDismiss: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
-    var url by rememberSaveable { mutableStateOf(existing?.url.orEmpty()) }
-    var username by rememberSaveable { mutableStateOf(existing?.username.orEmpty()) }
-    var password by remember { mutableStateOf(existing?.password.orEmpty()) }
+    // Connection form contents are owner-scoped in memory, not restored into
+    // a different account/profile's saved-state bundle.
+    var name by remember(owner, existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var url by remember(owner, existing?.id) { mutableStateOf(existing?.url.orEmpty()) }
+    var username by remember(owner, existing?.id) { mutableStateOf(existing?.username.orEmpty()) }
+    var password by remember(owner, existing?.id) { mutableStateOf(existing?.password.orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val invalidUrlMessage = stringResource(Res.string.webdav_error_url)
@@ -168,8 +190,10 @@ private fun WebDavConnectionSheet(
         error = null
         scope.launch {
             try {
-                WebDavRepository.test(connection).getOrThrow()
-                WebDavRepository.save(connection)
+                if (!WebDavRepository.testAndSave(connection, owner, existing)) {
+                    dismissNuvioBottomSheet(sheetState) { onDismiss() }
+                    return@launch
+                }
                 NuvioToastController.show(getString(Res.string.webdav_saved, connection.name))
                 dismissNuvioBottomSheet(sheetState) { onDismiss() }
             } catch (cancelled: CancellationException) {
@@ -315,8 +339,17 @@ private fun WebDavConnectionSheet(
                 Spacer(modifier = Modifier.height(NuvioTokens.Space.s8))
                 TextButton(
                     onClick = {
-                        WebDavRepository.remove(existing.id)
-                        scope.launch { dismissNuvioBottomSheet(sheetState) { onDismiss() } }
+                        // A stale sheet must not remove a replacement profile's connection.
+                        scope.launch {
+                            try {
+                                WebDavRepository.remove(existing, owner)
+                                dismissNuvioBottomSheet(sheetState) { onDismiss() }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                error = getString(Res.string.webdav_error_failed, failure.message.orEmpty())
+                            }
+                        }
                     },
                     enabled = !saving,
                     modifier = Modifier.fillMaxWidth(),

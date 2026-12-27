@@ -1,5 +1,6 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.features.cloud.CloudMetadataRepository
 import com.nuvio.app.features.cloud.CloudLibraryViewSettings
 import com.nuvio.app.features.cloud.CloudTitleMeta
@@ -813,7 +814,9 @@ fun LibraryScreen(
         if (sourceMode == LibraryViewMode.Servers) serverShelves = loadServerShelves()
     }
 
-    ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys) { screenActive ->
+    val cloudAuthState by AuthRepository.state.collectAsStateWithLifecycle()
+    ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys,
+        profileState.activeProfile?.profileIndex, cloudAuthState) { screenActive ->
         if (screenActive && sourceMode == LibraryViewMode.Cloud) {
             CloudLibraryRepository.ensureLoaded()
             selectedCloudItemKey = null

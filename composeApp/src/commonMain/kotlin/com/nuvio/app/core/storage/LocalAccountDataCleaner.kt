@@ -19,6 +19,7 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.catalog.CatalogRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.BatchDownloadCoordinator
@@ -217,6 +218,7 @@ internal object LocalAccountDataCleaner {
             ?: (AuthRepository.state.value as? AuthState.Authenticated)?.userId
 
         val steps = listOf<suspend () -> Unit>(
+            { CloudLibraryRepository.invalidateOwnershipAndDrainCacheWrites() },
             // Clear ephemeral DRM key material immediately, then clear it again after stream
             // work has been cancelled so an in-flight resolver cannot leave keys behind.
             { StreamLinkCacheRepository.clearInMemoryClearKeys() },
