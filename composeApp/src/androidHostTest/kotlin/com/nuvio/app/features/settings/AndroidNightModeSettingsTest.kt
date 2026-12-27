@@ -10,11 +10,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.nuvio.app.core.storage.ProfileScopedKey
 import com.nuvio.app.core.ui.NuvioTheme
@@ -81,8 +87,12 @@ class AndroidNightModeSettingsTest {
         }
         compose.onNodeWithText("Night Mode Strength").performScrollTo()
         captureHostedVisualEvidence("medium")
-        compose.onNodeWithText("Night Mode Strength").performClick()
-        compose.onNodeWithText("Strong").performClick()
+        openStrengthDialog()
+        for (choice in listOf("Off", "Light", "Medium", "Strong")) {
+            compose.onNode(hasText(choice) and hasAnyAncestor(isDialog())).assertExists()
+        }
+        captureHostedVisualEvidence("choices", dialog = true)
+        compose.onNode(hasText("Strong") and hasAnyAncestor(isDialog())).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle {
             assertEquals(NightMode.STRONG, PlayerSettingsRepository.uiState.value.androidNightMode)
             assertEquals("STRONG", PlayerSettingsStorage.loadAndroidNightModeStrength())
@@ -90,10 +100,15 @@ class AndroidNightModeSettingsTest {
             assertEquals("LIGHT", prefs.getString(otherKey, null))
         }
         captureHostedVisualEvidence("strong")
+        openStrengthDialog()
+        compose.onNode(hasText("Off") and hasAnyAncestor(isDialog())).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(NightMode.OFF, PlayerSettingsRepository.uiState.value.androidNightMode)
+            assertEquals("STRONG", PlayerSettingsStorage.loadAndroidNightModeStrength())
+        }
+        captureHostedVisualEvidence("off")
         compose.runOnIdle {
             PlayerSettingsRepository.onProfileChanged()
-            assertEquals(NightMode.STRONG, PlayerSettingsRepository.uiState.value.androidNightMode)
-            PlayerSettingsRepository.setNightModeEnabled(false)
             assertEquals(NightMode.OFF, PlayerSettingsRepository.uiState.value.androidNightMode)
             PlayerSettingsRepository.setNightModeEnabled(true)
             assertEquals(NightMode.STRONG, PlayerSettingsRepository.uiState.value.androidNightMode)
@@ -104,13 +119,23 @@ class AndroidNightModeSettingsTest {
         }
     }
 
-    private fun captureHostedVisualEvidence(state: String) {
+    private fun openStrengthDialog() {
+        compose.onNodeWithText("Night Mode Strength")
+            .performScrollTo()
+            .assertIsEnabled()
+            .assertHasClickAction()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(isDialog()).assertExists()
+    }
+
+    private fun captureHostedVisualEvidence(state: String, dialog: Boolean = false) {
         if (System.getenv("GITHUB_ACTIONS") != "true") return
         val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
         val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
         check(dir.mkdirs() || dir.isDirectory)
         File(dir, "night-mode-$state.png").outputStream().use { stream ->
-            check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream))
+            val node = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
+            check(node.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream))
         }
     }
 }

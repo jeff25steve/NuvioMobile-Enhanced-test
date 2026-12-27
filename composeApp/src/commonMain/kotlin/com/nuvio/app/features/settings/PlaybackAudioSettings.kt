@@ -8,6 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogOption
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.AudioLanguageOption
 import com.nuvio.app.features.player.AudioOutputChannels
@@ -171,17 +175,29 @@ internal fun PlaybackAudioSettings(
     }
 
     if (showNightModeStrengthDialog && !isIos) {
-        SettingsChoiceDialog(
+        // Four fixed choices do not need a LazyColumn nested inside DialogSurface's
+        // vertical scroll container. Keep all choices reachable in the existing dialog style.
+        DialogSurface(
             title = stringResource(Res.string.settings_playback_night_mode_strength),
-            options = NightMode.entries,
-            selected = settings.androidNightMode,
-            label = { nightModeStrengthLabel(it) },
-            onSelect = {
-                PlayerSettingsRepository.setAndroidNightMode(it)
-                showNightModeStrengthDialog = false
-            },
-            onDismiss = { showNightModeStrengthDialog = false },
-        )
+            onDismissRequest = { showNightModeStrengthDialog = false },
+        ) {
+            NightMode.entries.forEach { mode ->
+                DialogOption(
+                    text = nightModeStrengthLabel(mode),
+                    selected = settings.androidNightMode == mode,
+                    onClick = {
+                        PlayerSettingsRepository.setAndroidNightMode(mode)
+                        showNightModeStrengthDialog = false
+                    },
+                )
+            }
+            DialogButtons {
+                DialogButton(
+                    text = stringResource(Res.string.action_done),
+                    onClick = { showNightModeStrengthDialog = false },
+                )
+            }
+        }
     }
 
     if (showDownmixChannelsDialog) {
