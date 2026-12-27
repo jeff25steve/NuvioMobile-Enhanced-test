@@ -19,7 +19,7 @@ ORACLE=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(ORACLE)
 APP='resourceArtProbe'
 PACKAGE='com.nuvio.resourceart'
 COMPONENT=PACKAGE+'/.ArtProbeInstrumentation'
-VARIANTS=('original','packed','hybrid')
+VARIANTS=('original','hybrid','wide')
 METRICS=('resource_keys','resource_items','first_access_ns','first_access_alloc_bytes','representative_keys','representative_hash','representative_access_ns','representative_access_alloc_bytes','holdout_keys','holdout_hash','holdout_access_ns','holdout_access_alloc_bytes','all_keys_access_ns','all_keys_alloc_bytes')
 class TrialError(RuntimeError):pass
 
@@ -54,14 +54,46 @@ def unpack_rows(encoded,bits):
         rows.append(row)
     return rows
 
-PACKED_CALL=re.compile(r'nuvioPackedResourceItems\("(?:[^"\\]|\\\\)*", [0-9]+\)')
+def wide_literal(value):
+    return ''.join(f'\\u{ord(ch):04x}' for ch in value)
 
-def packed_decoder(bits):
-    width=(sum(bits)+5)//6
+def pack_rows_wide(rows,bits):
+    if len(bits)!=3 or any(not 1<=b<=31 for b in bits) or sum(bits)>60:raise TrialError('Unsupported wide descriptor bit budget')
+    width=(sum(bits)+14)//15;out=[]
+    for row in rows:
+        if len(row)!=3 or any(not 0<=v<(1<<b) for v,b in zip(row,bits)) or row[2]<=0:raise TrialError('Wide descriptor field exceeds exact width')
+        packed=row[0]|(row[1]<<bits[0])|(row[2]<<(bits[0]+bits[1]))
+        out.extend(chr(1+((packed>>shift)&32767)) for shift in range((width-1)*15,-1,-15))
+    return ''.join(out)
+
+def unpack_rows_wide(encoded,bits):
+    if len(bits)!=3 or any(not 1<=b<=31 for b in bits) or sum(bits)>60:raise TrialError('Unsupported wide descriptor bit budget')
+    width=(sum(bits)+14)//15
+    if len(encoded)%width:raise TrialError('Truncated wide descriptor row')
+    result=[]
+    for i in range(0,len(encoded),width):
+        value=0
+        for ch in encoded[i:i+width]:
+            digit=ord(ch)-1
+            if not 0<=digit<=32767:raise TrialError('Invalid wide descriptor digit')
+            value=(value<<15)|digit
+        if value>>sum(bits):raise TrialError('Noncanonical high padding bits')
+        row=(value&((1<<bits[0])-1),(value>>bits[0])&((1<<bits[1])-1),(value>>(bits[0]+bits[1]))&((1<<bits[2])-1))
+        if row[2]<=0:raise TrialError('Invalid wide resource size')
+        result.append(row)
+    return result
+
+PACKED_CALL=re.compile(r'nuvioPackedResourceItems\("(?:[^"\\]|\\\\)*", [0-9]+\)')
+WIDE_CALL=re.compile(r'nuvioPackedResourceItems\("(?:\\u[0-9a-f]{4})+", [0-9]+\)')
+
+def packed_decoder(bits,wide=False):
+    digit_bits=15 if wide else 6
+    offset=1 if wide else 63
+    width=(sum(bits)+digit_bits-1)//digit_bits
     digits=[]
     for i in range(width):
-        term=f'(encoded[position{f" + {i}" if i else ""}].code - 63).toLong()'
-        shift=(width-i-1)*6
+        term=f'(encoded[position{f" + {i}" if i else ""}].code - {offset}).toLong()'
+        shift=(width-i-1)*digit_bits
         digits.append(f'({term} shl {shift})' if shift else term)
     expression=' or\n            '.join(digits)
     return f'''private fun nuvioPackedResourceItems(encoded: String, count: Int): Set<ResourceItem> {{
@@ -80,7 +112,7 @@ def packed_decoder(bits):
     return result
 }}'''
 
-def pack_outline(sources):
+def pack_outline(sources,wide=False):
     rewritten={};widths={};total_rows=0;total_groups=0;old_chars=0;new_chars=0
     for name,text in sorted(sources.items()):
         matches=list(ORACLE.ENCODED_CALL.finditer(text))
@@ -97,15 +129,16 @@ def pack_outline(sources):
         inverse={}
         def replace(m):
             nonlocal total_rows,total_groups,new_chars
-            rows=rows_by_call[m.group()];packed=pack_rows(rows,bits)
-            if unpack_rows(packed,bits)!=rows:raise TrialError('Packed row oracle mismatch')
-            call=f'nuvioPackedResourceItems("{kotlin_literal(packed)}", {len(rows)})'
+            rows=rows_by_call[m.group()];packed=pack_rows_wide(rows,bits) if wide else pack_rows(rows,bits)
+            if (unpack_rows_wide(packed,bits) if wide else unpack_rows(packed,bits))!=rows:raise TrialError('Packed row oracle mismatch')
+            literal=wide_literal(packed) if wide else kotlin_literal(packed)
+            call=f'nuvioPackedResourceItems("{literal}", {len(rows)})'
             if call in inverse and inverse[call]!=m.group():raise TrialError('Noncanonical duplicate packed row')
             inverse[call]=m.group();total_rows+=len(rows);total_groups+=1;new_chars+=len(packed)
             return call
         transformed=ORACLE.ENCODED_CALL.sub(replace,text)
-        if PACKED_CALL.sub(lambda m:inverse[m.group()],transformed)!=text:raise TrialError('Exact inverse encoded source failed')
-        rewritten[name]=transformed.replace(ORACLE.KOTLIN_DECODER,packed_decoder(bits),1)
+        if (WIDE_CALL if wide else PACKED_CALL).sub(lambda m:inverse[m.group()],transformed)!=text:raise TrialError('Exact inverse encoded source failed')
+        rewritten[name]=transformed.replace(ORACLE.KOTLIN_DECODER,packed_decoder(bits,wide),1)
     if total_groups<1:raise TrialError('No actual packed groups')
     return rewritten,{'packed_groups':total_groups,'packed_items':total_rows,'per_file_bit_budgets':widths,'encoded_digit_count':old_chars,'packed_digit_count':new_chars,'encoded_source_bytes':sum(len(v.encode()) for v in sources.values()),'packed_source_bytes':sum(len(v.encode()) for v in rewritten.values()),'exact_encoded_source_inverse':True}
 
@@ -354,10 +387,14 @@ def compile_apks(root,dest):
         if unused or selective_metrics['direct_groups']!=len(direct) or hybrid_proof['packed_groups']!=selective_metrics['encoded_groups']:
             raise TrialError('Unexpected selective descriptor inventory')
         print(json.dumps({'stage':'hybrid_static_oracle','direct_keys':len(direct),**hybrid_proof},sort_keys=True),flush=True)
-        variants={'original':files,'packed':{**files,**{pathlib.Path(p):v for p,v in packed.items()}},'hybrid':{**files,**{pathlib.Path(p):v for p,v in hybrid.items()}}}
+        wide,wide_proof=pack_outline(selective,wide=True)
+        wide=defer_tables(wide)
+        if wide_proof['packed_groups']!=hybrid_proof['packed_groups']:raise TrialError('Wide candidate descriptor inventory differs')
+        print(json.dumps({'stage':'wide_hybrid_static_oracle','direct_keys':len(direct),**wide_proof},sort_keys=True),flush=True)
+        variants={'original':files,'hybrid':{**files,**{pathlib.Path(p):v for p,v in hybrid.items()}},'wide':{**files,**{pathlib.Path(p):v for p,v in wide.items()}}}
         mod=ORACLE.make_module(root);created.append(mod)
         app=make_app(root);created.append(app)
-        for variant in ('hybrid','packed','original'):
+        for variant in ('wide','hybrid','original'):
             ORACLE.write_sources(mod,variants[variant]);probe=mod/'src/androidMain/kotlin/com/nuvio/resourceoracle/ArtProbe.kt';probe.parent.mkdir(parents=True,exist_ok=True);probe.write_text(PROBE.replace('__REPRESENTATIVE_GETTERS__',representative).replace('__HOLDOUT_GETTERS__',holdout))
             profile=ORACLE.run(root,'build_minified_art_'+variant,[f':{ORACLE.MODULE}:clean',f':{APP}:clean',f':{APP}:assembleRelease'])
             apks=list((app/'build/outputs/apk/release').glob('*.apk'))
@@ -407,7 +444,7 @@ def run_apks(dest):
     sdk=adb('shell','getprop','ro.build.version.sdk').strip()
     if sdk!='35':raise TrialError('Unexpected fixed ART SDK')
     measurements={v:[] for v in VARIANTS};fingerprints=set();representative_hashes=set();holdout_hashes=set()
-    orders=(('original','packed','hybrid'),('hybrid','original','packed'),('packed','hybrid','original'),('original','hybrid','packed'),('packed','original','hybrid'),('hybrid','packed','original'))
+    orders=(('original','hybrid','wide'),('wide','original','hybrid'),('hybrid','wide','original'),('original','wide','hybrid'),('hybrid','original','wide'),('wide','hybrid','original'))
     for index,order in enumerate(orders):
         for variant in order:
             apk=dest/(variant+'.apk')
@@ -435,6 +472,23 @@ class Tests(unittest.TestCase):
         for invalid in ('!'+encoded[1:],encoded[:-1],chr(126)*len(encoded)):
             with self.assertRaises(TrialError):unpack_rows(invalid,bits)
         with self.assertRaises(TrialError):pack_rows([(64,0,1)],bits)
+    def test_wide_fixed_rows_and_no_surrogate_units(self):
+        rows=[(0,0,1),(63,524287,2047),(4,127,99)]
+        bits=(6,19,11)
+        encoded=pack_rows_wide(rows,bits)
+        self.assertEqual(len(encoded),9)
+        self.assertTrue(all(1<=ord(ch)<=32768 for ch in encoded))
+        self.assertEqual(unpack_rows_wide(encoded,bits),rows)
+        self.assertEqual(wide_literal(chr(1)+chr(32768)),r'\u0001\u8000')
+        for bad in (encoded[:-1],chr(0)+encoded[1:],chr(32768)*len(encoded)):
+            with self.assertRaises(TrialError):unpack_rows_wide(bad,bits)
+        source=ORACLE.Tests().fixture()
+        encoded_sources,_,_=ORACLE.outline({'fake.kt':source})
+        transformed,proof=pack_outline(encoded_sources,wide=True)
+        self.assertTrue(proof['exact_encoded_source_inverse'])
+        self.assertIn('.code - 1',transformed['fake.kt'])
+        self.assertIn(r'\u',transformed['fake.kt'])
+
     def test_packed_outline_inverse_and_no_variable_decoder(self):
         source=ORACLE.Tests().fixture()
         encoded,_,_=ORACLE.outline({'fake.kt':source})
