@@ -66,6 +66,8 @@ APP_BUILD_INPUTS = {
     "androidApp/build.gradle.kts",
     "composeApp/build.gradle.kts",
     "baselineProfile/build.gradle.kts",
+    "materialIconsSubset/build.gradle.kts",
+    "materialIconsSubset/selected-icons.txt",
     "buildSrc/build.gradle.kts",
     "buildSrc/settings.gradle.kts",
     "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
