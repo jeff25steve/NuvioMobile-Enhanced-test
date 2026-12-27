@@ -16,6 +16,13 @@ class Tests(unittest.TestCase):
             with self.assertRaises(cache.TrialError):cache.task_keys(bad,True)
         self.assertEqual(cache.task_keys(log.replace(' FROM-CACHE',''),False),dict(zip(cache.TASKS,keys)))
 
+    def test_observation_distinguishes_miss_and_unique_key(self):
+        task=cache.TASKS[0];key='ab'*16
+        log=f"Build cache key for task '{task}' is {key}\n> Task {task}\n"
+        facts=cache.observations(log)
+        self.assertEqual(facts[task],{'keys':[key],'outcomes':['EXECUTED']})
+        self.assertEqual(facts[cache.TASKS[1]],{'keys':[],'outcomes':[]})
+
     def test_exact_archive_identity_and_no_extra_files(self):
         with tempfile.TemporaryDirectory() as d:
             root=pathlib.Path(d);names=['a'*32,'b'*32]

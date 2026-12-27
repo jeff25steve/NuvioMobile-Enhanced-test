@@ -19,14 +19,21 @@ PATTERN='[0-9a-f]{32,64}'
 BRANCH='refs/heads/dot/ci-qualify-icon-cross-runner'
 class TrialError(RuntimeError):pass
 
+def observations(log):
+    facts={}
+    for task in TASKS:
+        keys=sorted(set(re.findall(r'Build cache key for task '+re.escape("'"+task+"'")+r' is ('+PATTERN+r')\b',log)))
+        outcomes=re.findall(r'(?m)^> Task '+re.escape(task)+r'(?: ([A-Z-]+))?$',log)
+        if len(keys)>8 or len(outcomes)>8:raise TrialError('Unbounded task observation')
+        facts[task]={'keys':keys,'outcomes':[o or 'EXECUTED' for o in outcomes]}
+    return facts
+
 def task_keys(log,restore):
     result={}
-    for task in TASKS:
-        keys=set(re.findall(r'Build cache key for task '+re.escape("'"+task+"'")+r' is ('+PATTERN+r')\b',log))
-        outcomes=re.findall(r'(?m)^> Task '+re.escape(task)+r'(?: ([A-Z-]+))?$',log)
-        if len(keys)!=1 or outcomes!=['FROM-CACHE' if restore else '']:
+    for task,facts in observations(log).items():
+        if len(facts['keys'])!=1 or facts['outcomes']!=['FROM-CACHE' if restore else 'EXECUTED']:
             raise TrialError('Expected unique exact icon task key and execution state')
-        result[task]=keys.pop()
+        result[task]=facts['keys'][0]
     if len(set(result.values()))!=len(TASKS):raise TrialError('Ambiguous icon task cache key')
     return result
 
@@ -71,6 +78,7 @@ def build(root,cache,distribution,restore):
     print(json.dumps({'stage':'cross_runner_icon_module','distribution':distribution,'restored':restore,'gradle_exit':result.returncode,'wall_ms':round((time.monotonic()-started)*1000),'failure_kind':fixture.failure_kind(log)},sort_keys=True),flush=True)
     if result.returncode:raise TrialError('Actual stable icon module failed')
     if not any(str(cache) in line for line in log.splitlines() if 'Using local directory build cache' in line):raise TrialError('Dedicated cache location not observed')
+    print(json.dumps({'stage':'exact_icon_task_observations','distribution':distribution,'tasks':observations(log)},sort_keys=True),flush=True)
     keys=task_keys(log,restore)
     mod=root/'materialIconsSubset/build'
     source=mod/'generated/nuvio/materialIcons'
@@ -112,7 +120,7 @@ def execute(root,stage):
             with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('identity='+json.dumps(actual,separators=(',',':'))+'\n')
             print(json.dumps({'phase':'pre_edit_icon_prime','identity':actual},sort_keys=True),flush=True)
         else:
-            for distribution in ('full','playstore'):
+            for distribution in ('playstore','full'):
                 actual=validate_metadata(build(root,cache,distribution,True))
                 if actual!=expected:raise TrialError('Cross-runner exact source/class or cache key identity changed')
                 print(json.dumps({'phase':'post_edit_exact_icon_restore','distribution':distribution,'identity':actual,'source_edit_files':len(after),'production_change':False},sort_keys=True),flush=True)
