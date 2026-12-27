@@ -108,6 +108,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private var lastRemotePlaying: Boolean = false
     private var lastRemoteEnded: Boolean = false
     private var started = false
+    private val stopOwner = CastBridgeStopGate.Owner()
 
     private val castStateListener = CastStateListener { state ->
         castState = state
@@ -148,6 +149,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         val cast = castContext ?: return
         if (started) return
         started = true
+        stopOwnership.start(stopOwner)
         pendingStop?.let { stopHandler.removeCallbacks(it) }
         pendingStop = null
         castState = cast.castState
@@ -174,9 +176,16 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         }
         started = false
         val hadMedia = isCasting && loadedUrl != null
+        // Capture the exact SDK objects and sender's loaded content before detach.
+        val stopTicket = stopOwnership.release(
+            stopOwner,
+            session.takeIf { hadMedia },
+            client.takeIf { hadMedia },
+            loadedUrl.takeIf { hadMedia },
+        )
         detachClient()
         mainHandler.removeCallbacksAndMessages(null)
-        if (hadMedia) scheduleRemoteStop(appContext)
+        stopTicket?.let { scheduleRemoteStop(appContext, it) }
     }
 
     fun bind(
@@ -518,17 +527,28 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         val stopHandler = Handler(Looper.getMainLooper())
         val routeCallback = object : MediaRouter.Callback() {}
         var pendingStop: Runnable? = null
+        val stopOwnership = CastBridgeStopGate<CastSession, RemoteMediaClient>()
 
-        fun scheduleRemoteStop(context: Context) {
+        fun scheduleRemoteStop(
+            context: Context,
+            ticket: CastBridgeStopGate.Ticket<CastSession, RemoteMediaClient>,
+        ) {
             pendingStop?.let { stopHandler.removeCallbacks(it) }
-            val stop = Runnable {
+            lateinit var stop: Runnable
+            stop = Runnable {
+                if (pendingStop !== stop) return@Runnable
                 pendingStop = null
-                runCatching {
-                    CastContext.getSharedInstance(context)
-                        .sessionManager
-                        .currentCastSession
-                        ?.remoteMediaClient
-                        ?.stop()
+                val currentSession = runCatching {
+                    CastContext.getSharedInstance(context).sessionManager.currentCastSession
+                }.getOrNull()
+                val currentClient = runCatching { currentSession?.remoteMediaClient }.getOrNull()
+                // A pending load can be acknowledged during the existing delay. Unknown or
+                // different receiver content cannot authorize stopping someone else's media.
+                val acknowledgedContentId = runCatching {
+                    currentClient?.mediaStatus?.mediaInfo?.contentId
+                }.getOrNull()
+                stopOwnership.runIfCurrent(ticket, currentSession, currentClient, acknowledgedContentId) {
+                    runCatching { ticket.client.stop() }
                 }
             }
             pendingStop = stop
