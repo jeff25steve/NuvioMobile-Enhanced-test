@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.core.concurrency.cancelAndJoinNonCancellable
 import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.core.network.ServerConfigurationRepository
@@ -154,8 +155,8 @@ object AuthRepository {
         state, sessionGeneration.revisions, sessionOperationGate.resetRevisions,
         combine(
             localAuthStateRevision, sdkOwnershipRevision, sessionOperationGate.operationRevisions,
-            ServerConfigurationRepository.active,
-        ) { _, _, _, _ -> Unit },
+            ServerConfigurationRepository.active, sessionOperationGate.availability,
+        ) { _, _, _, _, _ -> Unit },
     ) { _, _, _, _ -> Unit }
 
     private val _error = MutableStateFlow<String?>(null)
@@ -535,6 +536,7 @@ object AuthRepository {
                 return false
             }
             sessionGeneration.invalidate()
+            CloudLibraryRepository.invalidateOwnership()
             trustNextSessionWithoutValidation = false
             return true
         } catch (error: Throwable) {

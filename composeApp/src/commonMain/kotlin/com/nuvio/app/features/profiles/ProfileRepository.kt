@@ -9,6 +9,7 @@ import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
+import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
@@ -115,7 +116,11 @@ object ProfileRepository {
     @Volatile
     private var activeProfileIndex: Int = 1
         set(value) {
-            settingsOwnership.publishProfileIndex(value) { field = value }
+            settingsOwnership.publishProfileIndex(value) {
+                if (field != value) {
+                    CloudLibraryRepository.publishProfileOwnershipChange { field = value }
+                }
+            }
         }
     private var loadedCacheForUserId: String? = null
     private val profileCacheLoadMutex = Mutex()
@@ -162,7 +167,7 @@ object ProfileRepository {
             val stored = withContext(Dispatchers.IO) { decodeStoredPayload() }
             if (!isProfileCacheLoadGenerationCurrent(generation, profileCacheGeneration)) return
 
-            if (loadedCacheForUserId != userId) settingsOwnership.invalidate()
+            if (loadedCacheForUserId != userId) settingsOwnership.invalidate { CloudLibraryRepository.invalidateOwnership() }
             loadedCacheForUserId = userId
             if (stored == null) {
                 _state.value = ProfileState()
@@ -235,7 +240,7 @@ object ProfileRepository {
     fun clearInMemory() {
         synchronized(remoteOperationLock) {
             profileCacheGeneration += 1L
-            settingsOwnership.invalidate()
+            settingsOwnership.invalidate { CloudLibraryRepository.invalidateOwnership() }
             loadedCacheForUserId = null
             activeProfileIndex = 1
             _state.value = ProfileState()
@@ -311,6 +316,7 @@ object ProfileRepository {
     }
 
     internal val profileSettingsRevocations: StateFlow<Long> get() = settingsOwnership.revocations
+    internal val profileSettingsAvailability: StateFlow<Long> get() = settingsOwnership.availability
 
     /** Read the already-loaded cache association only under its exact ready profile lease. */
     internal fun captureCachedProfileAssociation(owner: ProfileSettingsOwner): CachedProfileAssociation? =
@@ -329,6 +335,8 @@ object ProfileRepository {
 
     fun selectProfile(profileIndex: Int) {
         val settingsOwner = settingsOwnership.beginSelection(profileIndex) {
+            // Different index revokes in the setter; same-index reload revokes here.
+            if (activeProfileIndex == profileIndex) CloudLibraryRepository.invalidateOwnership()
             activeProfileIndex = profileIndex
         }
         try {
@@ -865,7 +873,7 @@ object ProfileRepository {
 
     private suspend fun applyStoredPayload(stored: StoredProfilePayload) {
         val profiles = stored.profiles.sortedBy { it.profileIndex }
-        settingsOwnership.invalidate()
+        settingsOwnership.invalidate { CloudLibraryRepository.invalidateOwnership() }
         activeProfileIndex = stored.activeProfileIndex
         _state.value = ProfileState(
             profiles = profiles,

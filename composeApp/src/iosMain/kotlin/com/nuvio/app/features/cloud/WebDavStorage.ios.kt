@@ -19,8 +19,8 @@ internal actual object WebDavStorage {
         }
     }
 
-    actual fun load(): String? {
-        val key = ProfileScopedKey.of(connectionsKey)
+    actual fun load(profileId: Int): String? {
+        val key = ProfileScopedKey.of(connectionsKey, profileId)
         ServerStorage.read(key)?.let { encryptedPayload ->
             removeLegacyEntries(key)
             return encryptedPayload
@@ -35,8 +35,8 @@ internal actual object WebDavStorage {
         return legacyPayload
     }
 
-    actual fun save(payload: String) {
-        val key = ProfileScopedKey.of(connectionsKey)
+    actual fun save(payload: String, profileId: Int) {
+        val key = ProfileScopedKey.of(connectionsKey, profileId)
         ServerStorage.write(key, payload)
         removeLegacyEntries(key)
     }

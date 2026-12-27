@@ -75,6 +75,37 @@ class LibraryReleaseCalendarArtworkTest {
     }
 
     @Test
+    fun `fallback episode thumbnail still honors unwatched blur when series artwork is absent`() {
+        val missingSeries = event().let { it.copy(item = it.item.copy(banner = null, poster = null)) }
+        for (useEpisodeThumbnails in listOf(false, true)) {
+            assertEquals("episode-thumb", libraryCalendarArtworkUrl(missingSeries, useEpisodeThumbnails))
+            assertTrue(shouldBlurLibraryCalendarArtwork(missingSeries, true, useEpisodeThumbnails, isWatched = false))
+            assertFalse(shouldBlurLibraryCalendarArtwork(missingSeries, true, useEpisodeThumbnails, isWatched = true))
+            assertFalse(shouldBlurLibraryCalendarArtwork(missingSeries, false, useEpisodeThumbnails, isWatched = false))
+        }
+    }
+
+    @Test
+    fun `blank artwork does not mask a valid fallback or trigger blur on series art`() {
+        val original = event()
+        val blankBanner = original.copy(item = original.item.copy(banner = " "))
+        assertEquals("series-poster", libraryCalendarArtworkUrl(blankBanner, useEpisodeThumbnails = false))
+        assertFalse(shouldBlurLibraryCalendarArtwork(blankBanner, true, false, isWatched = false))
+
+        val blankSeries = original.copy(item = original.item.copy(banner = "", poster = " "))
+        assertEquals("episode-thumb", libraryCalendarArtworkUrl(blankSeries, useEpisodeThumbnails = false))
+        assertTrue(shouldBlurLibraryCalendarArtwork(blankSeries, true, false, isWatched = false))
+
+        val blankThumbnail = original.copy(episodeThumbnailUrl = " ")
+        assertEquals("series-backdrop", libraryCalendarArtworkUrl(blankThumbnail, useEpisodeThumbnails = true))
+        assertFalse(shouldBlurLibraryCalendarArtwork(blankThumbnail, true, true, isWatched = false))
+        val noArtwork = blankSeries.copy(episodeThumbnailUrl = "")
+        assertEquals(null, libraryCalendarArtworkUrl(noArtwork, useEpisodeThumbnails = false))
+        assertEquals(null, libraryCalendarArtworkUrl(noArtwork, useEpisodeThumbnails = true))
+        assertFalse(shouldBlurLibraryCalendarArtwork(noArtwork, true, true, isWatched = false))
+    }
+
+    @Test
     fun `duplicate anime episodes from sibling entries are shown once`() {
         val first = event().copy(item = event().item.copy(id = "anime-one"))
         val duplicate = event().copy(item = event().item.copy(id = "anime-two"))
