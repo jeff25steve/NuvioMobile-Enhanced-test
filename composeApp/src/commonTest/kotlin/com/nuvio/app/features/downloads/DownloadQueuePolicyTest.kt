@@ -67,4 +67,62 @@ class DownloadQueuePolicyTest {
         val policy = DownloadQueuePolicy(3, 2, 1, true)
         assertEquals("older", policy.nextToStart(items)?.id)
     }
+
+    @Test fun `blocked network does not traverse a large queue`() {
+        val items = CountingItems(List(1_000) { item("queued-$it", createdAt = it.toLong()) })
+        assertEquals(null, DownloadQueuePolicy(3, 2, 2, false).nextToStart(items))
+        assertEquals(0, items.reads)
+    }
+
+    @Test fun `full download allowance does not traverse queued items`() {
+        val items = CountingItems(
+            listOf(item("running", DownloadStatus.Downloading)) +
+                List(1_000) { item("queued-$it", createdAt = it.toLong()) },
+        )
+        assertEquals(null, DownloadQueuePolicy(1, 1, 1, true).nextToStart(items))
+        assertEquals(1, items.reads)
+    }
+
+    @Test fun `selection matches original queue ordering and limits across mixed queues`() {
+        val random = kotlin.random.Random(2026)
+        repeat(300) {
+            val items = List(random.nextInt(0, 100)) { index ->
+                item(
+                    id = "item-$index",
+                    status = DownloadStatus.entries[random.nextInt(DownloadStatus.entries.size)],
+                    createdAt = random.nextLong(0, 8),
+                    show = listOf("a", "b", "c", null)[random.nextInt(4)],
+                    episode = if (random.nextBoolean()) null else random.nextInt(1, 5),
+                )
+            }.shuffled(random)
+            val policy = DownloadQueuePolicy(
+                random.nextInt(0, 6), random.nextInt(0, 6), random.nextInt(0, 6), random.nextBoolean(),
+            )
+            val active = items.filter { it.status == DownloadStatus.Downloading }
+            val expected = items.filter { it.status == DownloadStatus.Queued }
+                .sortedWith(compareBy<DownloadItem> { it.createdAtEpochMs }
+                    .thenBy { it.seasonNumber ?: 0 }
+                    .thenBy { it.episodeNumber ?: 0 }
+                    .thenBy { it.id })
+                .firstOrNull { candidate ->
+                    val show = candidate.showKey
+                    val activeShows = active.mapNotNull { it.showKey }.toSet()
+                    policy.isNetworkAllowed && active.size < policy.maxDownloads &&
+                        (show == null || ((show in activeShows || activeShows.size < policy.maxShows) &&
+                            active.count { it.showKey == show } < policy.maxEpisodesPerShow))
+                }
+            assertEquals(expected, policy.nextToStart(items))
+        }
+    }
+
+    private class CountingItems(private val delegate: List<DownloadItem>) : AbstractList<DownloadItem>() {
+        var reads = 0
+            private set
+        override val size: Int get() = delegate.size
+        override fun get(index: Int): DownloadItem {
+            reads++
+            return delegate[index]
+        }
+    }
+
 }
