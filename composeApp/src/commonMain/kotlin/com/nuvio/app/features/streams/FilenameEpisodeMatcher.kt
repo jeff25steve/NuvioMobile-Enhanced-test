@@ -8,8 +8,10 @@ package com.nuvio.app.features.streams
 object FilenameEpisodeMatcher {
 
     internal fun target(filename: String, season: Int?, episode: Int?): String {
+        // An unknown target episode is not episode zero (which can be a real special).
+        if (episode == null) return filename
         val (currentSeason, currentEpisode) = extractSeasonEpisode(filename) ?: return filename
-        return buildNextFilename(filename, currentSeason, currentEpisode, season, episode ?: 0) ?: filename
+        return buildNextFilename(filename, currentSeason, currentEpisode, season, episode) ?: filename
     }
 
     fun buildNextFilename(
@@ -56,7 +58,7 @@ object FilenameEpisodeMatcher {
     }
 
     private val sXeY = object : EpisodePattern {
-        private val regex = Regex("""(?i)(S)\s*(\d{1,3})\s*(E)\s*(\d{1,4})""")
+        private val regex = Regex("""(?i)(S\s*)(\d{1,3})(\s*E\s*)(\d{1,4})""")
         override fun replace(filename: String, currentSeason: Int?, currentEpisode: Int, nextSeason: Int?, nextEpisode: Int): String? {
             if (currentSeason == null) return null
             val match = regex.find(filename) ?: return null
