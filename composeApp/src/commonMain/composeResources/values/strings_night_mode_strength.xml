@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_night_mode_strength">Night Mode Strength</string>
+    <string name="settings_playback_night_mode_strength_description">Quiet sound lift: %1$s. Only affects supported decoded audio.</string>
+    <string name="settings_playback_night_mode_off">Off</string>
+    <string name="settings_playback_night_mode_light">Light</string>
+    <string name="settings_playback_night_mode_medium">Medium</string>
+    <string name="settings_playback_night_mode_strong">Strong</string>
+</resources>

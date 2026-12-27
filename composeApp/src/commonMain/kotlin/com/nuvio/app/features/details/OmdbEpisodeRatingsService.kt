@@ -276,7 +276,7 @@ internal object OmdbEpisodeRatingsService {
 
         val url = "https://www.omdbapi.com/?i=$imdbId&Season=$season&apikey=$apiKey"
         val response = runCatching {
-            json.decodeFromString<OmdbSeasonResponse>(httpGetText(url))
+            json.decodeFromString<OmdbSeasonResponse>(withOmdbEpisodeRequestBudget { httpGetText(url) })
         }.onFailure { error ->
             if (error is CancellationException) throw error
             log.w { "OMDb season request failed for $imdbId season $season: ${error.message}" }
@@ -347,7 +347,7 @@ internal object OmdbEpisodeRatingsService {
                             "https://www.omdbapi.com/?i=$imdbId&Season=$season&Episode=$episode&apikey=$apiKey"
                         }
                         val detail = runCatching {
-                            json.decodeFromString<OmdbEpisodeDetailResponse>(httpGetText(url))
+                            json.decodeFromString<OmdbEpisodeDetailResponse>(withOmdbEpisodeRequestBudget { httpGetText(url) })
                         }.onFailure { error ->
                             if (error is CancellationException) throw error
                         }.getOrNull()

@@ -46,6 +46,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -549,6 +552,7 @@ fun NuvioInputField(
     showOutline: Boolean = true,
     leadingContent: (@Composable (() -> Unit))? = null,
     textDirection: TextDirection = TextDirection.Unspecified,
+    onSearch: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val borderColor = if (showOutline) tokens.colors.borderDefault else Color.Transparent
@@ -557,6 +561,8 @@ fun NuvioInputField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
+        keyboardOptions = if (onSearch == null) KeyboardOptions.Default else KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = if (onSearch == null) KeyboardActions.Default else KeyboardActions(onSearch = { onSearch() }),
         shape = shape,
         placeholder = {
             Text(
