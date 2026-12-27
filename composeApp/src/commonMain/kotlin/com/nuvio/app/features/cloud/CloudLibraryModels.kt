@@ -31,6 +31,8 @@ data class CloudLibraryItem(
     val sizeBytes: Long? = null,
     val progressFraction: Float? = null,
     val files: List<CloudLibraryFile> = emptyList(),
+    // Opaque in-memory source ownership; never serialized by the cloud cache.
+    internal val sourceToken: Any? = null,
 ) {
     val stableKey: String
         get() = "$providerId:${type.name}:$id"

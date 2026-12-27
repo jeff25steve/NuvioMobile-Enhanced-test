@@ -139,6 +139,20 @@ internal sealed interface LocalTitleMatch {
     data object NoMatch : LocalTitleMatch
 }
 
+/** Only candidates in the acceptance window can influence the match or chooser. */
+internal fun <T> rankLocalVoiceScoreWindow(
+    scored: List<Pair<T, Int>>,
+    compareTies: Comparator<T>,
+): List<Pair<T, Int>> {
+    val bestScore = scored.maxOfOrNull { it.second } ?: return emptyList()
+    if (bestScore < 820) return emptyList()
+    return scored.filter { bestScore.toLong() - it.second < 35 }
+        .sortedWith(
+            compareByDescending<Pair<T, Int>> { it.second }
+                .thenComparator { first, second -> compareTies.compare(first.first, second.first) },
+        )
+}
+
 /**
  * Deterministic title matching only. No model, embedding, web search or remote metadata lookup.
  */
@@ -295,22 +309,21 @@ internal object LocalTitleMatcher {
                 0
             }
             candidate to (titleScore + confidenceTieBreak)
-        }.sortedWith(
-            compareByDescending<Pair<LocalTitleCandidate, Int>> { it.second }
-                .thenByDescending { localTitleMetadataCompleteness(it.first) }
-                .thenByDescending { it.first.releaseYear ?: Int.MIN_VALUE }
+        }
+        // Rank only the candidates that can affect the decision. Weak or distant matches
+        // cannot open the chooser, and their metadata tie-breaks cannot change its order.
+        val nearMatches = rankLocalVoiceScoreWindow(
+            scored,
+            compareByDescending<LocalTitleCandidate> { localTitleMetadataCompleteness(it) }
+                .thenByDescending { it.releaseYear ?: Int.MIN_VALUE }
                 .thenByDescending {
-                    formatVoiceSearchImdbRating(it.first.imdbRating)?.toDoubleOrNull() ?: -1.0
+                    formatVoiceSearchImdbRating(it.imdbRating)?.toDoubleOrNull() ?: -1.0
                 },
         )
 
         // Candidate identity was deduplicated before scoring. Keep distinct catalog entries
         // with the same normalized title so genuine ties can be surfaced as ambiguous.
-        val best = scored.firstOrNull() ?: return LocalTitleMatch.NoMatch
-        // Reject weak evidence before considering ambiguity. Otherwise two equally weak
-        // candidates can open a chooser even though neither reaches the acceptance threshold.
-        if (best.second < 820) return LocalTitleMatch.NoMatch
-        val nearMatches = scored.takeWhile { best.second - it.second < 35 }
+        val best = nearMatches.firstOrNull() ?: return LocalTitleMatch.NoMatch
         if (nearMatches.size > 1) {
             // Multiple releases of the same canonical title are not a genuine title ambiguity
             // when the catalogue supplies distinct release years. The stable ranking above

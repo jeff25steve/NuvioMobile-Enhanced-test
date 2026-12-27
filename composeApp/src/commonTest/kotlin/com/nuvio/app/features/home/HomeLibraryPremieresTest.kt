@@ -1,9 +1,10 @@
 package com.nuvio.app.features.home
 
-import com.nuvio.app.features.library.LibraryCalendarDate
 import com.nuvio.app.features.library.LibraryCalendarEvent
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.libraryPremiereRetryDelayMs
+import com.nuvio.app.features.library.parseLibraryCalendarDate
+import com.nuvio.app.features.library.sortedLibraryCalendarEvents
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.nextUpDismissKey
 import kotlin.test.Test
@@ -64,6 +65,53 @@ class HomeLibraryPremieresTest {
     }
 
     @Test
+    fun `earlier expired premiere cannot hide a valid later release`() {
+        val events = listOf(
+            event("show", "2026-10-01T12:00:00Z", videoId = "old-video"),
+            event("show", "2026-12-11T12:00:00Z", videoId = "current-video"),
+        ).sortedLibraryCalendarEvents()
+
+        val results = libraryPremiereItems(
+            events = events,
+            nowMs = epoch("2026-12-06T12:00:00Z"),
+            dismissedNextUpKeys = emptySet(),
+            showUnairedNextUp = true,
+        )
+
+        assertEquals("current-video", results["show"]?.second?.videoId)
+    }
+
+    @Test
+    fun `unplayable cached row cannot hide a playable premiere`() {
+        val events = listOf(
+            event("show", "2026-12-01T12:00:00Z", videoId = null),
+            event("show", "2026-12-02T12:00:00Z", videoId = "current-video"),
+        ).sortedLibraryCalendarEvents()
+
+        val results = libraryPremiereItems(
+            events = events,
+            nowMs = epoch("2026-12-06T12:00:00Z"),
+            dismissedNextUpKeys = emptySet(),
+            showUnairedNextUp = false,
+        )
+
+        assertEquals("current-video", results["show"]?.second?.videoId)
+    }
+
+    @Test
+    fun `first eligible row still wins and dismissal suppresses every duplicate`() {
+        val events = listOf(
+            event("show", "2026-12-01T12:00:00Z", videoId = "first-video"),
+            event("show", "2026-12-02T12:00:00Z", videoId = "second-video"),
+        ).sortedLibraryCalendarEvents()
+        val now = epoch("2026-12-06T12:00:00Z")
+        val results = libraryPremiereItems(events, now, emptySet(), true)
+
+        assertEquals("first-video", results.getValue("show").second.videoId)
+        assertTrue(libraryPremiereItems(events, now, setOf(nextUpDismissKey("show", 1, 0)), true).isEmpty())
+    }
+
+    @Test
     fun `normal next up items win over a premiere for the same show`() {
         val normal = ContinueWatchingItem(
             parentMetaId = "show",
@@ -110,6 +158,31 @@ class HomeLibraryPremieresTest {
         assertEquals(6L * 60L * 60L * 1_000L, libraryPremiereRetryDelayMs(20))
     }
 
+    @Test
+    fun `premiere uses the episode title rather than the show name`() {
+        val calendar = event("show", "2026-12-11T12:00:00Z").copy(
+            title = "Show show",
+            subtitle = "S1E1 - The Pilot - Part One",
+        )
+        val premiere = libraryPremiereItems(
+            listOf(calendar), epoch("2026-12-06T12:00:00Z"), emptySet(), true,
+        ).getValue("show").second
+        assertEquals("Show show", premiere.title)
+        assertEquals("The Pilot - Part One", premiere.episodeTitle)
+    }
+
+    @Test
+    fun `premiere does not invent an episode title when calendar only has its number`() {
+        val calendar = event("show", "2026-12-11T12:00:00Z").copy(title = "Show show")
+        for (subtitle in listOf("S1E1", null, "S1E1 -  ", "S1E2 - Wrong slot")) {
+            val premiere = libraryPremiereItems(
+                listOf(calendar.copy(subtitle = subtitle)),
+                epoch("2026-12-06T12:00:00Z"), emptySet(), true,
+            ).getValue("show").second
+            assertEquals(null, premiere.episodeTitle, subtitle)
+        }
+    }
+
     private fun event(
         id: String,
         release: String,
@@ -118,7 +191,7 @@ class HomeLibraryPremieresTest {
         videoId: String? = "video-$id",
     ) = LibraryCalendarEvent(
         key = "episode:series:$id:$season:$episode:$release",
-        date = LibraryCalendarDate(2026, 12, 6),
+        date = requireNotNull(parseLibraryCalendarDate(release)),
         rawReleaseInfo = release,
         item = LibraryItem(
             id = id,

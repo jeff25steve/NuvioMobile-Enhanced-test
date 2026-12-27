@@ -273,10 +273,16 @@ private fun mergeProgress(
 ): List<WatchProgressEntry> {
     val merged = linkedMapOf<String, WatchProgressEntry>()
     history.sortedByDescending(WatchProgressEntry::lastUpdatedEpochMs).forEach { entry ->
-        merged[traktProgressKey(entry)] = entry
+        val key = traktProgressKey(entry)
+        // The first row is the newest; duplicate provider pages must not replace it.
+        if (key !in merged) merged[key] = entry
     }
+    val seenPlaybackKeys = hashSetOf<String>()
     playback.sortedByDescending(WatchProgressEntry::lastUpdatedEpochMs).forEach { entry ->
         val key = traktProgressKey(entry)
+        // Resolve duplicates within playback first, even if the latest row is
+        // complete. The tolerance below is for history vs playback only.
+        if (!seenPlaybackKeys.add(key)) return@forEach
         val existing = merged[key]
         if (existing == null || (!entry.isCompleted && entry.lastUpdatedEpochMs >= existing.lastUpdatedEpochMs - 1_000L)) {
             merged[key] = entry

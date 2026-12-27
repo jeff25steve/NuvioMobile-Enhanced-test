@@ -354,14 +354,10 @@ internal fun buildLibraryVerticalProjection(
     val effectiveYear = selectedYear?.takeIf { year ->
         typeFilteredEntries.any { entry -> libraryReleaseYear(entry.item)?.toString() == year }
     }
-    val genreOptions = typeFilteredEntries
-        .filter { entry -> effectiveYear == null || libraryReleaseYear(entry.item)?.toString() == effectiveYear }
-        .flatMap { entry -> entry.item.genres.map(String::trim).filter(String::isNotBlank) }
-        .groupingBy { it }
-        .eachCount()
-        .entries
-        .sortedBy { it.key.lowercase() }
-        .map { (genre, count) -> LibraryFilterOption(key = genre, count = count) }
+    val genreOptions = buildLibraryGenreOptions(typeFilteredEntries, effectiveYear)
+    val displayedGenre = effectiveGenre?.let { selected ->
+        genreOptions.firstOrNull { it.key.equals(selected, ignoreCase = true) }?.key ?: selected
+    }
     val yearOptions = typeFilteredEntries
         .filter { entry -> effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre) }
         .mapNotNull { entry -> libraryReleaseYear(entry.item)?.toString() }
@@ -405,10 +401,91 @@ internal fun buildLibraryVerticalProjection(
         typeCounts = typeCounts,
         allTypesCount = entriesForTypeCounts.size,
         availableGenres = genreOptions,
-        selectedGenre = effectiveGenre,
+        selectedGenre = displayedGenre,
         availableYears = yearOptions,
         selectedYear = effectiveYear,
     )
+}
+
+private class LibraryGenreFacetCount(
+    val label: String,
+    var lastEntryIndex: Int,
+    var count: Int = 1,
+)
+
+private fun buildLibraryGenreOptions(
+    entries: List<LibraryVerticalEntry>,
+    selectedYear: String?,
+): List<LibraryFilterOption> {
+    val counts = LinkedHashMap<String, LibraryGenreFacetCount>()
+    entries.forEachIndexed { index, entry ->
+        if (selectedYear != null && libraryReleaseYear(entry.item)?.toString() != selectedYear) {
+            return@forEachIndexed
+        }
+        for (rawGenre in entry.item.genres) {
+            val label = rawGenre.trim()
+            if (label.isBlank()) continue
+            // Match the case-insensitive genre predicate without counting a single
+            // title repeatedly when providers supply duplicate labels or casing.
+            val key = buildString(label.length) {
+                for (character in label) append(character.uppercaseChar().lowercaseChar())
+            }
+            val existing = counts[key]
+            if (existing == null) {
+                counts[key] = LibraryGenreFacetCount(label, index)
+            } else if (existing.lastEntryIndex != index) {
+                existing.lastEntryIndex = index
+                existing.count++
+            }
+        }
+    }
+    return counts.values.sortedBy { it.label.lowercase() }
+        .map { LibraryFilterOption(key = it.label, count = it.count) }
+}
+
+/**
+ * A composition-local memo. A complete projection is useful for every later search,
+ * but only build it when the unfiltered view naturally needs it. A first selective
+ * query keeps the original filter-before-sort path instead of sorting extra titles.
+ * The owner recreates this memo when sections, facets or sort inputs change.
+ */
+internal class LibraryVerticalProjectionReuse(
+    private val build: (String, LibraryWatchedFilter, (LibraryItem) -> Boolean) -> LibraryVerticalProjection,
+) {
+    private var fullProjection: LibraryVerticalProjection? = null
+
+    fun project(
+        searchQuery: String,
+        watchedFilter: LibraryWatchedFilter,
+        isWatched: (LibraryItem) -> Boolean,
+    ): LibraryVerticalProjection {
+        fullProjection?.let { return it.filterVisibleEntries(searchQuery, watchedFilter, isWatched) }
+        return build(searchQuery, watchedFilter, isWatched).also { result ->
+            if (searchQuery.isBlank() && watchedFilter == LibraryWatchedFilter.ALL) fullProjection = result
+        }
+    }
+}
+
+/**
+ * Search and watched state only restrict visible entries, not section or facet counts.
+ * Restrict the already sorted projection to preserve the same ordering and first-row
+ * identity without rescanning sections, rebuilding facets or sorting on each keypress.
+ */
+internal fun LibraryVerticalProjection.filterVisibleEntries(
+    searchQuery: String,
+    watchedFilter: LibraryWatchedFilter,
+    isWatched: (LibraryItem) -> Boolean,
+): LibraryVerticalProjection {
+    val query = searchQuery.trim()
+    if (query.isEmpty() && watchedFilter == LibraryWatchedFilter.ALL) return this
+    return copy(entries = entries.filter { entry ->
+        (query.isEmpty() || entry.item.name.contains(query, ignoreCase = true)) &&
+            when (watchedFilter) {
+                LibraryWatchedFilter.ALL -> true
+                LibraryWatchedFilter.WATCHED -> isWatched(entry.item)
+                LibraryWatchedFilter.UNWATCHED -> !isWatched(entry.item)
+            }
+    })
 }
 
 private val LibraryTypeOrder = listOf("movie", "series", "tv", "show", "anime")
