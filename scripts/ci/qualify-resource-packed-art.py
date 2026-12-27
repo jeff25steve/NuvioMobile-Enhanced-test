@@ -147,6 +147,7 @@ def pack_outline(sources,wide=False):
 # ordered descriptors. Reject even reordered qualifier-set duplicates before
 # exchanging hash insertion for contiguous storage. Never activate in product
 # from a descriptor-only benchmark.
+ARRAY_SET_SOURCE = pathlib.Path('commonMain/kotlin/nuvio/composeapp/generated/resources/NuvioResourceItemSet.kt')
 ARRAY_SET = '''@file:OptIn(org.jetbrains.compose.resources.InternalResourceApi::class)
 package nuvio.composeapp.generated.resources
 
@@ -514,7 +515,7 @@ def compile_apks(root,dest):
         if wide_proof['packed_groups']!=hybrid_proof['packed_groups']:raise TrialError('Wide candidate descriptor inventory differs')
         print(json.dumps({'stage':'wide_hybrid_static_oracle','direct_keys':len(direct),**wide_proof},sort_keys=True),flush=True)
         print(json.dumps({'stage':'array_set_static_oracle','semantic_unique_groups':groups,'array_decoders':decoder_count,'hash_insertions_eliminated':wide_proof['packed_items']},sort_keys=True),flush=True)
-        variants={'original':files,'wide':{**files,**{pathlib.Path(p):v for p,v in wide.items()}},'arrayset':{**files,**{pathlib.Path(p):v for p,v in arrayset.items()},pathlib.Path('commonMain/NuvioResourceItemSet.kt'):ARRAY_SET}}
+        variants={'original':files,'wide':{**files,**{pathlib.Path(p):v for p,v in wide.items()}},'arrayset':{**files,**{pathlib.Path(p):v for p,v in arrayset.items()},ARRAY_SET_SOURCE:ARRAY_SET}}
         mod=ORACLE.make_module(root);created.append(mod)
         app=make_app(root);created.append(app)
         for variant in ('arrayset','wide','original'):
@@ -649,6 +650,15 @@ class Tests(unittest.TestCase):
         with self.assertRaises(TrialError):verify_set_uniqueness({'fake.kt':duplicate})
         changed=dict(packed);changed['fake.kt']=changed['fake.kt'].replace('result.add(', 'result.plus(')
         with self.assertRaises(TrialError):array_sets(changed)
+
+    def test_array_set_helper_is_written_inside_the_kmp_kotlin_source_root(self):
+        # ORACLE.write_sources receives paths relative to src/, not source-set roots.
+        with tempfile.TemporaryDirectory() as d:
+            mod=pathlib.Path(d)
+            ORACLE.write_sources(mod,{ARRAY_SET_SOURCE:ARRAY_SET})
+            root=mod/'src/commonMain/kotlin'
+            self.assertEqual(list(root.rglob('NuvioResourceItemSet.kt')), [root/'nuvio/composeapp/generated/resources/NuvioResourceItemSet.kt'])
+            self.assertEqual((mod/'src'/ARRAY_SET_SOURCE).read_text(),ARRAY_SET)
 
     def test_packed_outline_inverse_and_no_variable_decoder(self):
         source=ORACLE.Tests().fixture()
