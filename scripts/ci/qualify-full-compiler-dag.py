@@ -222,16 +222,68 @@ def compile_app(root,cache,phase):
     if phase!='clean' and not any(str(cache) in line for line in log.splitlines() if 'Using local directory build cache' in line):raise TrialError('Dedicated local cache not observed')
     evidence=task_evidence(log,phase)
     print(json.dumps({'stage':'full_dag_compiler_terminal','phase':phase,**evidence},sort_keys=True),flush=True)
-    return evidence
+    return evidence,local_transform_store_keys(log) if phase=='prime' else set()
 
 
-def cache_entry(cache,key):
+def local_transform_store_keys(log):
+    # Gradle BuildCacheStep emits this for both task and artifact transform
+    # execution. Only same-invocation stores with matching key and identity
+    # are eligible for classification, never for transport.
+    computed={(work,key) for work,key in re.findall(r'(?m)^Build cache key for (.+) is ('+KEY+r')$',log)
+              if not work.startswith("task '")}
+    stored={(work,key) for work,key in re.findall(r'(?m)^Stored cache entry for (.+) with cache key ('+KEY+r')$',log)
+            if not work.startswith("task '")}
+    return {key for work,key in computed&stored}
+
+
+def recognized_local_transform(path):
+    # This is Gradle 9.9.4's observed immutable artifact transform cache entry
+    # origin, not a task cache or a transfer candidate. Inspect only bounded
+    # origin metadata; payload remains local and unpublished.
+    try:
+        with tarfile.open(path,'r:gz') as archive:
+            origin=archive.next()
+            if origin is None or origin.name!='METADATA' or not origin.isfile() or not 0<origin.size<=4096:return False
+            with archive.extractfile(origin) as f:lines=f.read().decode('ascii').splitlines()
+    except (OSError,ValueError,EOFError,tarfile.TarError):return False
+    if len(lines)!=9 or lines[0]!='#Generated origin information' or not lines[1].startswith('#'):return False
+    fields={}
+    for line in lines[2:]:
+        field,sep,value=line.partition('=')
+        if not sep or field in fields:return False
+        fields[field]=value
+    expected={'buildCacheKey':path.name,'gradleVersion':'9.9.4',
+        'type':'org.gradle.api.internal.artifacts.transform.ImmutableTransformExecution'}
+    return (set(fields)==set(expected)|{'identity','buildInvocationId','creationTime','executionTime'} and
+            all(fields[k]==v for k,v in expected.items()) and
+            bool(re.fullmatch(KEY,fields['identity'])) and
+            bool(re.fullmatch(r'[a-z2-7]{26}',fields['buildInvocationId'])) and
+            bool(re.fullmatch(r'[1-9][0-9]{12}',fields['creationTime'])) and
+            bool(re.fullmatch(r'[0-9]{1,10}',fields['executionTime'])))
+
+
+def cache_entry(cache,key,local_transform_keys):
     p=cache/key
     if not re.fullmatch(KEY,key) or not p.is_file() or p.is_symlink() or not 0<p.stat().st_size<150*1024**2:raise TrialError('Missing exact isolated app cache')
-    # The dedicated cache must contain no other task entries or unfamiliar files.
+    local_transforms=0;local_bytes=0;unknown=[];unknown_count=0
     for child in cache.iterdir():
-        if child.is_symlink() or not child.is_file() or (child!=p and child.name not in ('gc.properties','build-cache-1.lock',cache.name+'.lock')):
-            raise TrialError('Unexpected dedicated cache inventory')
+        if child==p:continue
+        if child.is_file() and not child.is_symlink():
+            if child.name in ('gc.properties','build-cache-1.lock',cache.name+'.lock'):continue
+            if (child.name in local_transform_keys and local_transforms<1024 and
+                0<child.stat().st_size<=512*1024**2 and local_bytes+child.stat().st_size<=4*1024**3 and
+                recognized_local_transform(child)):
+                local_transforms+=1;local_bytes+=child.stat().st_size;continue
+        # Never emit raw unknown filenames, member names, origin values or data.
+        unknown_count+=1
+        if len(unknown)<16:
+            unknown.append({'name_sha256':hashlib.sha256(child.name.encode()).hexdigest(),
+                'kind':'symlink' if child.is_symlink() else 'regular' if child.is_file() else 'other',
+                'matches_observed_transform_key':child.name in local_transform_keys,
+                'bytes':child.stat().st_size if child.is_file() and not child.is_symlink() else None})
+    print(json.dumps({'stage':'full_dag_local_cache_inventory','local_transform_entries':local_transforms,
+        'local_transform_bytes':local_bytes,'unknown_count':unknown_count,'unknown_samples':unknown,'only_app_entry_exportable':True},sort_keys=True),flush=True)
+    if unknown:raise TrialError('Unexpected dedicated cache inventory')
     return p
 
 
@@ -286,7 +338,7 @@ def run(root,phase):
                 text,count=re.subn(r'(?m)^'+name+r'=[^\n]*$',name+'='+value,text)
                 if count!=1:raise TrialError('Unexpected canonical synthetic fixture')
             props.write_text(text)
-            compiler=compile_app(root,cache,phase); entry=cache_entry(cache,compiler['key'])
+            compiler,local_stores=compile_app(root,cache,phase); entry=cache_entry(cache,compiler['key'],local_stores)
             appfiles,app_markers=prior.snapshot(root/'composeApp',1000); configfiles,config_markers=prior.snapshot(module,11)
             if app_markers or config_markers!={(label,0),(label,1)}:raise TrialError('Synthetic values escaped or absent from configuration module')
             cacheable=tree(root/'composeApp/build/kotlin/compileAndroidMain/cacheable')
@@ -304,7 +356,7 @@ def run(root,phase):
                     if not directory.is_dir() or directory.is_symlink():raise TrialError('Missing clean input output tree')
                     shutil.rmtree(directory)
                     if directory.exists():raise TrialError('Unable to clear actual task output')
-                clean=compile_app(root,cache,'clean'); cleanfiles,markers=prior.snapshot(root/'composeApp',1000); cleanconfig,configmarkers=prior.snapshot(module,11)
+                clean,_=compile_app(root,cache,'clean'); cleanfiles,markers=prior.snapshot(root/'composeApp',1000); cleanconfig,configmarkers=prior.snapshot(module,11)
                 if cleanfiles!=appfiles or cleanconfig!=configfiles or markers or configmarkers!={('two',0),('two',1)}:
                     raise TrialError('Exact Full clean compiler oracle differs')
                 clean_ms=clean['end_ms']-clean['start_ms']; restored_ms=compiler['end_ms']-compiler['start_ms']

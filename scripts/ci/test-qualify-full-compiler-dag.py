@@ -40,6 +40,31 @@ class FullDagTests(unittest.TestCase):
                 self.archive(p,entries)
                 with self.assertRaises(m.TrialError):m.audit_archive(p,app,cache)
 
+    def test_local_gradle_transform_entries_are_not_export_candidates(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache=Path(d)/'isolated-cache';cache.mkdir()
+            app='aa'*16; transform='bb'*16
+            (cache/app).write_bytes(b'app entry')
+            (cache/'gc.properties').touch()
+            (cache/'isolated-cache.lock').touch()
+            log=f'Build cache key for CopyProbe: sample.txt is {transform}\nStored cache entry for CopyProbe: sample.txt with cache key {transform}\n'
+            stored=m.local_transform_store_keys(log)
+            self.assertEqual(stored,{transform})
+            meta=(f'#Generated origin information\n#Sun Dec 27 02:38:16 GMT 2026\nbuildCacheKey={transform}\n'
+                  'buildInvocationId=aubpz3etznawdnrr6cje2yhtpi\ncreationTime=1798339096475\nexecutionTime=28\n'
+                  'gradleVersion=9.9.4\nidentity=83717ee7753281701e61fa2117a54b8a\n'
+                  'type=org.gradle.api.internal.artifacts.transform.ImmutableTransformExecution\n').encode()
+            self.archive(cache/transform,[('METADATA',meta),('tree-outputDirectory',None),('tree-outputDirectory/out.bin',b'transform payload')])
+            self.assertEqual(m.cache_entry(cache,app,stored),cache/app)
+            with self.assertRaises(m.TrialError):m.cache_entry(cache,app,set())
+            self.archive(cache/transform,[('METADATA',meta.replace(b'ImmutableTransformExecution',b'TaskExecution'))])
+            with self.assertRaises(m.TrialError):m.cache_entry(cache,app,stored)
+            self.archive(cache/transform,[('METADATA',meta)])
+            (cache/'unknown-raw-name').write_bytes(b'unknown')
+            with self.assertRaises(m.TrialError) as e:m.cache_entry(cache,app,stored)
+            self.assertNotIn('unknown-raw-name',str(e.exception))
+            self.assertEqual(m.local_transform_store_keys(f"Stored cache entry for task ':other' with cache key {transform}\n"),set())
+
     def test_exact_full_task_terminal_and_cache_key(self):
         app=m.APP; config=m.CONFIG; key='a'*32
         log=f"Build cache key for task '{app}' is {key}\nNUVIO_FULL_DAG_TASK={app}:SUCCESS:20:30\nNUVIO_FULL_DAG_TASK={config}:SUCCESS:10:19\n"
