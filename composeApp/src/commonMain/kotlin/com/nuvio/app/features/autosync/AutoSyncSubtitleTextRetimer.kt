@@ -1,5 +1,7 @@
 package com.nuvio.app.features.autosync
 
+import kotlin.math.roundToLong
+
 /**
  * Applies an AutoSync timeline to a subtitle file's text by rewriting only its timestamps, for
  * players that load the subtitle file themselves (libmpv). Styling, positioning and markup stay
@@ -12,6 +14,7 @@ internal object AutoSyncSubtitleTextRetimer {
     private const val TIMESTAMP = """(?:\d+:)?\d{1,2}:\d{2}(?:[.,]\d+)?"""
     private val timingLineRegex = Regex("""^(\s*)($TIMESTAMP)(\s*-->\s*)($TIMESTAMP)(.*)$""")
     private val timestampRegex = Regex("""^(?:(\d+):)?(\d{1,2}):(\d{2})(?:([.,])(\d+))?$""")
+    private val webVttTimestampTag = Regex("""<((?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3})>""")
     private val ttmlRegex = Regex("""<tt[\s>]""", RegexOption.IGNORE_CASE)
     private val assEventsHeaderRegex =
         Regex("""^[ \t]*\[Events\][ \t]*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
@@ -28,17 +31,20 @@ internal object AutoSyncSubtitleTextRetimer {
             .replace("﻿", "")
             .replace("\r\n", "\n")
             .replace('\r', '\n')
+        val header = text.substringBefore('\n')
+        val webVtt = header == "WEBVTT" || header.startsWith("WEBVTT ") || header.startsWith("WEBVTT\t")
+        if (webVtt) return retimeTimingLines(text, mapper, webVtt = true)
         if (ttmlRegex.containsMatchIn(text.take(512))) return null
         // Not a prefix sample: embedded [Fonts] or [Graphics] can push [Events] far into the file.
         return if (assEventsHeaderRegex.containsMatchIn(text)) {
             retimeAss(text, mapper)
         } else {
-            retimeTimingLines(text, mapper)
+            retimeTimingLines(text, mapper, webVtt = false)
         }
     }
 
     /** SRT and WebVTT: every `start --> end` line, keeping cue settings after the end time. */
-    private fun retimeTimingLines(text: String, mapper: SubtitleTimeMapping): String? {
+    private fun retimeTimingLines(text: String, mapper: SubtitleTimeMapping, webVtt: Boolean): String? {
         val lines = text.split('\n').toMutableList()
         val entries = ArrayList<TimingEntry>()
         lines.forEachIndexed { index, line ->
@@ -62,16 +68,92 @@ internal object AutoSyncSubtitleTextRetimer {
 
         clampIntroducedOverlaps(entries)
 
-        entries.forEach { entry ->
+        val removedPayloadLines = mutableSetOf<Int>()
+        entries.forEachIndexed { index, entry ->
             val groups = entry.match.groupValues
             lines[entry.lineIndex] = groups[1] +
                 formatLike(entry.startMs, entry.start) +
                 groups[3] +
                 formatLike(entry.endMs, entry.end) +
                 groups[5]
+            if (webVtt) {
+                val nextTimingLine = entries.getOrNull(index + 1)?.lineIndex ?: lines.size
+                retimeWebVttPayload(lines, entry, nextTimingLine, removedPayloadLines)
+            }
         }
-        return lines.joinToString("\n")
+        return if (removedPayloadLines.isEmpty()) lines.joinToString("\n")
+            else lines.asSequence().filterIndexed { index, _ -> index !in removedPayloadLines }.joinToString("\n")
     }
+
+    /** WebVTT timestamp tags are absolute media times, not relative offsets. Map them inside
+     * the final cue bounds (after overlap clamping), preserving their relative positions.
+     */
+    private fun retimeWebVttPayload(
+        lines: MutableList<String>,
+        entry: TimingEntry,
+        nextTimingLine: Int,
+        removedPayloadLines: MutableSet<Int>,
+    ) {
+        val firstLine = entry.lineIndex + 1
+        var endLine = firstLine
+        // Only an empty line terminates a WebVTT cue; whitespace is valid payload.
+        while (endLine < nextTimingLine && lines[endLine].isNotEmpty()) endLine++
+        if ((firstLine until endLine).none { '<' in lines[it] }) return
+        val payload = lines.subList(firstLine, endLine).joinToString("\n")
+        val tags = ArrayList<InlineTimestamp>()
+        var tagStart = -1
+        var previousOriginalMs = entry.originalStartMs
+        // Scan actual markup tokens once, so a timestamp-like substring within another
+        // tag's annotation or an escaped text span is not treated as a timing tag.
+        for (index in payload.indices) {
+            when {
+                payload[index] == '\n' -> tagStart = -1
+                payload[index] == '<' && tagStart < 0 -> tagStart = index
+                payload[index] == '>' && tagStart >= 0 -> {
+                    val raw = webVttTimestampTag.matchEntire(payload.substring(tagStart, index + 1))
+                        ?.groupValues?.get(1)
+                    val time = raw?.let(::parseTimestamp)
+                    if (time != null && time.ms > previousOriginalMs && time.ms < entry.originalEndMs) {
+                        tags += InlineTimestamp(tagStart, index + 1, time)
+                        previousOriginalMs = time.ms
+                    }
+                    tagStart = -1
+                }
+            }
+        }
+        if (tags.isEmpty()) return
+
+        // The format requires strictly increasing timestamps inside the cue. If a cue
+        // was compressed too far to represent all its timestamps, keep its caption text.
+        val duration = entry.endMs - entry.startMs
+        val keepCount = minOf(tags.size.toLong(), (duration - 1L).coerceAtLeast(0L)).toInt()
+        val retimed = buildString(payload.length) {
+            var cursor = 0
+            var previousMs = entry.startMs
+            for ((index, tag) in tags.withIndex()) {
+                append(payload, cursor, tag.startIndex)
+                if (index < keepCount) {
+                    val fraction = (tag.time.ms - entry.originalStartMs).toDouble() /
+                        (entry.originalEndMs - entry.originalStartMs).toDouble()
+                    val target = entry.startMs + (fraction * duration).roundToLong()
+                    // Reserve one millisecond for each remaining retained tag.
+                    val timestamp = target.coerceIn(previousMs + 1L, entry.endMs - (keepCount - index))
+                    append('<').append(formatLike(timestamp, tag.time)).append('>')
+                    previousMs = timestamp
+                }
+                cursor = tag.endExclusive
+            }
+            append(payload, cursor, payload.length)
+        }
+        retimed.split('\n').forEachIndexed { index, line ->
+            val lineIndex = firstLine + index
+            // Removing an entire timestamp-only line must not insert a blank cue
+            // separator that hides the remainder of the caption.
+            if (line.isEmpty()) removedPayloadLines.add(lineIndex) else lines[lineIndex] = line
+        }
+    }
+
+    private data class InlineTimestamp(val startIndex: Int, val endExclusive: Int, val time: ParsedTimestamp)
 
     /** A retimed cue that now runs into the next one is cut at its start, as long as the source did not overlap. */
     private fun clampIntroducedOverlaps(entries: List<TimingEntry>) {

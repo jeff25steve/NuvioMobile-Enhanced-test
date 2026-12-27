@@ -42,9 +42,11 @@ internal suspend fun transferAndroidDownload(
             require(File(item.fileName).name == item.fileName && item.fileName.isNotBlank())
             val resumeValidator = validator?.takeIf(::isStrongDownloadEntityTag)
             var offset = sink.length()
+            var hasOldPartial = offset > 0L
             if (offset > 0L && resumeValidator == null) {
                 // Never append bytes from a previous representation without a strong validator.
                 sink.truncate(0L)
+                hasOldPartial = false
                 offset = 0L
             }
             var restarted = false
@@ -121,6 +123,7 @@ internal suspend fun transferAndroidDownload(
                                     truncateError,
                                 )
                             }
+                            hasOldPartial = false
                             offset = 0L
                             restarted = true
                             onProgress(0L, null)
@@ -128,6 +131,19 @@ internal suspend fun transferAndroidDownload(
                         }
                     }
                     val responseValidator = responseEtags.singleOrNull()?.takeIf(::isStrongDownloadEntityTag)
+                    if (!resumed && hasOldPartial) {
+                        // A full response replaces the old bytes, including after a 416 retry.
+                        // Persist its validator only after the old partial is durably cleared.
+                        try {
+                            sink.truncate(0L)
+                        } catch (truncateError: Exception) {
+                            throw InvalidDownloadRangeException(
+                                "Could not discard the old partial before replacing the download",
+                                truncateError,
+                            )
+                        }
+                        ensureActive()
+                    }
                     onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
                     var responseBytesRead = 0L
