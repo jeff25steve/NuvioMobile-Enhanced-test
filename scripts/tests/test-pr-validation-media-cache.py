@@ -21,7 +21,19 @@ class CacheTests(unittest.TestCase):
         self.assertIn("needs: [preflight, host-tests]", workflow)
         self.assertIn("publish_patched_media3_ui:", host)
         self.assertIn("default: false", host.split("publish_patched_media3_ui:", 1)[1].split("permissions:", 1)[0])
+        prepare = host.index("Prepare patched Media3 UI 1.11.1 for the app dependency graph")
+        stage = host.index("Stage verified Media3 UI for benchmark cache")
+        save = host.index("Save verified Media3 UI")
         gate = host.index("Enforce no new Android host regression failures")
+        self.assertLess(prepare, stage)
+        self.assertLess(stage, save)
+        self.assertLess(save, gate)
+        cache_condition = ("success() && inputs.publish_patched_media3_ui && github.event_name == 'push'"
+                           " && github.ref == 'refs/heads/main-build-testing'"
+                           " && steps.media3-ui-cache.outputs.cache-hit != 'true'"
+                           " && steps.media3-ui-cache.outputs.cache-primary-key != ''")
+        self.assertIn(cache_condition, host[stage:save])
+        self.assertIn(cache_condition, host[save:gate])
         verify_host = host.index("Verify patched Media3 UI AAR for benchmark publication")
         publish = host.index("Upload patched Media3 UI AAR")
         self.assertLess(gate, verify_host)
@@ -41,6 +53,7 @@ class CacheTests(unittest.TestCase):
         self.assertNotIn("if:", consumer_verify)
         for pin in ("95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab",
                     "6ca522abe745785ef62b6a06793ff1af87399c35"):
+            self.assertIn(pin, host[stage:save])
             self.assertIn(pin, host[verify_host:publish])
             self.assertIn(pin, consumer_verify)
         data = b"qualified fixture"
