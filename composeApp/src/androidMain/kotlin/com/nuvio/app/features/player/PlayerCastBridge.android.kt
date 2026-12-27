@@ -99,6 +99,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private var controllerSink: (PlayerEngineController) -> Unit = {}
     private var latestLocal = PlayerPlaybackSnapshot()
     private var loadedUrl: String? = null
+    private val loadAttempts = CastLoadAttemptGate<CastSession, RemoteMediaClient>()
     private var pendingStartMs: Long = 0L
     private var metadataGraceOver = false
     private var metadataGraceScheduled = false
@@ -266,6 +267,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun retry(): Boolean {
         if (!isCasting) return false
+        loadAttempts.clear()
         loadedUrl = null
         ensureLoaded()
         return true
@@ -325,6 +327,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     }
 
     private fun detachClient() {
+        loadAttempts.clear()
         client?.unregisterCallback(remoteCallback)
         client?.removeProgressListener(progressListener)
         client = null
@@ -344,6 +347,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
             delegate?.pause()
         } else if (!shouldCast && isCasting) {
             isCasting = false
+            loadAttempts.clear()
             loadedUrl = null
             emitLocal()
             return
@@ -356,6 +360,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     private fun ensureLoaded() {
         val remote = client ?: return
+        val sessionAtLoad = session ?: return
         val src = source ?: return
         if (loadedUrl == src.url) return
         if (nowPlaying == null && !metadataGraceOver) {
@@ -382,9 +387,16 @@ internal class PlayerCastBridge(private val hostContext: Context) {
             .setAutoplay(true)
             .setCurrentTime(startMs)
             .build()
+        val attempt = loadAttempts.begin(sessionAtLoad, remote)
         remote.load(request).setResultCallback { result ->
-            if (loadedUrl != src.url) return@setResultCallback
-            if (!result.status.isSuccess) onRemoteFailure()
+            if (!started || !isCasting || loadedUrl != src.url || result.status.isSuccess) {
+                return@setResultCallback
+            }
+            val frameworkSession = runCatching { castContext?.sessionManager?.currentCastSession }.getOrNull()
+            val frameworkClient = runCatching { frameworkSession?.remoteMediaClient }.getOrNull()
+            loadAttempts.runIfCurrent(attempt, session, client, frameworkSession, frameworkClient) {
+                onRemoteFailure(sessionAtLoad, remote)
+            }
         }
         emitRemote()
     }
@@ -425,9 +437,22 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         if (isCasting) emitRemote()
     }
 
-    private fun onRemoteFailure() {
+    private fun onRemoteFailure(
+        expectedSession: CastSession? = session,
+        expectedClient: RemoteMediaClient? = client,
+    ) {
+        if (!started || !isCasting || expectedSession == null || expectedClient == null ||
+            session !== expectedSession || client !== expectedClient
+        ) return
+        val manager = runCatching { castContext?.sessionManager }.getOrNull() ?: return
+        fun isFrameworkCurrent(): Boolean =
+            manager.currentCastSession === expectedSession &&
+                expectedSession.remoteMediaClient === expectedClient
+        if (!runCatching { isFrameworkCurrent() }.getOrDefault(false)) return
         showMessage(Res.string.player_cast_playback_failed)
-        runCatching { castContext?.sessionManager?.endCurrentSession(true) }
+        runCatching {
+            if (isFrameworkCurrent()) manager.endCurrentSession(true)
+        }
     }
 
     private fun emitLocal() {
