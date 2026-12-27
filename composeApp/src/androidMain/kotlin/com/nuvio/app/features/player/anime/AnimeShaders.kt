@@ -7,9 +7,6 @@ import android.view.WindowManager
 import androidx.media3.common.Effect
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.app.features.player.AnimeEnhancementStatus
-import com.nuvio.app.features.player.AnimeSharpenModeBalanced
-import com.nuvio.app.features.player.AnimeSharpenModePerformance
-import com.nuvio.app.features.player.PlayerSettingsRepository
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
@@ -17,30 +14,12 @@ import kotlin.math.min
 internal object AnimeShaders {
     private const val TAG = "AnimeShaders"
     private const val ASSET_DIR = "anime4k"
-    private const val RESTORE_SHADER = "Anime4K_Restore_CNN_S.glsl"
-    private const val DARKEN_SHADER = "Anime4K_Darken_HQ.glsl"
-    private const val THIN_SHADER = "Anime4K_Thin_HQ.glsl"
-    private const val UPSCALE_SHADER = "Anime4K_Upscale_CNN_x2_S.glsl"
-    private const val FINAL_SHARPEN_SHADER = "Nuvio_Line_Sharpen.glsl"
     private const val UPSCALE_CONDITION = "//!WHEN OUTPUT.w MAIN.w / 1.200 > OUTPUT.h MAIN.h / 1.200 > *"
     const val MINIMUM_UPSCALE_LONG_SIDE = 2560
     const val MINIMUM_UPSCALE_SHORT_SIDE = 1440
 
-    private fun sharpenChain(): List<String> =
-        when (PlayerSettingsRepository.uiState.value.androidAnimeSharpenMode) {
-            AnimeSharpenModePerformance -> emptyList()
-            AnimeSharpenModeBalanced -> listOf(RESTORE_SHADER)
-            else -> listOf(RESTORE_SHADER, DARKEN_SHADER, THIN_SHADER)
-        }
-
-    fun shaderNames(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): List<String> = buildList {
-        if (lineSharpenEnabled) addAll(sharpenChain())
-        if (upscaleEnabled) add(UPSCALE_SHADER)
-        if (lineSharpenEnabled) add(FINAL_SHARPEN_SHADER)
-    }
-
-    fun mpvShaderPaths(context: Context, upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): List<String> {
-        val names = shaderNames(upscaleEnabled, lineSharpenEnabled)
+    fun mpvShaderPaths(context: Context, selection: AnimeShaderSelection): List<String> {
+        val names = animeShaderNames(selection)
         if (names.isEmpty()) return emptyList()
         val directory = File(context.filesDir, ASSET_DIR)
         return names.mapNotNull { name ->
@@ -61,14 +40,14 @@ internal object AnimeShaders {
     @UnstableApi
     fun exoVideoEffects(
         context: Context,
-        upscaleEnabled: Boolean,
-        lineSharpenEnabled: Boolean,
+        selection: AnimeShaderSelection,
         statusTracker: AnimeShaderStatusTracker? = null,
     ): List<Effect> {
-        if (!upscaleEnabled && !lineSharpenEnabled) return emptyList()
+        val names = animeShaderNames(selection)
+        if (names.isEmpty()) return emptyList()
         return runCatching {
             val (longSide, shortSide) = displaySize(context)
-            val passes = orderedPasses(context, upscaleEnabled, lineSharpenEnabled)
+            val passes = orderedPasses(context, names)
             listOf<Effect>(
                 AnimeShaderEffect(
                     passes = passes.ordered,
@@ -92,14 +71,11 @@ internal object AnimeShaders {
         outputWidth: Int,
         outputHeight: Int,
     ): AnimeEnhancementStatus? {
-        val upscaleEnabled = shaderPaths.any { it.endsWith("/$UPSCALE_SHADER") }
-        val lineSharpenEnabled = shaderPaths.any {
-            it.endsWith("/$RESTORE_SHADER") || it.endsWith("/$FINAL_SHARPEN_SHADER")
-        }
-        if (!upscaleEnabled && !lineSharpenEnabled) return null
+        val names = configuredAnimeShaderNames(shaderPaths)
+        if (names.isEmpty()) return null
         if (videoWidth <= 0 || videoHeight <= 0 || outputWidth <= 0 || outputHeight <= 0) return null
         return runCatching {
-            val passes = orderedPasses(context, upscaleEnabled, lineSharpenEnabled)
+            val passes = orderedPasses(context, names)
             val input = MpvTextureSize(videoWidth, videoHeight)
             MpvUserShaderParser
                 .plan(passes.ordered, input, MpvTextureSize(outputWidth, outputHeight))
@@ -113,18 +89,12 @@ internal object AnimeShaders {
         val upscale: List<MpvUserShaderPass>,
     )
 
-    private fun orderedPasses(context: Context, upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): OrderedPasses {
-        val restore = if (lineSharpenEnabled) {
-            sharpenChain().flatMap { name -> parsedShader(context, name) }
-        } else {
-            emptyList()
-        }
-        val upscale = if (upscaleEnabled) parsedShader(context, UPSCALE_SHADER) else emptyList()
-        val finalSharpen = if (lineSharpenEnabled) parsedShader(context, FINAL_SHARPEN_SHADER) else emptyList()
+    private fun orderedPasses(context: Context, names: List<String>): OrderedPasses {
+        val byShader = names.map { name -> name to parsedShader(context, name) }
         return OrderedPasses(
-            ordered = restore + upscale + finalSharpen,
-            sharpen = restore + finalSharpen,
-            upscale = upscale,
+            ordered = byShader.flatMap { it.second },
+            sharpen = byShader.filter { it.first != UPSCALE_SHADER }.flatMap { it.second },
+            upscale = byShader.filter { it.first == UPSCALE_SHADER }.flatMap { it.second },
         )
     }
 

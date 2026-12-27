@@ -1,5 +1,23 @@
 # Android host regression baseline — 12 December 2026
 
+## 27 December 2026: all historical assertion failures retired
+
+The exact #644 candidate and the fresh integrated `main-build-testing` push at
+`0702e8122c7ea2a888f49939f021461ceab5a81d` have identical application-test
+identities and outcomes: **5,766 distinct tests, 5,752 passed, 14 existing skips,
+zero failures or errors**. The five separate build-logic tests are excluded
+from that minimum. Evidence: [candidate host artifact](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/actions/runs/52053470528/artifacts/17954065737)
+and [integrated host artifact](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/actions/runs/52055777447/artifacts/17954521714).
+
+The manifest now explicitly declares `# failure-count: 0` and a minimum of
+5,766 app cases. The checker requires the count to equal the raw and distinct
+failure identities, rejects missing/invalid declarations, and reconciles the
+genuine Gradle outcome marker with actual JUnit assertion failures. Every
+assertion failure is now a regression, and the 14 measured skip identities,
+completeness, duplicate, error and execution safeguards remain intact.
+The 12 December history below remains evidence of why the baseline mechanism
+was introduced, not the current allowlist.
+
 ## Why this baseline exists
 
 The Android host regression suite on `main-build-testing` currently has 17 known failures across AutoSync, downloads, subtitle persistence, player runtime state and Newznab. Treating every pull request as failing until all unrelated baseline issues are repaired prevents independent, safe changes from being validated and integrated.
