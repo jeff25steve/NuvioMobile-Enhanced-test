@@ -60,6 +60,17 @@ IOS_OR_DESKTOP_PREFIXES = (
     "composeApp/src/jsMain/",
     "composeApp/src/wasmJsMain/",
 )
+# The patch workflow checks out a separate pinned project with its own
+# wrapper, settings and build logic. These inputs affect only the consumer.
+APP_BUILD_INPUTS = {
+    "androidApp/build.gradle.kts",
+    "composeApp/build.gradle.kts",
+    "baselineProfile/build.gradle.kts",
+    "buildSrc/build.gradle.kts",
+    "buildSrc/settings.gradle.kts",
+    "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
+    "gradle/wrapper/gradle-wrapper.properties",
+}
 BUILD_CONFIG_FILES = {
     "build.gradle.kts",
     "settings.gradle.kts",
@@ -115,6 +126,19 @@ KNOWN_HOST_TEST_SCRIPTS = {
     "scripts/tests/test-downloads-discover-lazy-content-types.sh",
     "scripts/tests/test-android-host-regression-diagnostics.sh",
     "scripts/tests/test-android-pr-checkout-security.sh",
+}
+# These exact files are invoked by the integration branch's reusable host
+# regression workflow, never by an APK or Media3 compilation task. Keep the
+# full host suite/fresh result gate and contract checks; unknown scripts,
+# other target branches and mixed production changes still fail open.
+INTEGRATION_HOST_VALIDATION_FILES = {
+    "scripts/ci/prepare-host-runtime-properties.py",
+    "scripts/gradle/host-test-outcome.init.gradle",
+    "scripts/tests/test-host-task-outcome-init.sh",
+    "scripts/tests/check-host-test-baseline.py",
+    "scripts/tests/known-host-test-failures.txt",
+    "scripts/tests/test-android-host-junit-summary.sh",
+    "scripts/summarize-android-host-test-results.py",
 }
 NON_ANDROID_PREFIXES = IOS_OR_DESKTOP_PREFIXES + (
     "docs/",
@@ -224,6 +248,22 @@ def classify_paths(
             paths=normalized,
         )
 
+    # Require the entire diff to be covered. Even a single other input must
+    # retain broad validation alongside an app build change. The static pipeline
+    # contract itself always runs in the integration benchmark contract job.
+    changed = set(normalized)
+    if (
+        base_ref == "main-build-testing"
+        and changed & APP_BUILD_INPUTS
+        and changed <= APP_BUILD_INPUTS | {"scripts/tests/test-media3-build-pipeline-contract.sh"}
+    ):
+        return _make_plan(
+            {**_all_lanes(), "run_media3_source_tests": False},
+            mode="app-build",
+            reason="App build inputs only. Validate all app variants, host tests and local Media3 contracts.",
+            paths=normalized,
+        )
+
     lanes = dict(no_lanes)
     reasons: list[str] = []
 
@@ -231,6 +271,20 @@ def classify_paths(
         for key in keys:
             lanes[key] = True
         reasons.append(reason)
+
+    # These are buildSrc test sources, never production plugin inputs. The
+    # integration host job executes their owning Gradle task. Keep the broad
+    # buildSrc fallback for every mixed diff and any new source path.
+    if base_ref == "main-build-testing" and set(normalized) <= {
+        "buildSrc/src/test/kotlin/com/nuvio/build/BuildLogicBytecodeTest.kt",
+        "buildSrc/src/test/kotlin/com/nuvio/build/KotlinStringLiteralTest.kt",
+    }:
+        return _make_plan(
+            {"run_host_regression": True, "run_benchmark_contracts": True},
+            mode="scoped",
+            reason="Only buildSrc test inputs changed. Run buildSrc tests, host regression and contracts.",
+            paths=normalized,
+        )
 
     for path in normalized:
         # Some workflow changes must execute the subsystem whose gate they define.
@@ -272,11 +326,38 @@ def classify_paths(
                 paths=normalized,
             )
 
+        # Exact host inputs precede generic scripts/ci contracts because they
+        # can modify the runtime configuration used by fresh host validation.
+        if path in INTEGRATION_HOST_VALIDATION_FILES:
+            if base_ref != "main-build-testing":
+                return _make_plan(
+                    _all_lanes(), mode="broad",
+                    reason=f"Host-specific input changed outside the integration target ({path}); validate all lanes.",
+                    paths=normalized,
+                )
+            mark(
+                "run_host_regression",
+                "run_benchmark_contracts",
+                reason=f"Known host-only instrumentation or evidence validation changed ({path}); run the full fresh host suite and contracts.",
+            )
+            continue
+
         # Only main-build-testing has a workflow running these exact contracts.
         # Missing branch metadata and unrecognized tests retain the broad fallback.
         integration_contract = base_ref == "main-build-testing" and path in {
+            # Exact fixtures reached through the phone and startup contract scripts.
+            "scripts/tests/test-android-app-icon-initialization.sh",
+            "scripts/tests/test-android-artwork-memory-lifecycle.sh",
+            "scripts/tests/test-android-baseline-profile.sh",
+            "scripts/tests/test-android-ui-automator-stale-retry.sh",
+            "scripts/tests/test-home-poster-style-propagation.sh",
+            "scripts/tests/test-library-provider-order-key-memoization.sh",
+            "scripts/tests/test-library-vertical-row-window.sh",
+            "scripts/tests/test-live-tv-channel-grid-allocation.sh",
+            "scripts/tests/test-stream-search-index-cache.sh",
             "scripts/tests/test-apk-provenance.py",
             "scripts/tests/test-cargo-ndk-setup.sh",
+            "scripts/tests/test-kotlin-compile-metrics.py",
             "scripts/tests/test-pr-host-regression-wiring.py",
             "scripts/tests/test-pr-validation-ios.py",
             "scripts/tests/test-pr-validation-media-cache.py",

@@ -3405,14 +3405,14 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         var trackedAttemptId = view.currentStartupAttemptId()
         var counters = MpvStartupWatchdogPolicy.Counters()
-        var lastCacheSec = 0.0
+        val cacheGrowth = MpvStartupWatchdogPolicy.CacheGrowth()
         while (isActive) {
             delay(MpvStartupWatchdogPolicy.POLL_INTERVAL_MS)
             val attemptId = view.currentStartupAttemptId()
             if (attemptId != trackedAttemptId) {
                 trackedAttemptId = attemptId
                 counters = MpvStartupWatchdogPolicy.Counters()
-                lastCacheSec = 0.0
+                cacheGrowth.reset()
             }
             val currentUrl = latestSourceUrl.value
             val enabled = !view.isFileLoaded() &&
@@ -3422,13 +3422,8 @@ private fun LibmpvPlayerSurface(
                 currentUrl.isNotBlank()
             val waitingForSurface = !view.isSurfaceReady()
             val idleActive = enabled && !waitingForSurface && view.isIdleActiveNow()
-            val cacheSec = if (enabled && !waitingForSurface && !idleActive) {
-                view.demuxerCacheDurationSecNow()
-            } else {
-                lastCacheSec
-            }
-            val cacheProgressing = MpvStartupWatchdogPolicy.cacheIsProgressing(lastCacheSec, cacheSec)
-            if (cacheSec > lastCacheSec) lastCacheSec = cacheSec
+            val cacheProgressing = enabled && !waitingForSurface && !idleActive &&
+                cacheGrowth.observe(view.demuxerCacheDurationSecNow())
             val limits = MpvStartupWatchdogPolicy.limitsFor(
                 url = currentUrl,
                 loopbackSession = isLoopbackPlaybackSource(currentUrl),
