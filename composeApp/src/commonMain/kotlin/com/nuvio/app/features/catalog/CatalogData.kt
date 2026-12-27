@@ -6,13 +6,9 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.home.HomeCatalogParser
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 const val CATALOG_PAGE_SIZE = 100
 private const val DUPLICATE_CATALOG_PAGE_ADVANCE_LIMIT = 3
@@ -28,44 +24,10 @@ data class CatalogPaginationState(
     val consecutiveDuplicatePages: Int = 0,
 )
 
-private val inflightMutex = Mutex()
-private val inflightRequestScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-private val inflightRequests = mutableMapOf<CatalogFetchKey, CompletableDeferred<String>>()
-
-private suspend fun deduplicatedHttpGetText(
-    url: String,
-    forceRefresh: Boolean,
-): String {
-    val requestKey = CatalogFetchKey(
-        url = url,
-        forceRefresh = forceRefresh,
-    )
-    val deferred = inflightMutex.withLock {
-        inflightRequests[requestKey] ?: CompletableDeferred<String>().also { created ->
-            inflightRequests[requestKey] = created
-            inflightRequestScope.launch {
-                try {
-                    created.complete(
-                        fetchAddonResponseText(
-                            url = url,
-                            forceRefresh = forceRefresh,
-                        ),
-                    )
-                } catch (error: Throwable) {
-                    created.completeExceptionally(error)
-                } finally {
-                    inflightMutex.withLock {
-                        if (inflightRequests[requestKey] === created) {
-                            inflightRequests.remove(requestKey)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    return deferred.await()
-}
+private val inflightRequests = CatalogRequestPool(
+    scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    fetch = { url, forceRefresh -> fetchAddonResponseText(url = url, forceRefresh = forceRefresh) },
+)
 
 suspend fun fetchCatalogPage(
     manifestUrl: String,
@@ -86,10 +48,10 @@ suspend fun fetchCatalogPage(
         search = search,
         skip = skip,
     )
-    // Voice-search fallback opts out of detached shared in-flight work so cancellation
-    // (including the overall search timeout) reaches the underlying Ktor request.
+    // Voice-search fallback deliberately opts out of shared requests; a shared request
+    // otherwise remains active only while at least one consumer still awaits it.
     val payload = if (shareInFlightRequest) {
-        deduplicatedHttpGetText(url = url, forceRefresh = forceRefresh)
+        inflightRequests.await(url = url, forceRefresh = forceRefresh)
     } else {
         fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
     }
@@ -108,11 +70,6 @@ suspend fun fetchCatalogPage(
         nextSkip = nextSkip,
     )
 }
-
-private data class CatalogFetchKey(
-    val url: String,
-    val forceRefresh: Boolean,
-)
 
 fun AddonCatalog.supportsPagination(): Boolean =
     extra.any { property -> property.name.equals("skip", ignoreCase = true) }

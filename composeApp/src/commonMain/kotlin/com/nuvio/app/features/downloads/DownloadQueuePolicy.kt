@@ -9,21 +9,45 @@ internal data class DownloadQueuePolicy(
 ) {
     /** Whether a download for [showKey] can start next to [downloading] without exceeding the limits. */
     fun canStart(showKey: String?, downloading: List<DownloadItem>): Boolean {
-        if (!isNetworkAllowed) return false
-        if (downloading.size >= maxDownloads) return false
+        if (!isNetworkAllowed || downloading.size >= maxDownloads) return false
         if (showKey == null) return true
-        val activeShows = downloading.mapNotNullTo(mutableSetOf()) { it.showKey }
-        if (showKey !in activeShows && activeShows.size >= maxShows) return false
-        return downloading.count { it.showKey == showKey } < maxEpisodesPerShow
+        val activeShows = mutableMapOf<String, Int>()
+        for (item in downloading) {
+            item.showKey?.let { key -> activeShows[key] = (activeShows[key] ?: 0) + 1 }
+        }
+        return canStartShow(showKey, activeShows)
+    }
+
+    private fun canStartShow(showKey: String?, activeShows: Map<String, Int>): Boolean {
+        if (showKey == null) return true
+        val activeEpisodes = activeShows[showKey]
+        if (activeEpisodes == null && activeShows.size >= maxShows) return false
+        return (activeEpisodes ?: 0) < maxEpisodesPerShow
     }
 
     /** The oldest queued download that may start now, or null when none can. */
     fun nextToStart(items: List<DownloadItem>): DownloadItem? {
-        val downloading = items.filter { it.status == DownloadStatus.Downloading }
-        return items
-            .filter { it.status == DownloadStatus.Queued }
-            .sortedWith(queueOrder)
-            .firstOrNull { canStart(it.showKey, downloading) }
+        // Queue advancement can run while offline or when no slot is free.
+        // Do not filter and sort the entire queue when starting anything is impossible.
+        if (!isNetworkAllowed || maxDownloads <= 0) return null
+
+        var downloadingCount = 0
+        val activeShows = mutableMapOf<String, Int>()
+        for (item in items) {
+            if (item.status != DownloadStatus.Downloading) continue
+            if (++downloadingCount >= maxDownloads) return null
+            item.showKey?.let { key -> activeShows[key] = (activeShows[key] ?: 0) + 1 }
+        }
+
+        // Find the same first eligible item as a stable sort, without allocating a sorted queue
+        // or rebuilding the active-show set for every candidate.
+        var next: DownloadItem? = null
+        for (item in items) {
+            if (item.status != DownloadStatus.Queued || !canStartShow(item.showKey, activeShows)) continue
+            val previous = next
+            if (previous == null || queueOrder.compare(item, previous) < 0) next = item
+        }
+        return next
     }
 
     companion object {

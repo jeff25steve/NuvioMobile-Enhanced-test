@@ -6,6 +6,7 @@ import com.nuvio.app.features.mdblist.MDBLIST_LIKED_LIST_KEY_PREFIX
 import com.nuvio.app.features.servers.ServerItemRef
 import com.nuvio.app.features.simkl.SimklListStatus
 import com.nuvio.app.features.simkl.simklLibraryStatusDefinitions
+import com.nuvio.app.features.tracking.TrackingListStatus
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
@@ -230,7 +231,8 @@ private fun LibraryItem.calendarSimklStatus(): SimklListStatus? =
 
 private fun LibraryItem.isPausedOrDroppedForCalendar(): Boolean =
     calendarSimklStatus() == SimklListStatus.DROPPED ||
-        calendarSimklStatus() == SimklListStatus.ON_HOLD
+        calendarSimklStatus() == SimklListStatus.ON_HOLD ||
+        status == TrackingListStatus.DROPPED || status == TrackingListStatus.ON_HOLD
 
 private fun LibraryItem.calendarFollowRank(): Int = when (calendarSimklStatus()) {
     SimklListStatus.WATCHING -> 0

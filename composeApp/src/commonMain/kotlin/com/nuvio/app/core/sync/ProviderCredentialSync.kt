@@ -13,6 +13,7 @@ import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.features.tmdb.TmdbSettings
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import io.github.jan.supabase.postgrest.postgrest
@@ -28,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,6 +49,7 @@ private data class ProviderCredentialBaselineScope(
 private data class ProviderCredentialScope(
     val identity: AuthSessionIdentity,
     val profileId: Int,
+    val settingsOwner: ProfileSettingsOwner,
 ) {
     val baselineScope = ProviderCredentialBaselineScope(
         userId = identity.userId,
@@ -54,6 +57,11 @@ private data class ProviderCredentialScope(
         profileId = profileId,
     )
 }
+
+private data class ScopedCredentialObservation(
+    val scope: ProviderCredentialScope,
+    val snapshot: ProviderCredentialSnapshot,
+)
 
 object ProviderCredentialSync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -71,6 +79,7 @@ object ProviderCredentialSync {
         ensureRepositoriesLoaded()
         observeJob = scope.launch {
             observeCredentialSnapshots()
+                .filterNotNull()
                 .distinctUntilChanged()
                 .debounce(PROVIDER_CREDENTIAL_PUSH_DEBOUNCE_MS)
                 .collect(::handleLocalSnapshot)
@@ -91,11 +100,12 @@ object ProviderCredentialSync {
         ensureRepositoriesLoaded()
         val profileId = ProfileRepository.activeProfileId
         val credentialScope = currentScope(profileId) ?: return
-        val snapshot = currentSnapshot(profileId)
-        if (!isCurrentScope(credentialScope)) return
-        synchronized(stateLock) {
-            observedSnapshots[credentialScope.baselineScope] = snapshot
-            baselineSnapshots[credentialScope.baselineScope] = snapshot
+        withCurrentScope(credentialScope) {
+            val snapshot = currentSnapshot(profileId)
+            synchronized(stateLock) {
+                observedSnapshots[credentialScope.baselineScope] = snapshot
+                baselineSnapshots[credentialScope.baselineScope] = snapshot
+            }
         }
     }
 
@@ -104,8 +114,8 @@ object ProviderCredentialSync {
         val credentialScope = currentScope(profileId) ?: return@withLock false
         try {
             if (!isCurrentScope(credentialScope)) return@withLock false
-            val localSnapshot = currentSnapshot(profileId)
-            if (!isCurrentScope(credentialScope)) return@withLock false
+            val localSnapshot = withCurrentScope(credentialScope) { currentSnapshot(profileId) }
+                ?: return@withLock false
             val rows = pullRows(profileId, credentialScope) ?: return@withLock false
             val remoteSnapshot = localSnapshot.mergeRemote(rows)
             val applied = remoteSnapshot != localSnapshot
@@ -118,11 +128,14 @@ object ProviderCredentialSync {
                 }
                 if (!committed) return@withLock false
             }
-            if (!isCurrentScope(credentialScope)) return@withLock false
-            synchronized(stateLock) {
-                observedSnapshots[credentialScope.baselineScope] = remoteSnapshot
-                baselineSnapshots[credentialScope.baselineScope] = remoteSnapshot
-            }
+            val baselineCommitted = withCurrentScope(credentialScope) {
+                synchronized(stateLock) {
+                    observedSnapshots[credentialScope.baselineScope] = remoteSnapshot
+                    baselineSnapshots[credentialScope.baselineScope] = remoteSnapshot
+                }
+                true
+            } == true
+            if (!baselineCommitted) return@withLock false
             log.d { "Synchronized ${remoteSnapshot.values.size} credentials for profile $profileId applied=$applied" }
             applied
         } catch (error: CancellationException) {
@@ -186,13 +199,15 @@ object ProviderCredentialSync {
         MdbListSettingsRepository.uiState,
         PlayerSettingsRepository.uiState,
     ) { _, debrid, tmdb, mdbList, player ->
-        buildSnapshot(
-            profileId = ProfileRepository.activeProfileId,
+        val profileId = ProfileRepository.activeProfileId
+        val scope = currentScope(profileId) ?: return@combine null
+        ScopedCredentialObservation(scope, buildSnapshot(
+            profileId = profileId,
             debrid = debrid,
             tmdb = tmdb,
             mdbList = mdbList,
             player = player,
-        )
+        ))
     }
 
     private fun currentSnapshot(profileId: Int): ProviderCredentialSnapshot {
@@ -249,64 +264,60 @@ object ProviderCredentialSync {
         snapshot: ProviderCredentialSnapshot,
         expectedScope: ProviderCredentialScope,
     ): Boolean {
-        var applied = false
-        val identityCurrent = AuthRepository.runIfSessionIdentityCurrent(expectedScope.identity) {
-            if (ProfileRepository.activeProfileId == expectedScope.profileId) {
-                snapshot.values.forEach { credential ->
-                    when {
-                        credential.provider.startsWith("debrid:") -> {
-                            DebridSettingsRepository.setProviderApiKey(
-                                credential.provider.substringAfter("debrid:"),
-                                credential.value,
-                            )
-                        }
-                        credential.provider == ProviderCredentialIds.TMDB -> {
-                            TmdbSettingsRepository.setApiKey(credential.value)
-                        }
-                        credential.provider == ProviderCredentialIds.MDBLIST -> {
-                            MdbListSettingsRepository.setApiKey(credential.value)
-                        }
-                        credential.provider == ProviderCredentialIds.ANIMESKIP -> {
-                            PlayerSettingsRepository.setAnimeSkipClientId(credential.value)
-                        }
-                        credential.provider == ProviderCredentialIds.INTRODB -> {
-                            PlayerSettingsRepository.setIntroDbApiKey(credential.value)
-                        }
+        return withCurrentScope(expectedScope) {
+            snapshot.values.forEach { credential ->
+                when {
+                    credential.provider.startsWith("debrid:") -> {
+                        DebridSettingsRepository.setProviderApiKey(
+                            credential.provider.substringAfter("debrid:"),
+                            credential.value,
+                        )
+                    }
+                    credential.provider == ProviderCredentialIds.TMDB -> {
+                        TmdbSettingsRepository.setApiKey(credential.value)
+                    }
+                    credential.provider == ProviderCredentialIds.MDBLIST -> {
+                        MdbListSettingsRepository.setApiKey(credential.value)
+                    }
+                    credential.provider == ProviderCredentialIds.ANIMESKIP -> {
+                        PlayerSettingsRepository.setAnimeSkipClientId(credential.value)
+                    }
+                    credential.provider == ProviderCredentialIds.INTRODB -> {
+                        PlayerSettingsRepository.setIntroDbApiKey(credential.value)
                     }
                 }
-                applied = true
             }
-        }
-        return identityCurrent && applied
+            true
+        } == true
     }
 
-    private suspend fun handleLocalSnapshot(snapshot: ProviderCredentialSnapshot) {
+    private suspend fun handleLocalSnapshot(observation: ScopedCredentialObservation) {
         if (isApplyingRemote) return
         syncMutex.withLock {
-            val credentialScope = currentScope(snapshot.profileId) ?: return@withLock
-            if (!isCurrentScope(credentialScope)) return@withLock
-            if (snapshot != currentSnapshot(snapshot.profileId)) return@withLock
-            val previous = synchronized(stateLock) {
-                observedSnapshots.put(credentialScope.baselineScope, snapshot)
-            }
-            if (previous == null) {
+            val credentialScope = observation.scope
+            val snapshot = observation.snapshot
+            val baseline = withCurrentScope(credentialScope) {
+                if (snapshot != currentSnapshot(snapshot.profileId)) return@withCurrentScope null
                 synchronized(stateLock) {
-                    if (credentialScope.baselineScope !in baselineSnapshots) {
-                        baselineSnapshots[credentialScope.baselineScope] = snapshot
+                    val previous = observedSnapshots.put(credentialScope.baselineScope, snapshot)
+                    if (previous == null) {
+                        if (credentialScope.baselineScope !in baselineSnapshots) {
+                            baselineSnapshots[credentialScope.baselineScope] = snapshot
+                        }
+                        null
+                    } else if (previous == snapshot) {
+                        null
+                    } else {
+                        baselineSnapshots.getOrPut(credentialScope.baselineScope) { previous }
                     }
                 }
-                return@withLock
-            }
-            if (previous == snapshot) return@withLock
-            val baseline = synchronized(stateLock) {
-                baselineSnapshots.getOrPut(credentialScope.baselineScope) { previous }
-            }
+            } ?: return@withLock
             if (baseline == snapshot) return@withLock
 
             try {
                 if (!pushSnapshot(snapshot, credentialScope)) return@withLock
-                synchronized(stateLock) {
-                    baselineSnapshots[credentialScope.baselineScope] = snapshot
+                withCurrentScope(credentialScope) {
+                    synchronized(stateLock) { baselineSnapshots[credentialScope.baselineScope] = snapshot }
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -322,11 +333,21 @@ object ProviderCredentialSync {
     }
 
     private fun currentScope(profileId: Int): ProviderCredentialScope? {
-        if (ProfileRepository.activeProfileId != profileId) return null
-        val identity = AuthRepository.captureSessionIdentity()
+        val identity = AuthRepository.captureOpenSessionIdentity()
             ?.takeIf { session -> !session.isAnonymous }
             ?: return null
-        return ProviderCredentialScope(identity = identity, profileId = profileId)
+        val settingsOwner = ProfileRepository.captureProfileSettingsOwner(profileId) ?: return null
+        val scope = ProviderCredentialScope(identity, profileId, settingsOwner)
+        return scope.takeIf(::isCurrentScope)
+    }
+
+    /** Serialize the synchronous local read/write with both account reset and profile transition. */
+    private fun <T> withCurrentScope(expected: ProviderCredentialScope, block: () -> T): T? {
+        var result: T? = null
+        AuthRepository.runIfOpenSessionIdentityCurrent(expected.identity) {
+            result = ProfileRepository.runIfCurrentSettingsOwner(expected.settingsOwner, block)
+        }
+        return result
     }
 
     private fun isCurrentScope(expected: ProviderCredentialScope): Boolean =
@@ -334,8 +355,8 @@ object ProviderCredentialSync {
             expectedProfileId = expected.profileId,
             currentProfileId = ProfileRepository.activeProfileId,
             expectedIdentity = expected.identity,
-            currentIdentity = AuthRepository.captureSessionIdentity(),
-        )
+            currentIdentity = AuthRepository.captureOpenSessionIdentity(),
+        ) && ProfileRepository.runIfCurrentSettingsOwner(expected.settingsOwner) { true } == true
 
     private fun ensureRepositoriesLoaded() {
         DebridSettingsRepository.ensureLoaded()
