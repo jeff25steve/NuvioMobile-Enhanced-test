@@ -21,19 +21,12 @@ internal data class LiveTvEpgGuide(
 )
 
 internal suspend fun fetchXmltvGuide(url: String, nowMillis: Long): LiveTvEpgGuide {
-    val xml = downloadXmltv(url)
-    return parseXmltvGuide(
-        xml = xml,
-        windowStartMillis = nowMillis - LIVE_TV_EPG_PAST_WINDOW_MILLIS,
-        windowEndMillis = nowMillis + LIVE_TV_EPG_FUTURE_WINDOW_MILLIS,
-    )
-}
-
-private suspend fun downloadXmltv(url: String): String {
+    val start = nowMillis - LIVE_TV_EPG_PAST_WINDOW_MILLIS
+    val end = nowMillis + LIVE_TV_EPG_FUTURE_WINDOW_MILLIS
     val path = url.substringBefore('#').substringBefore('?')
     if (!path.endsWith(".gz", ignoreCase = true)) {
         val text = httpGetTextWithHeaders(url, epgRequestHeaders)
-        if (!text.startsWith('\u001F')) return text
+        if (!text.startsWith('\u001F')) return parseXmltvGuide(text, start, end)
     }
     val response = httpRequestRaw(
         method = "GET",
@@ -45,64 +38,67 @@ private suspend fun downloadXmltv(url: String): String {
     require(response.status in 200..299) { "Guide request failed with HTTP ${response.status}" }
     val bytes = response.bodyBytes
     val isGzip = bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()
-    val xmlBytes = if (isGzip) liveTvGunzip(bytes, LIVE_TV_EPG_MAX_XML_BYTES) else bytes
-    return xmlBytes.decodeToString()
+    return if (isGzip) parseGzippedXmltvGuide(bytes, start, end)
+    else parseXmltvGuide(bytes.decodeToString(), start, end)
 }
 
-internal fun parseXmltvGuide(
-    xml: String,
-    windowStartMillis: Long,
-    windowEndMillis: Long,
-): LiveTvEpgGuide {
-    val keysByName = HashMap<String, String>()
-    val idKeysByName = HashMap<String, String>()
-    var index = 0
-    while (true) {
-        val start = xml.indexOf("<channel", index)
-        if (start < 0) break
-        if (!isXmlTagBoundary(xml.getOrNull(start + 8))) {
-            index = start + 8
-            continue
-        }
-        val tagEnd = xml.indexOf('>', start)
-        if (tagEnd < 0) break
-        val openTag = xml.substring(start, tagEnd)
-        val selfClosing = openTag.endsWith('/')
-        val close = if (selfClosing) tagEnd else xml.indexOf("</channel>", tagEnd).takeIf { it >= 0 } ?: break
-        index = close + 1
-        val id = readXmlAttribute(openTag, "id")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotBlank) ?: continue
+internal fun parseGzippedXmltvGuide(bytes: ByteArray, windowStartMillis: Long, windowEndMillis: Long): LiveTvEpgGuide {
+    val parser = XmltvGuideParser(windowStartMillis, windowEndMillis)
+    readLiveTvGzip(bytes, LIVE_TV_EPG_MAX_XML_BYTES, parser::accept)
+    return parser.finish()
+}
+
+internal fun parseXmltvGuide(xml: String, windowStartMillis: Long, windowEndMillis: Long): LiveTvEpgGuide {
+    val parser = XmltvGuideParser(windowStartMillis, windowEndMillis)
+    parser.accept(xml)
+    return parser.finish()
+}
+
+internal class XmltvGuideParser(
+    private val windowStartMillis: Long,
+    private val windowEndMillis: Long,
+) {
+    private val keysByName = HashMap<String, String>()
+    private val idKeysByName = HashMap<String, String>()
+    private val programs = HashMap<String, MutableList<LiveTvEpgProgram>>()
+    private val channels = XmltvElements("channel")
+    private val listings = XmltvElements("programme")
+    private val times = HashMap<String, Long>()
+
+    // Channels share time slots. Keep only a bounded set of short, exact timestamps
+    // within this refresh. Offsets and all other parsing rules stay in parseXmltvTime.
+    private fun time(value: String): Long? {
+        times[value]?.let { return it }
+        val millis = parseXmltvTime(value) ?: return null
+        if (value.length <= 32 && times.size < 1024) times[value] = millis
+        return millis
+    }
+
+    fun accept(chunk: String) {
+        channels.accept(chunk, ::channel)
+        listings.accept(chunk, ::programme)
+    }
+
+    private fun channel(openTag: String, text: CharSequence, from: Int, end: Int) {
+        val id = readXmlAttribute(openTag, "id")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotBlank) ?: return
         val key = liveTvEpgKey(id)
-        if (!selfClosing) {
-            readXmlElementTexts(xml.substring(tagEnd + 1, close), "display-name").forEach { name ->
+        if (from < end) {
+            readXmlElementTexts(text.substring(from, end), "display-name").forEach { name ->
                 normalizeEpgChannelName(name).takeIf(String::isNotBlank)?.let { keysByName.getOrPut(it) { key } }
             }
         }
         epgIdNameCandidates(id).forEach { candidate -> idKeysByName.getOrPut(candidate) { key } }
     }
 
-    val programs = HashMap<String, MutableList<LiveTvEpgProgram>>()
-    index = 0
-    while (true) {
-        val start = xml.indexOf("<programme", index)
-        if (start < 0) break
-        if (!isXmlTagBoundary(xml.getOrNull(start + 10))) {
-            index = start + 10
-            continue
-        }
-        val tagEnd = xml.indexOf('>', start)
-        if (tagEnd < 0) break
-        val openTag = xml.substring(start, tagEnd)
-        val selfClosing = openTag.endsWith('/')
-        val close = if (selfClosing) tagEnd else xml.indexOf("</programme>", tagEnd).takeIf { it >= 0 } ?: break
-        index = close + 1
-        if (selfClosing) continue
-        val channel = readXmlAttribute(openTag, "channel")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotBlank) ?: continue
-        val startMillis = readXmlAttribute(openTag, "start")?.let(::parseXmltvTime) ?: continue
-        val stopMillis = readXmlAttribute(openTag, "stop")?.let(::parseXmltvTime)
-        if (startMillis > windowEndMillis) continue
-        if (stopMillis != null && stopMillis < windowStartMillis) continue
-        val body = xml.substring(tagEnd + 1, close)
-        val title = readXmlElementTexts(body, "title", limit = 1).firstOrNull() ?: continue
+    private fun programme(openTag: String, text: CharSequence, from: Int, end: Int) {
+        if (from >= end) return
+        val startMillis = readXmlAttribute(openTag, "start")?.let(::time) ?: return
+        val stopMillis = readXmlAttribute(openTag, "stop")?.let(::time)
+        if (startMillis > windowEndMillis) return
+        if (stopMillis != null && stopMillis < windowStartMillis) return
+        val channel = readXmlAttribute(openTag, "channel")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotBlank) ?: return
+        val body = text.substring(from, end)
+        val title = readXmlElementTexts(body, "title", limit = 1).firstOrNull() ?: return
         programs.getOrPut(liveTvEpgKey(channel)) { mutableListOf() } += LiveTvEpgProgram(
             title = title,
             startMillis = startMillis,
@@ -112,14 +108,72 @@ internal fun parseXmltvGuide(
         )
     }
 
-    val finalized = programs
-        .mapValues { (_, list) -> finalizeEpgPrograms(list, windowStartMillis) }
-        .filterValues { it.isNotEmpty() }
-    idKeysByName.forEach { (name, key) -> keysByName.getOrPut(name) { key } }
-    return LiveTvEpgGuide(
-        programsByEpgKey = finalized,
-        epgKeysByName = keysByName.filterValues { it in finalized },
-    )
+    fun finish(): LiveTvEpgGuide {
+        val finalized = programs
+            .mapValues { (_, list) -> finalizeEpgPrograms(list, windowStartMillis) }
+            .filterValues { it.isNotEmpty() }
+        idKeysByName.forEach { (name, key) -> keysByName.getOrPut(name) { key } }
+        return LiveTvEpgGuide(
+            programsByEpgKey = finalized,
+            epgKeysByName = keysByName.filterValues { it in finalized },
+        )
+    }
+}
+
+/**
+ * Independent cursors retain the previous channel/programme matching rules even when
+ * a provider sends programmes first. Carry only the unfinished record or tag prefix.
+ */
+private class XmltvElements(name: String) {
+    private val open = "<$name"
+    private val close = "</$name>"
+    private var pending = StringBuilder()
+    private var tagEnd = -1
+    private var searchFrom = 0
+
+    fun accept(chunk: String, consume: (String, CharSequence, Int, Int) -> Unit) {
+        val text: CharSequence = if (pending.isEmpty()) chunk else pending.append(chunk)
+        var start = 0
+        while (true) {
+            if (tagEnd < 0) {
+                start = text.indexOf(open, start)
+                if (start < 0) {
+                    start = (text.length - open.length + 1).coerceAtLeast(0)
+                    break
+                }
+                val afterName = start + open.length
+                if (afterName == text.length) break
+                if (!isXmlTagBoundary(text[afterName])) {
+                    start = afterName
+                    continue
+                }
+                tagEnd = text.indexOf('>', maxOf(afterName, searchFrom))
+                if (tagEnd < 0) {
+                    searchFrom = text.length
+                    break
+                }
+                searchFrom = tagEnd
+            }
+            val selfClosing = text[tagEnd - 1] == '/'
+            val end = if (selfClosing) tagEnd else text.indexOf(close, searchFrom)
+            if (end < 0) {
+                searchFrom = maxOf(tagEnd, text.length - close.length + 1)
+                break
+            }
+            consume(text.substring(start, tagEnd), text, tagEnd + 1, end)
+            start = end + 1
+            tagEnd = -1
+            searchFrom = 0
+        }
+        if (tagEnd >= 0) tagEnd -= start
+        searchFrom = (searchFrom - start).coerceAtLeast(0)
+        if (text === pending && (pending.length <= 128 * 1024 || start < pending.length / 2)) {
+            pending.deleteRange(0, start)
+        } else {
+            // Release large backing arrays after a long listing completes.
+            pending = StringBuilder().appendRange(text, start, text.length)
+        }
+    }
 }
 
 internal fun finalizeEpgPrograms(
