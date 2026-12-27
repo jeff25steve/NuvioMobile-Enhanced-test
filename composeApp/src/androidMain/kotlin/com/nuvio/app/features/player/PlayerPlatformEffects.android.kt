@@ -111,15 +111,17 @@ actual fun ManagePlayerPictureInPicture(
 ) {
     val activity = LocalContext.current.findActivity() ?: return
 
-    DisposableEffect(activity) {
+    val session = remember(activity) { PlayerPictureInPictureManager.createSession(activity) }
+    DisposableEffect(session) {
+        PlayerPictureInPictureManager.beginSession(session)
         onDispose {
-            PlayerPictureInPictureManager.clearSession(activity)
+            PlayerPictureInPictureManager.clearSession(session)
         }
     }
 
     SideEffect {
         PlayerPictureInPictureManager.updateSession(
-            activity = activity,
+            session = session,
             isActive = true,
             isPlaying = isPlaying,
             videoSize = videoSize,

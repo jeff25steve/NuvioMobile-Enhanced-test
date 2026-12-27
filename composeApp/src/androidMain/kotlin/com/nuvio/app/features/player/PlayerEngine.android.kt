@@ -1443,12 +1443,20 @@ private fun ExoPlayerSurface(
         )
     }
 
-    DisposableEffect(exoPlayer) {
-        PlayerPictureInPictureManager.registerPausePlaybackCallback {
-            audioFocus.onUserPause()
-            exoPlayer.pause()
+    val pipActivity = context.findActivity()
+    DisposableEffect(exoPlayer, pipActivity, audioFocus) {
+        val registration = pipActivity?.let { activity ->
+            PlayerPictureInPictureManager.registerPausePlaybackCallback(activity) {
+                audioFocus.onUserPause()
+                exoPlayer.pause()
+            }
         }
+        onDispose {
+            registration?.let(PlayerPictureInPictureManager::unregisterPausePlaybackCallback)
+        }
+    }
 
+    DisposableEffect(exoPlayer) {
         var errorDisplayMessageJob: Job? = null
         val audioRecovery = AudioDecoderRecoveryGate()
         var errorListenerDisposed = false
@@ -2252,7 +2260,6 @@ private fun ExoPlayerSurface(
         exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
             errorListenerDisposed = true
-            PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             exoPlayer.removeListener(listener)
             exoPlayer.removeAnalyticsListener(analyticsListener)
             alwaysFrameRateController?.release()
@@ -3318,14 +3325,23 @@ private fun LibmpvPlayerSurface(
         }
     }
 
-    DisposableEffect(playerViewRef) {
+    val pipActivity = context.findActivity()
+    DisposableEffect(playerViewRef, pipActivity, audioFocus) {
         val view = playerViewRef ?: return@DisposableEffect onDispose {}
-        PlayerPictureInPictureManager.registerPausePlaybackCallback {
-            audioFocus.onUserPause()
-            view.setPaused(true)
+        val registration = pipActivity?.let { activity ->
+            PlayerPictureInPictureManager.registerPausePlaybackCallback(activity) {
+                audioFocus.onUserPause()
+                view.setPaused(true)
+            }
         }
         onDispose {
-            PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
+            registration?.let(PlayerPictureInPictureManager::unregisterPausePlaybackCallback)
+        }
+    }
+
+    DisposableEffect(playerViewRef) {
+        val view = playerViewRef ?: return@DisposableEffect onDispose {}
+        onDispose {
             view.keepScreenOn = false
         }
     }
