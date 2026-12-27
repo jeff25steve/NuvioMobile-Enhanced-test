@@ -2,6 +2,11 @@ name: Android Host Regression Tests
 
 on:
   workflow_call:
+    inputs:
+      publish_patched_media3_ui:
+        description: Publish only the verified public Media3 UI AAR after the fresh host gate.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -203,6 +208,35 @@ jobs:
           python3 scripts/tests/check-host-test-baseline.py \
             composeApp/build/test-results/testAndroidHostTest \
             benchmark-diagnostics/host-tests/gradle.log
+
+      # The benchmark matrix already waits for this fresh host gate. Reuse
+      # the exact public AAR this job prepared instead of building it again.
+      - name: Verify patched Media3 UI AAR for benchmark publication
+        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
+        run: |
+          set -euo pipefail
+          aar="tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar"
+          [[ -f "$aar" && ! -L "$aar" && -s "$aar" ]]
+          [[ "$(sha256sum "$aar" | awk '{ print $1 }')" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
+          [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+          install -m 0644 "$aar" "$RUNNER_TEMP/media3-ui.aar"
+
+      - name: Save verified Media3 UI
+        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' && steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: ${{ steps.media3-ui-cache.outputs.cache-primary-key }}
+
+      - name: Upload patched Media3 UI AAR
+        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-patched-media3-ui-1.11.1
+          path: tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
       - name: Create Android host diagnostic checksums
         if: always()
