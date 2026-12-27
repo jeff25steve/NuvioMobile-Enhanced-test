@@ -47,7 +47,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -122,7 +121,12 @@ object MetaDetailsRepository {
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
     private val ownerSlot = MetadataOwnerSlot()
     private val _ownerAvailability = MutableStateFlow(MetadataOwnerAvailability())
-    internal val ownerAvailability: StateFlow<MetadataOwnerAvailability> = _ownerAvailability.asStateFlow()
+    private val ownerAvailabilityState = _ownerAvailability.asStateFlow()
+    internal val ownerAvailability: StateFlow<MetadataOwnerAvailability>
+        get() {
+            ownerObservation.start()
+            return ownerAvailabilityState
+        }
     val uiState = guardedMetadataFlow(_uiState, ::currentUiState)
     // Explicit invalidation (settings/account/cache clear), not memory-pressure trimming.
     private val _metadataRevision = MutableStateFlow(0L)
@@ -145,13 +149,9 @@ object MetaDetailsRepository {
         },
     )
 
-    init {
-        scope.launch {
-            metadataOwnershipChanges().collect {
-                val owner = captureMetadataAccessOwner()
-                if (owner == null) revokeStaleOwner() else admitOwner(owner)
-            }
-        }
+    private val ownerObservation = MetadataOwnerObservation(scope, ::metadataOwnershipChanges) {
+        val owner = captureMetadataAccessOwner()
+        if (owner == null) revokeStaleOwner() else admitOwner(owner)
     }
 
     /** Direct reads and observer delivery must use the current ready local owner. */
@@ -165,7 +165,7 @@ object MetaDetailsRepository {
             revokeStaleOwner()
             return null
         }
-        return admitOwner(owner)
+        return admitOwner(owner)?.also { ownerObservation.start() }
     }
 
     private fun admitOwner(owner: MetadataAccessOwner): MetadataAccessOwner? {

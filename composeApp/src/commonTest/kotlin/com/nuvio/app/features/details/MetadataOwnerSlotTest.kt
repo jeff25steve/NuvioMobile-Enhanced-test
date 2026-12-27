@@ -2,6 +2,7 @@ package com.nuvio.app.features.details
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -11,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -24,6 +26,58 @@ class MetadataOwnerSlotTest {
                 true
             }
         }
+
+    @Test
+    fun bindingRepositoryPeekDoesNotStartAndroidMainObserver() {
+        // The default server matcher binds this reference in plain host code,
+        // before any Android UI or authenticated profile has been initialized.
+        val lookup: (String, String) -> MetaDetails? = MetaDetailsRepository::peek
+        assertNotNull(lookup)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun ownerObservationIsLazyAndReactsToReadyAndRevokedOwnersOnce() = runTest {
+        val slot = MetadataOwnerSlot()
+        val transitions = mutableListOf<Boolean>()
+        val changes = MutableStateFlow(0)
+        var subscriptions = 0
+        val observation = MetadataOwnerObservation(backgroundScope, {
+            subscriptions++
+            changes.map { Unit }
+        }) {
+            val current = owner().takeIf { it.isCurrent() }
+            if (current == null) slot.revokeIfStale { transitions += false }
+            else slot.admit(current) { transitions += true }
+        }
+        runCurrent()
+        assertEquals(0, subscriptions)
+        assertEquals(emptyList(), transitions)
+
+        observation.start()
+        observation.start()
+        runCurrent()
+        assertEquals(1, subscriptions)
+        assertEquals(listOf(true), transitions)
+        val first = assertNotNull(slot.currentIfValid())
+
+        ready = false
+        generation++
+        changes.value++
+        runCurrent()
+        assertEquals(listOf(true, false), transitions)
+        assertNull(slot.currentIfValid())
+        assertNull(slot.read(first) { "old owner" })
+
+        ready = true
+        generation++
+        changes.value++
+        runCurrent()
+        assertEquals(listOf(true, false, true), transitions)
+        assertNotNull(slot.currentIfValid())
+        assertNull(slot.read(first) { "old owner" })
+        assertEquals(1, subscriptions)
+    }
 
     @Test
     fun directSnapshotAndFlowRejectRevokedOwnerEvenBeforeCleanup() = runTest {

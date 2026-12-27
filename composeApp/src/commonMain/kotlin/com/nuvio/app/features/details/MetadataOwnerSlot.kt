@@ -3,12 +3,33 @@ package com.nuvio.app.features.details
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/** Start collecting ownership only after a real consumer requests it. */
+internal class MetadataOwnerObservation(
+    scope: CoroutineScope,
+    changes: () -> Flow<Unit>,
+    refresh: () -> Unit,
+) {
+    // Creating the repository (including binding a peek function reference) must
+    // not dispatch to Main or initialize account-dependent Flow sources.
+    private val job by lazy {
+        scope.launch(start = CoroutineStart.LAZY) { changes().collect { refresh() } }
+    }
+
+    fun start() {
+        // The lazy delegate's synchronization has completed before dispatch.
+        job.start()
+    }
+}
 
 internal data class MetadataOwnerAvailability(val epoch: Long = 0L, val ready: Boolean = false)
 
