@@ -154,8 +154,8 @@ object AuthRepository {
         state, sessionGeneration.revisions, sessionOperationGate.resetRevisions,
         combine(
             localAuthStateRevision, sdkOwnershipRevision, sessionOperationGate.operationRevisions,
-            ServerConfigurationRepository.active,
-        ) { _, _, _, _ -> Unit },
+            ServerConfigurationRepository.active, sessionOperationGate.availability,
+        ) { _, _, _, _, _ -> Unit },
     ) { _, _, _, _ -> Unit }
 
     private val _error = MutableStateFlow<String?>(null)

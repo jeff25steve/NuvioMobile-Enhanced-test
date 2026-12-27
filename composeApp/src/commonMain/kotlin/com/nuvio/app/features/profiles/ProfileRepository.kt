@@ -311,6 +311,7 @@ object ProfileRepository {
     }
 
     internal val profileSettingsRevocations: StateFlow<Long> get() = settingsOwnership.revocations
+    internal val profileSettingsAvailability: StateFlow<Long> get() = settingsOwnership.availability
 
     /** Read the already-loaded cache association only under its exact ready profile lease. */
     internal fun captureCachedProfileAssociation(owner: ProfileSettingsOwner): CachedProfileAssociation? =

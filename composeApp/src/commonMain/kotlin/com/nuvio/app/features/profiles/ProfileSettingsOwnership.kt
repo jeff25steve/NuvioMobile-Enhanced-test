@@ -21,6 +21,10 @@ internal class ProfileSettingsOwnership(initialProfileId: Int) {
     private var revision = 0L
     private val mutableRevocations = MutableStateFlow(0L)
     val revocations = mutableRevocations.asStateFlow()
+    private var availabilityRevision = 0L
+    private val mutableAvailability = MutableStateFlow(0L)
+    /** Retry signal for a successfully loaded profile, not an ownership token. */
+    val availability = mutableAvailability.asStateFlow()
 
     private fun notifyRevocation(next: Long) {
         mutableRevocations.update { maxOf(it, next) }
@@ -77,11 +81,21 @@ internal class ProfileSettingsOwnership(initialProfileId: Int) {
         notifyRevocation(next)
     }
 
-    fun finishSelection(owner: ProfileSettingsOwner): Boolean = synchronized(lock) {
-        if (owner.profileId != profileId || owner.revision != revision) return@synchronized false
-        selecting = false
-        ready = true
-        true
+    fun finishSelection(owner: ProfileSettingsOwner): Boolean {
+        var available: Long? = null
+        val accepted = synchronized(lock) {
+            if (owner.profileId != profileId || owner.revision != revision) return@synchronized false
+            if (!selecting && !ready) return@synchronized false
+            selecting = false
+            if (!ready) {
+                ready = true
+                available = ++availabilityRevision
+            }
+            true
+        }
+        // Publish after releasing ownership; late notifications cannot move backwards.
+        available?.let { next -> mutableAvailability.update { maxOf(it, next) } }
+        return accepted
     }
 
     fun cancelSelection(owner: ProfileSettingsOwner) = synchronized(lock) {
