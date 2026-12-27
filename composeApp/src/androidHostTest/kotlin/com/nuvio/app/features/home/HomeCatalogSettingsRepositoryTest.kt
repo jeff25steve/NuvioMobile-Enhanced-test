@@ -36,6 +36,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 
@@ -68,6 +69,41 @@ class HomeCatalogSettingsRepositoryTest {
         HomeCatalogSettingsRepository.clearLocalState()
         CollectionRepository.clearLocalState()
         HomeRepository.clear()
+    }
+
+    @Test
+    fun repeatedSnapshotsShareUnchangedRowsUntilEditOrProfileReload() {
+        val repository = HomeCatalogSettingsRepository
+        HomeCatalogSettingsStorage.savePayload(
+            """{"items":[{"key":"popular","customTitle":"First","titleStyle":{"fontSizeSp":99}}]}""",
+        )
+        repository.onProfileChanged()
+        val initial = repository.snapshot()
+        assertEquals(32, initial.preferences.getValue("popular").titleStyle.fontSizeSp)
+        assertSame(initial.preferences, repository.snapshot().preferences)
+
+        repository.setHeroEnabled(false)
+        val hidden = repository.snapshot()
+        assertFalse(hidden.heroEnabled)
+        assertSame(initial.preferences, hidden.preferences)
+
+        repository.setRowPlacement("popular", HomeCatalogRowPlacement.PINNED_BOTTOM)
+        val pinned = repository.snapshot()
+        assertEquals(HomeCatalogRowPlacement.PINNED_BOTTOM, pinned.preferences.getValue("popular").rowPlacement)
+        assertEquals(HomeCatalogRowPlacement.NORMAL, initial.preferences.getValue("popular").rowPlacement)
+        assertSame(pinned.preferences, repository.snapshot().preferences)
+
+        // Simulate a profile reload with the same key in a legacy payload.
+        HomeCatalogSettingsStorage.savePayload("""[{"key":"popular","customTitle":"Second"}]""")
+        repository.onProfileChanged()
+        val switched = repository.snapshot().preferences.getValue("popular")
+        assertEquals("Second", switched.customTitle)
+        assertEquals(HomeCatalogRowPlacement.NORMAL, switched.rowPlacement)
+        assertEquals("First", pinned.preferences.getValue("popular").customTitle)
+
+        HomeCatalogSettingsStorage.savePayload("")
+        repository.clearLocalState()
+        assertTrue(repository.snapshot().preferences.isEmpty())
     }
 
     @Test
