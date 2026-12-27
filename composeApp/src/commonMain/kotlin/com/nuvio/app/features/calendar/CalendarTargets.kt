@@ -34,8 +34,10 @@ internal fun calendarTargets(
         targets += target
     }
     val recentCutoff = nowMs - CALENDAR_RECENT_PROGRESS_MS
-    val droppedInLibrary = library.asSequence().filter { it.isPausedOrDropped() }.mapTo(HashSet()) { it.id }
-    fun isLeftOut(contentId: String) = isDropped(contentId) || contentId in droppedInLibrary
+    val droppedInLibrary = calendarPausedOrDroppedIds(library, siblings)
+    fun isLeftOut(contentId: String) = isDropped(contentId) ||
+        (droppedInLibrary.isNotEmpty() &&
+            validCalendarSiblingIds(siblings, contentId).any { it in droppedInLibrary })
     val progressHistory = progress.asSequence()
         .filter { isSeriesLibraryType(it.parentMetaType) && it.parentMetaId.isTrackable() }
         .map { entry ->
@@ -69,7 +71,7 @@ internal fun calendarTargets(
         .forEach { (_, target) -> follow(target) }
     val (completedLibrary, activeLibrary) = library.asSequence()
         .filter { isSeriesLibraryType(it.type) && it.id.isTrackable() && it.isFollowedList() }
-        .filterNot { isDropped(it.id) || it.isPausedOrDropped() }
+        .filterNot { isLeftOut(it.id) }
         .sortedWith(compareBy<LibraryItem> { it.followRank() }.thenByDescending { it.savedAtEpochMs })
         .partition { it.simklStatus() == SimklListStatus.COMPLETED }
     activeLibrary.forEach { follow(it.toCalendarTarget()) }
@@ -123,6 +125,14 @@ private fun LibraryItem.simklStatus(): SimklListStatus? = listKeys.firstNotNullO
 internal fun LibraryItem.isPausedOrDropped(): Boolean =
     simklStatus() == SimklListStatus.DROPPED || simklStatus() == SimklListStatus.ON_HOLD ||
         status == TrackingListStatus.DROPPED || status == TrackingListStatus.ON_HOLD
+
+internal fun calendarPausedOrDroppedIds(
+    library: List<LibraryItem>,
+    siblings: Map<String, Set<String>>,
+): Set<String> = library.asSequence()
+    .filter { it.isPausedOrDropped() }
+    .flatMap { validCalendarSiblingIds(siblings, it.id) }
+    .toHashSet()
 
 private fun LibraryItem.followRank(): Int = when (simklStatus()) {
     SimklListStatus.WATCHING -> 0

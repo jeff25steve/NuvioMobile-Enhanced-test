@@ -102,6 +102,36 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun pausedOrDroppedLibraryAliasesCannotReappearThroughOtherIds() {
+        val siblings = mapOf(
+            "held" to setOf("held-alias"),
+            "held-alias" to setOf("held"),
+            "dropped" to setOf("dropped-alias"),
+            "dropped-alias" to setOf("dropped"),
+            "ambiguous-held" to setOf("unrelated", "__ambiguous__"),
+            "unrelated" to setOf("ambiguous-held"),
+        )
+        val targets = calendarTargets(
+            library = listOf(
+                library("held").copy(status = TrackingListStatus.ON_HOLD),
+                library("dropped").copy(status = TrackingListStatus.DROPPED),
+                library("held-alias"),
+                library("dropped-alias"),
+                library("ambiguous-held").copy(status = TrackingListStatus.ON_HOLD),
+                library("unrelated", savedAt = now - day),
+                library("active", savedAt = now - 2 * day),
+            ),
+            progress = listOf(progress("held-alias", lastUpdated = now)),
+            watched = listOf(watched("dropped-alias", markedAt = now)),
+            siblings = siblings,
+            upcomingIds = setOf("held-alias", "dropped-alias"),
+            nowMs = now,
+        )
+
+        assertEquals(listOf("unrelated", "active"), targets.map { it.contentId })
+    }
+
+    @Test
     fun skipsMoviesAndServerItemsAndFollowsOldProgressAfterTheLibrary() {
         val targets = calendarTargets(
             library = listOf(
