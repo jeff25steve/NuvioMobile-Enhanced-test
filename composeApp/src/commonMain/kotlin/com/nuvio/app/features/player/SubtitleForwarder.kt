@@ -37,11 +37,13 @@ object SubtitleForwarder {
         load: suspend () -> List<AddonSubtitle>,
     ): List<SubtitleInput>? = try {
         withTimeoutOrNull(timeoutMs) {
-            load().filter { subtitle ->
-                languageMatchesPreference(subtitle.language, preferredLanguage) ||
-                    (secondaryLanguage != null && languageMatchesPreference(subtitle.language, secondaryLanguage))
-            }.map { subtitle ->
-                SubtitleInput(url = subtitle.url, name = subtitle.display, lang = subtitle.language)
+            SubtitleRepository.loadForExternalPlayer {
+                load().filter { subtitle ->
+                    languageMatchesPreference(subtitle.language, preferredLanguage) ||
+                        (secondaryLanguage != null && languageMatchesPreference(subtitle.language, secondaryLanguage))
+                }.map { subtitle ->
+                    SubtitleInput(url = subtitle.url, name = subtitle.display, lang = subtitle.language)
+                }
             }
         }
     } catch (error: CancellationException) {
