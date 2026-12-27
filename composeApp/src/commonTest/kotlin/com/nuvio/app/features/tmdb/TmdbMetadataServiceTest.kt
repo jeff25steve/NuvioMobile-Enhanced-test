@@ -304,7 +304,7 @@ class TmdbMetadataServiceTest {
 
     @Test
     fun `applyEnrichment merges addon trailers with TMDB trailers`() {
-        val addonYouTube = MetaTrailer(id = "yt", key = "aaaaaaaaaaa", name = "Addon", site = "YouTube")
+        val addonYouTube = MetaTrailer(id = "yt", key = "aaaaaaaaaaa", name = "Addon", site = "YouTube", description = "Addon context")
         val addonDirect = MetaTrailer(
             id = "https://cdn.example/trailer.mp4", key = "https://cdn.example/trailer.mp4",
             name = "Direct", site = "Direct", url = "https://cdn.example/trailer.mp4",
@@ -336,6 +336,7 @@ class TmdbMetadataServiceTest {
             listOf("tmdb", "tmdb-dup", "https://cdn.example/trailer.mp4"),
             result.trailers.map { it.id },
         )
+        assertEquals(listOf(tmdbTrailer, tmdbDuplicate.copy(description = "Addon context"), addonDirect), result.trailers)
     }
 
     @Test
