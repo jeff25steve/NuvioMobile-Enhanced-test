@@ -116,6 +116,38 @@ class HomeHeroMetaRepositoryTest {
     }
 
     @Test
+    fun `zero detail runtime cannot hide an available positive catalogue duration`() {
+        val catalog = HomeCatalogParser.parseCatalogResponse(
+            """{"metas":[{"id":"tt1","type":"series","name":"Show","runtime":"52 min"}]}""",
+        ).items.single()
+        for (runtime in listOf("0", "0 min", "0h 0m", "0:00")) {
+            val details = MetaDetailsParser.parse(
+                """{"meta":{"id":"tt1","type":"series","name":"Show","runtime":"$runtime"}}""",
+            )
+            assertEquals(runtime, details.runtime)
+            assertEquals("52 min", catalog.withHeroMeta(HomeHeroMeta(details = details), false).runtime, runtime)
+        }
+    }
+
+    @Test
+    fun `positive and unparsed detail runtimes retain their original precedence`() {
+        val catalog = HomeCatalogParser.parseCatalogResponse(
+            """{"metas":[{"id":"tt1","type":"series","name":"Show","runtime":"52 min"}]}""",
+        ).items.single()
+        for (runtime in listOf("58 min", " Feature length ", "0 movies", "0h bonus", "35791395h")) {
+            val details = MetaDetailsParser.parse(
+                """{"meta":{"id":"tt1","type":"series","name":"Show","runtime":"$runtime"}}""",
+            )
+            assertEquals(runtime, catalog.withHeroMeta(HomeHeroMeta(details = details), false).runtime)
+        }
+        val zero = MetaDetailsParser.parse(
+            """{"meta":{"id":"tt1","type":"series","name":"Show","runtime":"0 min"}}""",
+        )
+        assertEquals("0 min", catalog.copy(runtime = null).withHeroMeta(HomeHeroMeta(details = zero), false).runtime)
+        assertEquals("0 min", catalog.copy(runtime = "Feature length").withHeroMeta(HomeHeroMeta(details = zero), false).runtime)
+    }
+
+    @Test
     fun `blank catalog release falls back to actual detail release`() {
         val details = HomeHeroMeta(
             details = MetaDetails(id = "tt1", type = "series", name = "Show", releaseInfo = "2014"),
