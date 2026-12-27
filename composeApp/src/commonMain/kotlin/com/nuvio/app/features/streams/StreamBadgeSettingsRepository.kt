@@ -1,10 +1,11 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.i18n.localizedBadgeEnterUrl
-import com.nuvio.app.core.i18n.localizedBadgeImportFailed
-import com.nuvio.app.core.i18n.localizedBadgeImportLimit
 import com.nuvio.app.core.i18n.localizedBadgeUrlSchemeInvalid
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.features.profiles.CachedProfileAssociation
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,7 +96,6 @@ object StreamBadgeSettingsRepository {
     }
 
     suspend fun importStreamBadgeRulesFromUrl(url: String): StreamBadgeImportResult {
-        ensureLoaded()
         val normalizedUrl = url.trim()
         if (normalizedUrl.isBlank()) {
             return StreamBadgeImportResult.Error(localizedBadgeEnterUrl())
@@ -106,26 +106,42 @@ object StreamBadgeSettingsRepository {
             return StreamBadgeImportResult.Error(localizedBadgeUrlSchemeInvalid())
         }
 
-        return try {
-            val currentRules = streamBadgeRules.normalized()
-            val isExistingImport = currentRules.imports.any { import ->
-                import.sourceUrl.equals(normalizedUrl, ignoreCase = true)
+        val owner = captureBadgeImportOwner() ?: throw CancellationException("Badge import owner changed")
+        return importOwnedStreamBadgeRules(
+            normalizedUrl = normalizedUrl,
+            runIfCurrent = owner,
+            readRules = {
+                ensureLoaded()
+                streamBadgeRules
+            },
+            fetch = { httpGetText(it) },
+            commit = { nextRules ->
+                streamBadgeRules = nextRules
+                saveStreamBadgeRules()
+                publish()
+            },
+        )
+    }
+
+    private fun captureBadgeImportOwner(): ((() -> Unit) -> Boolean)? {
+        val profile = ProfileRepository.captureProfileSettingsOwner(ProfileRepository.activeProfileId) ?: return null
+        var cachedAssociation: CachedProfileAssociation? = null
+        val identity = AuthRepository.captureLocalProfileSessionLease {
+            ProfileRepository.captureCachedProfileAssociation(profile).also { cachedAssociation = it }?.accountId
+        } ?: return null
+        return { action ->
+            var ran = false
+            AuthRepository.runIfLocalProfileSessionLeaseCurrent(identity) {
+                ProfileRepository.runIfCurrentSettingsOwner(profile) {
+                    val associationCurrent = identity !is AuthRepository.LocalProfileSessionLease.Cached ||
+                        (cachedAssociation != null && ProfileRepository.captureCachedProfileAssociation(profile) == cachedAssociation)
+                    if (associationCurrent) {
+                        action()
+                        ran = true
+                    }
+                }
             }
-            if (!isExistingImport && currentRules.imports.size >= STREAM_BADGE_IMPORT_LIMIT) {
-                return StreamBadgeImportResult.Error(localizedBadgeImportLimit(STREAM_BADGE_IMPORT_LIMIT))
-            }
-            val payload = httpGetText(normalizedUrl)
-            val parsedImport = StreamBadgeRulesParser.parse(
-                sourceUrl = normalizedUrl,
-                payload = payload,
-            )
-            streamBadgeRules = currentRules.upsert(parsedImport, activate = true)
-            saveStreamBadgeRules()
-            publish()
-            StreamBadgeImportResult.Success(streamBadgeRules)
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            StreamBadgeImportResult.Error(error.message ?: localizedBadgeImportFailed())
+            ran
         }
     }
 

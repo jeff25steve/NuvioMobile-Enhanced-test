@@ -475,15 +475,13 @@ private fun BadgeUrlManagerDialog(
                     scope.launch {
                         isImporting = true
                         errorMessage = null
-                        when (val result = StreamBadgeSettingsRepository.importStreamBadgeRulesFromUrl(draftUrl)) {
-                            is StreamBadgeImportResult.Success -> {
-                                draftUrl = ""
-                                isImporting = false
+                        try {
+                            when (val result = StreamBadgeSettingsRepository.importStreamBadgeRulesFromUrl(draftUrl)) {
+                                is StreamBadgeImportResult.Success -> draftUrl = ""
+                                is StreamBadgeImportResult.Error -> errorMessage = result.message
                             }
-                            is StreamBadgeImportResult.Error -> {
-                                errorMessage = result.message
-                                isImporting = false
-                            }
+                        } finally {
+                            isImporting = false
                         }
                     }
                 },
