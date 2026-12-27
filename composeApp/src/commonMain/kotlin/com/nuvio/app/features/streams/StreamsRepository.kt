@@ -318,7 +318,8 @@ object StreamsRepository {
             usenetName = usenetSource?.addonName,
             addonsAbove = UsenetRepository.sources().addonsAbove,
         )
-        val placeholderGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
+        val groupOrder = StreamGroupOrder(installedAddonOrder, preferredGroupIds)
+        val placeholderGroups = groupOrder.order(streamAddons.map { addon ->
             AddonStreamGroup(
                 addonName = addon.addonName,
                 addonId = addon.addonId,
@@ -332,7 +333,7 @@ object StreamsRepository {
                 streams = emptyList(),
                 isLoading = true,
             )
-        } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()), installedAddonOrder, preferredGroupIds)
+        } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()))
         val initialGroups = listOfNotNull(downloadedGroup) + placeholderGroups
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         _uiState.value = StreamsUiState(
@@ -491,12 +492,10 @@ object StreamsRepository {
 
             fun publishAddonGroup(group: AddonStreamGroup) {
                 _uiState.update { current ->
-                    val updated = StreamAutoPlaySelector.orderAddonStreams(
+                    val updated = groupOrder.order(
                         groups = current.groups.map { currentGroup ->
                             if (currentGroup.addonId == group.addonId) group else currentGroup
                         },
-                        installedOrder = installedAddonOrder,
-                        preferredGroupIds = preferredGroupIds,
                     )
                     val anyLoading = updated.any { it.isLoading }
                     current.copy(
@@ -582,7 +581,7 @@ object StreamsRepository {
                         }
 
                         _uiState.update { current ->
-                            val updated = StreamAutoPlaySelector.orderAddonStreams(
+                            val updated = groupOrder.order(
                                 groups = current.groups.map { group ->
                                     if (group.addonId != completion.addonId) {
                                         group
@@ -603,8 +602,6 @@ object StreamsRepository {
                                         )
                                     }
                                 },
-                                installedOrder = installedAddonOrder,
-                                preferredGroupIds = preferredGroupIds,
                             )
                             val anyLoading = updated.any { it.isLoading }
                             current.copy(
