@@ -1,0 +1,145 @@
+name: Qualify stable icon source module on actual minified Android APKs
+
+# Isolated actual-source candidate, synthetic configuration, no APK or cache publication.
+on:
+  push:
+    branches: [dot/ci-material-icon-production-qualification]
+    paths:
+      - '.github/workflows/qualify-icon-production-apk.yml'
+      - 'scripts/ci/qualify-icon-production-apk.py'
+      - 'scripts/ci/test-qualify-icon-production-apk.py'
+      - 'scripts/gradle/qualify-icon-production-graph.init.gradle'
+      - 'materialIconsSubset/**'
+      - 'buildSrc/src/main/java/com/nuvio/build/MaterialIconSourceExtractor.java'
+      - 'buildSrc/src/main/java/com/nuvio/build/ExtractMaterialIconSourcesTask.java'
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-icon-production-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    name: Exact source module vs original minified APK (${{ matrix.distribution }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-material-icon-production-qualification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [playstore, full]
+    steps:
+      - name: Checkout the exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch immutable previously qualified APK comparison harness
+        run: git fetch --no-tags --depth=1 origin 200d1714261c2708c03229a88c8e386f341c9af6
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/test-qualify-icon-production-apk.py
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Media3 UI SDK and app native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk_root"
+          ndk_root="$sdk_root/ndk/28.2.13676358"
+          valid_ndk() {
+            [[ -s "$ndk_root/source.properties" ]] &&
+              grep -Fqx 'Pkg.Revision = 28.2.13676358' "$ndk_root/source.properties"
+          }
+          for attempt in 1 2 3; do
+            valid_ndk && break
+            sdkmanager --install "ndk;28.2.13676358" || true
+            valid_ndk && break
+            [[ ! -s "$ndk_root/source.properties" && -d "$ndk_root" ]] && rm -rf "$ndk_root"
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          valid_ndk
+          {
+            echo "ANDROID_NDK_HOME=$ndk_root"
+            echo "ANDROID_NDK_ROOT=$ndk_root"
+          } >> "$GITHUB_ENV"
+          echo "$sdk_root/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Set up Java 21 for patched Media3 UI
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI for the actual dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Prepare arm64 Rust toolchain identity
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          echo "cache-key=$(rustc --version | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore existing distribution R8 Cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-registry-${{ matrix.distribution }}-r8-benchmark-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
+
+      - name: Restore existing Full R8 Cargo target
+        uses: actions/cache/restore@v6
+        with:
+          path: native/target/
+          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.distribution }}-r8-benchmark-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
+
+      - name: Restore existing pinned cargo-ndk
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-${{ matrix.distribution }}-r8-benchmark-4.1.2
+
+      - name: Verify cargo-ndk version
+        run: bash scripts/ci/ensure-cargo-ndk.sh
+
+      - name: Test build logic, including exact selected source validation
+        run: |
+          ./gradlew -p buildSrc test --no-build-cache --max-workers=2 --console=plain --stacktrace \
+            -Dorg.gradle.jvmargs='-Xmx3g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC'
+
+      - name: Verify host outcome instrumentation
+        if: matrix.distribution == 'playstore'
+        run: bash scripts/tests/test-host-task-outcome-init.sh
+
+      - name: Build both actual minified APKs and enforce exact source-module invariants
+        env:
+          QUALIFICATION_DISTRIBUTION: ${{ matrix.distribution }}
+        run: python3 scripts/ci/qualify-icon-production-apk.py --distribution "$QUALIFICATION_DISTRIBUTION"

@@ -45,3 +45,10 @@ dependencyResolutionManagement {
 include(":composeApp")
 include(":androidApp")
 include(":baselineProfile")
+
+// Stable icon module; explicit off is reserved for the original-graph oracle.
+val iconSubsetMode = providers.gradleProperty("nuvio.icon.subset").orElse("on").get()
+require(iconSubsetMode in setOf("on", "off")) { "Unknown Material icon subset mode" }
+if (iconSubsetMode == "on") {
+    include(":materialIconsSubset")
+}

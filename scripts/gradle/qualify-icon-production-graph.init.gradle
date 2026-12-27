@@ -1,0 +1,21 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Research-only exact resolved external module graph, never raw Gradle properties.
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':androidApp')
+    if (app == null) throw new GradleException('Android app project missing')
+    app.tasks.register('nuvioQualifyIconRuntimeGraph') {
+        doLast {
+            def distribution = System.getenv('NUVIO_ICON_GRAPH_DISTRIBUTION')
+            if (!(distribution in ['full', 'playstore'])) throw new GradleException('Invalid distribution')
+            def configuration = app.configurations.getByName(distribution + 'BenchmarkReleaseRuntimeClasspath')
+            def modules = configuration.incoming.resolutionResult.allComponents
+                .collect { it.id }
+                .findAll { it instanceof ModuleComponentIdentifier }
+                .collect { "${it.group}:${it.module}:${it.version}" }
+                .toSet().sort()
+            if (modules.isEmpty() || modules.size() > 2000) throw new GradleException('Unexpected external graph size')
+            new File(System.getenv('NUVIO_ICON_GRAPH_OUTPUT')).text = groovy.json.JsonOutput.toJson(modules)
+        }
+    }
+}
