@@ -1,10 +1,11 @@
-# test-count: 5688
-# Baseline captured from main-build-testing commit deaee5ccf223582e862b4fb2a7e4146230b8cbbc.
-# 2026-12-26: Android host run 51956922219, job 160641346493, artifact 17916170581.
-# 5,681 distinct cases, 9 known failures, 14 skips, 0 errors; eight historical failures recovered.
-# Minimum distinct case count and exact skips verified on #632 host run 52039945456, job 160907057996, artifact 17947674161.
-# 5,688 cases, 9 known assertion failures, 14 skips, 0 errors; identical skips on preceding main run 52036389816.
-# Any new failure, new skip or testcase error must fail the host suite gate.
+# test-count: 5766
+# failure-count: 0
+# Baseline captured from main-build-testing commit 0702e8122c7ea2a888f49939f021461ceab5a81d.
+# 2026-12-27: Android host run 52055777447, job 160957131390, artifact 17954521714.
+# 5,766 distinct app test cases: 5,752 passed, 14 skipped, zero failures/errors.
+# Exact full identity and outcome inventory matches qualified #644 host run 52053470528,
+# job 160949772356, artifact 17954065737. All nine previously allowed failures recovered.
+# Any assertion failure, new skip or testcase error must fail the host suite gate.
 # skip-count: 14
 # skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#activePlaybackKeepsTheLatestNotificationWhenAnOlderStartArrives
 # skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#activePlaybackKeepsTheLatestNotificationWhenAnOlderStartArrives[26]
@@ -20,12 +21,3 @@
 # skip: com.nuvio.app.features.profiles.ProfileCreationTest#failedProfileReadDoesNotOverwriteThePrimaryProfile
 # skip: com.nuvio.app.features.profiles.ProfileCreationTest#failedWriteLeavesTheExistingProfileUntouched
 # skip: com.nuvio.app.features.profiles.ProfileCreationTest#successfulRefreshAfterAFailedReadCreatesASeparateProfile
-AutoSyncReliabilityAndEdgeCasesTest#unbracketedExtraCuesAndLargeReferenceGapsLockAccurately
-AutoSyncReliabilityAndEdgeCasesTest#activityRejectedUnrelatedTimelineConfirmsNoFitWithoutRunningDp
-AutoSyncReliabilityAndEdgeCasesTest#negativeRegressionGatesRejectMidFilmCutsUnrelatedAndPeriodicCadences
-AutoSyncReliabilityAndEdgeCasesTest#lowDialogueMovieBelowTwoCuesPerMinuteLocksEndToEnd
-AutoSyncReliabilityAndEdgeCasesTest#forcedExternalLocksDirectlyAgainstFullDialogueReferenceAndHasZeroFalsePositives
-AutoSyncReliabilityAndEdgeCasesTest#wideRecapOffsetsAndWideFpsDriftLockViaTwoTierFallback
-AutoSyncReliabilityAndEdgeCasesTest#assFansubWithFontsKaraokeSignsAndSdhLocksAndPreservesExactSignAndKaraokeTiming
-AutoSyncReliabilityAndEdgeCasesTest#forcedPgsAndUnflaggedForcedEmbeddedTracksLockForcedExternals
-AutoSyncReliabilityAndEdgeCasesTest#sub100msPrecisionMissingCueDuration24FpsDriftAndNonStandardAffineRefine
