@@ -1,0 +1,18 @@
+// Research-only same-run synthetic cache, never normal task cache promotion.
+gradle.settingsEvaluated { settings ->
+    if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed in qualification')
+    settings.buildCache.local {
+        directory = new File(System.getenv('NUVIO_HOST_STAGE_CACHE'))
+        push = System.getenv('NUVIO_HOST_STAGE_READ_ONLY') != 'true'
+    }
+}
+gradle.beforeProject { p ->
+    p.tasks.configureEach { t ->
+        if (p.path != ':composeApp' || t.name != 'compileAndroidMain') {
+            t.outputs.cacheIf('Only synthetic Android main Kotlin transfer') { false }
+        } else if (System.getenv('NUVIO_HOST_STAGE_READ_ONLY') == 'true') {
+            t.timeout.set(java.time.Duration.ofSeconds(30))
+            println('QUALIFICATION_HOST_STAGE_TIMEOUT_SECONDS=30')
+        }
+    }
+}
