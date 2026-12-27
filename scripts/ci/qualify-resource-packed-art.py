@@ -313,8 +313,29 @@ def select_getters(root):
     return direct,'\n'.join(f'    touch(Res.string.`{key}`)' for key in hot[:64]),'\n'.join(f'    touchHoldout(Res.string.`{key}`)' for key in holdout[:64])
 
 
+def apk_identity(dest):
+    names={variant+'.apk' for variant in VARIANTS}
+    if not dest.is_dir() or dest.is_symlink() or {p.name for p in dest.iterdir()}!=names:
+        raise TrialError('Unexpected synthetic APK transport inventory')
+    result={}
+    for name in sorted(names):
+        path=dest/name
+        if not path.is_file() or path.is_symlink() or not 1000<path.stat().st_size<64*1024**2:
+            raise TrialError('Unexpected bounded synthetic APK')
+        with path.open('rb') as binary:
+            result[name]={'bytes':path.stat().st_size,'sha256':hashlib.file_digest(binary,'sha256').hexdigest()}
+    return result
+
+def verify_apk_identity(dest,expected):
+    if not isinstance(expected,dict) or apk_identity(dest)!=expected:
+        raise TrialError('Same-run synthetic APK identity differs')
+
+def hosted_branch():
+    return (os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_EVENT_NAME')=='push'
+            and os.environ.get('GITHUB_REF')=='refs/heads/dot/ci-qualify-packed-resource-art')
+
 def compile_apks(root,dest):
-    if os.environ.get('GITHUB_ACTIONS')!='true' or (root/'local.properties').exists() or any(name in os.environ for name in ('NUVIO_LOCAL_PROPERTIES_BASE64','LOCAL_PROPERTIES_BASE64')):raise TrialError('Expected isolated hosted synthetic checkout')
+    if not hosted_branch() or (root/'local.properties').exists() or (root/'local.properties').is_symlink() or any(name in os.environ for name in ('NUVIO_LOCAL_PROPERTIES_BASE64','LOCAL_PROPERTIES_BASE64')):raise TrialError('Expected isolated hosted synthetic checkout')
     settings=root/'settings.gradle.kts';original_settings=settings.read_bytes();created=[]
     if dest.exists() or dest.is_symlink():raise TrialError('Expected fresh isolated APK directory')
     dest.mkdir(parents=True)
@@ -346,6 +367,9 @@ def compile_apks(root,dest):
             classfiles=list((mod/'build/classes/kotlin/android/main').rglob('*.class'))
             if not classfiles or not dex_bytes:raise TrialError('Missing actual resource compiler or DEX output')
             print(json.dumps({'stage':'art_probe_apk','variant':variant,'bytes':apks[0].stat().st_size,'dex_bytes':dex_bytes,'resource_class_bytes':sum(p.stat().st_size for p in classfiles),'resource_compile_ms':ORACLE.profile_ms(profile,f':{ORACLE.MODULE}:compileAndroidMain'),'r8_task_ms':ORACLE.profile_ms(profile,f':{APP}:minifyReleaseWithR8')},sort_keys=True),flush=True)
+        identity=apk_identity(dest)
+        with open(os.environ['GITHUB_OUTPUT'],'a') as handle:handle.write('apk_identity='+json.dumps(identity,separators=(',',':'))+'\n')
+        print(json.dumps({'stage':'synthetic_apk_transport_identity','identity':identity},sort_keys=True),flush=True)
     finally:
         settings.write_bytes(original_settings)
         for p in reversed(created):
@@ -377,7 +401,8 @@ def adb(*args,timeout=120):
 
 
 def run_apks(dest):
-    if os.environ.get('GITHUB_ACTIONS')!='true':raise TrialError('Expected isolated hosted emulator')
+    if not hosted_branch():raise TrialError('Expected isolated hosted emulator')
+    verify_apk_identity(dest,json.loads(os.environ['EXPECTED_APK_IDENTITY']))
     if adb('shell','getprop','sys.boot_completed').strip()!='1':raise TrialError('Android emulator not ready')
     sdk=adb('shell','getprop','ro.build.version.sdk').strip()
     if sdk!='35':raise TrialError('Unexpected fixed ART SDK')
@@ -444,6 +469,19 @@ class Tests(unittest.TestCase):
         for name,text in zip(classes,deferred.values()):
             self.assertIn(name+'.nuvioResourcePath',text)
 
+    def test_transport_manifest_requires_exact_three_files_and_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=pathlib.Path(d)
+            for variant in VARIANTS:(base/(variant+'.apk')).write_bytes((variant*1000).encode())
+            expected=apk_identity(base)
+            self.assertEqual(len(expected),3)
+            verify_apk_identity(base,expected)
+            (base/'extra.apk').write_bytes(b'wrong')
+            with self.assertRaises(TrialError):verify_apk_identity(base,expected)
+            (base/'extra.apk').unlink()
+            (base/'original.apk').write_bytes(b'x'*8000)
+            with self.assertRaises(TrialError):verify_apk_identity(base,expected)
+
     def test_complete_actual_result_is_required(self):
         good='INSTRUMENTATION_CODE: -1\nINSTRUMENTATION_RESULT: descriptor_fingerprint='+'a'*64+'\n'+''.join('INSTRUMENTATION_RESULT: '+k+'='+str({'resource_keys':4786,'resource_items':93637,'representative_keys':64,'holdout_keys':64}.get(k,12))+'\n' for k in METRICS)
         self.assertEqual(parse_result(good)['resource_items'],93637)
@@ -451,11 +489,14 @@ class Tests(unittest.TestCase):
             with self.assertRaises(TrialError):parse_result(invalid)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);mode=p.add_mutually_exclusive_group(required=True);mode.add_argument('--self-test',action='store_true');mode.add_argument('--build',action='store_true');mode.add_argument('--run',action='store_true');p.add_argument('--dest',type=pathlib.Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);mode=p.add_mutually_exclusive_group(required=True);mode.add_argument('--self-test',action='store_true');mode.add_argument('--build',action='store_true');mode.add_argument('--run',action='store_true');mode.add_argument('--verify',action='store_true');p.add_argument('--dest',type=pathlib.Path);a=p.parse_args()
     if a.self_test:unittest.main(argv=[__file__])
     else:
         try:
             if a.dest is None:raise TrialError('Expected isolated APK directory')
             if a.build:compile_apks(pathlib.Path(__file__).resolve().parents[2],a.dest)
+            elif a.verify:
+                if not hosted_branch():raise TrialError('Expected isolated hosted verification')
+                verify_apk_identity(a.dest,json.loads(os.environ['EXPECTED_APK_IDENTITY']))
             else:run_apks(a.dest)
-        except (TrialError,ORACLE.TrialError,OSError,subprocess.SubprocessError) as e:p.exit(1,'ART qualification failed: '+(str(e) if isinstance(e,(TrialError,ORACLE.TrialError)) else 'command failed')+'\n')
+        except (TrialError,ORACLE.TrialError,OSError,subprocess.SubprocessError,ValueError) as e:p.exit(1,'ART qualification failed: '+(str(e) if isinstance(e,(TrialError,ORACLE.TrialError)) else 'command failed')+'\n')

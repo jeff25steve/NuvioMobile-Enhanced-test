@@ -1,7 +1,7 @@
 name: Qualify fixed-width packed resource rows on actual Android ART
 
 # Research only. Generated resource snapshots compiled into isolated synthetic
-# minified APK; no product changes or classfile/cache/APK publication.
+# minified APK; only the synthetic fixtures are transferred, never a product APK.
 on:
   push:
     branches: [dot/ci-qualify-packed-resource-art]
@@ -18,11 +18,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  qualify:
-    name: Compare original packed and hot-direct hybrid descriptors on Android ART
+  compile:
+    name: Compile exact original packed and hot-direct hybrid synthetic APKs
     if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-packed-resource-art'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      apk_identity: ${{ steps.compile.outputs.apk_identity }}
     steps:
       - name: Checkout exact qualification candidate
         uses: actions/checkout@v7
@@ -41,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Java 21 for patched Media3 UI
         uses: actions/setup-java@v6
@@ -82,7 +85,51 @@ jobs:
           java-version: '27'
 
       - name: Build synthetic minified resource descriptor variants
+        id: compile
         run: python3 scripts/ci/qualify-resource-packed-art.py --build --dest "$RUNNER_TEMP/nuvio-resource-art"
+
+      - name: Transfer exact isolated synthetic APKs for ART qualification
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: synthetic-resource-art-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nuvio-resource-art/*.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  art:
+    name: Measure exact synthetic APKs on independent Android ART runner
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-packed-resource-art'
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/qualify-resource-packed-art.py --self-test
+
+      - name: Restore only the exact synthetic APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.compile.outputs.artifact_id }}
+          path: ${{ runner.temp }}/nuvio-resource-art
+          digest-mismatch: error
+
+      - name: Verify exact downloaded synthetic APK bytes before booting
+        env:
+          EXPECTED_APK_IDENTITY: ${{ needs.compile.outputs.apk_identity }}
+        run: python3 scripts/ci/qualify-resource-packed-art.py --verify --dest "$RUNNER_TEMP/nuvio-resource-art"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 15 emulator tooling without Gradle or R8
+        run: sdkmanager --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
 
       - name: Boot isolated hardware-accelerated Android 15 emulator
         shell: bash
@@ -96,16 +143,37 @@ jobs:
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           "$sdk_root/emulator/emulator" -accel-check
           printf 'no\n' | avdmanager create avd --force --name nuvio-resource-art --package 'system-images;android-35;google_apis;x86_64'
+          adb start-server
           nohup "$sdk_root/emulator/emulator" -avd nuvio-resource-art -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/resource-art-emulator.log" 2>&1 &
-          timeout 240 adb -s emulator-5554 wait-for-device
-          for _ in {1..120}; do
-            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then exit 0; fi
+          emulator_pid=$!
+          deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo 'Emulator exited before boot.' >&2
+              break
+            fi
+            if [[ "$(timeout 5 adb -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+              exit 0
+            fi
             sleep 2
           done
+          # Never publish an unbounded emulator log; only classify known infrastructure failures.
+          python3 - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'resource-art-emulator.log'
+          with p.open('rb') as f:
+              f.seek(max(0,p.stat().st_size-65536))
+              log=f.read().decode(errors='replace').lower()
+          markers=['panic','fatal','cannot allocate','not enough disk','kvm','permission denied','segmentation fault','could not','error']
+          print(json.dumps({'stage':'emulator_boot_failure','markers':[m for m in markers if m in log]}))
+          PY
           echo 'Android emulator did not boot in the bounded time.' >&2
           exit 1
 
       - name: Measure fresh ART processes in all six comparison orders
+        env:
+          EXPECTED_APK_IDENTITY: ${{ needs.compile.outputs.apk_identity }}
         run: python3 scripts/ci/qualify-resource-packed-art.py --run --dest "$RUNNER_TEMP/nuvio-resource-art"
 
       - name: Shut down isolated emulator
