@@ -2,10 +2,12 @@ package com.nuvio.app.features.library
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
@@ -35,7 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Actual native Compose captures of synthetic cloud records: no metadata or provider requests. */
+/** Native content-only captures with the production Cloud black backdrop, no glass or remote metadata. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -121,7 +123,8 @@ class LibraryCloudModeVisualEvidenceTest {
     private fun show(columns: Int) {
         compose.setContent {
             NuvioTheme {
-                LazyColumn(Modifier.fillMaxSize().testTag(FIXTURE_TAG)) {
+                // LibraryScreen uses opaque black beneath Cloud content when artwork is absent.
+                LazyColumn(Modifier.fillMaxSize().background(Color.Black).testTag(FIXTURE_TAG)) {
                     cloudLibraryContent(
                         uiState = uiState,
                         artworkBackgroundActive = false,
