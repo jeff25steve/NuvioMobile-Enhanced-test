@@ -55,6 +55,47 @@ internal data class SmartTarget(
     val languages: List<String> = emptyList(),
 )
 
+/**
+ * One search, used only by the sequential provider collector. A preview needs
+ * only the best row. Comparing group winners in provider order preserves ties.
+ * Always use the full ranking for actual playback and retries.
+ */
+internal class SmartAutoPlayPreview(
+    private val rankGroup: (List<StreamItem>, SmartTarget) -> SmartRankedStream?,
+) {
+    private class Entry(val rows: List<StreamItem>, val winner: SmartRankedStream?)
+
+    private var previousTarget: SmartTarget? = null
+    private var previous: Map<String, Entry> = emptyMap()
+
+    fun bestInfo(groups: List<AddonStreamGroup>, target: SmartTarget): SmartStreamInfo? {
+        val reusable = if (previousTarget == target) previous else emptyMap()
+        val next = HashMap<String, Entry>(groups.size)
+        var best: SmartRankedStream? = null
+        for (group in groups) {
+            val rows = group.streams
+            if (rows.isEmpty()) continue
+            // Duplicate IDs can cost a miss, but never let another list supply the winner.
+            val entry = reusable[group.addonId]?.takeIf { it.rows === rows }
+                ?: Entry(rows, rankGroup(rows, target))
+            next[group.addonId] = entry
+            val candidate = entry.winner ?: continue
+            val current = best
+            if (current == null || outranks(candidate, current)) best = candidate
+        }
+        previousTarget = target
+        previous = next
+        return best?.info
+    }
+
+    private fun outranks(candidate: SmartRankedStream, current: SmartRankedStream): Boolean {
+        val fallback = candidate.info.instant == SmartInstant.NO
+        if (fallback != (current.info.instant == SmartInstant.NO)) return !fallback
+        // Strict comparison keeps the first provider on a tie, even after reordering.
+        return candidate.score.compareTo(current.score) > 0
+    }
+}
+
 internal object SmartStreamRanking {
     private const val BINGE_GROUP_BONUS = 25.0
     private const val HEAVY_4K_MBPS = 40.0
@@ -320,10 +361,10 @@ internal object SmartStreamRanking {
         preferredBingeGroup: String? = null,
         runtimeMinutes: Int? = null,
         bestOnly: Boolean = false,
+        target: SmartTarget = SmartStreamRanking.target(device, settings),
     ): SmartAutoPlayRanking {
         val bingeGroup = preferredBingeGroup?.trim()?.takeIf { it.isNotEmpty() }
         val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
-        val target = target(device, settings)
         val filters = settings.filters.copy(hideLowQuality = true)
         val ranked = mutableListOf<SmartRankedStream>()
         var selectableCount = 0
