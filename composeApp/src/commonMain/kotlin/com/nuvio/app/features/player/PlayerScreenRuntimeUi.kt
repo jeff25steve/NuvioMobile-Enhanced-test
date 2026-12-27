@@ -38,6 +38,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.nuvio.app.features.player.seekpreview.rememberSeekPreviewController
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -218,11 +221,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         )
 
         if (shouldInspectHls && !useNativeAdaptivePlayback) {
-            val resolved = runCatching {
+            val resolved = runCatchingUnlessCancelled {
                 PlayerQualityResolver.resolve(
                     sourceUrl = resolvingSourceUrl,
                     requestHeaders = resolvingHeaders,
                 )
+            }.also {
+                currentCoroutineContext().ensureActive()
             }.getOrElse { error ->
                 InAppLogger.warn(
                     "Player/Quality",
@@ -238,6 +243,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
 
             if (activeSourceUrl != resolvingSourceUrl ||
                 activeSourceAudioUrl != resolvingAudioUrl ||
+                activeSourceHeaders != resolvingHeaders ||
                 activeTorrentInfoHash != resolvingTorrentInfoHash
             ) {
                 InAppLogger.debug(
@@ -292,11 +298,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvingAudioUrl = activeSourceAudioUrl
         val resolvingHeaders = activeSourceHeaders
         val resolvingTorrentInfoHash = activeTorrentInfoHash
-        val resolved = runCatching {
+        val resolved = runCatchingUnlessCancelled {
             PlayerQualityResolver.resolve(
                 sourceUrl = resolvingSourceUrl,
                 requestHeaders = resolvingHeaders,
             )
+        }.also {
+            currentCoroutineContext().ensureActive()
         }.getOrElse { error ->
             InAppLogger.warn(
                 "Player/Quality",

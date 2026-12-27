@@ -94,12 +94,15 @@ fun MetaVideo.batchKey(season: Int): String = batchEpisodeKey(season, episode)
 private fun List<DownloadItem>.downloadFor(logicalKey: String): DownloadItem? =
     firstOrNull { it.logicalContentKey == logicalKey && it.status != DownloadStatus.Failed }
 
-private fun findEpisodeDownload(downloads: List<DownloadItem>, metaId: String, episode: MetaVideo, season: Int): DownloadItem? =
-    downloads.downloadFor(buildLogicalKey(
+private fun batchEpisodeLogicalKey(metaId: String, episode: MetaVideo, season: Int): String =
+    buildLogicalKey(
         parentMetaId = metaId,
         seasonNumber = episode.episode?.let { episode.season ?: season },
         episodeNumber = episode.episode,
-    ))
+    )
+
+private fun findEpisodeDownload(downloads: List<DownloadItem>, metaId: String, episode: MetaVideo, season: Int): DownloadItem? =
+    downloads.downloadFor(batchEpisodeLogicalKey(metaId, episode, season))
 
 fun isBatchEpisodeDownloaded(
     currentDownloads: List<DownloadItem>,
@@ -111,14 +114,6 @@ fun isBatchEpisodeDownloaded(
 
 internal fun isBatchEpisodeUnavailable(currentDownloads: List<DownloadItem>, metaId: String, episode: MetaVideo, season: Int): Boolean =
     findEpisodeDownload(currentDownloads, metaId, episode, season) != null
-
-private fun isBatchEpisodeInProgress(
-    currentDownloads: List<DownloadItem>,
-    metaId: String,
-    episode: MetaVideo,
-    season: Int,
-): Boolean = findEpisodeDownload(currentDownloads, metaId, episode, season)
-    .let { it != null && it.status != DownloadStatus.Completed }
 
 /** Short quality label for a stream, e.g. "1080p" or "WEB-DL"; null when nothing is known. */
 internal fun DebridStreamFacts.qualityBadge(): String? =
@@ -277,9 +272,16 @@ object BatchDownloadCoordinator {
         _activePlan.update { current ->
             if (current == null) return@update null
             val keys = current.selectedEpisodeKeys.toMutableSet()
-            for (episode in current.episodesBySeason[season].orEmpty()) {
+            val episodes = current.episodesBySeason[season].orEmpty()
+            val statuses = batchDownloadStatuses(
+                currentDownloads,
+                episodes.filter { it.episode != null }.mapTo(mutableSetOf()) {
+                    batchEpisodeLogicalKey(current.meta.id, it, season)
+                },
+            )
+            for (episode in episodes) {
                 val key = batchEpisodeKey(season, episode.episode ?: continue)
-                val unavailable = isBatchEpisodeUnavailable(currentDownloads, current.meta.id, episode, season)
+                val unavailable = batchEpisodeLogicalKey(current.meta.id, episode, season) in statuses
                 if (shouldSelect(episode, unavailable)) keys += key else keys -= key
             }
             current.copy(selectedEpisodeKeys = keys)
@@ -325,19 +327,25 @@ object BatchDownloadCoordinator {
         season: Int,
         currentDownloads: List<DownloadItem>,
         previousItems: Map<MetaVideo, PlannedEpisodeItem>,
-    ): List<PlannedEpisodeItem> = plan.episodesBySeason[season].orEmpty().filter { episode ->
-        plan.isSingleTitle || episode.batchKey(season) in plan.selectedEpisodeKeys
-    }.map { episode ->
-            val isDownloaded = isBatchEpisodeDownloaded(currentDownloads, plan.meta.id, episode, season)
-            val inProgress = isBatchEpisodeInProgress(currentDownloads, plan.meta.id, episode, season)
+    ): List<PlannedEpisodeItem> {
+        val episodes = plan.episodesBySeason[season].orEmpty().filter { episode ->
+            plan.isSingleTitle || episode.batchKey(season) in plan.selectedEpisodeKeys
+        }
+        val statuses = batchDownloadStatuses(
+            currentDownloads,
+            episodes.mapTo(mutableSetOf()) { batchEpisodeLogicalKey(plan.meta.id, it, season) },
+        )
+        return episodes.map { episode ->
+            val status = statuses[batchEpisodeLogicalKey(plan.meta.id, episode, season)]
             val previous = previousItems[episode]
             when {
-                isDownloaded -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyDownloaded)
-                inProgress -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyInProgress)
+                status == DownloadStatus.Completed -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyDownloaded)
+                status != null -> PlannedEpisodeItem(episode, EpisodePlanStatus.AlreadyInProgress)
                 previous != null -> previous
                 else -> PlannedEpisodeItem(episode, EpisodePlanStatus.Loading)
             }
         }
+    }
 
     private fun launchSourceLoading(
         plan: BatchDownloadPlan,
