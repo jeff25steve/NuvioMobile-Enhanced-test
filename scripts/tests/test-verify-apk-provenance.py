@@ -46,16 +46,33 @@ class VerifyApkProvenanceTests(unittest.TestCase):
         manifest.update(overrides)
         self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
 
-    def verify(self, *specs):
+    def verify(self, *specs, uploaded=()):
         command = [sys.executable, str(SCRIPT), "--manifest", str(self.manifest)]
         for spec in specs:
             command.extend(["--apk", spec])
+        for digest in uploaded:
+            command.extend(["--uploaded-sha256", digest])
         return subprocess.run(command, text=True, capture_output=True)
 
     def test_verifies_all_apks_against_manifest(self):
         result = self.verify(f"full-debug={self.full}", f"playstore-debug={self.store}")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Verified APK provenance", result.stdout)
+
+    def test_uploaded_bytes_must_match_each_final_variant(self):
+        args = [f"full-debug={self.full}", f"playstore-debug={self.store}"]
+        full = "full-debug=" + hashlib.sha256(self.full.read_bytes()).hexdigest()
+        store = "playstore-debug=" + hashlib.sha256(self.store.read_bytes()).hexdigest()
+        self.assertEqual(self.verify(*args, uploaded=[store, full]).returncode, 0)
+        for invalid in ([store], [full, full], [full, store, full], ["full-debug=", store],
+                        [full, "playstore-debug=" + "0" * 64], ["bad", store]):
+            with self.subTest(uploaded=invalid):
+                self.assertNotEqual(self.verify(*args, uploaded=invalid).returncode, 0)
+        # A later Gradle phase replaces an already uploaded APK, then a new valid
+        # manifest is generated from that replacement. File-only checks would pass.
+        self.full.write_bytes(b"subsequent build")
+        self.write_manifest()
+        self.assertNotEqual(self.verify(*args, uploaded=[full, store]).returncode, 0)
 
     def test_rejects_modified_apk_bytes(self):
         self.full.write_bytes(b"evil debug artifact")

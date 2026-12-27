@@ -4,6 +4,8 @@
 import os
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
@@ -58,6 +60,87 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("test-media3-aar-inventory.sh", workflow)
         self.assertIn("test-media3-mp4-prefetch-patch.sh", workflow)
         self.assertIn("needs: plan", workflow)
+
+    def test_media3_ffmpeg_fate_runs_independently_without_reducing_validation(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        self.assertIn("\n  test-ffmpeg-fate:\n", workflow, "FATE must have its own independent job")
+        jvm, fate = workflow.split("\n  test-ffmpeg-fate:\n", 1)
+        jvm = jvm.split("\n  test-media3-jvm:\n", 1)[1]
+        # Both independent jobs use the same validated plan and fail closed.
+        for job in (jvm, fate):
+            self.assertIn("needs: plan", job)
+            self.assertIn("needs.plan.result != 'success'", job)
+            self.assertIn("needs.plan.outputs.run_media3_source_tests == 'true'", job)
+            self.assertIn("github.event.pull_request.draft == false", job)
+            self.assertIn("runs-on: ubuntu-24.04", job)
+            self.assertIn("Reject an invalid validation plan", job)
+            self.assertIn("exit 1", job)
+            self.assertIn("persist-credentials: false", job)
+            self.assertNotIn("continue-on-error:", job)
+        self.assertIn("Run FFmpeg renderer JVM policy regression", jvm)
+        self.assertIn("Run common, extractor, UI and ExoPlayer host tests", jvm)
+        self.assertNotIn("Run FFmpeg 9.1 TrueHD and Opus FATE regressions", jvm)
+        for marker in (
+            "Checkout pinned FFmpeg 9.1 decoder source",
+            "Apply and inspect pinned FFmpeg decoder backports",
+            "Verify FFmpeg 9.1 decoder patch idempotency",
+            "Run FFmpeg 9.1 TrueHD and Opus FATE regressions",
+            "fate-truehd-matroska-tail",
+            "fate-opus-testvector02",
+            "fate-opus-silk-lbrr-mono",
+            "./configure --disable-doc --disable-x86asm",
+            "make -j2 ffmpeg",
+        ):
+            self.assertIn(marker, fate)
+        for marker in ("media3-source", "setup-java", "setup-gradle", "setup-android"):
+            self.assertNotIn(marker, fate)
+
+    def test_media3_shards_cover_every_module_once_and_require_its_own_report(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        jvm = workflow.split("\n  test-media3-jvm:\n")[1].split("\n  test-ffmpeg-fate:")[0]
+        self.assertIn("fail-fast: false", jvm)
+        self.assertIn("name: media3-1.11.1-source-test-reports-${{ matrix.shard }}", jvm)
+        self.assertIn("HOST_TASKS: ${{ matrix.tasks }}", jvm)
+        self.assertIn("SHARD: ${{ matrix.shard }}", jvm)
+        self.assertIn("if: needs.plan.result == 'success' && matrix.shard == 'playback'", jvm)
+        self.assertEqual(jvm.count("--max-workers=2 :lib-decoder-ffmpeg:test"), 1)
+        shards = re.findall(r"- shard: (\w+)\s+tasks: (.+)", jvm)
+        self.assertEqual(shards, [("formats", ":lib-common:test :lib-extractor:test :lib-ui:test"),
+                                  ("playback", ":lib-exoplayer:test")])
+        run, verify = jvm.split("Verify host test reports after successful Gradle run")
+        self.assertIn('--max-workers=2 "${tasks[@]}"', run)
+        script = verify.split("run: |", 1)[1].split("      - name:", 1)[0]
+        for shard, tasks in shards:
+            with tempfile.TemporaryDirectory() as root:
+                def check():
+                    return subprocess.run(["bash", "-c", script], cwd=root,
+                                          env=dict(os.environ, HOST_TASKS=tasks, SHARD=shard),
+                                          capture_output=True).returncode
+                modules = ["common", "extractor", "ui"] if shard == "formats" else ["decoder_ffmpeg", "exoplayer"]
+                paths = []
+                for module in modules:
+                    path = pathlib.Path(root, "media3-source/libraries", module,
+                                        "buildout/test-results/testDebugUnitTest/TEST-case.xml")
+                    path.parent.mkdir(parents=True)
+                    path.write_text("<testsuite><testcase/></testsuite>")
+                    paths.append(path)
+                self.assertEqual(check(), 0)
+                for path in paths:
+                    path.unlink()
+                    self.assertNotEqual(check(), 0, path)
+                    path.write_text("<testsuite><testcase/></testsuite>")
+
+    def test_media3_original_check_requires_both_shards_and_native_success(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        gate = workflow.split("\n  test-source-patches:\n")[1]
+        self.assertIn("name: Apply source patches and run common/extractor/UI/ExoPlayer host tests", gate)
+        self.assertIn("needs: [plan, test-media3-jvm, test-ffmpeg-fate]", gate)
+        self.assertIn("always() &&", gate)
+        self.assertIn("needs.plan.outputs.run_media3_source_tests == 'true'", gate)
+        for job in ("plan", "test-media3-jvm", "test-ffmpeg-fate"):
+            self.assertIn(f"needs.{job}.result != 'success'", gate)
+        self.assertIn("exit 1", gate)
+        self.assertNotIn("continue-on-error", gate)
 
     def test_every_pr_planner_uses_trusted_base_code(self):
         for relative_path in (
@@ -286,6 +369,30 @@ class PrValidationWorkflowTests(unittest.TestCase):
             self.assertIn("key: " + key, producer.replace("${{ matrix.id }}", "full-profile-capture"))
         self.assertIn("rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android", action)
         self.assertIn("bash scripts/ci/ensure-cargo-ndk.sh", action)
+
+    def test_debug_apks_are_checked_and_uploaded_before_unrelated_work(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        for flavor, title, next_step in (
+            ("full", "Full", "Build Play Store debug APK on the shared runner"),
+            ("playstore", "Play Store", "Build Full Macrobenchmark instrumentation APK"),
+        ):
+            start = workflow.index(f"Build {title} debug APK")
+            upload = workflow.index(f"Upload {title} debug APK")
+            end = workflow.index(next_step)
+            self.assertLess(start, upload)
+            self.assertLess(upload, end)
+            apk = f"androidApp/build/outputs/apk/{flavor}/debug/androidApp-{flavor}-debug.apk"
+            self.assertIn(f'apk="{apk}"', workflow[start:upload])
+            self.assertIn('apksigner" verify "$apk"', workflow[start:upload])
+            self.assertIn('verify-sentry-environment.py debug --apk "$apk"', workflow[start:upload])
+            self.assertIn(f"path: {apk}", workflow[upload:end])
+            self.assertIn("archive: false", workflow[upload:end])
+            self.assertIn("if-no-files-found: error", workflow[upload:end])
+            self.assertIn(f"id: upload-{flavor}", workflow[upload:end])
+            self.assertIn(f"steps.upload-{flavor}.outputs.artifact-digest", workflow)
+        self.assertIn("--uploaded-sha256", workflow)
+        self.assertLess(workflow.index("Verify both Macrobenchmark instrumentation APK variants"),
+                        workflow.index("Generate APK provenance manifest"))
 
     def test_full_debug_build_verifies_provenance_before_upload(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
