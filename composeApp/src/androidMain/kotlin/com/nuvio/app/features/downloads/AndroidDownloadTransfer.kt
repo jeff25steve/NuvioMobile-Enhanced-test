@@ -42,9 +42,11 @@ internal suspend fun transferAndroidDownload(
             require(File(item.fileName).name == item.fileName && item.fileName.isNotBlank())
             val resumeValidator = validator?.takeIf(::isStrongDownloadEntityTag)
             var offset = sink.length()
+            var hasOldPartial = offset > 0L
             if (offset > 0L && resumeValidator == null) {
                 // Never append bytes from a previous representation without a strong validator.
                 sink.truncate(0L)
+                hasOldPartial = false
                 offset = 0L
             }
             var restarted = false
@@ -73,6 +75,11 @@ internal suspend fun transferAndroidDownload(
                     }
                     if (!response.isSuccessful) throw DownloadHttpException(response.code)
                     val resumed = response.code == 206
+                    if (resumed && offset == 0L) {
+                        throw InvalidDownloadRangeException(
+                            "Server returned partial content without a requested byte range",
+                        )
+                    }
                     val range = if (resumed) {
                         response.header("Content-Range")?.let(::parseDownloadContentRange)
                     } else {
@@ -91,7 +98,52 @@ internal suspend fun transferAndroidDownload(
                         )
                     }
                     val totalBytes = range?.completeLength ?: contentLength?.let { startingBytes + it }
-                    val responseValidator = response.header("ETag")?.takeIf(::isStrongDownloadEntityTag)
+                    val responseEtags = response.headers.values("ETag")
+                    if (resumed && offset > 0L) {
+                        val savedStrongEtag = resumeValidator
+                            ?: throw InvalidDownloadRangeException("A resumed download has no strong saved ETag")
+                        if (
+                            !isCompatibleResumedDownloadResponse(
+                                savedStrongEtag = savedStrongEtag,
+                                responseEtags = responseEtags,
+                                savedTotalBytes = item.totalBytes,
+                                responseTotalBytes = totalBytes,
+                            )
+                        ) {
+                            if (restarted) {
+                                throw InvalidDownloadRangeException(
+                                    "The server returned a different representation after a download restart",
+                                )
+                            }
+                            try {
+                                sink.truncate(0L)
+                            } catch (truncateError: Exception) {
+                                throw InvalidDownloadRangeException(
+                                    "Could not discard the old partial download after its representation changed",
+                                    truncateError,
+                                )
+                            }
+                            hasOldPartial = false
+                            offset = 0L
+                            restarted = true
+                            onProgress(0L, null)
+                            return@use
+                        }
+                    }
+                    val responseValidator = responseEtags.singleOrNull()?.takeIf(::isStrongDownloadEntityTag)
+                    if (!resumed && hasOldPartial) {
+                        // A full response replaces the old bytes, including after a 416 retry.
+                        // Persist its validator only after the old partial is durably cleared.
+                        try {
+                            sink.truncate(0L)
+                        } catch (truncateError: Exception) {
+                            throw InvalidDownloadRangeException(
+                                "Could not discard the old partial before replacing the download",
+                                truncateError,
+                            )
+                        }
+                        ensureActive()
+                    }
                     onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
                     var responseBytesRead = 0L
@@ -150,6 +202,23 @@ internal suspend fun transferAndroidDownload(
 }
 
 
+internal fun isCompatibleResumedDownloadResponse(
+    savedStrongEtag: String,
+    responseEtags: List<String>,
+    savedTotalBytes: Long?,
+    responseTotalBytes: Long?,
+): Boolean {
+    if (!isStrongDownloadEntityTag(savedStrongEtag)) return false
+    // The saved strong validator was present on the original response. RFC 9110
+    // requires a 206 response to include ETag whenever it would be sent on a 200
+    // response, so an omitted or ambiguous validator cannot safely authorize append.
+    if (responseEtags.size != 1 || responseEtags.single() != savedStrongEtag) {
+        return false
+    }
+    val previousLength = savedTotalBytes?.takeIf { it > 0L }
+    val responseLength = responseTotalBytes?.takeIf { it > 0L }
+    return previousLength == null || responseLength == null || previousLength == responseLength
+}
 
 private fun isStrongDownloadEntityTag(value: String): Boolean =
     value.length >= 2 && value.first() == '"' && value.last() == '"' &&

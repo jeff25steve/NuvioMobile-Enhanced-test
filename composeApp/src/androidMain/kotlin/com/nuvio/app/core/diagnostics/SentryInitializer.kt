@@ -53,7 +53,8 @@ object SentryInitializer {
         SentryAndroid.init(application) { options ->
             options.dsn = dsn
             options.release = "${application.packageName}@${AppVersionConfig.VERSION_NAME}+${AppVersionConfig.VERSION_CODE}"
-            options.environment = SentryConfig.ENVIRONMENT
+            // The app variant's manifest supplies the environment. The SDK
+            // reads it before this callback, even when auto-init is disabled.
             options.isSendDefaultPii = false
             options.isAttachScreenshot = false
             options.isAttachViewHierarchy = false

@@ -149,6 +149,23 @@ class EpisodeShuffleTest {
     }
 
     @Test
+    fun `duplicate unavailable premiere cannot hide its playable variant`() {
+        val playable = episode(1)
+        val unavailable = playable.copy(id = "unavailable", available = false)
+
+        assertEquals(playable, select(videos = listOf(unavailable, playable)))
+        assertEquals(playable, select(videos = listOf(playable, unavailable)))
+    }
+
+    @Test
+    fun `all unavailable premiere variants still hide later episodes`() {
+        val first = episode(1).copy(available = false)
+        val duplicate = first.copy(id = "future", released = "2999-01-01", available = true)
+
+        assertNull(select(videos = listOf(first, duplicate, episode(2))))
+    }
+
+    @Test
     fun `late catalogue expansion preserves the displayed episode`() {
         val first = select(videos = episodes.take(2))
         assertEquals(first, select())

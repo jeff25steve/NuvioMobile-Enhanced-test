@@ -106,6 +106,8 @@ import com.nuvio.app.features.player.aiostreams.AiostreamsAss
 import com.nuvio.app.features.player.aiostreams.AiostreamsAssEngine
 import com.nuvio.app.features.player.anime.AnimeShaderStatusTracker
 import com.nuvio.app.features.player.anime.AnimeShaders
+import com.nuvio.app.features.player.anime.AnimeShaderSelection
+import com.nuvio.app.features.player.anime.selectAnimeShaders
 import com.nuvio.app.features.player.bluray.BlurayPlaybackSession
 import com.nuvio.app.features.player.swdecoder.SoftwareVideoRenderer
 import com.nuvio.app.features.autosync.rememberLibmpvAutoSyncCoordinator
@@ -469,8 +471,7 @@ actual fun PlatformPlayerSurface(
                     debandEnabled = playerSettings.androidLibmpvDebandEnabled,
                     hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
                     yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
-                    animeUpscaleEnabled = animeContent && playerSettings.androidAnimeUpscaleEnabled,
-                    animeLineSharpenEnabled = animeContent && playerSettings.androidAnimeLineSharpenEnabled,
+                    animeSelection = playerSettings.animeShaderSelection().forContent(animeContent),
                     animeContent = animeContent,
                     preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
                     liveStream = liveStream,
@@ -656,14 +657,14 @@ private fun ExoPlayerSurface(
                 outputChannels = playerSettings.audioOutputChannels,
             ),
         ).apply {
-            nightModeEnabled = playerSettings.nightModeButtonEnabled && playerSettings.nightModeEnabled
+            nightMode = playerSettings.androidNightMode
         }
     }
     LaunchedEffect(volumeBoostAudioProcessor) {
         PlayerSettingsRepository.uiState
-            .map { it.nightModeButtonEnabled && it.nightModeEnabled }
+            .map { it.androidNightMode }
             .distinctUntilChanged()
-            .collect { volumeBoostAudioProcessor.nightModeEnabled = it }
+            .collect { volumeBoostAudioProcessor.nightMode = it }
     }
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -855,6 +856,17 @@ private fun ExoPlayerSurface(
 
     // Each concrete player gets a fresh meter-maturity window; the session key changes on rebuild.
     val bandwidthSampleMaturity = remember(audioSyncSessionKey) { BandwidthSampleMaturity() }
+    val currentAudioSyncSessionKey by rememberUpdatedState(audioSyncSessionKey)
+
+    // Audio recovery must use the exact renderer configuration built for this
+    // session, even when the device routes sound elsewhere before an error.
+    val audioRendererSelection = remember(audioSyncSessionKey) {
+        selectAudioRendererPriority(
+            bluetoothOutput = context.isMediaOutputBluetooth(),
+            configuredDecoderPriority = playerSettings.decoderPriority,
+            overridePriority = audioDecoderPriorityOverride,
+        )
+    }
 
     val exoPlayer = remember(
         audioSyncSessionKey,
@@ -884,13 +896,7 @@ private fun ExoPlayerSurface(
         )
         // Bluetooth headphones and speakers are stereo: decode audio with FFmpeg and mix surround
         // down to a clean 2.0, so dialogue keeps its level against music and effects.
-        val bluetoothOutput = context.isMediaOutputBluetooth()
-        val configuredAudioRendererPriority = if (bluetoothOutput) {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-        } else {
-            playerSettings.decoderPriority
-        }
-        val effectiveAudioRendererPriority = audioDecoderPriorityOverride ?: configuredAudioRendererPriority
+        val bluetoothOutput = audioRendererSelection.bluetoothOutput
         val audioDownmix = when {
             bluetoothOutput -> FfmpegAudioDownmix(
                 channels = AudioOutputChannels.CHANNELS_2_0,
@@ -910,7 +916,7 @@ private fun ExoPlayerSurface(
             audioAmplificationDbProvider = audioAmplificationDb::get,
             audioDownmix = audioDownmix,
             forceSoftwareVideoDecoding = forceSoftwareVideoFallback,
-            audioExtensionRendererMode = effectiveAudioRendererPriority,
+            audioExtensionRendererMode = audioRendererSelection.activePriority,
             centerMixLevelDbProvider = centerMixLevelDb::get,
             onFfmpegAudioRenderer = ffmpegAudioRenderer::set,
             shouldNormalizeCuePositionProvider = {
@@ -979,16 +985,14 @@ private fun ExoPlayerSurface(
         val loadControl = playerSettings.buildPlaybackLoadControl(localFileSource = isLocalFileSource)
             .let { control -> if (liveStream) LiveStartLoadControl(control) else control }
 
-        val liveAnimeSettings = PlayerSettingsRepository.uiState.value
-        val animeUpscaleEnabled = latestAnimeContent.value && liveAnimeSettings.androidAnimeUpscaleEnabled
-        val animeLineSharpenEnabled = latestAnimeContent.value && liveAnimeSettings.androidAnimeLineSharpenEnabled
+        val animeSelection = PlayerSettingsRepository.uiState.value
+            .animeShaderSelection().forContent(latestAnimeContent.value)
         val animeVideoEffects = if (playerSettings.tunnelingEnabled) {
             emptyList()
         } else {
             AnimeShaders.exoVideoEffects(
                 context = context,
-                upscaleEnabled = animeUpscaleEnabled,
-                lineSharpenEnabled = animeLineSharpenEnabled,
+                selection = animeSelection,
                 statusTracker = animeStatusTracker,
             )
         }
@@ -998,8 +1002,8 @@ private fun ExoPlayerSurface(
             "Initializing ExoPlayer decoderPriority=${effectiveDecoderPriority.decoderPriorityName()} " +
                 "decoderFallback=true tunneling=${playerSettings.tunnelingEnabled} libass=$useLibass " +
                 "libassRenderMode=$libassRenderMode mapDV7ToHevc=${playerSettings.mapDV7ToHevc} " +
-                "animeUpscale=$animeUpscaleEnabled " +
-                "animeLineSharpen=$animeLineSharpenEnabled " +
+                "animeUpscale=${animeSelection.upscaleEnabled} " +
+                "animeLineSharpen=${animeSelection.sharpenMode != null} " +
                 "animeEffects=${animeVideoEffects.isNotEmpty()}",
         )
 
@@ -1069,8 +1073,7 @@ private fun ExoPlayerSurface(
                 exoVideoEffects.update(
                     pipelineConfigured = videoEffects.isNotEmpty(),
                     animeBuilt = animeVideoEffects.isNotEmpty(),
-                    upscaleEnabled = animeUpscaleEnabled,
-                    lineSharpenEnabled = animeLineSharpenEnabled,
+                    selection = animeSelection,
                 )
             }
         } else {
@@ -1094,8 +1097,7 @@ private fun ExoPlayerSurface(
                     exoVideoEffects.update(
                         pipelineConfigured = animeVideoEffects.isNotEmpty(),
                         animeBuilt = animeVideoEffects.isNotEmpty(),
-                        upscaleEnabled = animeUpscaleEnabled,
-                        lineSharpenEnabled = animeLineSharpenEnabled,
+                        selection = animeSelection,
                     )
                 }
         }
@@ -1372,28 +1374,23 @@ private fun ExoPlayerSurface(
         return true
     }
 
-    val liveSettings by rememberAnimeToggles()
-    LaunchedEffect(
-        exoPlayer,
-        animeContent,
-        liveSettings.androidAnimeUpscaleEnabled,
-        liveSettings.androidAnimeLineSharpenEnabled,
-    ) {
-        val upscale = animeContent && liveSettings.androidAnimeUpscaleEnabled
-        val sharpen = animeContent && liveSettings.androidAnimeLineSharpenEnabled
+    val liveSelection by rememberAnimeSelection()
+    val effectiveAnimeSelection = liveSelection.forContent(animeContent)
+    LaunchedEffect(exoPlayer, effectiveAnimeSelection) {
+        val upscale = effectiveAnimeSelection.upscaleEnabled
+        val sharpen = effectiveAnimeSelection.sharpenMode != null
         if (playerSettings.tunnelingEnabled) return@LaunchedEffect
-        if (exoVideoEffects.matches(upscale, sharpen)) return@LaunchedEffect
+        if (exoVideoEffects.matches(effectiveAnimeSelection)) return@LaunchedEffect
         if (!exoVideoEffects.pipelineConfigured && !upscale && !sharpen) {
             exoVideoEffects.update(
                 pipelineConfigured = false,
                 animeBuilt = false,
-                upscaleEnabled = false,
-                lineSharpenEnabled = false,
+                selection = effectiveAnimeSelection,
             )
             return@LaunchedEffect
         }
         delay(ANIME_EFFECTS_REBUILD_DEBOUNCE_MS)
-        InAppLogger.info("ExoPlayer/Android", "anime effects changed, rebuilding player upscale=$upscale lineSharpen=$sharpen")
+        InAppLogger.info("ExoPlayer/Android", "anime effects changed, rebuilding player upscale=$upscale lineSharpen=$sharpen mode=${effectiveAnimeSelection.sharpenMode}")
         preserveAudioSelectionForReload("animeEffectsRebuild")
         preservePlaybackSpeedForReload("animeEffectsRebuild")
         val currentTracks = exoPlayer.currentTracks
@@ -1453,6 +1450,10 @@ private fun ExoPlayerSurface(
         }
 
         var errorDisplayMessageJob: Job? = null
+        val audioRecovery = AudioDecoderRecoveryGate()
+        var errorListenerDisposed = false
+        fun ownsErrorSession(): Boolean = !errorListenerDisposed && !exoPlayerReleased.get() &&
+            currentAudioSyncSessionKey === audioSyncSessionKey
 
         fun preservePlaybackForDecoderRetry(reason: String) {
             preserveAudioSelectionForReload(reason)
@@ -1470,6 +1471,7 @@ private fun ExoPlayerSurface(
         }
 
         fun reportPlayerError(error: PlaybackException) {
+            if (!ownsErrorSession()) return
             val failedRenderer = error as? ExoPlaybackException
             val failedRendererType = failedRenderer
                 ?.takeIf {
@@ -1483,7 +1485,9 @@ private fun ExoPlayerSurface(
                 isAudioRendererPlaybackFailure(error, failedRendererType) -> C.TRACK_TYPE_AUDIO
                 else -> C.TRACK_TYPE_UNKNOWN
             }
-            if (error.isDecoderFailure() &&
+            val decoderFailure = error.isDecoderFailure()
+            if (audioRecovery.shouldIgnore(failedRendererTrackType, decoderFailure)) return
+            if (decoderFailure &&
                 failedRendererTrackType in setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
             ) {
                 val excludedCodecs = when (failedRendererTrackType) {
@@ -1497,6 +1501,8 @@ private fun ExoPlayerSurface(
                 )
                 if (newExclusions.isNotEmpty()) {
                     preservePlaybackForDecoderRetry("failed codec exclusion")
+                    audioRecovery.markScheduled(failedRendererTrackType)
+                    if (failedRendererTrackType == C.TRACK_TYPE_AUDIO) errorDisplayMessageJob?.cancel()
                     excludedCodecs.addAll(newExclusions)
                     decoderExclusionGeneration += 1
                     val trackName = if (failedRendererTrackType == C.TRACK_TYPE_VIDEO) "video" else "audio"
@@ -1514,19 +1520,13 @@ private fun ExoPlayerSurface(
                     return
                 }
             }
-            val configuredAudioPriority = if (context.isMediaOutputBluetooth()) {
-                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-            } else {
-                playerSettings.decoderPriority
-            }
-            val activeAudioPriority = audioDecoderPriorityOverride ?: configuredAudioPriority
             val fallback = decoderPriorityFallbackForRendererFailure(
                 failedRendererType = failedRendererTrackType,
                 configuredVideoPriority = playerSettings.decoderPriority,
                 activeVideoPriority = effectiveDecoderPriority,
-                configuredAudioPriority = configuredAudioPriority,
-                activeAudioPriority = activeAudioPriority,
-                isDecoderFailure = error.isDecoderFailure(),
+                audioSelection = audioRendererSelection,
+                audioFallbackAlreadyAttempted = audioDecoderPriorityOverride != null,
+                isDecoderFailure = decoderFailure,
             )
             if (fallback != null) {
                 val fallbackDecoderPriority = fallback.priority
@@ -1551,6 +1551,8 @@ private fun ExoPlayerSurface(
                     }
                     decoderPriorityOverride = fallbackDecoderPriority
                 } else {
+                    audioRecovery.markScheduled(C.TRACK_TYPE_AUDIO)
+                    errorDisplayMessageJob?.cancel()
                     audioDecoderPriorityOverride = fallbackDecoderPriority
                 }
                 latestOnError.value(null)
@@ -1566,7 +1568,8 @@ private fun ExoPlayerSurface(
             // error text is suspend work; never block that looper while resolving it.
             errorDisplayMessageJob?.cancel()
             errorDisplayMessageJob = coroutineScope.launch {
-                latestOnError.value(error.toDisplayMessage())
+                val message = error.toDisplayMessage()
+                if (ownsErrorSession()) latestOnError.value(message)
             }
         }
 
@@ -1611,6 +1614,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (!ownsErrorSession()) return
                 syncPlayerViewKeepScreenOn()
                 InAppLogger.error(
                     "ExoPlayer/Android",
@@ -1706,7 +1710,9 @@ private fun ExoPlayerSurface(
                 if (discSession != null && discSession.canProbeAfterFailure && isContainerError && exoPlayer.duration == C.TIME_UNSET) {
                     val resumeMs = stallSession.prepareStartPositionMs(fallbackStartPositionMs) ?: positionMs
                     coroutineScope.launch {
-                        if (discSession.probeAfterFailure() != null) {
+                        val probedDisc = discSession.probeAfterFailure()
+                        if (!ownsErrorSession()) return@launch
+                        if (probedDisc != null) {
                             InAppLogger.warn(
                                 "ExoPlayer/Android",
                                 "Source error recovered by Blu-ray probe url=${InAppLogger.redactUrl(sourceUrl)}",
@@ -1730,6 +1736,7 @@ private fun ExoPlayerSurface(
                         val probedMime = withContext(Dispatchers.IO) {
                             probeMimeType(sourceUrl, sanitizedSourceHeaders)
                         }
+                        if (!ownsErrorSession()) return@launch
                         if (probedMime != null && probedMime != resolvedMediaItem.localConfiguration?.mimeType) {
                             Log.d(TAG, "Playback failed with source error. Probed MIME type: $probedMime. Retrying...")
                             InAppLogger.warn(
@@ -2244,6 +2251,7 @@ private fun ExoPlayerSurface(
         exoPlayer.addListener(listener)
         exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
+            errorListenerDisposed = true
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             exoPlayer.removeListener(listener)
             exoPlayer.removeAnalyticsListener(analyticsListener)
@@ -2941,8 +2949,7 @@ private fun LibmpvPlayerSurface(
     debandEnabled: Boolean,
     hardwareDecodingEnabled: Boolean,
     yuv420pEnabled: Boolean,
-    animeUpscaleEnabled: Boolean,
-    animeLineSharpenEnabled: Boolean,
+    animeSelection: AnimeShaderSelection,
     animeContent: Boolean,
     preferredSubtitleLanguage: String?,
     liveStream: Boolean,
@@ -3349,18 +3356,13 @@ private fun LibmpvPlayerSurface(
         }
     }
 
-    val liveAnimeSettings by rememberAnimeToggles()
-    LaunchedEffect(
-        playerViewRef,
-        animeContent,
-        liveAnimeSettings.androidAnimeUpscaleEnabled,
-        liveAnimeSettings.androidAnimeLineSharpenEnabled,
-    ) {
+    val liveSelection by rememberAnimeSelection()
+    val effectiveAnimeSelection = liveSelection.forContent(animeContent)
+    LaunchedEffect(playerViewRef, effectiveAnimeSelection) {
         val view = playerViewRef ?: return@LaunchedEffect
         val paths = AnimeShaders.mpvShaderPaths(
             context = context,
-            upscaleEnabled = animeContent && liveAnimeSettings.androidAnimeUpscaleEnabled,
-            lineSharpenEnabled = animeContent && liveAnimeSettings.androidAnimeLineSharpenEnabled,
+            selection = effectiveAnimeSelection,
         )
         view.setAnimeShaderPaths(paths)
     }
@@ -3381,7 +3383,7 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
         PlayerSettingsRepository.uiState
-            .map { it.nightModeActive }
+            .map { it.androidNightMode }
             .distinctUntilChanged()
             .collect { view.applyNightMode(it) }
     }
@@ -3405,14 +3407,14 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         var trackedAttemptId = view.currentStartupAttemptId()
         var counters = MpvStartupWatchdogPolicy.Counters()
-        var lastCacheSec = 0.0
+        val cacheGrowth = MpvStartupWatchdogPolicy.CacheGrowth()
         while (isActive) {
             delay(MpvStartupWatchdogPolicy.POLL_INTERVAL_MS)
             val attemptId = view.currentStartupAttemptId()
             if (attemptId != trackedAttemptId) {
                 trackedAttemptId = attemptId
                 counters = MpvStartupWatchdogPolicy.Counters()
-                lastCacheSec = 0.0
+                cacheGrowth.reset()
             }
             val currentUrl = latestSourceUrl.value
             val enabled = !view.isFileLoaded() &&
@@ -3422,13 +3424,8 @@ private fun LibmpvPlayerSurface(
                 currentUrl.isNotBlank()
             val waitingForSurface = !view.isSurfaceReady()
             val idleActive = enabled && !waitingForSurface && view.isIdleActiveNow()
-            val cacheSec = if (enabled && !waitingForSurface && !idleActive) {
-                view.demuxerCacheDurationSecNow()
-            } else {
-                lastCacheSec
-            }
-            val cacheProgressing = MpvStartupWatchdogPolicy.cacheIsProgressing(lastCacheSec, cacheSec)
-            if (cacheSec > lastCacheSec) lastCacheSec = cacheSec
+            val cacheProgressing = enabled && !waitingForSurface && !idleActive &&
+                cacheGrowth.observe(view.demuxerCacheDurationSecNow())
             val limits = MpvStartupWatchdogPolicy.limitsFor(
                 url = currentUrl,
                 loopbackSession = isLoopbackPlaybackSource(currentUrl),
@@ -3536,8 +3533,7 @@ private fun LibmpvPlayerSurface(
                     },
                     animeShaderPaths = AnimeShaders.mpvShaderPaths(
                         context = viewContext,
-                        upscaleEnabled = animeUpscaleEnabled,
-                        lineSharpenEnabled = animeLineSharpenEnabled,
+                        selection = animeSelection,
                     ),
                 ).apply {
                     layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
@@ -4365,15 +4361,16 @@ private class NuvioLibmpvView(
         }
     }
 
-    fun applyNightMode(enabled: Boolean) {
+    fun applyNightMode(mode: NightMode) {
         executeMpv {
             runCatching { mpv.command("af", "remove", PlayerNightMode.MPV_FILTER_LABEL) }
-            if (enabled) {
-                mpv.command("af", "add", PlayerNightMode.MPV_FILTER)
+            val filter = PlayerNightMode.androidMpvFilter(mode)
+            if (filter != null) {
+                mpv.command("af", "add", filter)
             }
-            val chain = runCatching { mpv.getPropertyString("af") }.getOrNull()
-            InAppLogger.info("Player/NightMode", "libmpv night mode ${if (enabled) "on" else "off"} af=$chain")
-            if (enabled && chain?.contains(PlayerNightMode.MPV_FILTER_LABEL) != true) {
+            val installed = runCatching { mpv.getPropertyString("af") }.getOrNull()?.contains(PlayerNightMode.MPV_FILTER_LABEL) == true
+            InAppLogger.info("Player/NightMode", "libmpv night mode=$mode filterInstalled=$installed")
+            if (filter != null && !installed) {
                 InAppLogger.warn("Player/NightMode", "libmpv did not keep the night mode filter; acompressor may be missing from its FFmpeg build")
             }
         }
@@ -5081,24 +5078,20 @@ private class ExoMediaInfoCache {
     }
 }
 
-private data class AnimeToggles(
-    val androidAnimeUpscaleEnabled: Boolean,
-    val androidAnimeLineSharpenEnabled: Boolean,
-)
-
-private fun PlayerSettingsUiState.animeToggles() = AnimeToggles(
-    androidAnimeUpscaleEnabled = androidAnimeUpscaleEnabled,
-    androidAnimeLineSharpenEnabled = androidAnimeLineSharpenEnabled,
+internal fun PlayerSettingsUiState.animeShaderSelection(): AnimeShaderSelection = selectAnimeShaders(
+    upscaleEnabled = androidAnimeUpscaleEnabled,
+    lineSharpenEnabled = androidAnimeLineSharpenEnabled,
+    sharpenMode = androidAnimeSharpenMode,
 )
 
 @Composable
-private fun rememberAnimeToggles(): androidx.compose.runtime.State<AnimeToggles> {
-    val toggles = remember {
+private fun rememberAnimeSelection(): androidx.compose.runtime.State<AnimeShaderSelection> {
+    val selections = remember {
         PlayerSettingsRepository.uiState
-            .map { it.animeToggles() }
+            .map { it.animeShaderSelection() }
             .distinctUntilChanged()
     }
-    return toggles.collectAsState(initial = PlayerSettingsRepository.uiState.value.animeToggles())
+    return selections.collectAsState(initial = PlayerSettingsRepository.uiState.value.animeShaderSelection())
 }
 
 private const val ANIME_EFFECTS_REBUILD_DEBOUNCE_MS = 700L
@@ -5111,24 +5104,19 @@ private class ExoVideoEffectsHolder {
     var animeBuilt = false
         private set
     @Volatile
-    private var upscaleEnabled = false
-    @Volatile
-    private var lineSharpenEnabled = false
+    private var selection = AnimeShaderSelection(false, null)
 
     fun update(
         pipelineConfigured: Boolean,
         animeBuilt: Boolean,
-        upscaleEnabled: Boolean,
-        lineSharpenEnabled: Boolean,
+        selection: AnimeShaderSelection,
     ) {
         this.pipelineConfigured = pipelineConfigured
         this.animeBuilt = animeBuilt
-        this.upscaleEnabled = upscaleEnabled
-        this.lineSharpenEnabled = lineSharpenEnabled
+        this.selection = selection
     }
 
-    fun matches(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): Boolean =
-        this.upscaleEnabled == upscaleEnabled && this.lineSharpenEnabled == lineSharpenEnabled
+    fun matches(selection: AnimeShaderSelection): Boolean = this.selection == selection
 
     fun libassRenderMode(configuredMode: String): String =
         if (animeBuilt) "VIDEO_EFFECT" else configuredMode
@@ -6196,7 +6184,7 @@ private class PlayerOutputAudioProcessor(
         }
 
     @Volatile
-    var nightModeEnabled: Boolean = false
+    var nightMode: NightMode = NightMode.OFF
 
     private var downmix = false
     private var limiterGain = 1f
@@ -6352,6 +6340,35 @@ private data class FfmpegAudioDownmix(
     val normalize: Boolean,
 )
 
+/** One gate per concrete player; accepted audio rebuilds consume late duplicate errors
+ * from the old player, but a newly built player's first error is still real. */
+internal class AudioDecoderRecoveryGate {
+    private var recoveryScheduled = false
+
+    fun markScheduled(trackType: Int) {
+        if (trackType == C.TRACK_TYPE_AUDIO) recoveryScheduled = true
+    }
+
+    fun shouldIgnore(trackType: Int, isDecoderFailure: Boolean): Boolean =
+        recoveryScheduled && trackType == C.TRACK_TYPE_AUDIO && isDecoderFailure
+}
+
+internal data class AudioRendererSelection(
+    val bluetoothOutput: Boolean,
+    val configuredPriority: Int,
+    val activePriority: Int,
+)
+
+internal fun selectAudioRendererPriority(
+    bluetoothOutput: Boolean,
+    configuredDecoderPriority: Int,
+    overridePriority: Int?,
+): AudioRendererSelection {
+    val configured = if (bluetoothOutput) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        else configuredDecoderPriority
+    return AudioRendererSelection(bluetoothOutput, configured, overridePriority ?: configured)
+}
+
 internal data class RendererDecoderPriorityFallback(
     val trackType: Int,
     val priority: Int,
@@ -6361,8 +6378,8 @@ internal fun decoderPriorityFallbackForRendererFailure(
     failedRendererType: Int,
     configuredVideoPriority: Int,
     activeVideoPriority: Int,
-    configuredAudioPriority: Int,
-    activeAudioPriority: Int,
+    audioSelection: AudioRendererSelection,
+    audioFallbackAlreadyAttempted: Boolean,
     isDecoderFailure: Boolean,
 ): RendererDecoderPriorityFallback? {
     val configuredPriority: Int
@@ -6373,8 +6390,9 @@ internal fun decoderPriorityFallbackForRendererFailure(
             activePriority = activeVideoPriority
         }
         C.TRACK_TYPE_AUDIO -> {
-            configuredPriority = configuredAudioPriority
-            activePriority = activeAudioPriority
+            if (audioFallbackAlreadyAttempted) return null
+            configuredPriority = audioSelection.configuredPriority
+            activePriority = audioSelection.activePriority
         }
         else -> return null
     }
@@ -6519,7 +6537,7 @@ private class SubtitleOffsetRenderersFactory(
                     GainAudioProcessor(audioAmplificationDbProvider),
                     volumeBoostAudioProcessor,
                     NightModeAudioProcessor {
-                        if (volumeBoostAudioProcessor.nightModeEnabled) NightMode.MEDIUM else NightMode.OFF
+                        volumeBoostAudioProcessor.nightMode
                     },
                 ),
             )

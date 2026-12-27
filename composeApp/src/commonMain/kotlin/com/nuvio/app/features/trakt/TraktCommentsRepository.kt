@@ -6,15 +6,12 @@ import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.details.MetaDetails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
 private const val COMMENTS_SORT = "likes"
 private const val COMMENTS_LIMIT = 100
-private const val COMMENTS_CACHE_TTL_MS = 10 * 60_000L
 private val INLINE_SPOILER_REGEX = Regex(
     "(?is)\\[spoiler\\].*?\\[/spoiler\\]"
 )
@@ -37,15 +34,7 @@ internal suspend fun <T> bestEffortTraktCommentsLookup(
 object TraktCommentsRepository {
     private val log = Logger.withTag("TraktComments")
 
-    private data class TimedCache(
-        val pages: Map<Int, List<TraktCommentReview>>,
-        val pageCount: Int,
-        val itemCount: Int,
-        val updatedAtMs: Long,
-    )
-
-    private val cacheMutex = Mutex()
-    private val cache = mutableMapOf<String, TimedCache>()
+    private val cache = TraktCommentsPageCache()
 
     suspend fun getCommentsPage(
         meta: MetaDetails,
@@ -56,30 +45,16 @@ object TraktCommentsRepository {
             ?: return TraktCommentsPage(emptyList(), page, 0, 0)
         val cacheKey = "${target.type.apiValue}|${target.pathId}"
 
-        if (forceRefresh) {
-            cacheMutex.withLock { cache.remove(cacheKey) }
-        }
+        return cache.getOrLoad(cacheKey, page, forceRefresh) {
+            loadCommentsPage(target, page)
+        } ?: TraktCommentsPage(emptyList(), page, 0, 0)
+    }
 
-        if (!forceRefresh) {
-            cacheMutex.withLock {
-                val cached = cache[cacheKey]
-                if (
-                    cached != null &&
-                    currentTimeMillis() - cached.updatedAtMs <= COMMENTS_CACHE_TTL_MS &&
-                    cached.pages.containsKey(page)
-                ) {
-                    return TraktCommentsPage(
-                        items = cached.pages.getValue(page),
-                        currentPage = page,
-                        pageCount = cached.pageCount,
-                        itemCount = cached.itemCount,
-                    )
-                }
-            }
-        }
-
-        val headers = TraktAuthRepository.authorizedHeaders()
-            ?: return TraktCommentsPage(emptyList(), page, 0, 0)
+    private suspend fun loadCommentsPage(
+        target: ResolvedCommentsTarget,
+        page: Int,
+    ): TraktCommentsPage? {
+        val headers = TraktAuthRepository.authorizedHeaders() ?: return null
 
         val endpoint = when (target.type) {
             TraktCommentsType.MOVIE -> "movies"
@@ -99,9 +74,7 @@ object TraktCommentsRepository {
             throw e
         }
 
-        if (response.status == 404) {
-            return TraktCommentsPage(emptyList(), page, 0, 0)
-        }
+        if (response.status == 404) return null
         if (response.status !in 200..299) {
             throw IllegalStateException(
                 getString(Res.string.details_comments_trakt_load_failed_with_code, response.status),
@@ -116,16 +89,6 @@ object TraktCommentsRepository {
             ?: response.headers["x-pagination-item-count"]?.toIntOrNull()
             ?: dtos.size
         val selected = filterDisplayableComments(dtos).map(::toReviewModel)
-
-        cacheMutex.withLock {
-            val cached = cache[cacheKey]
-            cache[cacheKey] = TimedCache(
-                pages = (cached?.pages.orEmpty()) + (page to selected),
-                pageCount = pageCount,
-                itemCount = itemCount,
-                updatedAtMs = currentTimeMillis(),
-            )
-        }
 
         return TraktCommentsPage(
             items = selected,
@@ -259,5 +222,3 @@ private fun toReviewModel(dto: TraktCommentDto): TraktCommentReview {
         updatedAt = dto.updatedAt,
     )
 }
-
-private fun currentTimeMillis(): Long = TraktPlatformClock.nowEpochMs()

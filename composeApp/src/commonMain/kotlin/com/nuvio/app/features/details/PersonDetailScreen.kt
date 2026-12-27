@@ -71,6 +71,7 @@ import com.nuvio.app.features.details.components.DetailPosterRailSection
 import com.nuvio.app.features.details.components.ExpandableDescription
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbMetadataService
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -98,8 +99,10 @@ fun PersonDetailScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
+    creditSource: CreditSource? = null,
 ) {
-    var uiState by remember(personId) { mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading) }
+    var retry by remember { mutableStateOf(0) }
+    var uiState by remember(personId, creditSource) { mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading) }
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
@@ -107,9 +110,11 @@ fun PersonDetailScreen(
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val resolvedAvatarTransitionKey = avatarTransitionKey ?: castAvatarSharedTransitionKey(personId)
 
-    LaunchedEffect(personId) {
+    LaunchedEffect(personId, creditSource, retry) {
         uiState = PersonDetailUiState.Loading
-        val detail = TmdbMetadataService.fetchPersonDetail(
+        val detail = if (creditSource != null && (personId <= 0 || TmdbSettingsRepository.effectiveApiKey().isBlank())) {
+            OpenMetadata.credits(creditSource, CreditKind.PERSON).person(creditSource, personName)
+        } else TmdbMetadataService.fetchPersonDetail(
             personId = personId,
             preferCrewCredits = preferCrew,
         )
@@ -140,10 +145,7 @@ fun PersonDetailScreen(
             )
             is PersonDetailUiState.Error -> PersonDetailError(
                 message = state.message,
-                onRetry = {
-                    uiState = PersonDetailUiState.Loading
-                    // Retry will be triggered by the LaunchedEffect above if we reset
-                },
+                onRetry = { retry++ },
             )
             is PersonDetailUiState.Success -> PersonDetailContent(
                 person = state.personDetail,
@@ -314,7 +316,7 @@ private fun PersonDetailContent(
                         if (popularCredits.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(24.dp))
                             DetailPosterRailSection(
-                                title = stringResource(Res.string.person_popular),
+                                title = stringResource(if (person.tmdbId > 0) Res.string.person_popular else Res.string.person_detail_credits),
                                 items = popularCredits,
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -409,7 +411,7 @@ private fun WidePersonDetailContent(
         ) {
             if (popularCredits.isNotEmpty()) {
                 DetailPosterRailSection(
-                    title = stringResource(Res.string.person_popular),
+                    title = stringResource(if (person.tmdbId > 0) Res.string.person_popular else Res.string.person_detail_credits),
                     items = popularCredits,
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,

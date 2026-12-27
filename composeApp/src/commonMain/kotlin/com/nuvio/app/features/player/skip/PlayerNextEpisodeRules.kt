@@ -27,8 +27,7 @@ object PlayerNextEpisodeRules {
             val episode = video.episode ?: continue
             if (season < currentSeason || (season == currentSeason && episode < currentEpisode)) continue
             if (season == currentSeason && episode == currentEpisode) {
-                // In stable order the second matching row immediately follows the first.
-                if (foundCurrent) return video
+                // Provider aliases for the current logical episode are not a successor.
                 foundCurrent = true
                 continue
             }
