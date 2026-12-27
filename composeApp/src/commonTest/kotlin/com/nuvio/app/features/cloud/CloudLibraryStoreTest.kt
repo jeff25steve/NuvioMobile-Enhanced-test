@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CloudLibraryStoreTest {
@@ -677,6 +678,102 @@ class CloudLibraryStoreTest {
 
         assertEquals(setOf(fresh.id), reusable.keys)
         assertEquals(listOf("fresh"), reusable.getValue(fresh.id).map { it.id })
+    }
+
+    @Test
+    fun `captured credential and gate do not consult the live provider`() = runBlocking {
+        val provider = cloudProvider("alpha", "Alpha")
+        val credential = DebridServiceCredential(provider, "synthetic-a")
+        val item = cloudItem(provider, "shared")
+        val api = FakeCloudProviderApi(provider, listOf(item))
+        val store = CloudLibraryStore(credentialsProvider = { error("Live lookup forbidden") }, providerApis = listOf(api))
+        assertEquals(listOf(item), store.refresh(listOf(credential)).items)
+        assertTrue(store.refresh(listOf(credential), canStart = { false }).items.isEmpty())
+        val cached = item.files.single().copy(playbackUrl = "https://example.test/a")
+        assertEquals(CloudLibraryPlaybackResult.NotPlayable, store.resolvePlayback(credential, item, cached) { false })
+        assertEquals(0, api.resolvePlaybackCalls)
+        assertEquals(
+            "https://example.test/a",
+            (store.resolvePlayback(credential, item, cached) { true } as CloudLibraryPlaybackResult.Success).url,
+        )
+        assertEquals(0, api.resolvePlaybackCalls)
+    }
+
+    @Test
+    fun `same owner refresh selects current source while a revoked grant cannot select another account row`() {
+        val provider = cloudProvider("alpha", "Alpha")
+        val ownership = CloudSourceOwnership<String>()
+        ownership.reconcile("profile", mapOf("alpha" to "synthetic-a"))
+        val grant = ownership.token("alpha")
+        val original = cloudItem(provider, "shared").copy(sourceToken = grant)
+        val refreshed = original.copy(name = "Updated", files = listOf(
+            original.files.single().copy(playbackUrl = "https://example.test/current"),
+        ))
+        val current = CloudLibraryUiState(providers = listOf(CloudLibraryProviderState(provider, items = listOf(refreshed))))
+        val selected = assertNotNull(current.currentOwnedPlaybackTarget(original, original.files.single(), grant))
+        assertSame(refreshed, selected.item)
+        assertEquals("https://example.test/current", selected.file.playbackUrl)
+        val updated = current.withResolvedPlaybackUrl(selected.item, selected.file, "https://example.test/resolved")
+        assertSame(grant, updated.items.single().sourceToken)
+        ownership.reconcile("profile", mapOf("alpha" to "synthetic-b"))
+        val newGrant = ownership.token("alpha")
+        val replacement = refreshed.copy(sourceToken = newGrant)
+        val replacementState = current.copy(providers = listOf(CloudLibraryProviderState(provider, items = listOf(replacement))))
+        assertNull(replacementState.currentOwnedPlaybackTarget(original, original.files.single(), newGrant))
+        assertNull(current.currentOwnedPlaybackTarget(original, original.files.single().copy(id = "missing"), grant))
+    }
+
+    @Test
+    fun `only unchanged credential rows are retained after provider failure`() {
+        val first = cloudProvider("alpha", "Alpha")
+        val second = cloudProvider("beta", "Beta")
+        val ownership = CloudSourceOwnership<String>()
+        ownership.reconcile("profile", mapOf("alpha" to "a1", "beta" to "b1"))
+        val previous = CloudLibraryUiState(providers = listOf(
+            CloudLibraryProviderState(first, items = listOf(cloudItem(first, "old-a"))),
+            CloudLibraryProviderState(second, items = listOf(cloudItem(second, "old-b"))),
+        ))
+        val retained = ownership.reconcile("profile", mapOf("alpha" to "a2", "beta" to "b1"))
+        val validPrevious = previous.copy(providers = previous.providers.filter { it.providerId in retained })
+        val failed = CloudLibraryUiState(providers = listOf(
+            CloudLibraryProviderState(first, errorMessage = "offline"),
+            CloudLibraryProviderState(second, errorMessage = "offline"),
+        )).keepingItemsOnFailure(validPrevious)
+        assertTrue(failed.providers[0].items.isEmpty())
+        assertEquals(listOf("old-b"), failed.providers[1].items.map { it.id })
+    }
+
+    @Test
+    fun `delayed captured refresh cannot relabel a replacement credential's rows`() = runBlocking {
+        val provider = cloudProvider("alpha", "Alpha")
+        val credential = DebridServiceCredential(provider, "synthetic-a")
+        val ownership = CloudSourceOwnership<String>()
+        ownership.reconcile("profile", mapOf("alpha" to "a1"))
+        val grant = ownership.token("alpha")
+        val original = cloudItem(provider, "shared").copy(sourceToken = grant)
+        val started = CompletableDeferred<String>()
+        val release = CompletableDeferred<Unit>()
+        val capturedProvider = provider
+        val api = object : CloudLibraryProviderApi {
+            override val provider = capturedProvider
+            override suspend fun listItems(apiKey: String): Result<List<CloudLibraryItem>> {
+                started.complete(apiKey)
+                release.await()
+                return Result.success(listOf(original))
+            }
+            override suspend fun resolvePlayback(apiKey: String, item: CloudLibraryItem, file: CloudLibraryFile) =
+                CloudLibraryPlaybackResult.NotPlayable
+        }
+        val store = CloudLibraryStore(credentialsProvider = { error("Live lookup forbidden") }, providerApis = listOf(api))
+        val delayed = async { store.refresh(listOf(credential)) }
+        assertEquals("synthetic-a", withTimeout(5_000) { started.await() })
+        ownership.reconcile("profile", mapOf("alpha" to "a2"))
+        val newGrant = ownership.token("alpha")
+        release.complete(Unit)
+        val oldResult = delayed.await().items.single()
+        val replacement = original.copy(sourceToken = newGrant)
+        val state = CloudLibraryUiState(providers = listOf(CloudLibraryProviderState(provider, items = listOf(replacement))))
+        assertNull(state.currentOwnedPlaybackTarget(oldResult, oldResult.files.single(), newGrant))
     }
 
     @Test

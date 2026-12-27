@@ -170,19 +170,29 @@ class AsrMatchingTest {
         engine.setRecognizer { recognised.incrementAndGet(); emptyList() }
         engine.startSession(SubtitleSpeechTrack.fromCues(script(Random(13), 30)), emptyList())
         fun segment(frame: Int) = FloatArray(SileroVad.CHUNK_SAMPLES * 10) { frame.toFloat() }
-        // The downloads failed: past the expected time, speech is no longer recognised.
-        engine.expectReferences(200L)
-        Thread.sleep(400)
-        engine.offerSegment(100, segment(100))
-        Thread.sleep(300)
-        assertEquals(0, recognised.get(), "recognised although no reference is coming")
-        // Every reference finished without a match: expectation withdrawn at once.
-        engine.expectReferences(60_000L)
-        engine.expectReferences(0L)
-        engine.offerSegment(200, segment(200))
-        Thread.sleep(300)
-        engine.release()
-        assertEquals(0, recognised.get())
+        try {
+            // The downloads failed: past the expected time, speech is no longer recognised.
+            engine.expectReferences(200L)
+            Thread.sleep(400)
+            engine.offerSegment(100, segment(100))
+            Thread.sleep(300)
+            assertEquals(0, recognised.get(), "recognised although no reference is coming")
+
+            // No worker may admit audio while the expectation is open. The
+            // queued segment from above is intentionally retained, so opening
+            // then closing the expectation with a live recognizer would race
+            // a valid recognition between these two independent calls.
+            engine.setRecognizer(null)
+            engine.expectReferences(60_000L)
+            engine.offerSegment(200, segment(200))
+            engine.expectReferences(0L)
+            engine.setRecognizer { recognised.incrementAndGet(); emptyList() }
+            engine.offerSegment(300, segment(300))
+            Thread.sleep(300)
+            assertEquals(0, recognised.get(), "queued or new speech recognised after expectation was withdrawn")
+        } finally {
+            engine.release()
+        }
     }
 
     @Test

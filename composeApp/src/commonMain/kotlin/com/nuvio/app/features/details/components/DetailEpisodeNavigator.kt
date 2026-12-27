@@ -97,6 +97,8 @@ import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
 import com.nuvio.app.core.ui.glass.liquidGlassIconTint
 import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.simkl.hasSimklAnimeVideoIdentity
+import com.nuvio.app.features.watching.domain.WatchedThresholdSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -512,6 +514,56 @@ internal fun Modifier.episodeJumpHighlight(active: Boolean): Modifier {
     return this.border(2.dp, accent, RoundedCornerShape(16.dp))
 }
 
+/** Snapshot the expensive watched identities once for the current Go-To sheet input. */
+internal class EpisodeGoToProjection(
+    val numbered: List<MetaVideo>,
+    val firstNumber: Int,
+    val lastNumber: Int,
+    val upNextKey: String?,
+    private val watchedFlags: BooleanArray?,
+    private val liveWatched: ((MetaVideo) -> Boolean)? = null,
+) {
+    fun isWatched(index: Int): Boolean = watchedFlags?.get(index) ?: requireNotNull(liveWatched)(numbered[index])
+}
+
+internal fun buildEpisodeGoToProjection(
+    episodes: List<MetaVideo>,
+    isWatched: (MetaVideo) -> Boolean,
+): EpisodeGoToProjection {
+    val numbered = episodes.filter { it.episode != null }
+    // The Simkl anime fallback reads a live snapshot and optimistic removals outside
+    // the captured progress/watched keys. Keep its existing live row checks, not a
+    // stale snapshot, if any episode can consult that fallback.
+    if (numbered.any { hasSimklAnimeVideoIdentity(it.id) }) {
+        val lastWatched = numbered.indexOfLast(isWatched)
+        val upNextKey = numbered.drop(lastWatched + 1).firstOrNull { !isWatched(it) }?.navigatorKey()
+        return EpisodeGoToProjection(
+            numbered = numbered,
+            firstNumber = numbered.minOfOrNull { it.episode ?: 0 } ?: 0,
+            lastNumber = numbered.maxOfOrNull { it.episode ?: 0 } ?: 0,
+            upNextKey = upNextKey,
+            watchedFlags = null,
+            liveWatched = isWatched,
+        )
+    }
+    val watchedFlags = BooleanArray(numbered.size)
+    var firstNumber = numbered.firstOrNull()?.episode ?: 0
+    var lastNumber = firstNumber
+    var lastWatched = -1
+    for (index in numbered.indices) {
+        val episode = numbered[index]
+        val number = episode.episode ?: 0
+        firstNumber = minOf(firstNumber, number)
+        lastNumber = maxOf(lastNumber, number)
+        val watched = isWatched(episode)
+        watchedFlags[index] = watched
+        if (watched) lastWatched = index
+    }
+    // Every row after the last watched row is unwatched in this snapshot.
+    val upNextKey = numbered.getOrNull(lastWatched + 1)?.navigatorKey()
+    return EpisodeGoToProjection(numbered, firstNumber, lastNumber, upNextKey, watchedFlags)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun EpisodeGoToSheet(
@@ -526,13 +578,15 @@ internal fun EpisodeGoToSheet(
     val tokens = MaterialTheme.nuvio
     var input by remember { mutableStateOf("") }
     var outOfRange by remember { mutableStateOf(false) }
-    val numbered = remember(episodes) { episodes.filter { it.episode != null } }
-    val firstNumber = numbered.minOfOrNull { it.episode ?: 0 } ?: 0
-    val lastNumber = numbered.maxOfOrNull { it.episode ?: 0 } ?: 0
-    val upNextKey = remember(numbered, isWatched) {
-        val lastWatched = numbered.indexOfLast(isWatched)
-        numbered.drop(lastWatched + 1).firstOrNull { !isWatched(it) }?.navigatorKey()
+    // Completed progress can also depend on the configurable completion threshold.
+    val watchedThreshold = WatchedThresholdSettings.percent.value
+    val projection = remember(episodes, isWatched, watchedThreshold) {
+        buildEpisodeGoToProjection(episodes, isWatched)
     }
+    val numbered = projection.numbered
+    val firstNumber = projection.firstNumber
+    val lastNumber = projection.lastNumber
+    val upNextKey = projection.upNextKey
 
     fun close(then: () -> Unit = {}) {
         scope.launch {
@@ -628,8 +682,8 @@ internal fun EpisodeGoToSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                numbered.forEach { episode ->
-                    val watched = isWatched(episode)
+                numbered.forEachIndexed { index, episode ->
+                    val watched = projection.isWatched(index)
                     val upNext = episode.navigatorKey() == upNextKey
                     val shape = RoundedCornerShape(12.dp)
                     Box(

@@ -79,7 +79,8 @@ object StreamAutoPlaySelector {
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
     ): StreamItem? =
-        evaluateAutoPlayStream(
+        evaluateAutoPlay(
+            firstOnly = true,
             streams = streams,
             mode = mode,
             regexPattern = regexPattern,
@@ -109,10 +110,44 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
-    ): StreamAutoPlayEvaluation {
-        if (streams.isEmpty()) return StreamAutoPlayEvaluation()
+    ): StreamAutoPlayEvaluation = evaluateAutoPlay(
+        firstOnly = false,
+        streams = streams,
+        mode = mode,
+        regexPattern = regexPattern,
+        source = source,
+        installedAddonNames = installedAddonNames,
+        installedAddonIds = installedAddonIds,
+        selectedAddons = selectedAddons,
+        selectedPlugins = selectedPlugins,
+        preferredBingeGroup = preferredBingeGroup,
+        preferBingeGroupInSelection = preferBingeGroupInSelection,
+        bingeGroupOnly = bingeGroupOnly,
+        debridEnabled = debridEnabled,
+        activeResolverProviderId = activeResolverProviderId,
+    )
 
-        val candidateStreams = streams.filter { stream ->
+    private fun evaluateAutoPlay(
+        firstOnly: Boolean,
+        streams: List<StreamItem>,
+        mode: StreamAutoPlayMode,
+        regexPattern: String,
+        source: StreamAutoPlaySource,
+        installedAddonNames: Set<String>,
+        installedAddonIds: Set<String>,
+        selectedAddons: Set<String>,
+        selectedPlugins: Set<String>,
+        preferredBingeGroup: String?,
+        preferBingeGroupInSelection: Boolean,
+        bingeGroupOnly: Boolean,
+        debridEnabled: Boolean,
+        activeResolverProviderId: String?,
+    ): StreamAutoPlayEvaluation {
+        if (streams.isEmpty() || (mode == StreamAutoPlayMode.MANUAL && !bingeGroupOnly)) {
+            return StreamAutoPlayEvaluation()
+        }
+
+        val admitted = streams.asSequence().filter { stream ->
             val isInSource = when (source) {
                 StreamAutoPlaySource.ALL_SOURCES -> true
                 StreamAutoPlaySource.INSTALLED_ADDONS_ONLY ->
@@ -130,10 +165,11 @@ object StreamAutoPlaySelector {
                 selectedPlugins.isEmpty() || stream.addonName in selectedPlugins
             }
         }
-        if (candidateStreams.isEmpty()) return StreamAutoPlayEvaluation()
-        if (mode == StreamAutoPlayMode.MANUAL && !bingeGroupOnly) {
-            return StreamAutoPlayEvaluation()
-        }
+        // The full evaluator may need to revisit all candidates (including pending ones).
+        // Selection-only consumers need no intermediate source list or fallback queue.
+        val materialized = if (firstOnly) null else admitted.toList()
+        if (materialized?.isEmpty() == true) return StreamAutoPlayEvaluation()
+        val candidateStreams = materialized?.asSequence() ?: admitted
 
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         val preferredStream = if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
@@ -148,7 +184,7 @@ object StreamAutoPlaySelector {
             return StreamAutoPlayEvaluation(
                 stream = preferredStream,
                 readyStreams = preferredStream?.let(::listOf).orEmpty(),
-                hasPendingDebridCandidate = preferredStream == null &&
+                hasPendingDebridCandidate = !firstOnly && preferredStream == null &&
                     preferBingeGroupInSelection &&
                     targetBingeGroup.isNotEmpty() &&
                     candidateStreams.any { stream ->
@@ -158,7 +194,7 @@ object StreamAutoPlaySelector {
             )
         }
         val matchingStreams = when (mode) {
-            StreamAutoPlayMode.MANUAL -> emptyList()
+            StreamAutoPlayMode.MANUAL -> emptySequence()
             StreamAutoPlayMode.FIRST_STREAM -> candidateStreams
             StreamAutoPlayMode.REGEX_MATCH -> {
                 val pattern = regexPattern.trim()
@@ -202,11 +238,24 @@ object StreamAutoPlaySelector {
                 }
             }
         }
-        if (matchingStreams.isEmpty() && preferredStream == null) return StreamAutoPlayEvaluation()
+        if (firstOnly) {
+            // Prepare the regex above even when a preferred stream exists, retaining the
+            // existing invalid-pattern rejection. Only the selected ready stream is needed.
+            val selected = preferredStream ?: matchingStreams.firstOrNull {
+                it.isAutoPlayable(debridEnabled, activeResolverProviderId)
+            }
+            return StreamAutoPlayEvaluation(stream = selected, readyStreams = selected?.let(::listOf).orEmpty())
+        }
 
+        val matches = if (mode == StreamAutoPlayMode.FIRST_STREAM) {
+            checkNotNull(materialized)
+        } else {
+            matchingStreams.toList()
+        }
+        if (matches.isEmpty() && preferredStream == null) return StreamAutoPlayEvaluation()
         val readyStreams = ArrayList<StreamItem>()
         preferredStream?.let(readyStreams::add)
-        for (stream in matchingStreams) {
+        for (stream in matches) {
             if (
                 stream.isAutoPlayable(debridEnabled, activeResolverProviderId) &&
                 stream != preferredStream
@@ -224,7 +273,7 @@ object StreamAutoPlaySelector {
 
         return StreamAutoPlayEvaluation(
             readyStreams = readyStreams,
-            hasPendingDebridCandidate = matchingStreams.any {
+            hasPendingDebridCandidate = matches.any {
                 it.isPendingDebridAutoPlay(debridEnabled, activeResolverProviderId)
             },
         )

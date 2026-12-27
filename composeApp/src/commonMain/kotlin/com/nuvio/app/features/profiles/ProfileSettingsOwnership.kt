@@ -71,14 +71,19 @@ internal class ProfileSettingsOwnership(initialProfileId: Int) {
         }
     }
 
-    fun invalidate() {
-        val next = synchronized(lock) {
-            revision += 1
-            ready = false
-            selecting = false
-            revision
+    fun invalidate(publish: () -> Unit = {}) {
+        var changed: Long? = null
+        try {
+            synchronized(lock) {
+                revision += 1
+                changed = revision
+                ready = false
+                selecting = false
+                publish()
+            }
+        } finally {
+            changed?.let(::notifyRevocation)
         }
-        notifyRevocation(next)
     }
 
     fun finishSelection(owner: ProfileSettingsOwner): Boolean {
