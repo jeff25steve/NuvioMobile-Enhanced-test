@@ -24,6 +24,7 @@ import com.nuvio.app.features.catalog.supportsPagination
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.profiles.ProfilePinCrypto
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -58,10 +59,20 @@ internal fun resolveDiscoverCatalog(
     sources: List<DiscoverCatalogOption>,
     preferredCatalogKey: String?,
     currentCatalogKey: String?,
-): DiscoverCatalogOption? =
-    sources.firstOrNull { it.key == preferredCatalogKey }
-        ?: sources.firstOrNull { it.key == currentCatalogKey }
+): DiscoverCatalogOption? {
+    val current = sources.firstOrNull { it.key == currentCatalogKey }
+    sources.firstOrNull { it.key == preferredCatalogKey }?.let { return it }
+    // Old saved selections did not distinguish independently configured instances.
+    // Preserve a current matching instance across reordering; on first restore pick
+    // the same first matching catalog as before. Explicit selections save the new key.
+    if (preferredCatalogKey != null) {
+        current?.takeIf { it.legacySelectionKey == preferredCatalogKey }?.let { return it }
+        sources.firstOrNull { it.legacySelectionKey == preferredCatalogKey }?.let { return it }
+    }
+    return current
+        ?: currentCatalogKey?.let { key -> sources.firstOrNull { it.legacySelectionKey == key } }
         ?: sources.firstOrNull()
+}
 
 internal data class DiscoverRequestKey(
     val sources: List<DiscoverCatalogOption>,
@@ -440,12 +451,18 @@ object SearchRepository {
     internal fun buildDiscoverSources(addons: List<ManagedAddon>): List<DiscoverCatalogOption> = buildList {
         for (addon in addons) {
             val manifest = addon.manifest ?: continue
+            val configuredUrl = addon.manifestUrl
+            val identityPrefix = "${configuredUrl.length}:$configuredUrl:${manifest.id.length}:${manifest.id}:"
             for (catalog in manifest.catalogs) {
                 if (!catalog.supportsDiscover()) continue
                 val genreExtra = catalog.genreExtra()
+                val legacyKey = "${manifest.id}:${catalog.type}:${catalog.id}"
+                // Length prefixes distinguish provider-defined fields containing delimiters.
+                val identity = identityPrefix + "${catalog.type.length}:${catalog.type}:${catalog.id.length}:${catalog.id}"
+                val key = "addon:${ProfilePinCrypto.sha256Hex(identity)}"
                 add(
                     DiscoverCatalogOption(
-                        key = "${manifest.id}:${catalog.type}:${catalog.id}",
+                        key = key,
                         addonName = addon.displayTitle,
                         manifestUrl = addon.manifestUrl,
                         type = catalog.type,
@@ -454,6 +471,7 @@ object SearchRepository {
                         genreOptions = genreExtra?.options.orEmpty(),
                         genreRequired = genreExtra?.isRequired == true,
                         supportsPagination = catalog.supportsPagination(),
+                        legacySelectionKey = legacyKey,
                     ),
                 )
             }
