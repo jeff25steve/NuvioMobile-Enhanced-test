@@ -856,6 +856,17 @@ private fun ExoPlayerSurface(
 
     // Each concrete player gets a fresh meter-maturity window; the session key changes on rebuild.
     val bandwidthSampleMaturity = remember(audioSyncSessionKey) { BandwidthSampleMaturity() }
+    val currentAudioSyncSessionKey by rememberUpdatedState(audioSyncSessionKey)
+
+    // Audio recovery must use the exact renderer configuration built for this
+    // session, even when the device routes sound elsewhere before an error.
+    val audioRendererSelection = remember(audioSyncSessionKey) {
+        selectAudioRendererPriority(
+            bluetoothOutput = context.isMediaOutputBluetooth(),
+            configuredDecoderPriority = playerSettings.decoderPriority,
+            overridePriority = audioDecoderPriorityOverride,
+        )
+    }
 
     val exoPlayer = remember(
         audioSyncSessionKey,
@@ -885,13 +896,7 @@ private fun ExoPlayerSurface(
         )
         // Bluetooth headphones and speakers are stereo: decode audio with FFmpeg and mix surround
         // down to a clean 2.0, so dialogue keeps its level against music and effects.
-        val bluetoothOutput = context.isMediaOutputBluetooth()
-        val configuredAudioRendererPriority = if (bluetoothOutput) {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-        } else {
-            playerSettings.decoderPriority
-        }
-        val effectiveAudioRendererPriority = audioDecoderPriorityOverride ?: configuredAudioRendererPriority
+        val bluetoothOutput = audioRendererSelection.bluetoothOutput
         val audioDownmix = when {
             bluetoothOutput -> FfmpegAudioDownmix(
                 channels = AudioOutputChannels.CHANNELS_2_0,
@@ -911,7 +916,7 @@ private fun ExoPlayerSurface(
             audioAmplificationDbProvider = audioAmplificationDb::get,
             audioDownmix = audioDownmix,
             forceSoftwareVideoDecoding = forceSoftwareVideoFallback,
-            audioExtensionRendererMode = effectiveAudioRendererPriority,
+            audioExtensionRendererMode = audioRendererSelection.activePriority,
             centerMixLevelDbProvider = centerMixLevelDb::get,
             onFfmpegAudioRenderer = ffmpegAudioRenderer::set,
             shouldNormalizeCuePositionProvider = {
@@ -1445,6 +1450,10 @@ private fun ExoPlayerSurface(
         }
 
         var errorDisplayMessageJob: Job? = null
+        val audioRecovery = AudioDecoderRecoveryGate()
+        var errorListenerDisposed = false
+        fun ownsErrorSession(): Boolean = !errorListenerDisposed && !exoPlayerReleased.get() &&
+            currentAudioSyncSessionKey === audioSyncSessionKey
 
         fun preservePlaybackForDecoderRetry(reason: String) {
             preserveAudioSelectionForReload(reason)
@@ -1462,6 +1471,7 @@ private fun ExoPlayerSurface(
         }
 
         fun reportPlayerError(error: PlaybackException) {
+            if (!ownsErrorSession()) return
             val failedRenderer = error as? ExoPlaybackException
             val failedRendererType = failedRenderer
                 ?.takeIf {
@@ -1475,7 +1485,9 @@ private fun ExoPlayerSurface(
                 isAudioRendererPlaybackFailure(error, failedRendererType) -> C.TRACK_TYPE_AUDIO
                 else -> C.TRACK_TYPE_UNKNOWN
             }
-            if (error.isDecoderFailure() &&
+            val decoderFailure = error.isDecoderFailure()
+            if (audioRecovery.shouldIgnore(failedRendererTrackType, decoderFailure)) return
+            if (decoderFailure &&
                 failedRendererTrackType in setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
             ) {
                 val excludedCodecs = when (failedRendererTrackType) {
@@ -1489,6 +1501,8 @@ private fun ExoPlayerSurface(
                 )
                 if (newExclusions.isNotEmpty()) {
                     preservePlaybackForDecoderRetry("failed codec exclusion")
+                    audioRecovery.markScheduled(failedRendererTrackType)
+                    if (failedRendererTrackType == C.TRACK_TYPE_AUDIO) errorDisplayMessageJob?.cancel()
                     excludedCodecs.addAll(newExclusions)
                     decoderExclusionGeneration += 1
                     val trackName = if (failedRendererTrackType == C.TRACK_TYPE_VIDEO) "video" else "audio"
@@ -1506,19 +1520,13 @@ private fun ExoPlayerSurface(
                     return
                 }
             }
-            val configuredAudioPriority = if (context.isMediaOutputBluetooth()) {
-                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-            } else {
-                playerSettings.decoderPriority
-            }
-            val activeAudioPriority = audioDecoderPriorityOverride ?: configuredAudioPriority
             val fallback = decoderPriorityFallbackForRendererFailure(
                 failedRendererType = failedRendererTrackType,
                 configuredVideoPriority = playerSettings.decoderPriority,
                 activeVideoPriority = effectiveDecoderPriority,
-                configuredAudioPriority = configuredAudioPriority,
-                activeAudioPriority = activeAudioPriority,
-                isDecoderFailure = error.isDecoderFailure(),
+                audioSelection = audioRendererSelection,
+                audioFallbackAlreadyAttempted = audioDecoderPriorityOverride != null,
+                isDecoderFailure = decoderFailure,
             )
             if (fallback != null) {
                 val fallbackDecoderPriority = fallback.priority
@@ -1543,6 +1551,8 @@ private fun ExoPlayerSurface(
                     }
                     decoderPriorityOverride = fallbackDecoderPriority
                 } else {
+                    audioRecovery.markScheduled(C.TRACK_TYPE_AUDIO)
+                    errorDisplayMessageJob?.cancel()
                     audioDecoderPriorityOverride = fallbackDecoderPriority
                 }
                 latestOnError.value(null)
@@ -1558,7 +1568,8 @@ private fun ExoPlayerSurface(
             // error text is suspend work; never block that looper while resolving it.
             errorDisplayMessageJob?.cancel()
             errorDisplayMessageJob = coroutineScope.launch {
-                latestOnError.value(error.toDisplayMessage())
+                val message = error.toDisplayMessage()
+                if (ownsErrorSession()) latestOnError.value(message)
             }
         }
 
@@ -1603,6 +1614,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (!ownsErrorSession()) return
                 syncPlayerViewKeepScreenOn()
                 InAppLogger.error(
                     "ExoPlayer/Android",
@@ -1698,7 +1710,9 @@ private fun ExoPlayerSurface(
                 if (discSession != null && discSession.canProbeAfterFailure && isContainerError && exoPlayer.duration == C.TIME_UNSET) {
                     val resumeMs = stallSession.prepareStartPositionMs(fallbackStartPositionMs) ?: positionMs
                     coroutineScope.launch {
-                        if (discSession.probeAfterFailure() != null) {
+                        val probedDisc = discSession.probeAfterFailure()
+                        if (!ownsErrorSession()) return@launch
+                        if (probedDisc != null) {
                             InAppLogger.warn(
                                 "ExoPlayer/Android",
                                 "Source error recovered by Blu-ray probe url=${InAppLogger.redactUrl(sourceUrl)}",
@@ -1722,6 +1736,7 @@ private fun ExoPlayerSurface(
                         val probedMime = withContext(Dispatchers.IO) {
                             probeMimeType(sourceUrl, sanitizedSourceHeaders)
                         }
+                        if (!ownsErrorSession()) return@launch
                         if (probedMime != null && probedMime != resolvedMediaItem.localConfiguration?.mimeType) {
                             Log.d(TAG, "Playback failed with source error. Probed MIME type: $probedMime. Retrying...")
                             InAppLogger.warn(
@@ -2236,6 +2251,7 @@ private fun ExoPlayerSurface(
         exoPlayer.addListener(listener)
         exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
+            errorListenerDisposed = true
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             exoPlayer.removeListener(listener)
             exoPlayer.removeAnalyticsListener(analyticsListener)
@@ -6324,6 +6340,35 @@ private data class FfmpegAudioDownmix(
     val normalize: Boolean,
 )
 
+/** One gate per concrete player; accepted audio rebuilds consume late duplicate errors
+ * from the old player, but a newly built player's first error is still real. */
+internal class AudioDecoderRecoveryGate {
+    private var recoveryScheduled = false
+
+    fun markScheduled(trackType: Int) {
+        if (trackType == C.TRACK_TYPE_AUDIO) recoveryScheduled = true
+    }
+
+    fun shouldIgnore(trackType: Int, isDecoderFailure: Boolean): Boolean =
+        recoveryScheduled && trackType == C.TRACK_TYPE_AUDIO && isDecoderFailure
+}
+
+internal data class AudioRendererSelection(
+    val bluetoothOutput: Boolean,
+    val configuredPriority: Int,
+    val activePriority: Int,
+)
+
+internal fun selectAudioRendererPriority(
+    bluetoothOutput: Boolean,
+    configuredDecoderPriority: Int,
+    overridePriority: Int?,
+): AudioRendererSelection {
+    val configured = if (bluetoothOutput) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        else configuredDecoderPriority
+    return AudioRendererSelection(bluetoothOutput, configured, overridePriority ?: configured)
+}
+
 internal data class RendererDecoderPriorityFallback(
     val trackType: Int,
     val priority: Int,
@@ -6333,8 +6378,8 @@ internal fun decoderPriorityFallbackForRendererFailure(
     failedRendererType: Int,
     configuredVideoPriority: Int,
     activeVideoPriority: Int,
-    configuredAudioPriority: Int,
-    activeAudioPriority: Int,
+    audioSelection: AudioRendererSelection,
+    audioFallbackAlreadyAttempted: Boolean,
     isDecoderFailure: Boolean,
 ): RendererDecoderPriorityFallback? {
     val configuredPriority: Int
@@ -6345,8 +6390,9 @@ internal fun decoderPriorityFallbackForRendererFailure(
             activePriority = activeVideoPriority
         }
         C.TRACK_TYPE_AUDIO -> {
-            configuredPriority = configuredAudioPriority
-            activePriority = activeAudioPriority
+            if (audioFallbackAlreadyAttempted) return null
+            configuredPriority = audioSelection.configuredPriority
+            activePriority = audioSelection.activePriority
         }
         else -> return null
     }
