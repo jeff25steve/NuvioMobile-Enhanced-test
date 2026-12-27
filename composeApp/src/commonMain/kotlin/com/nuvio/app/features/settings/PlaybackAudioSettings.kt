@@ -8,12 +8,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogOption
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.AudioLanguageOption
 import com.nuvio.app.features.player.AudioOutputChannels
 import com.nuvio.app.features.player.AvailableLanguageOptions
 import com.nuvio.app.features.player.IosAudioOutputMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.NightMode
+import com.nuvio.app.features.player.androidNightMode
 import com.nuvio.app.features.player.effectiveDownmixEnabled
 import com.nuvio.app.features.player.languageLabelForCode
 import com.nuvio.app.isIos
@@ -31,6 +37,7 @@ internal fun PlaybackAudioSettings(
     var showSecondaryAudioDialog by remember { mutableStateOf(false) }
     var showIosAudioOutputDialog by remember { mutableStateOf(false) }
     var showDownmixChannelsDialog by remember { mutableStateOf(false) }
+    var showNightModeStrengthDialog by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
         SettingsSection(
             title = stringResource(Res.string.settings_playback_page_audio),
@@ -73,6 +80,19 @@ internal fun PlaybackAudioSettings(
                     onCheckedChange = PlayerSettingsRepository::setNightModeButtonEnabled,
                 )
                 if (!isIos) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.settings_playback_night_mode_strength),
+                        description = stringResource(
+                            Res.string.settings_playback_night_mode_strength_description,
+                            nightModeStrengthLabel(settings.androidNightMode),
+                        ),
+                        searchAnchorKey = "playback-audio-night-mode-strength",
+                        highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                        enabled = !settings.externalPlayerEnabled && settings.nightModeButtonEnabled,
+                        isTablet = isTablet,
+                        onClick = { showNightModeStrengthDialog = true },
+                    )
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_remember_audio_delay),
@@ -154,6 +174,32 @@ internal fun PlaybackAudioSettings(
         }
     }
 
+    if (showNightModeStrengthDialog && !isIos) {
+        // Four fixed choices do not need a LazyColumn nested inside DialogSurface's
+        // vertical scroll container. Keep all choices reachable in the existing dialog style.
+        DialogSurface(
+            title = stringResource(Res.string.settings_playback_night_mode_strength),
+            onDismissRequest = { showNightModeStrengthDialog = false },
+        ) {
+            NightMode.entries.forEach { mode ->
+                DialogOption(
+                    text = nightModeStrengthLabel(mode),
+                    selected = settings.androidNightMode == mode,
+                    onClick = {
+                        PlayerSettingsRepository.setAndroidNightMode(mode)
+                        showNightModeStrengthDialog = false
+                    },
+                )
+            }
+            DialogButtons {
+                DialogButton(
+                    text = stringResource(Res.string.action_done),
+                    onClick = { showNightModeStrengthDialog = false },
+                )
+            }
+        }
+    }
+
     if (showDownmixChannelsDialog) {
         SettingsChoiceDialog(
             title = stringResource(Res.string.settings_playback_downmix_channels),
@@ -228,3 +274,13 @@ internal fun PlaybackAudioSettings(
         )
     }
 }
+
+@Composable
+private fun nightModeStrengthLabel(mode: NightMode): String = stringResource(
+    when (mode) {
+        NightMode.OFF -> Res.string.settings_playback_night_mode_off
+        NightMode.LIGHT -> Res.string.settings_playback_night_mode_light
+        NightMode.MEDIUM -> Res.string.settings_playback_night_mode_medium
+        NightMode.STRONG -> Res.string.settings_playback_night_mode_strong
+    },
+)
