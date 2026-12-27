@@ -448,8 +448,10 @@ internal object MetaDetailsParser {
             val name = trailer.string("name")?.takeIf { it.isNotBlank() }
                 ?: streamNamesByYouTubeKey[normalizedKey]
                 ?: runBlocking { getString(Res.string.generic_trailer) }
-            val description = boundedTrailerDescription(trailer.string("description"), name)
-                ?: streamDescriptionsByYouTubeKey[normalizedKey]?.firstForTitle(name)
+            val displayName = trailer.string("displayName")?.takeIf { it.isNotBlank() }
+            val displayTitle = displayName ?: name
+            val description = boundedTrailerDescription(trailer.string("description"), displayTitle)
+                ?: streamDescriptionsByYouTubeKey[normalizedKey]?.firstForTitle(displayTitle)
             MetaTrailer(
                 id = trailer.string("id")?.takeIf { it.isNotBlank() } ?: normalizedKey,
                 key = normalizedKey,
@@ -461,7 +463,7 @@ internal object MetaDetailsParser {
                 official = trailer.boolean("official") == true,
                 publishedAt = trailer.string("published_at") ?: trailer.string("publishedAt"),
                 seasonNumber = trailer.int("seasonNumber") ?: trailer.int("season_number"),
-                displayName = trailer.string("displayName")?.takeIf { it.isNotBlank() },
+                displayName = displayName,
                 description = description,
             )
         }

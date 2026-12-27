@@ -86,6 +86,31 @@ class TrailerDescriptionParityTest {
     }
 
     @Test
+    fun legacyDisplayNameControlsDuplicateDescriptionWithoutChangingOriginalTitleFields() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id":"tt1234567","type":"movie","name":"Fixture",
+                "trailers":[
+                  {"source":"lllllllllll","type":"Trailer","name":"Raw title","displayName":"Localized title","description":"Localized title"}
+                ],
+                "trailerStreams":[
+                  {"ytId":"lllllllllll","description":"Localized title"},
+                  {"ytId":"lllllllllll","description":"Matching stream context"}
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+        val trailer = result.trailers.single()
+        assertEquals("Raw title", trailer.name)
+        assertEquals("Localized title", trailer.displayName)
+        assertEquals("Matching stream context", trailer.description)
+        assertEquals("Matching stream context", trailer.trailerSubtitleLabel())
+    }
+
+    @Test
     fun subtitleUsesPlainMultilineTextThenPublishedYearAndSuppressesTitleDuplicate() {
         val trailer = MetaTrailer("id", "key", "Original title", "YouTube", publishedAt = "2024-06-07")
         assertEquals("First line • Second line", trailer.copy(description = "  First line\n\n Second line  ").trailerSubtitleLabel())
