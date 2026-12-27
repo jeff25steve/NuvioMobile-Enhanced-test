@@ -3043,16 +3043,20 @@ private fun LibmpvPlayerSurface(
 
     DisposableEffect(playerViewRef, nowPlayingController) {
         val view = playerViewRef ?: return@DisposableEffect onDispose {}
-        fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
-            coroutineScope.launch(Dispatchers.Main.immediate) {
-                val snapshot = view.snapshot()
-                latestOnSnapshot.value(snapshot)
-                nowPlayingController?.syncPlayback(snapshot)
-                if (updateKeepScreenOn) {
-                    view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-                }
+        suspend fun publishSnapshot(updateKeepScreenOn: Boolean = false) {
+            val snapshot = view.snapshot()
+            latestOnSnapshot.value(snapshot)
+            nowPlayingController?.syncPlayback(snapshot)
+            if (updateKeepScreenOn) {
+                view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
             }
         }
+        fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
+            coroutineScope.launch(Dispatchers.Main.immediate) { publishSnapshot(updateKeepScreenOn) }
+        }
+        // Position events are observations, not command history. A burst while the native
+        // dispatcher is busy needs only the latest trailing observation; keep other events direct.
+        val positionSnapshotPump = MpvPositionSnapshotPump(coroutineScope) { publishSnapshot() }
         val recentErrorLogs = ArrayDeque<String>()
         val progressWatchdog = MpvPlaybackProgressWatchdog()
         val playbackRestarted = AtomicBoolean(false)
@@ -3094,7 +3098,9 @@ private fun LibmpvPlayerSurface(
             }
             override fun eventProperty(property: String, value: Double) {
                 if (property == "demuxer-cache-duration") view.updateStartupCacheDuration(value)
-                if (property == "duration" || property == "time-pos" || property == "speed") {
+                if (property == "time-pos") {
+                    positionSnapshotPump.request()
+                } else if (property == "duration" || property == "speed") {
                     dispatchSnapshot()
                 }
                 if (property == "duration" || property == "speed" || property == "current-tracks/video/demux-fps") {
@@ -3305,6 +3311,7 @@ private fun LibmpvPlayerSurface(
             }
         }
         onDispose {
+            positionSnapshotPump.close()
             progressWatchdogJob.cancel()
             view.removeObserver(observer)
             view.removeLogObserver(logObserver)
