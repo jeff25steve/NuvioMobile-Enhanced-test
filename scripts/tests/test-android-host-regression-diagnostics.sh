@@ -81,6 +81,8 @@ for expected in \
   'NUVIO_HOST_TASK_OUTCOME=' \
   'outputs.upToDateWhen { false }' \
   'outputs.cacheIf' \
+  'if (task instanceof Test)' \
+  'task.maxParallelForks = 2' \
   'if (gradle.parent == null)'; do
   grep -Fq "$expected" "$INIT_SCRIPT" || {
     echo "FAIL: host-task lifecycle init script must contain '$expected'." >&2
@@ -106,6 +108,15 @@ fi
   echo "FAIL: configuration-cache/composite-build regression fixture is missing." >&2
   exit 1
 }
+
+# JVM flags must match across the fixture replay, build logic and full host suite.
+# The fixture also requires its first cache-miss JVM to be independent.
+if ! grep -Fq "HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'" "$WORKFLOW" ||
+   [ "$(grep -Fc -- '"-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS"' "$WORKFLOW")" -ne 2 ] ||
+   ! grep -Fq -- '"-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS"' "$ROOT_DIR/scripts/tests/test-host-task-outcome-init.sh"; then
+  echo "FAIL: host validation must share one runner-local Gradle JVM configuration." >&2
+  exit 1
+fi
 
 if grep -Fq -- '--no-build-cache' "$WORKFLOW"; then
   echo "FAIL: host regression must preserve dependency build-cache reuse." >&2

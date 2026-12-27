@@ -61,4 +61,47 @@ class PlayerQualityResolverMetadataTest {
             rewriteHlsAttribute("#EXT-X-MEDIA:TYPE=AUDIO", "URI", "https://cdn.example/audio.m3u8"),
         )
     }
+    @Test
+    fun resolvesRelativeHlsVariantAgainstPlaylistPathNotQuery() {
+        assertEquals(
+            "https://cdn.example/show/720p/index.m3u8?quality=720",
+            absolutizeHlsUri(
+                "https://cdn.example/show/master.m3u8?playlist=season/episode",
+                "720p/index.m3u8?quality=720",
+            ),
+        )
+    }
+
+    @Test
+    fun queryOnlyVariantKeepsMasterPlaylistPath() {
+        assertEquals(
+            "https://cdn.example/show/master.m3u8?quality=1080",
+            absolutizeHlsUri("https://cdn.example/show/master.m3u8?quality=auto", "?quality=1080"),
+        )
+    }
+
+    @Test
+    fun baseWithNoPathResolvesAChildAtTheOrigin() {
+        assertEquals(
+            "https://cdn.example:8443/video.m3u8",
+            absolutizeHlsUri("https://cdn.example:8443?playlist=show", "video.m3u8"),
+        )
+    }
+
+    @Test
+    fun rootRelativeVariantUsesOriginWithoutBaseQueryOrFragment() {
+        assertEquals(
+            "https://cdn.example/video.m3u8",
+            absolutizeHlsUri("https://cdn.example?playlist=show#section", "/video.m3u8"),
+        )
+    }
+
+    @Test
+    fun existingAbsoluteAndOrdinaryRelativeReferencesAreUnchanged() {
+        val base = "https://cdn.example/show/master.m3u8"
+        assertEquals("https://cdn.example/show/720p.m3u8", absolutizeHlsUri(base, "720p.m3u8"))
+        assertEquals("https://cdn.example/audio.m3u8", absolutizeHlsUri(base, "/audio.m3u8"))
+        assertEquals("https://other.example/audio.m3u8", absolutizeHlsUri(base, "//other.example/audio.m3u8"))
+        assertEquals("https://other.example/video.m3u8?quality=360", absolutizeHlsUri(base, "https://other.example/video.m3u8?quality=360"))
+    }
 }

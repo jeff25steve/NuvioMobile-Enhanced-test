@@ -1,11 +1,15 @@
 package com.nuvio.app.features.cloud
 
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.isIos
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.buildTmdbUrl
 import io.ktor.http.encodeURLParameter
-import kotlinx.coroutines.CancellationException
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +19,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -69,6 +75,9 @@ object CloudMetadataRepository {
     private val serializer = MapSerializer(String.serializer(), CloudTitleMeta.serializer())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()
+    // Keep the existing per-batch sequential lookup behavior on iOS; this pass targets Android.
+    private val lookupPermits = Semaphore(if (isIos) Int.MAX_VALUE else CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS)
+    private val persistenceLock = SynchronizedObject()
     private val inFlight = mutableSetOf<String>()
     private val _metas = MutableStateFlow<Map<String, CloudTitleMeta>>(emptyMap())
     val metas: StateFlow<Map<String, CloudTitleMeta>> = _metas.asStateFlow()
@@ -104,28 +113,24 @@ object CloudMetadataRepository {
         scope.launch {
             val pending = lock.withLock { wanted.filter { inFlight.add(it.lookupKey) } }
             try {
-                val batch = mutableMapOf<String, CloudTitleMeta>()
-                var lastFlushMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                pending.forEach { parsed ->
-                    val meta = try {
-                        lookup(parsed)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        null
-                    } ?: CloudTitleMeta(checkedAtMs = kotlin.time.Clock.System.now().toEpochMilliseconds())
-                    batch[parsed.lookupKey] = meta
-                    val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                    if (batch.size >= FlushBatchSize || nowMs - lastFlushMs >= FlushIntervalMs) {
-                        publish(batch)
-                        batch.clear()
-                        lastFlushMs = nowMs
-                    }
+                cloudMetadataLookupResults(
+                    items = pending,
+                    maxConcurrent = if (isIos) 1 else CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS,
+                ) { parsed ->
+                    lookupPermits.withPermit { lookup(parsed) }
+                }.collectCloudMetadataBatches(FlushBatchSize, FlushIntervalMs) { results ->
+                    publish(results.associate { (parsed, result) ->
+                        parsed.lookupKey to (result ?: CloudTitleMeta(
+                            checkedAtMs = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                        ))
+                    })
+                    persist()
                 }
-                publish(batch)
-                persist()
             } finally {
-                lock.withLock { inFlight.removeAll(pending.map { it.lookupKey }.toSet()) }
+                // Release reservation keys even when a provider cancelled while the lock was busy.
+                withContext(NonCancellable) {
+                    lock.withLock { inFlight.removeAll(pending.map { it.lookupKey }.toSet()) }
+                }
             }
         }
     }
@@ -185,7 +190,9 @@ object CloudMetadataRepository {
     }
 
     private fun persist() {
-        runCatching { AppFileCache.write(CachePath, json.encodeToString(serializer, _metas.value)) }
+        synchronized(persistenceLock) {
+            runCatching { AppFileCache.write(CachePath, json.encodeToString(serializer, _metas.value)) }
+        }
     }
 
     private suspend fun lookup(parsed: CloudParsedTitle): CloudTitleMeta? {
