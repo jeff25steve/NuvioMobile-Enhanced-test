@@ -45,3 +45,8 @@ dependencyResolutionManagement {
 include(":composeApp")
 include(":androidApp")
 include(":baselineProfile")
+
+// Qualification only; standard app project graph stays unchanged by default.
+if (providers.gradleProperty("nuvio.icon.subset").orNull == "on") {
+    include(":materialIconsSubset")
+}

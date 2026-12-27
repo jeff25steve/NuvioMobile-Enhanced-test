@@ -622,7 +622,11 @@ kotlin {
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
             implementation(libs.compose.materialRipple)
-            implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+            if (providers.gradleProperty("nuvio.icon.subset").orNull == "on") {
+                implementation(project(":materialIconsSubset"))
+            } else {
+                implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+            }
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compottie.lite)

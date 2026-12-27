@@ -1,0 +1,7 @@
+# Exact Material icon source subset (qualification)
+
+The original JetBrains Material Icons Extended 1.7.3 archive is pinned with SHA-256. Its selected common Kotlin source files were compared byte-for-byte with AndroidX Material Icons Extended 1.7.6, the Android artifact actually resolved by the original dependency. Original packages, Kotlin property names, vector paths, RTL mirroring, lazy caches and Apache License 2.0 notices are retained unchanged. See [Android Developers' Material icon guidance](https://developer.android.com/develop/ui/compose/resources#icons).
+
+The cacheable source task uses a small explicit manifest, not the application source graph, so unrelated app edits do not invalidate this module's compilation. To add an icon, verify the upstream Android and multiplatform source parity and add the source path and SHA-256 to `selected-icons.txt`. Unsupported acquisition, unknown path or hash mismatch stops qualification rather than silently changing icons. Do not select icons dynamically or add a wildcard dependency; requalify any source library version change.
+
+This module is opt-in during qualification with `-Pnuvio.icon.subset=on`; standard app builds remain unchanged until exact compiler/APK/runtime and independent review requirements pass.
