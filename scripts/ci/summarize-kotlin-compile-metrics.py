@@ -55,6 +55,15 @@ PHASES = frozenset({
     "Update caches",
     "Sources compilation round",
 })
+# Kotlin 2.5.0's NUMBER performance metrics. Count-only values let us compare
+# actual compiler workload independently of runner speed without source paths.
+WORKLOAD_COUNTS = frozenset({
+    "Number of lines analyzed",
+    "Total compiler iteration",
+    "Total kotlin compiler iteration",
+    "Number of classpath entries",
+})
+WORKLOAD_COUNT = re.compile(r"(?:[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})")
 REASONS = frozenset({
     "Build history file not found",
     "ABI snapshot not found",
@@ -138,13 +147,16 @@ def parse_report(text):
         if row is None or row["status"] != "FINISHED":
             continue
         if line and not line.startswith(" "):
-            section = line if line in {"Time metrics:", "Build attributes:", "GC metrics:"} else None
+            section = line if line in {"Time metrics:", "Size metrics:", "Build attributes:", "GC metrics:"} else None
             continue
         label, _, value = line.strip().partition(": ")
         if section == "Time metrics:" and label in PHASES:
             duration = millis(value)
             if duration is not None:
                 row["phase_ms"][label] = duration
+        elif section == "Size metrics:" and label in WORKLOAD_COUNTS:
+            if WORKLOAD_COUNT.fullmatch(value):
+                row.setdefault("workload_counts", {})[label] = int(value.replace(",", ""))
         elif section == "Build attributes:":
             counted = REASON_COUNT.fullmatch(line.strip())
             reason = value if label == "REBUILD_REASON" else counted[1] if counted else None
