@@ -70,6 +70,58 @@ class LibraryDownloadedContentTest {
     }
 
     @Test
+    fun animeEpisodesStayInProgressShelfWithTheirOwnRetryIdentity() {
+        val anime = item("same-id", "anime")
+        val series = item("same-id", "series")
+        val downloads = listOf(
+            episode("anime-completed", "same-id", 1, 1, DownloadStatus.Completed).copy(parentMetaType = "anime"),
+            episode("anime-failed", "same-id", 1, 2, DownloadStatus.Failed).copy(parentMetaType = "anime"),
+            episode("anime-playing", "same-id", 1, 3, DownloadStatus.Downloading, 25, 100).copy(parentMetaType = "anime"),
+            episode("series-failed", "same-id", 1, 2, DownloadStatus.Failed),
+        )
+        val sections = buildDownloadedSections(emptyList(), listOf(anime, series), downloads) { null }
+        val projection = projectDownloadedLibrary(sections, downloads)
+        val active = projection.activeEntries.single { it.libraryItem.type == "anime" }.activeCard
+        assertTrue(active.isShow)
+        assertEquals("anime", active.contentType)
+        assertEquals(DownloadStatus.Downloading, active.status)
+        assertEquals(listOf(1f, 0f, 0.25f), active.segmentProgresses)
+        assertEquals(listOf("anime-failed"), failedSeriesDownloadIds("same-id", downloads, active.contentType))
+        assertTrue(projection.completedSections.flatMap { it.items }.none { it.type == "anime" })
+        val finished = downloads.map { if (it.parentMetaType == "anime") it.copy(status = DownloadStatus.Completed) else it }
+        val completed = projectDownloadedLibrary(sections, finished)
+        assertTrue(completed.activeEntries.none { it.libraryItem.type == "anime" })
+        assertEquals(listOf("anime"), completed.completedSections.flatMap { it.items }.map { it.type })
+    }
+
+    @Test
+    fun standaloneAnimeDownloadKeepsMovieStyleControls() {
+        val anime = item("anime-movie", "anime")
+        val download = movieDownload("movie", "anime-movie", DownloadStatus.Paused).copy(parentMetaType = "anime")
+        val active = requireNotNull(activeDownloadShelfItem(anime, listOf(download)))
+        assertFalse(active.isShow)
+        assertEquals(download, active.movieDownload)
+        assertEquals("anime", active.contentType)
+    }
+
+    @Test
+    fun mixedAnimeRecordsPrioritizeUnfinishedStandaloneBeforeEpisodeControls() {
+        val anime = item("mixed", "anime")
+        val movie = movieDownload("movie", "mixed", DownloadStatus.Paused).copy(parentMetaType = "anime")
+        val episode = episode("episode", "mixed", 1, 1, DownloadStatus.Completed).copy(parentMetaType = "anime")
+        for (episodeStatus in listOf(DownloadStatus.Completed, DownloadStatus.Failed)) {
+            val active = requireNotNull(activeDownloadShelfItem(anime, listOf(episode.copy(status = episodeStatus), movie)))
+            assertFalse(active.isShow)
+            assertEquals(movie, active.movieDownload)
+        }
+        val completedMovie = movie.copy(status = DownloadStatus.Completed)
+        val activeEpisode = requireNotNull(activeDownloadShelfItem(anime, listOf(completedMovie, episode.copy(status = DownloadStatus.Failed))))
+        assertTrue(activeEpisode.isShow)
+        assertEquals(DownloadStatus.Failed, activeEpisode.status)
+        assertEquals("anime", activeEpisode.contentType)
+    }
+
+    @Test
     fun failedOnlySeriesRemainsInTheActiveShelf() {
         val show = item("show", "series")
         val active = activeDownloadShelfItem(show, listOf(episode("failed", "show", 1, 1, DownloadStatus.Failed)))

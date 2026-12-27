@@ -602,8 +602,21 @@ internal fun activeDownloadShelfItem(
     allDownloads: List<DownloadItem>,
     downloadsAreForItem: Boolean = false,
 ): ActiveDownloadCard? {
-    if (!item.isSeries) {
-        val movie = allDownloads.firstOrNull { !it.isEpisode && (downloadsAreForItem || item.matchesDownloadedRecord(it)) }
+    // Anime add-ons can supply either episodic or standalone titles under the same ID.
+    // Preserve the existing standalone controls while unfinished, then use episode controls.
+    val isAnime = item.type.trim().equals("anime", ignoreCase = true)
+    val unfinishedAnimeMovie = if (isAnime) {
+        allDownloads.firstOrNull {
+            !it.isEpisode && it.status != DownloadStatus.Completed &&
+                (downloadsAreForItem || item.matchesDownloadedRecord(it))
+        }
+    } else {
+        null
+    }
+    val isEpisodicAnime = isAnime && unfinishedAnimeMovie == null &&
+        allDownloads.any { it.isEpisode && (downloadsAreForItem || item.matchesDownloadedRecord(it)) }
+    if (!item.isSeries && !isEpisodicAnime) {
+        val movie = unfinishedAnimeMovie ?: allDownloads.firstOrNull { !it.isEpisode && (downloadsAreForItem || item.matchesDownloadedRecord(it)) }
         if (movie == null || movie.status == DownloadStatus.Completed) return null
         return ActiveDownloadCard(
             title = item.name.ifBlank { movie.title },
