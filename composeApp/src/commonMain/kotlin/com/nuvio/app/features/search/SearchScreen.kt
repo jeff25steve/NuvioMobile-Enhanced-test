@@ -298,10 +298,7 @@ fun SearchScreen(
 
                 val normalizedQuery = query.trim()
                 if (normalizedQuery.isBlank()) {
-                    SearchRepository.refreshDiscover(
-                        addons = addonsUiState.addons,
-                        forceRefresh = true,
-                    )
+                    SearchRepository.refreshDiscoverAfterReconnect(addonsUiState.addons)
                 } else {
                     SearchRepository.search(
                         query = normalizedQuery,
@@ -373,7 +370,13 @@ fun SearchScreen(
                             onGenreSelected = SearchRepository::selectDiscoverGenre,
                             onRetry = {
                                 NetworkStatusRepository.requestRefresh(force = true)
-                                if (addonsUiState.addons.firstEnabledManifestError() != null) {
+                                if (discoverUiState.canRetryPagination) {
+                                    SearchRepository.retryDiscoverPage(
+                                        catalogKey = discoverUiState.selectedCatalogKey,
+                                        genre = discoverUiState.selectedGenre,
+                                        skip = discoverUiState.nextSkip,
+                                    )
+                                } else if (addonsUiState.addons.firstEnabledManifestError() != null) {
                                     AddonRepository.refreshAll()
                                 } else {
                                     SearchRepository.refreshDiscover(
