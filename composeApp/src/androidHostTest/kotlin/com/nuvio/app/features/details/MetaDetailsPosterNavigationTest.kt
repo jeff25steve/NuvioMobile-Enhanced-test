@@ -12,6 +12,7 @@ import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsStorage
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.trakt.MoreLikeThisSourcePreference
@@ -26,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -48,6 +50,7 @@ class MetaDetailsPosterNavigationTest {
         type = recommendation.type,
         name = recommendation.name,
     )
+    @Volatile private var fixtureOwnerActive = false
     private val customPoster = "https://posters.example/tt1000002.jpg"
 
     @BeforeTest
@@ -60,7 +63,15 @@ class MetaDetailsPosterNavigationTest {
         context.getSharedPreferences("nuvio_subtitle_device_preferences", Context.MODE_PRIVATE).edit().clear().commit()
         PlayerSettingsStorage.initialize(context)
         PlayerSettingsRepository.clearLocalState()
+        ProfileRepository.clearInMemory()
         MetaDetailsRepository.clear()
+        // This fixture directly injects the shared cache below. Give it an
+        // isolated synthetic metadata owner rather than signing in or starting
+        // repository-wide profile reloads. Production owner capture is not altered.
+        fixtureOwnerActive = true
+        assertTrue(metadataOwnerSlot().admit(MetadataAccessOwner(Any()) { action ->
+            if (!fixtureOwnerActive) false else { action(); true }
+        }) {})
         CustomPosterUrlStorage.initialize(context)
         CustomPosterUrlStorage.savePattern("https://posters.example/{imdb_id}.jpg")
         CustomPosterUrlStorage.saveEnabledScreens(null)
@@ -73,7 +84,10 @@ class MetaDetailsPosterNavigationTest {
 
     @AfterTest
     fun clearState() {
+        fixtureOwnerActive = false
         MetaDetailsRepository.clear()
+        metadataOwnerSlot().clear {}
+        ProfileRepository.clearInMemory()
         CustomPosterUrlStorage.savePattern(null)
         CustomPosterUrlRepository.clearLocalState()
         TmdbSettingsRepository.onProfileChanged()
@@ -102,21 +116,21 @@ class MetaDetailsPosterNavigationTest {
         cache(old, enriched = true)
         MetaDetailsRepository.load(old.type, old.id)
         val oldRevision = MetaDetailsRepository.metadataRevision.value
-        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertEquals(old.name, MetaDetailsRepository.currentUiState().meta?.name)
         assertEquals(old.name, MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision)?.name)
 
         MetaDetailsRepository.clearCachedMetadata()
         val newRevision = MetaDetailsRepository.metadataRevision.value
         assertEquals(oldRevision + 1L, newRevision)
         // The visible detail screen (and its existing general lookup) stays intact.
-        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertEquals(old.name, MetaDetailsRepository.currentUiState().meta?.name)
         assertEquals(old.name, MetaDetailsRepository.peek(old.type, old.id)?.name)
         assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision))
         assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, newRevision))
 
         val fresh = old.copy(name = "Fresh metadata")
         cache(fresh, enriched = true)
-        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertEquals(old.name, MetaDetailsRepository.currentUiState().meta?.name)
         assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision))
         assertEquals(fresh.name, MetaDetailsRepository.peekForHomeHero(old.type, old.id, newRevision)?.name)
     }
@@ -196,10 +210,10 @@ class MetaDetailsPosterNavigationTest {
         cache(parent, enriched)
         cache(child)
         MetaDetailsRepository.load(parent.type, parent.id)
-        assertCustomPoster(assertNotNull(MetaDetailsRepository.uiState.value.meta))
+        assertCustomPoster(assertNotNull(MetaDetailsRepository.currentUiState().meta))
 
         MetaDetailsRepository.load(child.type, child.id)
-        assertEquals(child.id, MetaDetailsRepository.uiState.value.meta?.id)
+        assertEquals(child.id, MetaDetailsRepository.currentUiState().meta?.id)
     }
 
     private fun assertCustomPoster(meta: MetaDetails) {
