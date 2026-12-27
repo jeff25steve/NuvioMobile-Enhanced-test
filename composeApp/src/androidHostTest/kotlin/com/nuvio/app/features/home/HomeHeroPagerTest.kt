@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp")
@@ -55,12 +57,67 @@ class HomeHeroPagerTest {
         assertWrapFrames(expectedIndex = 0)
     }
 
-    private fun showHero() {
+    @Test
+    fun holdingMultipleFingersPausesCyclingUntilLastReleaseThenRestartsFullDwell() {
+        showHero()
+        compose.mainClock.advanceTimeBy(7_500L)
+        compose.onNodeWithTag("hero").performTouchInput {
+            down(0, Offset(width * 0.4f, height * 0.2f))
+            down(1, Offset(width * 0.6f, height * 0.2f))
+        }
+        compose.mainClock.advanceTimeBy(10_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+
+        compose.onNodeWithTag("hero").performTouchInput { up(0) }
+        compose.mainClock.advanceTimeBy(10_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+
+        compose.onNodeWithTag("hero").performTouchInput { up(1) }
+        compose.mainClock.advanceTimeBy(7_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+
+        compose.mainClock.advanceTimeBy(2_000L)
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun cancelledGestureRearmsTheDwellWithoutLeavingAutoplayPaused() {
+        showHero()
+        compose.mainClock.advanceTimeBy(7_500L)
+        compose.onNodeWithTag("hero").performTouchInput {
+            down(Offset(width * 0.5f, height * 0.2f))
+        }
+        compose.mainClock.advanceTimeBy(10_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+
+        compose.onNodeWithTag("hero").performTouchInput { cancel() }
+        compose.mainClock.advanceTimeBy(7_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+
+        compose.mainClock.advanceTimeBy(2_000L)
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun quickTitleTapStillOpensTheItemAndRearmsTheDwell() {
+        var clicked: String? = null
+        showHero(onItemClick = { clicked = it.id })
+        compose.mainClock.advanceTimeBy(7_500L)
+        compose.onNodeWithText("Hero 0").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals("hero-0", clicked) }
+        compose.mainClock.advanceTimeBy(7_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_000L)
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    private fun showHero(onItemClick: ((MetaPreview) -> Unit)? = null) {
         compose.setContent {
             MaterialTheme {
                 HomeHeroSection(
                     items = items,
                     modifier = Modifier.width(390.dp).testTag("hero"),
+                    onItemClick = onItemClick,
                 )
             }
         }

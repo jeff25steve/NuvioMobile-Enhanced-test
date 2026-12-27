@@ -267,13 +267,20 @@ internal fun HomeHeroSection(
         }
     }
 
-    ScreenActivityEffect(autoScrollPage, items.size, effectiveTrailerPlaybackEnabled) { active ->
-        if (!active || items.size <= 1 || effectiveTrailerPlaybackEnabled) return@ScreenActivityEffect
+    var touchDwell by remember(pagerState) { mutableStateOf(HomeHeroTouchDwell()) }
+    ScreenActivityEffect(autoScrollPage, items.size, effectiveTrailerPlaybackEnabled, touchDwell) { active ->
+        val scheduledGeneration = touchDwell.generation
+        if (!active || items.size <= 1 || effectiveTrailerPlaybackEnabled ||
+            !touchDwell.canAdvance(scheduledGeneration)
+        ) return@ScreenActivityEffect
         delay(HERO_AUTO_SCROLL_INTERVAL_MS)
         while (pagerState.isScrollInProgress) {
+            if (!touchDwell.canAdvance(scheduledGeneration)) return@ScreenActivityEffect
             delay(100L)
         }
-
+        // A quick tap can finish within one composition frame; the generation still
+        // invalidates this old timeout even when the finger is already off the screen.
+        if (!touchDwell.canAdvance(scheduledGeneration)) return@ScreenActivityEffect
         val nextPage = pagerState.currentPage + 1
         pagerState.animateScrollToPage(nextPage, animationSpec = tween(durationMillis = 720))
     }
@@ -304,6 +311,9 @@ internal fun HomeHeroSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(cardInsetModifier)
+                .observeHomeHeroTouch(pagerState, items.size) { touching ->
+                    touchDwell = touchDwell.withTouch(touching)
+                }
                 .homeHeroPagerGesture(
                     pagerState = pagerState,
                     itemCount = items.size,
@@ -1223,6 +1233,30 @@ internal fun heroBackgroundScrollScale(scrollOffsetPx: Float, heightPx: Float): 
 
 private fun heroBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
     return scrollOffsetPx * HERO_SCROLL_PARALLAX
+}
+
+// Observe without consuming input: clicks, vertical scrolling and the existing pager
+// gesture remain independent. Wait for every finger to lift, not just the first pointer.
+private fun Modifier.observeHomeHeroTouch(
+    pagerState: PagerState,
+    itemCount: Int,
+    onTouchChanged: (Boolean) -> Unit,
+): Modifier {
+    if (itemCount <= 1) return this
+    return pointerInput(pagerState) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            onTouchChanged(true)
+            try {
+                var pressed = true
+                while (pressed) {
+                    pressed = awaitPointerEvent(pass = PointerEventPass.Initial).changes.any { it.pressed }
+                }
+            } finally {
+                onTouchChanged(false)
+            }
+        }
+    }
 }
 
 private fun Modifier.homeHeroPagerGesture(
