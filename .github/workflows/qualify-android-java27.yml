@@ -1,0 +1,468 @@
+name: Qualify exact Android JDK 27 APK and profile graph
+
+# Disposable push-only qualification of the exact current-main + #640 tree.
+# Full APK/profile checks are intentionally forced; the ordinary PR's fresh
+# host and independent review remain required. Do not merge this workflow.
+on:
+  push:
+    branches: [dot/ci-qualify-temurin27-current]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-android-java27-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan PR validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run_full_debug: ${{ steps.validation-plan.outputs.run_full_debug }}
+      run_playstore_debug: ${{ steps.validation-plan.outputs.run_playstore_debug }}
+      run_host_regression: ${{ steps.validation-plan.outputs.run_host_regression }}
+      run_benchmark_contracts: ${{ steps.validation-plan.outputs.run_benchmark_contracts }}
+      run_profile_variants: ${{ steps.validation-plan.outputs.run_profile_variants }}
+      run_media3_source_tests: ${{ steps.validation-plan.outputs.run_media3_source_tests }}
+      mode: ${{ steps.validation-plan.outputs.mode }}
+    steps:
+      # Always load the classifier from maintained main-build-testing, not
+      # the stacked base or candidate whose exact event diff it classifies.
+      - name: Checkout trusted base validation code
+        uses: actions/checkout@v7
+        with:
+          # The classifier is introduced on main-build-testing. For an
+          # enhanced-targeted PR, trust that maintained copy while comparing
+          # against the exact enhanced base SHA supplied to the planner.
+          ref: main-build-testing
+          path: trusted
+          # Keep merge-base history and trees. The no-renames path diff needs no source blobs.
+          sparse-checkout: scripts/ci/pr-validation-plan.py
+          sparse-checkout-cone-mode: false
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The maintained integration branch must always contain the trusted
+      # planner. Never fall back to executing planner code supplied by the PR.
+      - name: Require trusted validation planner
+        working-directory: trusted
+        run: |
+          set -euo pipefail
+          test -f scripts/ci/pr-validation-plan.py || {
+            echo "::error::Trusted PR validation planner is unavailable on main-build-testing; refusing candidate-controlled fallback."
+            exit 1
+          }
+
+      - name: Explicitly request all existing APK and profile validation
+        id: validation-plan
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          DRAFT: ${{ github.event.pull_request.draft || false }}
+          # Use the trusted planner's supported manual all-lanes mode. Actual
+          # workflow event/provenance remains the real push; no PR routing is bypassed.
+          EVENT_NAME: workflow_dispatch
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/pr-validation-plan.py \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --draft "$DRAFT" \
+            --event-name "$EVENT_NAME"
+
+  # Fresh host validation ran on #640; this temporary workflow only supplies
+  # the omitted APK/profile qualification and never substitutes those checks.
+  full-debug-build:
+    name: Build and verify both debug APKs and four profile APKs
+    needs: plan
+    if: >-
+      always() &&
+      (needs.plan.result != 'success' ||
+       github.event_name == 'push' ||
+       (github.event.pull_request.draft == false &&
+        (needs.plan.outputs.run_full_debug == 'true' ||
+         (needs.plan.outputs.run_playstore_debug == 'true' &&
+          github.event.pull_request.base.ref == 'enhanced') ||
+         needs.plan.outputs.run_profile_variants == 'true')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Reject an invalid validation plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The PR validation planner failed. Refusing to report a successful build check."
+          exit 1
+
+      - name: Checkout
+        if: needs.plan.result == 'success'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate Downloads, Cloud Library and Discover lazy layouts
+        if: needs.plan.result == 'success'
+        run: bash scripts/tests/test-downloads-discover-lazy-content-types.sh
+
+      - name: Set up Android SDK
+        if: needs.plan.result == 'success'
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install pinned application NDK with corrupt-download recovery
+        if: needs.plan.result == 'success'
+        env:
+          ANDROID_APP_NDK_VERSION: '28.2.13676358'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT"
+          NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
+
+          is_valid_ndk() {
+            [[ -s "$NDK_ROOT/source.properties" ]] &&
+              grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$NDK_ROOT/source.properties"
+          }
+
+          for attempt in 1 2 3; do
+            if is_valid_ndk; then
+              echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
+              break
+            fi
+            if ! sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"; then
+              echo "::warning::sdkmanager returned a non-zero status on NDK install attempt $attempt."
+            fi
+            if is_valid_ndk; then
+              echo "Installed and verified application NDK $ANDROID_APP_NDK_VERSION."
+              break
+            fi
+
+            echo "::warning::NDK install attempt $attempt failed; clearing incomplete download state."
+            rm -rf "$NDK_ROOT"
+            rm -rf "$SDK_ROOT/.downloadIntermediates" "$SDK_ROOT/.temp" "$SDK_ROOT/temp" "$SDK_ROOT/downloadIntermediates"
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "::error::Could not install application NDK $ANDROID_APP_NDK_VERSION after 3 attempts."
+              exit 1
+            fi
+            sleep 10
+          done
+
+          is_valid_ndk || {
+            echo "::error::Application NDK $ANDROID_APP_NDK_VERSION is missing or incomplete."
+            exit 1
+          }
+          {
+            echo "ANDROID_NDK_HOME=$NDK_ROOT"
+            echo "ANDROID_NDK_ROOT=$NDK_ROOT"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up Java 21 for patched Media3 UI source build
+        if: needs.plan.result == 'success'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        if: needs.plan.result == 'success'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Restore pinned Media3 UI candidate
+        if: needs.plan.result == 'success'
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        if: needs.plan.result == 'success'
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for the Nuvio application build
+        if: needs.plan.result == 'success'
+        uses: ./.github/actions/android-java27
+
+      - name: Confirm exact JDK runtime build and selected compiler
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(realpath -e "$(command -v java)")" = "$(realpath -e "$JAVA_HOME/bin/java")"
+          test "$(realpath -e "$(command -v javac)")" = "$(realpath -e "$JAVA_HOME/bin/javac")"
+          runtime="$("$JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1)"
+          grep -Eq '^[[:space:]]*java.runtime.version = 27\.0\.1\.1\+4$' <<< "$runtime"
+          [[ "$("$JAVA_HOME/bin/javac" -version 2>&1)" == 'javac 27.0.1.1' ]]
+          echo 'Verified official Temurin 27.0.1.1+4 runtime and matching JAVA_HOME java/javac.'
+
+      - name: Prepare runtime properties
+        if: needs.plan.result == 'success'
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
+            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          else
+            touch local.properties
+          fi
+
+          # Never compile stale backend endpoints or signing credentials from the secret.
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
+
+          discovery_json="$(curl --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 30 \
+            https://api.nuvio.tv/.well-known/nuvio)"
+
+          nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
+          nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
+
+          [[ "$nuvio_backend_url" == https://* ]]
+          test -n "$nuvio_publishable_key"
+
+          cat >> local.properties <<EOF
+          NUVIO_SUPABASE_URL=$nuvio_backend_url
+          NUVIO_SUPABASE_ANON_KEY=$nuvio_publishable_key
+          NUVIO_SUPABASE_FALLBACK_URL=
+          EOF
+
+          grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
+          grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
+
+      - name: Set up Rust
+        if: needs.plan.result == 'success'
+        uses: ./.github/actions/android-rust
+
+      # Shared-source PRs build both distributions on this runner. Keep each
+      # distribution in its own Gradle invocation: composeApp enforces one
+      # nuvio.android.distribution value per invocation.
+      # Validate each debug output before uploading it. Keep the final provenance
+      # gate after ALL builds and bind it to the bytes uploaded at each boundary.
+      - name: Build Full debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'push')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+          apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+
+      - name: Upload Full debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'push')
+        id: upload-full
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Build Play Store debug APK on the shared runner
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'push')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreDebug -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+          apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+
+      - name: Upload Play Store debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'push')
+        id: upload-playstore
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      # Profiling artifacts are expensive and are not needed to validate an
+      # ordinary feature/debug change. The full integration-branch benchmark
+      # pipeline continues to produce them after merge.
+      # Keep the four memory-intensive profile/Macrobenchmark phases
+      # isolated, as proven by the integration-branch benchmark pipeline.
+      # They still share this runner, toolchain, Gradle daemon and cache.
+      - name: Build Full Macrobenchmark instrumentation APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'push')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :baselineProfile:assembleFullBenchmarkRelease \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Full profile-capture APK pair
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'push')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store Macrobenchmark instrumentation APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'push')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :baselineProfile:assemblePlaystoreBenchmarkRelease \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store profile-capture APK pair
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'push')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreNonMinifiedRelease :baselineProfile:assemblePlaystoreNonMinifiedRelease \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Summarize Kotlin compiler phase costs
+        if: always() && needs.plan.result == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never publish the raw Kotlin reports (they include Gradle properties).
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify packaged diagnostics environments
+        if: needs.plan.result == 'success'
+        env:
+          CHECK_PROFILE: ${{ needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'push' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CHECK_PROFILE" == "true" ]]; then
+            for flavor in full playstore; do
+              mapfile -t captures < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/nonMinifiedRelease/*" -print)
+              (( ${#captures[@]} >= 1 )) || { echo "Missing $flavor capture APK" >&2; exit 1; }
+              for apk in "${captures[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py production --apk "$apk"
+              done
+              # This lane requests instrumentation, not necessarily its R8 app.
+              # Verify any packaged app produced here; the integration bundle
+              # separately requires and checks both actual R8 benchmark APKs.
+              mapfile -t benchmarks < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/benchmarkRelease/*" -print)
+              for apk in "${benchmarks[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py benchmark --apk "$apk"
+              done
+            done
+          fi
+
+      - name: Verify both Macrobenchmark instrumentation APK variants
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'push')
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_apks=(
+            baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk
+            baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
+          )
+          for apk in "${expected_apks[@]}"; do
+            test -s "$apk" || { echo "Missing or empty Macrobenchmark APK: $apk" >&2; exit 1; }
+            printf 'Verified instrumentation APK: %s (%s bytes)\n' "$apk" "$(stat -c '%s' "$apk")"
+          done
+          actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)"
+          test "$actual_count" -eq 2
+
+      - name: Upload Macrobenchmark instrumentation APKs
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'push')
+        uses: actions/upload-artifact@v7
+        with:
+          name: macrobenchmark-instrumentation-apks
+          path: |
+            baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk
+            baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Generate APK provenance manifest
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'push')
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest_dir="$RUNNER_TEMP/nuvio-apk-provenance"
+          args=()
+          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          if [[ -s "$full_apk" ]]; then
+            args+=(--apk "full-debug=$full_apk")
+          fi
+          if [[ -s "$playstore_apk" ]]; then
+            args+=(--apk "playstore-debug=$playstore_apk")
+          fi
+          python3 scripts/ci/apk_provenance.py --output "$manifest_dir/provenance.json" "${args[@]}"
+
+      - name: Verify generated APK provenance against built files
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'push')
+        env:
+          CHECK_FULL: ${{ needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'push' }}
+          CHECK_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'push' }}
+          FULL_DIGEST: ${{ steps.upload-full.outputs.artifact-digest }}
+          PLAYSTORE_DIGEST: ${{ steps.upload-playstore.outputs.artifact-digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          # Unarchived uploads use the raw APK's SHA-256. Require every planned
+          # artifact even if a later build has removed or replaced its local file.
+          if [[ "$CHECK_FULL" == true ]]; then
+            args+=(--apk "full-debug=$full_apk" --uploaded-sha256 "full-debug=$FULL_DIGEST")
+          fi
+          if [[ "$CHECK_PLAYSTORE" == true ]]; then
+            args+=(--apk "playstore-debug=$playstore_apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST")
+          fi
+          python3 scripts/ci/verify_apk_provenance.py --manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json" "${args[@]}"
+
+      - name: Upload APK provenance manifest
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'push')
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-apk-provenance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nuvio-apk-provenance/provenance.json
+          if-no-files-found: error
+          retention-days: 14
