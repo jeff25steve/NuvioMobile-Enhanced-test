@@ -23,10 +23,19 @@ internal class AuthSessionOperationGate {
     private val mutableResetRevisions = MutableStateFlow(0L)
     val resetRevisions = mutableResetRevisions.asStateFlow()
     private val operations = mutableMapOf<Long, Job>()
+    private val mutableOperationRevisions = MutableStateFlow(0L)
+    val operationRevisions = mutableOperationRevisions.asStateFlow()
 
-    fun beginOperation(job: Job): Long? = synchronized(lock) {
-        if (pendingResets > 0) return@synchronized null
-        (++nextOperationId).also { operations[it] = job }
+    /** Local cached access additionally rejects pending or superseding session imports. */
+    internal data class IdleLocalStamp(val resetRevision: Long, val operationRevision: Long)
+
+    fun beginOperation(job: Job): Long? {
+        val id = synchronized(lock) {
+            if (pendingResets > 0) return@synchronized null
+            (++nextOperationId).also { operations[it] = job }
+        }
+        id?.let { revision -> mutableOperationRevisions.update { maxOf(it, revision) } }
+        return id
     }
 
     fun isCurrent(operation: Long): Boolean = synchronized(lock) {
@@ -46,6 +55,19 @@ internal class AuthSessionOperationGate {
 
     fun runIfOpenAtResetRevision(expected: Long, block: () -> Unit): Boolean = synchronized(lock) {
         if (pendingResets > 0 || resetRevision != expected) return@synchronized false
+        block()
+        true
+    }
+
+    fun <T> captureIdleLocalStamp(block: (IdleLocalStamp) -> T): T? = synchronized(lock) {
+        if (pendingResets > 0 || operations.isNotEmpty()) null
+        else block(IdleLocalStamp(resetRevision, nextOperationId))
+    }
+
+    fun runIfIdleLocalStampCurrent(expected: IdleLocalStamp, block: () -> Unit): Boolean = synchronized(lock) {
+        if (pendingResets > 0 || operations.isNotEmpty() ||
+            expected.resetRevision != resetRevision || expected.operationRevision != nextOperationId
+        ) return@synchronized false
         block()
         true
     }

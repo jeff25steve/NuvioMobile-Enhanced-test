@@ -564,26 +564,42 @@ object MetaDetailsRepository {
     /** Home's cross-surface cache must not treat a still-visible detail UI as fresh shared metadata. */
     internal fun peekForHomeHero(type: String, id: String, expectedRevision: Long): MetaDetails? {
         if (expectedRevision != metadataRevision.value) return null
-        val cached = peekSharedMetadata(type, id, metaDetailsRequestKey(type, id, null))
+        val cached = peekCachedMetadata(metaDetailsRequestKey(type, id, null), allowOfflineCached = false)
         return cached.takeIf { expectedRevision == metadataRevision.value }
     }
 
-    private fun peekSharedMetadata(type: String, id: String, requestKey: String): MetaDetails? {
-        val cachedEntry = cachedMetaByRequestKey[requestKey]
-        if (cachedEntry != null) {
-            val cachedMeta = cachedEntry.metaScreenMeta
-                ?.takeIf {
-                    cachedEntry.metaScreenSettingsFingerprint ==
-                        buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
-                }
-                ?: cachedEntry.baseMeta
-            return cachedMeta.withUnreleasedFilter()
-        }
-
-        return OfflineMetadataRepository.getSavedMetaDetails(id)
+    /** Saved offline metadata can be basic download info, not completed provider hydration. */
+    internal fun peekOfflineForHomeHero(type: String, id: String, expectedRevision: Long): MetaDetails? {
+        if (expectedRevision != metadataRevision.value) return null
+        val cachedOffline = cachedMetaByRequestKey[metaDetailsRequestKey(type, id, null)]
+            ?.takeIf { it.source == MetaDetailsSource.Offline }
+            ?.baseMeta
             ?.takeIf { isMetaForRequestedItem(it, type, id) }
             ?.withUnreleasedFilter()
+        val saved = cachedOffline ?: peekSavedMetadata(type, id)
+        return saved.takeIf { expectedRevision == metadataRevision.value }
     }
+
+    private fun peekSharedMetadata(type: String, id: String, requestKey: String): MetaDetails? =
+        peekCachedMetadata(requestKey) ?: peekSavedMetadata(type, id)
+
+    private fun peekCachedMetadata(requestKey: String, allowOfflineCached: Boolean = true): MetaDetails? {
+        val cachedEntry = cachedMetaByRequestKey[requestKey]
+            ?.takeIf { allowOfflineCached || it.source != MetaDetailsSource.Offline }
+            ?: return null
+        val cachedMeta = cachedEntry.metaScreenMeta
+            ?.takeIf {
+                cachedEntry.metaScreenSettingsFingerprint ==
+                    buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
+            }
+            ?: cachedEntry.baseMeta
+        return cachedMeta.withUnreleasedFilter()
+    }
+
+    private fun peekSavedMetadata(type: String, id: String): MetaDetails? =
+        OfflineMetadataRepository.getSavedMetaDetails(id)
+            ?.takeIf { isMetaForRequestedItem(it, type, id) }
+            ?.withUnreleasedFilter()
 
     suspend fun withPreferredMoreLikeThis(
         meta: MetaDetails,
@@ -630,6 +646,11 @@ object MetaDetailsRepository {
         useCache: Boolean = true,
     ): MetaDetails? = fetchMetadata(type, id, cacheResult, useCache, AddonMetaPurpose.Display)
 
+    /** Hero display hydration reuses online details, never a basic cached offline fallback. */
+    internal suspend fun fetchForHomeHero(type: String, id: String): MetaDetails? =
+        fetchMetadata(type, id, cacheResult = true, useCache = true,
+            purpose = AddonMetaPurpose.Display, allowOfflineCached = false)
+
     // Use a full cached result when present. A badge lookup must never populate the
     // display cache with a response that has skipped presentation enrichment.
     internal suspend fun fetchForWatchedBadge(id: String): MetaDetails? = fetchMetadata(
@@ -646,13 +667,16 @@ object MetaDetailsRepository {
         cacheResult: Boolean,
         useCache: Boolean,
         purpose: AddonMetaPurpose,
+        allowOfflineCached: Boolean = true,
     ): MetaDetails? {
         val requestKey = "$type:$id"
         // A request started before a settings change or memory trim may still return
         // to its caller, but must not repopulate the invalidated shared cache.
         val cacheWrite = if (cacheResult) cachedMetaByRequestKey.captureWriter() else null
         if (useCache) {
-            cachedMetaByRequestKey[requestKey]?.let { return it.baseMeta }
+            cachedMetaByRequestKey[requestKey]
+                ?.takeIf { allowOfflineCached || it.source != MetaDetailsSource.Offline }
+                ?.let { return it.baseMeta }
         }
         ServerItemRef.parse(id)?.let { ref ->
             return runCatching { ServerCatalog.details(ref).meta }
