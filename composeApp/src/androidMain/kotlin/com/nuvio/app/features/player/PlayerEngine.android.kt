@@ -657,14 +657,14 @@ private fun ExoPlayerSurface(
                 outputChannels = playerSettings.audioOutputChannels,
             ),
         ).apply {
-            nightModeEnabled = playerSettings.nightModeButtonEnabled && playerSettings.nightModeEnabled
+            nightMode = playerSettings.androidNightMode
         }
     }
     LaunchedEffect(volumeBoostAudioProcessor) {
         PlayerSettingsRepository.uiState
-            .map { it.nightModeButtonEnabled && it.nightModeEnabled }
+            .map { it.androidNightMode }
             .distinctUntilChanged()
-            .collect { volumeBoostAudioProcessor.nightModeEnabled = it }
+            .collect { volumeBoostAudioProcessor.nightMode = it }
     }
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -3383,7 +3383,7 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
         PlayerSettingsRepository.uiState
-            .map { it.nightModeActive }
+            .map { it.androidNightMode }
             .distinctUntilChanged()
             .collect { view.applyNightMode(it) }
     }
@@ -4361,15 +4361,16 @@ private class NuvioLibmpvView(
         }
     }
 
-    fun applyNightMode(enabled: Boolean) {
+    fun applyNightMode(mode: NightMode) {
         executeMpv {
             runCatching { mpv.command("af", "remove", PlayerNightMode.MPV_FILTER_LABEL) }
-            if (enabled) {
-                mpv.command("af", "add", PlayerNightMode.MPV_FILTER)
+            val filter = PlayerNightMode.androidMpvFilter(mode)
+            if (filter != null) {
+                mpv.command("af", "add", filter)
             }
-            val chain = runCatching { mpv.getPropertyString("af") }.getOrNull()
-            InAppLogger.info("Player/NightMode", "libmpv night mode ${if (enabled) "on" else "off"} af=$chain")
-            if (enabled && chain?.contains(PlayerNightMode.MPV_FILTER_LABEL) != true) {
+            val installed = runCatching { mpv.getPropertyString("af") }.getOrNull()?.contains(PlayerNightMode.MPV_FILTER_LABEL) == true
+            InAppLogger.info("Player/NightMode", "libmpv night mode=$mode filterInstalled=$installed")
+            if (filter != null && !installed) {
                 InAppLogger.warn("Player/NightMode", "libmpv did not keep the night mode filter; acompressor may be missing from its FFmpeg build")
             }
         }
@@ -6183,7 +6184,7 @@ private class PlayerOutputAudioProcessor(
         }
 
     @Volatile
-    var nightModeEnabled: Boolean = false
+    var nightMode: NightMode = NightMode.OFF
 
     private var downmix = false
     private var limiterGain = 1f
@@ -6536,7 +6537,7 @@ private class SubtitleOffsetRenderersFactory(
                     GainAudioProcessor(audioAmplificationDbProvider),
                     volumeBoostAudioProcessor,
                     NightModeAudioProcessor {
-                        if (volumeBoostAudioProcessor.nightModeEnabled) NightMode.MEDIUM else NightMode.OFF
+                        volumeBoostAudioProcessor.nightMode
                     },
                 ),
             )
