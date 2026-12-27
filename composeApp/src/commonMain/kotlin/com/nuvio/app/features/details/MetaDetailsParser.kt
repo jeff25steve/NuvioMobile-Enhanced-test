@@ -79,6 +79,14 @@ internal object MetaDetailsParser {
             ?.takeIf(JsonPrimitive::isString)
             ?.contentOrNull
 
+    /** A blank preferred episode field must not mask a meaningful existing alias. */
+    private fun JsonObject.episodeText(primary: String, alias: String): String? {
+        val first = string(primary)
+        if (!first.isNullOrBlank()) return first
+        val fallback = string(alias)
+        return if (!fallback.isNullOrBlank()) fallback else first ?: fallback
+    }
+
     private fun JsonObject.artworkUrl(name: String): String? =
         string(name)?.trim()?.takeIf(String::isNotBlank)
 
@@ -310,17 +318,17 @@ internal object MetaDetailsParser {
         array("videos").mapNotNull { element ->
             val video = element as? JsonObject ?: return@mapNotNull null
             val id = video.string("id") ?: return@mapNotNull null
-            val title = video.string("title") ?: video.string("name") ?: return@mapNotNull null
+            val title = video.episodeText("title", "name") ?: return@mapNotNull null
             MetaVideo(
                 id = id,
                 title = title,
-                released = video.string("released") ?: video.string("firstAired"),
+                released = video.episodeText("released", "firstAired"),
                 available = video.boolean("available") ?: true,
                 thumbnail = video.string("thumbnail"),
-                seasonPoster = video.string("seasonPoster") ?: video.string("season_poster_path"),
+                seasonPoster = video.episodeText("seasonPoster", "season_poster_path"),
                 season = video.int("season"),
                 episode = video.int("episode") ?: video.wholeNumber("number").takeIf { video.int("season") != null },
-                overview = video.string("overview") ?: video.string("description"),
+                overview = video.episodeText("overview", "description"),
                 runtime = parseRuntimeMinutes((video["runtime"] as? JsonPrimitive)?.contentOrNull),
                 rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }
                     ?: video.numericRating("rating"),
