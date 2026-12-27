@@ -31,6 +31,23 @@ class Tests(unittest.TestCase):
                 cwd=root,env=env,capture_output=True,text=True,timeout=180)
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
             self.assertEqual(json.loads(out.read_text()),['example:artifact:1.0'])
+    def test_qualification_requires_exact_clean_tracked_checkout(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            def git(*args):
+                return subprocess.check_output(['git',*args],cwd=root,text=True).strip()
+            git('init','-q')
+            (root/'input').write_text('known')
+            git('add','input')
+            git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+            sha=git('rev-parse','HEAD')
+            proof.verify_checkout(root,sha)
+            with self.assertRaises(proof.TrialError):proof.verify_checkout(root,'0'*40)
+            with self.assertRaises(proof.TrialError):proof.verify_checkout(root,'')
+            (root/'untracked').write_text('not a tracked build input')
+            proof.verify_checkout(root,sha)
+            (root/'input').write_text('changed')
+            with self.assertRaises(proof.TrialError):proof.verify_checkout(root,sha)
     def test_graph_changes_only_extended_component(self):
         parent='androidx.compose.material:material-icons-extended:1.7.6'
         full={'androidx.compose.material:material-icons-extended-android:1.7.6','org.jetbrains.compose.material:material-icons-extended:1.7.3',parent,'androidx.compose.material:material-icons-core-android:1.7.6','other:lib:1'}

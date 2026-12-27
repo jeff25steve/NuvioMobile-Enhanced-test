@@ -120,11 +120,20 @@ def fresh_host(root,distribution,tmp):
     print(json.dumps({'stage':'actual_candidate_fresh_host_baseline','passed':check.returncode==0},sort_keys=True),flush=True)
     if check.returncode:raise TrialError('Candidate fresh host baseline gate failed')
 
+def verify_checkout(root,expected_sha):
+    if not re.fullmatch(r'[0-9a-f]{40}',expected_sha or ''):
+        raise TrialError('Missing expected exact push commit')
+    actual=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+    if actual!=expected_sha:raise TrialError('Qualification checkout does not match push SHA')
+    if subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=root):
+        raise TrialError('Tracked qualification checkout unexpectedly changed')
+
 def execute(root,distribution):
     props=root/'local.properties'
     if (os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('GITHUB_EVENT_NAME')!='push'
         or os.environ.get('GITHUB_REF')!=BRANCH or props.exists() or props.is_symlink()):
         raise TrialError('Expected isolated synthetic qualification branch')
+    verify_checkout(root,os.environ.get('GITHUB_SHA'))
     subprocess.run(['python3','scripts/ci/prepare-host-runtime-properties.py'],cwd=root,check=True)
     try:
         with tempfile.TemporaryDirectory() as d:
