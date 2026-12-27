@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class SearchProgressAccumulatorTest {
     @Test
@@ -92,6 +93,40 @@ class SearchProgressAccumulatorTest {
         assertEquals(SearchEmptyStateReason.NoResults, state.emptyStateReason)
         assertEquals(emptyList(), state.sections)
         assertEquals(2, progress.completedResults().count { it.error == null })
+    }
+
+    @Test
+    fun `word boundaries preserve provider order and published lists survive replacements`() = runTest {
+        val progress = SearchProgressAccumulator(130)
+        val indexes = listOf(129, 128, 127, 65, 64, 63, 62, 1, 0)
+        val rows = indexes.associateWith { section("provider-$it") }
+        for (index in indexes) progress.record(IndexedSearchResult(index, rows.getValue(index)))
+        val first = progress.orderedSections()
+        val expected = indexes.sorted().map { rows.getValue(it) }
+        assertEquals(expected, first)
+
+        val replacement = section("updated")
+        progress.record(IndexedSearchResult(63, replacement))
+        assertNull(progress.record(IndexedSearchResult(64, section("empty", empty = true))))
+        assertNull(progress.record(IndexedSearchResult(127, error = IllegalStateException("offline"))))
+        val updated = progress.orderedSections()
+        assertEquals(listOf(0, 1, 62, 63, 65, 128, 129).map { if (it == 63) replacement else rows.getValue(it) }, updated)
+        assertEquals(expected, first)
+        assertSame(updated, progress.completedState(hasPendingAddonManifests = false).sections)
+    }
+
+    @Test
+    fun `empty completions do not rebuild visible sections or change failure priority`() = runTest {
+        val progress = SearchProgressAccumulator(65)
+        val published = requireNotNull(progress.record(IndexedSearchResult(63, section("match"))))
+        assertNull(progress.record(IndexedSearchResult(64, error = IllegalStateException("later"))))
+        assertSame(published, progress.orderedSections())
+        assertNull(progress.record(IndexedSearchResult(63, error = IllegalStateException("earlier"))))
+        val failed = progress.completedState(hasPendingAddonManifests = false)
+        assertEquals(emptyList(), failed.sections)
+        assertEquals("earlier", failed.errorMessage)
+        assertEquals(2, progress.completedResults().size)
+        assertEquals(SearchEmptyStateReason.NoResults, SearchProgressAccumulator(0).completedState(false).emptyStateReason)
     }
 
     private fun section(key: String, empty: Boolean = false) = HomeCatalogSection(
