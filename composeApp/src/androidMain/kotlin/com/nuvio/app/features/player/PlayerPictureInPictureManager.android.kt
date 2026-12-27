@@ -14,57 +14,86 @@ import androidx.lifecycle.Lifecycle
 import java.lang.ref.WeakReference
 
 internal object PlayerPictureInPictureManager {
-    private data class SessionState(
+    internal data class SessionState(
         val isActive: Boolean = false,
         val isPlaying: Boolean = false,
         val videoSize: IntSize = IntSize.Zero,
     )
 
-    private var sessionState = SessionState()
-    private data class AppliedParams(
-        val activity: WeakReference<Activity>,
-        val state: SessionState,
-    )
+    /** Retained by exactly one ManagePlayerPictureInPicture composition. */
+    internal class Session(activity: Activity) {
+        val activity = WeakReference(activity)
+        var state = SessionState()
+        var lastAppliedState: SessionState? = null
+        var wasInPip = false
+        var pendingExit: Runnable? = null
+    }
 
-    private var lastAppliedParams: AppliedParams? = null
+    /** Retained by exactly one player engine DisposableEffect. */
+    internal class PauseRegistration(activity: Activity, val callback: () -> Unit) {
+        val activity = WeakReference(activity)
+    }
+
+    private val sessions = PictureInPictureActivitySlots<Activity, Session>()
+    private val pauseRegistrations = PictureInPictureActivitySlots<Activity, PauseRegistration>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var wasInPictureInPictureMode = false
-    private var pendingPictureInPictureExitCheck: Runnable? = null
-    private var pausePlaybackCallback: (() -> Unit)? = null
+
+    fun createSession(activity: Activity): Session = Session(activity)
+
+    fun beginSession(session: Session) {
+        val activity = session.activity.get() ?: return
+        if (activity.isFinishing || activity.isDestroyed) return
+        val previous = sessions.replace(activity, session)
+        if (previous === session) return
+        previous?.let(::clearPendingPictureInPictureExitCheck)
+        session.wasInPip = activity.currentPictureInPictureMode()
+    }
 
     fun updateSession(
-        activity: Activity,
+        session: Session,
         isActive: Boolean,
         isPlaying: Boolean,
         videoSize: IntSize,
     ) {
-        sessionState = SessionState(
+        val activity = session.activity.get() ?: return
+        if (sessions.current(activity) !== session) return
+        session.state = SessionState(
             isActive = isActive,
             isPlaying = isPlaying,
             videoSize = videoSize,
         )
-        applyPictureInPictureParams(activity)
+        applyPictureInPictureParams(activity, session)
     }
 
-    fun clearSession(activity: Activity) {
-        sessionState = SessionState()
-        wasInPictureInPictureMode = false
-        clearPendingPictureInPictureExitCheck()
-        applyPictureInPictureParams(activity)
+    fun clearSession(session: Session) {
+        val activity = session.activity.get() ?: return
+        if (!sessions.remove(activity, session)) return
+        clearPendingPictureInPictureExitCheck(session)
+        session.state = SessionState()
+        applyPictureInPictureParams(activity, session)
     }
 
-    fun registerPausePlaybackCallback(callback: (() -> Unit)?) {
-        pausePlaybackCallback = callback
-        if (callback == null) {
-            clearPendingPictureInPictureExitCheck()
-        }
+    fun registerPausePlaybackCallback(activity: Activity, callback: () -> Unit): PauseRegistration? {
+        if (activity.isFinishing || activity.isDestroyed) return null
+        val registration = PauseRegistration(activity, callback)
+        pauseRegistrations.replace(activity, registration)
+        // A pending exit belongs to its original engine, not its replacement.
+        sessions.current(activity)?.let(::clearPendingPictureInPictureExitCheck)
+        return registration
+    }
+
+    fun unregisterPausePlaybackCallback(registration: PauseRegistration) {
+        val activity = registration.activity.get() ?: return
+        if (!pauseRegistrations.remove(activity, registration)) return
+        sessions.current(activity)?.let(::clearPendingPictureInPictureExitCheck)
     }
 
     fun onUserLeaveHint(activity: Activity): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return false
         }
-        return enterIfEligible(activity)
+        val session = sessions.current(activity) ?: return false
+        return enterIfEligible(activity, session.state)
     }
 
     fun onPictureInPictureModeChanged(
@@ -72,45 +101,48 @@ internal object PlayerPictureInPictureManager {
         isInPictureInPictureMode: Boolean,
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-
-        val wasInPictureInPicture = wasInPictureInPictureMode
-        wasInPictureInPictureMode = isInPictureInPictureMode
-        clearPendingPictureInPictureExitCheck()
-
-        if (!wasInPictureInPicture || isInPictureInPictureMode) return
-
+        val session = sessions.current(activity) ?: return
+        val exited = session.wasInPip && !isInPictureInPictureMode
+        session.wasInPip = isInPictureInPictureMode
+        clearPendingPictureInPictureExitCheck(session)
+        if (!exited) return
+        val registration = pauseRegistrations.current(activity) ?: return
+        val activityRef = WeakReference(activity)
         val exitCheck = Runnable {
-            val returnedToForeground = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            if (!returnedToForeground || activity.isFinishing || activity.isDestroyed) {
-                pausePlaybackCallback?.invoke()
+            session.pendingExit = null
+            val owner = activityRef.get() ?: return@Runnable
+            if (sessions.current(owner) !== session || pauseRegistrations.current(owner) !== registration) {
+                return@Runnable
+            }
+            val returnedToForeground = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (!returnedToForeground || owner.isFinishing || owner.isDestroyed) {
+                registration.callback()
             }
         }
-        pendingPictureInPictureExitCheck = exitCheck
+        session.pendingExit = exitCheck
         mainHandler.postDelayed(exitCheck, 250L)
     }
 
-    private fun applyPictureInPictureParams(activity: Activity) {
+    private fun applyPictureInPictureParams(activity: Activity, session: Session) {
         if (!activity.canUsePictureInPicture()) return
-        val lastApplied = lastAppliedParams
-        // Android stores these params per Activity, not per playback session.
-        if (lastApplied?.activity?.get() === activity && lastApplied.state == sessionState) return
-        if (runCatching { activity.setPictureInPictureParams(buildParams()) }.isSuccess) {
-            lastAppliedParams = AppliedParams(WeakReference(activity), sessionState)
+        if (session.lastAppliedState == session.state) return
+        if (runCatching { activity.setPictureInPictureParams(buildParams(session.state)) }.isSuccess) {
+            session.lastAppliedState = session.state
         }
     }
 
-    private fun enterIfEligible(activity: Activity): Boolean {
+    private fun enterIfEligible(activity: Activity, state: SessionState): Boolean {
         if (!activity.canUsePictureInPicture()) return false
-        if (!sessionState.isActive || !sessionState.isPlaying) return false
+        if (!state.isActive || !state.isPlaying) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode) return false
-        return runCatching { activity.enterPictureInPictureMode(buildParams()) }.getOrDefault(false)
+        return runCatching { activity.enterPictureInPictureMode(buildParams(state)) }.getOrDefault(false)
     }
 
-    private fun buildParams(): PictureInPictureParams {
+    private fun buildParams(state: SessionState): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
-        buildAspectRatio(sessionState.videoSize)?.let(builder::setAspectRatio)
+        buildAspectRatio(state.videoSize)?.let(builder::setAspectRatio)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(sessionState.isActive && sessionState.isPlaying)
+            builder.setAutoEnterEnabled(state.isActive && state.isPlaying)
             builder.setSeamlessResizeEnabled(true)
         }
         return builder.build()
@@ -132,10 +164,13 @@ internal object PlayerPictureInPictureManager {
         }
     }
 
-    private fun clearPendingPictureInPictureExitCheck() {
-        pendingPictureInPictureExitCheck?.let(mainHandler::removeCallbacks)
-        pendingPictureInPictureExitCheck = null
+    private fun clearPendingPictureInPictureExitCheck(session: Session) {
+        session.pendingExit?.let(mainHandler::removeCallbacks)
+        session.pendingExit = null
     }
+
+    private fun Activity.currentPictureInPictureMode(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode
 
     private fun Activity.canUsePictureInPicture(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
