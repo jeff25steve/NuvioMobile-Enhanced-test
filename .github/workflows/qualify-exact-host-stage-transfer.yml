@@ -136,10 +136,17 @@ jobs:
         id: compiler
         run: python3 scripts/ci/qualify-host-stage-transfer.py compiler
 
-      - name: Save only the exact successful synthetic compiler entry
+      - name: Prepare exact public Media3 UI AAR for same-run transport
+        run: |
+          install -m 0644 tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar "$RUNNER_TEMP/nuvio-exact-host-stage-media3.aar"
+          python3 scripts/ci/qualify-host-stage-transfer.py verify-media3 --aar "$RUNNER_TEMP/nuvio-exact-host-stage-media3.aar"
+
+      - name: Save only the exact successful synthetic compiler entry and public pinned AAR
         uses: actions/cache/save@v6
         with:
-          path: ${{ runner.temp }}/nuvio-exact-host-stage-entry
+          path: |
+            ${{ runner.temp }}/nuvio-exact-host-stage-entry
+            ${{ runner.temp }}/nuvio-exact-host-stage-media3.aar
           key: nuvio-research-exact-host-stage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   host:
@@ -157,10 +164,12 @@ jobs:
       - name: Test exact transfer contract
         run: python3 scripts/ci/test-qualify-host-stage-transfer.py
 
-      - name: Restore exact run-attempt compiler entry without fallback
+      - name: Restore exact run-attempt compiler entry and pinned public AAR without fallback
         uses: actions/cache/restore@v6
         with:
-          path: ${{ runner.temp }}/nuvio-exact-host-stage-entry
+          path: |
+            ${{ runner.temp }}/nuvio-exact-host-stage-entry
+            ${{ runner.temp }}/nuvio-exact-host-stage-media3.aar
           key: nuvio-research-exact-host-stage-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           fail-on-cache-miss: true
 
@@ -194,15 +203,12 @@ jobs:
           install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
           test -s "$init_dir/maven-central-mirror.init.gradle"
 
-      - name: Restore pinned Media3 UI candidate
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ runner.temp }}/media3-ui.aar
-          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Verify exact same-run public Media3 UI AAR
+        run: python3 scripts/ci/qualify-host-stage-transfer.py verify-media3 --aar "$RUNNER_TEMP/nuvio-exact-host-stage-media3.aar"
 
-      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+      - name: Prepare patched Media3 UI 1.11.1 from independently verified exact AAR
         env:
-          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/nuvio-exact-host-stage-media3.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Set up Java 27 for the Nuvio application build

@@ -1,3 +1,35 @@
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFailureResult
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSkippedResult
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+// Gradle console progress may print a task name more than once. Qualify only
+// the authoritative terminal task result, using the existing host-gate pattern.
+abstract class QualificationCompilerOutcomeService implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent) || event.descriptor.taskPath != ':composeApp:compileAndroidMain') return
+        def result = event.result
+        String outcome = 'UNKNOWN'
+        if (result instanceof TaskFailureResult) outcome = 'FAILED'
+        else if (result instanceof TaskSkippedResult) outcome = 'SKIPPED'
+        else if (result instanceof TaskSuccessResult) {
+            outcome = result.fromCache ? 'FROM-CACHE' : (result.upToDate ? 'UP-TO-DATE' : 'SUCCESS')
+        }
+        println("NUVIO_QUALIFICATION_COMPILER_OUTCOME=${outcome}")
+    }
+}
+
+if (gradle.parent == null) {
+    def service = gradle.sharedServices.registerIfAbsent('nuvioQualificationCompilerOutcome', QualificationCompilerOutcomeService) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
+}
+
 // Research-only same-run synthetic cache, never normal task cache promotion.
 gradle.settingsEvaluated { settings ->
     if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed in qualification')

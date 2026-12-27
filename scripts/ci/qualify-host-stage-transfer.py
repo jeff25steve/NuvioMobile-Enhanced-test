@@ -19,19 +19,44 @@ SHA_PATTERN = '[0-9a-f]{64}'
 class TrialError(RuntimeError):
     pass
 
+def compiler_observations(log):
+    keys=sorted(set(re.findall(r"Build cache key for task ':composeApp:compileAndroidMain' is ("+KEY_PATTERN+r")\b",log)))
+    outcomes=re.findall(r'(?m)^> Task :composeApp:compileAndroidMain(?: ([A-Z-]+))?$',log)
+    terminal=re.findall(r'(?m)^NUVIO_QUALIFICATION_COMPILER_OUTCOME=([A-Z-]+)$',log)
+    if max(len(keys),len(outcomes),len(terminal))>8:raise TrialError('Unbounded compiler task observations')
+    return {'keys':keys,'progress':[x or 'EXECUTED' for x in outcomes],'terminal':terminal}
+
 def compiler_key(log, restored):
-    keys = set(re.findall(r"Build cache key for task ':composeApp:compileAndroidMain' is (" + KEY_PATTERN + r")\b", log))
-    if len(keys) != 1:
+    evidence=compiler_observations(log)
+    if len(evidence['keys'])!=1:
         raise TrialError('Missing unique compiler cache key')
-    outcomes = re.findall(r'(?m)^> Task :composeApp:compileAndroidMain(?: ([A-Z-]+))?$', log)
-    expected = 'FROM-CACHE' if restored else ''
-    if outcomes != [expected]:
-        raise TrialError('Expected fresh compiler execution or exact restoration, respectively')
-    return keys.pop()
+    expected='FROM-CACHE' if restored else 'SUCCESS'
+    if evidence['terminal']!=[expected]:
+        raise TrialError('Expected exactly one authoritative compiler terminal execution or cache restoration')
+    return evidence['keys'][0]
 
 def digest(path):
     with path.open('rb') as handle:
         return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+def verify_media3(root, path):
+    """Confirm the public pinned AAR against the existing preparation script."""
+    script=root/'tools/media3/prepare-patched-ui-for-app-build.sh'
+    if script.is_symlink() or not script.is_file() or script.stat().st_size>64*1024:
+        raise TrialError('Missing bounded Media3 provenance contract')
+    text=script.read_text()
+    expected_sha=re.findall(r'(?m)^EXPECTED_UI_SHA256="([0-9a-f]{64})"$',text)
+    expected_blob=re.findall(r'(?m)^EXPECTED_UI_GIT_BLOB="([0-9a-f]{40})"$',text)
+    if len(expected_sha)!=1 or len(expected_blob)!=1:
+        raise TrialError('Ambiguous pinned Media3 provenance contract')
+    if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<32*1024**2:
+        raise TrialError('Missing bounded public Media3 AAR')
+    data=path.read_bytes()
+    sha=hashlib.sha256(data).hexdigest()
+    blob=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+    if sha!=expected_sha[0] or blob!=expected_blob[0]:
+        raise TrialError('Pinned Media3 AAR identity mismatch')
+    return sha
 
 def output_identity(root):
     directory = root / 'composeApp/build/classes/kotlin/android/main'
@@ -100,6 +125,15 @@ def build(root, cache, restore, log_path):
         raise TrialError('Actual stable compiler stage failed')
     if restore and 'QUALIFICATION_HOST_STAGE_TIMEOUT_SECONDS=30' not in log:
         raise TrialError('Restore-only compiler guard not observed')
+    print(json.dumps({'stage':'exact_host_compiler_observations','restored':restore,**compiler_observations(log)},sort_keys=True),flush=True)
+    if restore:
+        results=root/'composeApp/build/test-results/testAndroidHostTest'
+        checker=subprocess.run(['python3','scripts/tests/check-host-test-baseline.py',str(results),str(log_path)],cwd=root,capture_output=True,text=True)
+        for line in checker.stdout.splitlines():
+            if re.fullmatch(r'(?:Host tests discovered|Known baseline failures still present|Previously failing tests recovered): [0-9]+',line):
+                print(line,flush=True)
+        print(json.dumps({'stage':'fresh_host_baseline_evidence','passed':checker.returncode==0},sort_keys=True),flush=True)
+        if checker.returncode!=0:raise TrialError('Fresh host baseline or task-outcome gate failed')
     return compiler_key(log, restore)
 
 def qualify(root, stage):
@@ -143,16 +177,6 @@ def qualify(root, stage):
             else:
                 if identity!=expected:
                     raise TrialError('Restored compiler input key or output bytes differ')
-                results=root/'composeApp/build/test-results/testAndroidHostTest'
-                # Same checker as production, with authoritative fresh terminal task outcome.
-                # Raw info-level logs are not published. Only the outcome counts are emitted.
-                checker=subprocess.run(['python3','scripts/tests/check-host-test-baseline.py',
-                    str(results),str(log_path)],cwd=root,capture_output=True,text=True)
-                if checker.returncode != 0:
-                    raise TrialError('Fresh host baseline or task-outcome gate failed')
-                for line in checker.stdout.splitlines():
-                    if re.fullmatch(r'(?:Host tests discovered|Known baseline failures still present|Previously failing tests recovered): [0-9]+',line):
-                        print(line,flush=True)
             print(json.dumps({'phase':stage,'identity':identity,'host_baseline_passed':stage=='host',
                 'elapsed_ms':round((time.monotonic()-started)*1000),'production_change':False},sort_keys=True),flush=True)
     finally:
@@ -160,9 +184,15 @@ def qualify(root, stage):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage',choices=['compiler','host'])
+    parser.add_argument('stage',choices=['compiler','host','verify-media3'])
+    parser.add_argument('--aar',type=Path)
     args=parser.parse_args()
     try:
-        qualify(Path(__file__).resolve().parents[2],args.stage)
+        root=Path(__file__).resolve().parents[2]
+        if args.stage=='verify-media3':
+            if args.aar is None:raise TrialError('Expected exact public AAR path')
+            print('Verified pinned public Media3 UI SHA-256: '+verify_media3(root,args.aar))
+        else:
+            qualify(root,args.stage)
     except (TrialError,OSError,subprocess.SubprocessError,ValueError) as e:
         parser.exit(1,'Exact host stage qualification failed: '+(str(e) if isinstance(e,TrialError) else 'command failed')+'\n')
