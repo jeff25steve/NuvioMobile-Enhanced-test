@@ -393,6 +393,7 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     val nextEp = nextEpisodeInfo ?: return
     if (nextEp.hasAired != true) return
     val type = contentType ?: return
+    val preloadParentMetaId = parentMetaId
     // Offline: preloading streams is a network search; retry once connectivity returns.
     if (isNetworkOffline()) return
 
@@ -404,7 +405,7 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
             videoId = nextEp.videoId,
             season = nextEp.season,
             episode = nextEp.episode,
-            parentMetaId = parentMetaId,
+            parentMetaId = preloadParentMetaId,
         )
     }
 }
