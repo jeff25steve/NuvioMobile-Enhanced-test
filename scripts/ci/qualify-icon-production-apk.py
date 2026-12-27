@@ -11,7 +11,6 @@ import subprocess
 import tempfile
 import time
 import zipfile
-import uuid
 
 ORACLE_COMMIT='200d1714261c2708c03229a88c8e386f341c9af6'
 ORACLE_PATH='scripts/ci/qualify-material-icon-subset.py'
@@ -113,56 +112,107 @@ def screen_order(first):
     if first=='original':return (False,True)
     raise TrialError('Invalid compiler screen order')
 
-def daemon_ids(marker):
-    # Inspect only the exact synthetic trial's JVM marker and program identity.
-    found=set()
-    for process in Path('/proc').glob('[0-9]*'):
+def isolated_command(launcher,tasks,distribution,enabled,registry,marker):
+    # Kotlin 2.5 daemon discovery chooses memorywise-compatible processes, not
+    # arbitrary JVM argument equality. An ErrorFile marker alone cannot isolate
+    # a compiler from an already running prime daemon. Pin the supported
+    # daemon discovery directory in the actual Gradle VM, separately for every
+    # prime/arm, and still demand the exact marker on the compiler VM.
+    if not registry.is_absolute() or re.search(r'[\s,=]',str(registry)) or marker!=str(registry/'error.log'):
+        raise TrialError('Unexpected isolated Kotlin daemon registry path')
+    opts=flags(distribution,enabled);opts.remove('--configuration-cache')
+    for i,arg in enumerate(opts):
+        if arg.startswith('-Dorg.gradle.jvmargs='):
+            opts[i]=arg+' -XX:ErrorFile='+marker+' -Dkotlin.daemon.options=runFilesPath='+str(registry)
+        elif arg.startswith('-Pkotlin.daemon.jvmargs='):
+            opts[i]=arg+' -XX:ErrorFile='+marker
+    return [*launcher,*tasks,*opts,'--no-configuration-cache','--no-daemon','--profile','-Pkotlin.daemon.useFallbackStrategy=false']
+
+
+def daemon_observation(marker,registry,proc_root=Path('/proc')):
+    # Only inspect exact synthetic registry, marker and compiler identities.
+    # Never publish JVM argument strings, process identifiers or paths.
+    found={k:set() for k in ('matching','marker_only','registry_only','other_compiler','wrong_version')}
+    for process in proc_root.glob('[0-9]*'):
         try:
             if (process/'comm').read_text().strip()!='java':continue
             args=(process/'cmdline').read_bytes().split(b'\0')
-            if b'org.jetbrains.kotlin.daemon.KotlinCompileDaemon' in args and ('-XX:ErrorFile='+marker).encode() in args:
-                if any(b'kotlin-compiler-embeddable-2.5.0.jar' in arg for arg in args):found.add(process.name)
-        except OSError:continue
+            if b'org.jetbrains.kotlin.daemon.KotlinCompileDaemon' not in args:continue
+            mark=('-XX:ErrorFile='+marker).encode() in args
+            path=str(registry).encode()
+            registered=any(a==b'--daemon-runFilesPath' and i+1<len(args) and args[i+1]==path for i,a in enumerate(args)) or b'--daemon-runFilesPath='+path in args
+            version=any(b'kotlin-compiler-embeddable-2.5.0.jar' in a for a in args)
+            if not version and not (mark or registered):continue
+            _,stat=(process/'stat').read_text().rsplit(')',1)
+            identity=(process.name,int(stat.split()[19])) # kernel start time, not reusable PID alone
+            key=('wrong_version' if not version else 'matching' if mark and registered else
+                 'marker_only' if mark else 'registry_only' if registered else 'other_compiler')
+            found[key].add(identity)
+        except (OSError,ValueError,IndexError):continue
     return found
 
-def compile_screen(root,distribution,first,oracle):
-    module=root/'materialIconsSubset/build/classes/kotlin/android/main'
-    invoke(root,['./gradlew',':materialIconsSubset:compileAndroidMain',*flags(distribution,True)],'screen_stable_icon_prime',timeout=420)
-    prime=class_fingerprint(module);profiles=root/'build/reports/profile';results={}
-    for enabled in screen_order(first):
-        prior=set(profiles.glob('profile-*.html'))
-        marker=str(Path(os.environ['RUNNER_TEMP'])/('nuvio-icon-screen-'+uuid.uuid4().hex+'.log'))
-        opts=[a+' -XX:ErrorFile='+marker if a.startswith(('-Dorg.gradle.jvmargs=','-Pkotlin.daemon.jvmargs=')) else a for a in flags(distribution,enabled)]
-        opts.remove('--configuration-cache')
-        command=['./gradlew',':composeApp:clean',':composeApp:compileAndroidMain',*opts,
-                 '--no-configuration-cache','--no-daemon','--profile','-Pkotlin.daemon.useFallbackStrategy=false']
-        seen=set();start=time.monotonic()
+
+def assert_isolated(observed):
+    if len(observed['matching'])!=1 or any(observed[k] for k in ('marker_only','registry_only','wrong_version')):
+        raise TrialError('Expected exactly one fresh Kotlin 2.5 compiler daemon in exact isolated registry')
+    return next(iter(observed['matching']))
+
+
+def isolated_compile(root,tasks,distribution,enabled,label,timeout=1200,launcher=None):
+    # Fresh private empty directory under the ephemeral runner. Never delete or
+    # kill another process's registry. Single-use Gradle client exits before the
+    # bounded natural daemon shutdown check; memory from a previous arm cannot
+    # compete with the next one.
+    launcher=launcher or ['./gradlew']
+    with tempfile.TemporaryDirectory(prefix='nuvio-icon-daemon-',dir=os.environ['RUNNER_TEMP']) as d:
+        registry=Path(d)/'registry';registry.mkdir(mode=0o700)
+        marker=str(registry/'error.log')
+        command=isolated_command(launcher,tasks,distribution,enabled,registry,marker)
+        empty=daemon_observation(marker,registry)
+        if any(empty[k] for k in ('matching','marker_only','registry_only','wrong_version')):raise TrialError('Nonempty fresh compiler registry identity')
+        seen={k:set() for k in empty};start=time.monotonic()
         with tempfile.TemporaryFile() as output:
             with subprocess.Popen(command,cwd=root,stdout=output,stderr=subprocess.STDOUT) as proc:
                 while proc.poll() is None:
-                    seen |= daemon_ids(marker)
-                    if time.monotonic()-start>1200:
+                    for key,identities in daemon_observation(marker,registry).items():seen[key].update(identities)
+                    if time.monotonic()-start>timeout:
                         proc.kill();raise TrialError('Bounded compiler screen timed out')
-                    time.sleep(2)
+                    time.sleep(.5)
             if output.tell()>64*1024**2:raise TrialError('Compiler screen diagnostics exceed bounds')
             output.seek(0);log=output.read().decode(errors='replace')
-        if proc.returncode:
-            print(json.dumps({'stage':'icon_compiler_screen_failed','candidate':enabled,'gradle_exit':proc.returncode,
-                'failure_markers':[m for m in ('Unresolved reference','OutOfMemoryError','Could not resolve','EXPECT_ACTUAL_IR_MISMATCH') if m in log]},sort_keys=True),flush=True)
-            raise TrialError('Synthetic compiler screen failed')
-        if len(seen)!=1:raise TrialError('Expected exactly one fresh Kotlin compiler daemon')
+        wall=round((time.monotonic()-start)*1000)
+        print(json.dumps({'stage':'icon_compiler_daemon_screen','label':label,'candidate':enabled,'gradle_exit':proc.returncode,
+                          'daemon_counts':{k:len(v) for k,v in seen.items()},'command_wall_ms':wall,
+                          'failure_markers':[m for m in ('Unresolved reference','OutOfMemoryError','Could not resolve','EXPECT_ACTUAL_IR_MISMATCH') if m in log]},sort_keys=True),flush=True)
+        if proc.returncode:raise TrialError('Synthetic compiler screen failed')
+        identity=assert_isolated(seen)
+        deadline=time.monotonic()+60
+        while time.monotonic()<deadline:
+            alive=daemon_observation(marker,registry)
+            if not any(alive[k] for k in ('matching','marker_only','registry_only','wrong_version')):break
+            time.sleep(.5)
+        else:raise TrialError('Prior isolated compiler did not exit after single-use Gradle client')
+        return wall,identity
+
+
+def compile_screen(root,distribution,first,oracle):
+    module=root/'materialIconsSubset/build/classes/kotlin/android/main'
+    _,prime_identity=isolated_compile(root,[':materialIconsSubset:compileAndroidMain'],distribution,True,'screen_stable_icon_prime',timeout=420)
+    prime=class_fingerprint(module);profiles=root/'build/reports/profile';results={}
+    for enabled in screen_order(first):
+        prior=set(profiles.glob('profile-*.html'))
+        wall,identity=isolated_compile(root,[':composeApp:clean',':composeApp:compileAndroidMain'],distribution,enabled,'screen_app')
         new=set(profiles.glob('profile-*.html'))-prior
         if len(new)!=1:raise TrialError('Expected unique compiler profile')
         profile=new.pop().read_text()
         duration=oracle.profile_task_ms(profile,':composeApp:compileAndroidMain')
         if enabled and (not profile_reuse(profile) or class_fingerprint(module)!=prime):raise TrialError('Expected stable selected module reuse')
         files=consumer_fingerprint(root/'composeApp/build/classes/kotlin/android/main')
-        results[enabled]=(duration,files,next(iter(seen)))
+        results[enabled]=(duration,files,identity)
         print(json.dumps({'stage':'icon_compiler_screen_arm','candidate':enabled,'distribution':distribution,
-            'kotlin_task_ms':duration,'command_wall_ms':round((time.monotonic()-start)*1000),
-            'fresh_daemon_count':len(seen),'output_files':len(files)},sort_keys=True),flush=True)
+            'kotlin_task_ms':duration,'command_wall_ms':wall,'fresh_daemon_count':1,'output_files':len(files)},sort_keys=True),flush=True)
     orig,cand=results[False],results[True]
-    if orig[2]==cand[2] or orig[1]!=cand[1]:raise TrialError('Independent fresh app compiler output differs')
+    if len({prime_identity,orig[2],cand[2]})!=3 or orig[1]!=cand[1]:raise TrialError('Independent fresh app compiler output differs')
     print(json.dumps({'stage':'icon_compiler_screen_exact','distribution':distribution,'first':first,
         'original_ms':orig[0],'candidate_ms':cand[0],'candidate_over_original':cand[0]/orig[0],
         'saved_ms':orig[0]-cand[0],'exact_output_files':len(orig[1]),'production_activation':False},sort_keys=True),flush=True)

@@ -59,6 +59,51 @@ class Tests(unittest.TestCase):
             (root/'A.class').write_bytes(b'b');self.assertNotEqual(proof.consumer_fingerprint(root,min_classes=1),a)
             (root/'META-INF/app.kotlin_module').unlink()
             with self.assertRaises(proof.TrialError):proof.consumer_fingerprint(root,min_classes=1)
+    def test_fresh_arm_requires_isolated_registry_and_marker(self):
+        registry=pathlib.Path('/tmp/icon-fixture-registry')
+        marker=str(registry/'error.log')
+        command=proof.isolated_command(['./gradlew'],[':composeApp:clean',':composeApp:compileAndroidMain'], 'full',True,registry,marker)
+        self.assertIn('--no-daemon',command)
+        self.assertIn('--no-configuration-cache',command)
+        self.assertIn('-Pkotlin.daemon.useFallbackStrategy=false',command)
+        self.assertNotIn('--configuration-cache',command)
+        gradle=next(a for a in command if a.startswith('-Dorg.gradle.jvmargs='))
+        daemon=next(a for a in command if a.startswith('-Pkotlin.daemon.jvmargs='))
+        self.assertIn(' -Dkotlin.daemon.options=runFilesPath='+str(registry),gradle)
+        self.assertIn(' -XX:ErrorFile='+marker,gradle)
+        self.assertIn(' -XX:ErrorFile='+marker,daemon)
+        self.assertIn('-Pnuvio.icon.subset=on',command)
+        self.assertIn('--max-workers=2',command)
+        with self.assertRaises(proof.TrialError):proof.isolated_command(['./gradlew'],[':composeApp:compileAndroidMain'],'full',True,pathlib.Path('/tmp/ambiguous,registry'),marker)
+
+    def test_daemon_registry_and_marker_are_joint_freshness_oracle(self):
+        with tempfile.TemporaryDirectory() as d:
+            proc=pathlib.Path(d)
+            registry=pathlib.Path('/tmp/icon-fixture-registry')
+            marker=str(registry/'error.log')
+            def fake(pid,start,run_path,mark,version='2.5.0'):
+                p=proc/str(pid);p.mkdir();(p/'comm').write_text('java\n')
+                args=['java','-cp','/lib/kotlin-compiler-embeddable-'+version+'.jar','-XX:ErrorFile='+mark,
+                      'org.jetbrains.kotlin.daemon.KotlinCompileDaemon','--daemon-runFilesPath',str(run_path)]
+                (p/'cmdline').write_bytes(('\0'.join(args)+'\0').encode())
+                (p/'stat').write_text(str(pid)+' (java) S '+' '.join(['0']*18+[str(start)])+'\n')
+            fake(11,101,registry,marker)
+            fake(12,102,registry,'other-marker')
+            fake(13,103,'other-registry',marker)
+            fake(14,104,'other-registry','other-marker')
+            fake(15,105,registry,marker,'2.4.0')
+            observed=proof.daemon_observation(marker,registry,proc)
+            self.assertEqual(observed['matching'],{('11',101)})
+            self.assertEqual(observed['registry_only'],{('12',102)})
+            self.assertEqual(observed['marker_only'],{('13',103)})
+            self.assertEqual(observed['other_compiler'],{('14',104)})
+            self.assertEqual(observed['wrong_version'],{('15',105)})
+            with self.assertRaises(proof.TrialError):proof.assert_isolated(observed)
+            clean={key:set() for key in observed};clean['matching']={('11',101)}
+            self.assertEqual(proof.assert_isolated(clean),('11',101))
+            clean['matching'].add(('11',999))
+            with self.assertRaises(proof.TrialError):proof.assert_isolated(clean)
+
     def test_original_public_androidx_marker_bytes_preserved_conditionally(self):
         root=pathlib.Path(__file__).resolve().parents[2]
         marker=root/'materialIconsSubset/androidPackagingResources'/proof.ICON_VERSION_MARKER
