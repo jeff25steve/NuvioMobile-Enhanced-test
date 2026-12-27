@@ -143,6 +143,44 @@ class HomeCatalogParserTest {
     }
 
     @Test
+    fun `catalog preview preserves age and language before hero enrichment`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            """
+                {"metas": [
+                  {"id": "tt-first", "type": "movie", "name": "First", "ageRating": " 15 ", "language": " en ",
+                    "app_extras": {"certificationLocal": "18", "certification": "PG"}},
+                  {"id": "tt-local", "type": "movie", "name": "Local", "ageRating": " ",
+                    "app_extras": {"certificationLocal": " 12A ", "certification": "PG"}},
+                  {"id": "tt-generic", "type": "series", "name": "Generic",
+                    "app_extras": {"certificationLocal": "", "certification": " TV-14 "}}
+                ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("15", "12A", "TV-14"), result.items.map { it.ageRating })
+        assertEquals(listOf("en", null, null), result.items.map { it.language })
+    }
+
+    @Test
+    fun `malformed certification and language values do not hide valid fallback or produce badges`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            """
+                {"metas": [
+                  {"id": "tt-fallback", "type": "movie", "name": "Fallback", "ageRating": false, "language": 7,
+                    "app_extras": {"certificationLocal": {}, "certification": " PG "}},
+                  {"id": "tt-invalid", "type": "movie", "name": "Invalid", "ageRating": [], "language": {},
+                    "app_extras": {"certificationLocal": 18, "certification": null}},
+                  {"id": "tt-extras", "type": "movie", "name": "Extras", "language": " ", "app_extras": []}
+                ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(3, result.rawItemCount)
+        assertEquals(listOf("PG", null, null), result.items.map { it.ageRating })
+        assertEquals(listOf(null, null, null), result.items.map { it.language })
+    }
+
+    @Test
     fun `parse catalog response reads runtime and status`() {
         val result = HomeCatalogParser.parseCatalogResponse(
             payload = """

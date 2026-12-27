@@ -63,19 +63,45 @@ internal class MdbListLibrarySorter(
         return if (dates.isNotEmpty() && dates.first() > dates.last()) reversed() else this
     }
 
-    private fun MdbListLibrarySnapshot.orderKeys(order: List<MdbListLibraryOrderItem>, reversed: Boolean): List<String> {
-        val index = MdbListMediaIndex(MdbListSyncSnapshot(0))
-        itemsByList.values.flatten().forEach { index.add(it.type, it.media) }
-        val keys = buildMap {
-            itemsByList.values.flatten().forEach { item ->
-                val media = index.resolve(item.type, item.media.ids)
-                val type = if (item.type == MdbListItemType.MOVIE) "movie" else "series"
-                media.ids.aliases().forEach { put(item.type to it, "$type:${media.ids.contentId}") }
+    private fun MdbListLibrarySnapshot.orderKeys(order: List<MdbListLibraryOrderItem>, reversed: Boolean): List<String> =
+        mdbListLibraryOrderKeys(itemsByList, order, reversed)
+}
+
+internal fun mdbListLibraryOrderKeys(
+    itemsByList: Map<String, List<MdbListLibraryItem>>,
+    order: List<MdbListLibraryOrderItem>,
+    reversed: Boolean,
+): List<String> {
+    if (order.isEmpty()) return emptyList()
+    // The media index isolates movie and non-movie aliases. A homogeneous order cannot
+    // resolve through the opposite family, even when provider IDs overlap.
+    val movieFamily = order.first().type == MdbListItemType.MOVIE
+    val sameFamily = order.all { (it.type == MdbListItemType.MOVIE) == movieFamily }
+    // Keep source sequence and all same-family rows; aliases may bridge separate lists.
+    // Mixed orders retain the original full projection, sharing the flattened input.
+    val items = if (sameFamily) {
+        buildList {
+            for (list in itemsByList.values) {
+                for (item in list) {
+                    if ((item.type == MdbListItemType.MOVIE) == movieFamily) add(item)
+                }
             }
         }
-        return (if (reversed) order.asReversed() else order).map { item ->
+    } else {
+        itemsByList.values.flatten()
+    }
+    val index = MdbListMediaIndex(MdbListSyncSnapshot(0))
+    items.forEach { index.add(it.type, it.media) }
+    val keys = buildMap {
+        items.forEach { item ->
+            val media = index.resolve(item.type, item.media.ids)
             val type = if (item.type == MdbListItemType.MOVIE) "movie" else "series"
-            item.ids.aliases().firstNotNullOfOrNull { keys[item.type to it] } ?: "$type:${item.ids.contentId}"
+            media.ids.aliases().forEach { put(item.type to it, "$type:${media.ids.contentId}") }
         }
     }
+    return (if (reversed) order.asReversed() else order).map { item ->
+        val type = if (item.type == MdbListItemType.MOVIE) "movie" else "series"
+        item.ids.aliases().firstNotNullOfOrNull { keys[item.type to it] } ?: "$type:${item.ids.contentId}"
+    }
 }
+

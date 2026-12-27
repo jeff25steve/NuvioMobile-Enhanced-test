@@ -27,10 +27,12 @@ internal class ReferenceSubtitle(
     cues: List<Triple<Long, Long, String>>,
     /** How the target subtitle maps onto this one; null when the reference is the target itself. */
     val bridge: BridgeFit?,
+    private val estimateLocalShift: (SubtitleSpeechTrack, SubtitleSpeechTrack, BridgeFit, Double) -> Double? =
+        SubtitleBridge::localShiftSec,
 ) {
     val matcher = WordAnchorMatcher(cues)
     private val track = SubtitleSpeechTrack.fromCues(cues)
-    private val localShifts = HashMap<Pair<SubtitleSpeechTrack, Int>, Double?>()
+    private val localShifts = HashMap<Pair<SubtitleSpeechTrack, Int>, Double>()
     private val localShiftsLock = SynchronizedObject()
 
     /**
@@ -40,17 +42,26 @@ internal class ReferenceSubtitle(
     fun bridgeShiftSecAt(target: SubtitleSpeechTrack, referenceSec: Double): Double {
         val bridge = bridge ?: return 0.0
         val step = (referenceSec / LOCAL_STEP_SEC).roundToInt()
-        val local = synchronized(localShiftsLock) {
+        return synchronized(localShiftsLock) {
             localShifts.getOrPut(target to step) {
-                SubtitleBridge.localShiftSec(target, track, bridge, step * LOCAL_STEP_SEC)
+                // Both tracks and the bridge are fixed. Cache the whole-file fallback too:
+                // getOrPut treats a stored null as a miss and would repeat the local correlation.
+                estimateLocalShift(target, track, bridge, step * LOCAL_STEP_SEC) ?: bridge.shiftSec
             }
         }
-        return local ?: bridge.shiftSec
     }
 
     private companion object {
         const val LOCAL_STEP_SEC = 5.0
     }
+}
+
+/** Opaque caller/session and evaluation identity; no metadata or credentials. */
+internal class AsrLockPublication(
+    internal val ownerToken: Any,
+    internal val generation: Long,
+) {
+    override fun toString(): String = "AsrLockPublication"
 }
 
 /** Target subtitle mapping found from recognised words. */
@@ -67,6 +78,7 @@ internal data class AsrLock(
      * subtitle differ by an inserted or removed scene (a different offset from some point on).
      */
     val segments: List<SubtitleSyncSegment> = listOf(SubtitleSyncSegment(0L, scale, shiftMs)),
+    internal val publication: AsrLockPublication? = null,
 )
 
 /**
@@ -107,6 +119,11 @@ internal class AsrSyncEngine(
     /** Bumped when heard words are forgotten, so a recognition already running is discarded. */
     private var heardGeneration = 0L
 
+    // A target object can be reused across source changes and audio switches.
+    // Every evaluation owns the precise session/evidence generation it read.
+    private var evaluationGeneration = 0L
+    private var evaluationOwner: Any? = null
+
     @Volatile
     private var target: SubtitleSpeechTrack? = null
 
@@ -118,7 +135,7 @@ internal class AsrSyncEngine(
     private var locked = false
 
     /** The reference-to-video ratio [mostLikelyRate] chose, for how many words and in what situation. */
-    private class ChosenRate(val situation: String, val words: Int, val rate: Double)
+    private class ChosenRate(val generation: Long, val situation: String, val words: Int, val rate: Double)
 
     @Volatile
     private var chosenRate: ChosenRate? = null
@@ -196,8 +213,14 @@ internal class AsrSyncEngine(
     }
 
     /** Starts matching for a new target subtitle; previously heard words are kept. */
-    fun startSession(targetTrack: SubtitleSpeechTrack, referenceSubtitles: List<ReferenceSubtitle>) {
+    fun startSession(
+        targetTrack: SubtitleSpeechTrack,
+        referenceSubtitles: List<ReferenceSubtitle>,
+        ownerToken: Any = targetTrack,
+    ) {
         synchronized(lock) {
+            evaluationGeneration++
+            evaluationOwner = ownerToken
             target = targetTrack
             references = referenceSubtitles
             expectingUntilNanos = 0L
@@ -239,6 +262,8 @@ internal class AsrSyncEngine(
 
     fun stopSession() {
         synchronized(lock) {
+            evaluationGeneration++
+            evaluationOwner = null
             target = null
             references = emptyList()
             expectingUntilNanos = 0L
@@ -260,6 +285,8 @@ internal class AsrSyncEngine(
             covered.clear()
             heard.clear()
             heardGeneration++
+            evaluationGeneration++
+            pendingMove = null
         }
     }
 
@@ -271,6 +298,7 @@ internal class AsrSyncEngine(
             covered.clear()
             heard.clear()
             heardGeneration++
+            evaluationGeneration++
             locked = false
             provisional = null
             pendingMove = null
@@ -280,7 +308,10 @@ internal class AsrSyncEngine(
     fun release() {
         synchronized(lock) {
             released = true
+            evaluationGeneration++
+            evaluationOwner = null
             queue.clear()
+            queuedSamples = 0
             wake()
         }
     }
@@ -352,7 +383,7 @@ internal class AsrSyncEngine(
             val startSec = segment.startFrame * SpeechTimeline.FRAME_DURATION_MS / 1_000.0
             synchronized(lock) {
                 // Heard on a track or stream that has since been forgotten.
-                if (heardGeneration != generation) return@synchronized
+                if (released || heardGeneration != generation) return@synchronized
                 covered += segment.startFrame until segment.endFrame
                 val id = segmentCounter++
                 words.forEach { (offsetSec, text) -> heard += HeardWord(startSec + offsetSec, text, id) }
@@ -367,9 +398,18 @@ internal class AsrSyncEngine(
         return distance >= -BEHIND_GRACE_FRAMES && distance <= MAINTAIN_AHEAD_FRAMES
     }
 
+    private data class EvaluationSnapshot(
+        val words: List<HeardWord>,
+        val refs: List<ReferenceSubtitle>,
+        val target: SubtitleSpeechTrack,
+        val generation: Long,
+        val ownerToken: Any,
+    )
+
     private fun evaluate() {
-        val (words, refs, targetTrack) = synchronized(lock) {
-            Triple(heard.toList(), references, target ?: return)
+        val (words, refs, targetTrack, generation, ownerToken) = synchronized(lock) {
+            if (released) return
+            EvaluationSnapshot(heard.toList(), references, target ?: return, evaluationGeneration, evaluationOwner ?: return)
         }
         if (words.isEmpty()) return
         var best: Pair<ReferenceSubtitle, AnchorFit>? = null
@@ -405,7 +445,7 @@ internal class AsrSyncEngine(
             if (fit.scale != 1.0) neighbouringRate(targetTrack, fit, bridge, chosen) else chosen
         } else {
             // Null: another frame rate fits the speech as well, so a guess would misplace most lines.
-            mostLikelyRate(targetTrack, words, fit, bridge) ?: return
+            mostLikelyRate(targetTrack, words, fit, bridge, generation) ?: return
         }
         val trustedFine = fine?.takeIf { isTrustedMove(it, coarseShiftMs) }
         val shiftMs = trustedFine?.shiftMs ?: coarseShiftMs
@@ -429,31 +469,51 @@ internal class AsrSyncEngine(
             fineTuned = trustedFine != null,
             final = (rateKnown || locked) && corroborated,
             segments = segments,
+            publication = AsrLockPublication(ownerToken, generation),
         )
         synchronized(lock) {
-            if (target !== targetTrack) return
-            val previous = provisional
-            val tolerance = if (previous?.final == true) SETTLED_UPDATE_MIN_MS else UPDATE_MIN_MS
-            if (previous != null && previous.final == result.final && sameMapping(previous, result, tolerance)) {
-                pendingMove = null
-                return
-            }
-            if (previous?.final == true && result.final) {
-                val again = pendingMove?.let { sameMapping(it, result, FINAL_MOVE_REPEAT_MS) } == true
-                if (!again) {
-                    pendingMove = result
-                    return
-                }
-            }
-            pendingMove = null
-            if (result.final) locked = true
-            provisional = result
+            if (!mayPublishLocked(result, targetTrack, generation)) return
         }
         log(
             "words=${words.size} reference=${reference.key} fit=$fit bridge=$bridge " +
                 "coarse=${coarseShiftMs.toLong()}ms fine=${fine?.shiftMs?.toLong()} rateKnown=$rateKnown",
         )
+        synchronized(lock) {
+            // Logging is external and may take time. Commit only while the
+            // original evidence is still current, rechecking competing fits.
+            if (!mayPublishLocked(result, targetTrack, generation)) return
+            pendingMove = null
+            if (result.final) locked = true
+            provisional = result
+        }
         onLock(result)
+    }
+
+    /** A receiver may reject an old accepted callback before adopting its mapping. */
+    fun isCurrentLock(result: AsrLock, expectedOwner: Any): Boolean = synchronized(lock) {
+        val publication = result.publication ?: return@synchronized false
+        !released && target != null &&
+            publication.ownerToken === expectedOwner && evaluationOwner === expectedOwner &&
+            publication.generation == evaluationGeneration
+    }
+
+    /** Call under [lock]; a rejected candidate can still update the existing repeat gate. */
+    private fun mayPublishLocked(result: AsrLock, targetTrack: SubtitleSpeechTrack, generation: Long): Boolean {
+        if (released || generation != evaluationGeneration || target !== targetTrack) return false
+        val previous = provisional
+        val tolerance = if (previous?.final == true) SETTLED_UPDATE_MIN_MS else UPDATE_MIN_MS
+        if (previous != null && previous.final == result.final && sameMapping(previous, result, tolerance)) {
+            pendingMove = null
+            return false
+        }
+        if (previous?.final == true && result.final) {
+            val again = pendingMove?.let { sameMapping(it, result, FINAL_MOVE_REPEAT_MS) } == true
+            if (!again) {
+                pendingMove = result
+                return false
+            }
+        }
+        return true
     }
 
     /**
@@ -602,6 +662,7 @@ internal class AsrSyncEngine(
         words: List<HeardWord>,
         fit: AnchorFit,
         bridge: BridgeFit?,
+        generation: Long,
     ): Triple<Double, Double, SubtitleAudioAligner.Estimate?>? {
         val anchorMs = fit.anchorSec * 1_000.0
         val referenceAtAnchorMs = anchorMs - fit.shiftSec * 1_000.0
@@ -647,7 +708,7 @@ internal class AsrSyncEngine(
         // more words or audio are in (or the target or bridge changed), then judge again.
         val situation = "${track.hashCode()}|${bridge?.shiftSec}|${knownFrames / STRETCH_RECHECK_FRAMES}"
         chosenRate?.let { last ->
-            if (last.situation == situation && words.size < last.words * 5 / 4) return hypothesis(last.rate)
+            if (last.generation == generation && last.situation == situation && words.size < last.words * 5 / 4) return hypothesis(last.rate)
         }
         val floor = unstretched.third?.peak?.plus(OTHER_RATE_MARGIN) ?: Double.NEGATIVE_INFINITY
         var best = unstretched
@@ -662,7 +723,11 @@ internal class AsrSyncEngine(
                 best = candidate
             }
         }
-        chosenRate = ChosenRate(situation, words.size, best.first / bridgeScale)
+        synchronized(lock) {
+            if (!released && evaluationGeneration == generation) {
+                chosenRate = ChosenRate(generation, situation, words.size, best.first / bridgeScale)
+            }
+        }
         return best
     }
 

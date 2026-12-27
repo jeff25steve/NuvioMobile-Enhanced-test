@@ -282,7 +282,8 @@ fun MetaDetailsScreen(
         if (active && shuffleWasInactive) shuffleVisit += 1
         shuffleWasInactive = !active
     }
-    val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
+    val uiState = collectCurrentMetaDetailsUiState()
+    val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()
     val displayedMeta = if (preferredMetaProviderKey != null || catalogMetaProviderKey != null) {
         MetaDetailsRepository.peek(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
     } else {
@@ -330,7 +331,7 @@ fun MetaDetailsScreen(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    var autoLoadAttempted by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey) { mutableStateOf(false) }
+    var autoLoadAttempted by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey, ownerAvailability.epoch) { mutableStateOf(false) }
     var observedOfflineState by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey) { mutableStateOf(false) }
     var selectedEpisodeForActions by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
     var selectedEpisodeZoomAnchor by remember(type, id) { mutableStateOf<PosterZoomAnchor?>(null) }
@@ -460,8 +461,8 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(type, id, preferredMetaProviderKey, catalogMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted) {
-        if (!autoLoadAttempted && displayedMeta == null && !uiState.isLoading) {
+    LaunchedEffect(type, id, preferredMetaProviderKey, catalogMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted, ownerAvailability) {
+        if (ownerAvailability.ready && !autoLoadAttempted && displayedMeta == null && !uiState.isLoading) {
             autoLoadAttempted = true
             MetaDetailsRepository.load(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         }
@@ -875,9 +876,7 @@ fun MetaDetailsScreen(
                 var trailerRequestToken by remember(meta.id) { mutableIntStateOf(0) }
                 var isLeavingDetails by remember(meta.id) { mutableStateOf(false) }
                 val heroTrailerCandidate = remember(meta.trailers, AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
-                    selectHeroTrailer(meta.trailers.filter {
-                        it.directUrlOrNull() != null || AppFeaturePolicy.youTubeTrailerPlaybackEnabled
-                    })
+                    selectHeroTrailer(meta.trailers, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
                 }
                 val heroTrailerPlaybackEnabled = AppFeaturePolicy.heroTrailerPlaybackSupported &&
                     inAppTrailerPlaybackEnabled &&
@@ -913,15 +912,7 @@ fun MetaDetailsScreen(
                         return@LaunchedEffect
                     }
                     val resolvedSource = async {
-                        val directUrl = heroTrailerCandidate.directUrlOrNull()
-                        when {
-                            directUrl != null -> TrailerPlaybackSource(videoUrl = directUrl)
-                            heroTrailerCandidate.url != null -> null
-                            AppFeaturePolicy.youTubeTrailerPlaybackEnabled -> runCatching {
-                                TrailerPlaybackResolver.resolveFromYouTubeUrl(heroTrailerCandidate.youtubePlaybackUrl())
-                            }.getOrNull()
-                            else -> null
-                        }
+                        resolveHeroTrailerPlayback(heroTrailerCandidate, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
                     }
                     if (heroTrailerStartDelaySeconds > 0) {
                         delay(heroTrailerStartDelaySeconds.toLong() * 1000L)
@@ -1128,7 +1119,7 @@ fun MetaDetailsScreen(
                     ?.let { handler -> { runPlayAction(handler, activeResumePositionMs) } }
 
                 val episodeNavigator = rememberEpisodeNavigatorState(meta.id)
-                val episodeDownloadFor = rememberEpisodeDownloadLookup(meta.id)
+                val episodeDownloadFor = rememberEpisodeDownloadLookup(meta.id, meta.type)
                 val showDownloadButton by remember {
                     DownloadsSettingsRepository.ensureLoaded()
                     DownloadsSettingsRepository.showDownloadButton

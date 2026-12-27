@@ -79,6 +79,7 @@ data class DiscoverCatalogOption(
     val genreRequired: Boolean = false,
     val supportsPagination: Boolean = false,
     val server: CatalogTarget.Server? = null,
+    val legacySelectionKey: String? = null,
 )
 
 internal data class DiscoverCatalogChoices(
@@ -122,9 +123,40 @@ data class DiscoverUiState(
     val genreOptions: List<String>
         get() = selectedCatalog?.genreOptions.orEmpty()
 
+    // A failed continuation is retried only by explicit user action, not the near-tail observer.
     val canLoadMore: Boolean
-        get() = nextSkip != null
+        get() = nextSkip != null && emptyStateReason != DiscoverEmptyStateReason.RequestFailed
+
+    val canRetryPagination: Boolean
+        get() = !isLoading && nextSkip != null && emptyStateReason == DiscoverEmptyStateReason.RequestFailed
+
+    internal fun canRetryPage(catalogKey: String?, genre: String?, skip: Int?): Boolean =
+        canRetryPagination && selectedCatalogKey == catalogKey && selectedGenre == genre && nextSkip == skip
 }
+
+internal enum class DiscoverReconnectAction {
+    RetryFailedPage,
+    KeepLoadingPage,
+    RefreshFeed,
+}
+
+internal fun DiscoverUiState.reconnectAction(): DiscoverReconnectAction = when {
+    canRetryPagination -> DiscoverReconnectAction.RetryFailedPage
+    isLoading && nextSkip != null -> DiscoverReconnectAction.KeepLoadingPage
+    else -> DiscoverReconnectAction.RefreshFeed
+}
+
+internal fun DiscoverUiState.withPageFailure(
+    reset: Boolean,
+    requestedSkip: Int,
+    message: String,
+): DiscoverUiState = copy(
+    items = if (reset) emptyList() else items,
+    isLoading = false,
+    nextSkip = if (reset) null else requestedSkip,
+    emptyStateReason = DiscoverEmptyStateReason.RequestFailed,
+    errorMessage = message,
+)
 
 
 /**

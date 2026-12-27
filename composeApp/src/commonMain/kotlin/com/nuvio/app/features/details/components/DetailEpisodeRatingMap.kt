@@ -65,13 +65,13 @@ import kotlin.math.absoluteValue
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-private enum class RatingMapSource(val label: String) {
+internal enum class RatingMapSource(val label: String) {
     IMDB("IMDb"),
     TMDB("TMDB"),
     OTHER(""),
 }
 
-private data class RatingMapCell(
+internal data class RatingMapCell(
     val video: MetaVideo,
     val season: Int,
     val episode: Int,
@@ -83,7 +83,7 @@ private data class RatingMapCell(
     val visibleRating: Double? get() = rating.takeUnless { isHidden }
 }
 
-private data class RatingMapSeason(
+internal data class RatingMapSeason(
     val number: Int,
     val cells: List<RatingMapCell>,
 ) {
@@ -125,12 +125,56 @@ private fun formatRatingMapScore(rating: Double): String {
 
 internal fun MetaDetails.hasEpisodeRatingMap(): Boolean {
     if (type == "movie") return false
-    val rated = videos.count { video ->
-        (video.season ?: SPECIALS_SEASON_NUMBER) > SPECIALS_SEASON_NUMBER &&
+    var rated = 0
+    for (video in videos) {
+        if ((video.season ?: SPECIALS_SEASON_NUMBER) > SPECIALS_SEASON_NUMBER &&
             video.episode != null &&
             video.ratingMapScore() != null
+        ) {
+            rated++
+            if (rated >= 2) return true
+        }
     }
-    return rated >= 2
+    return false
+}
+
+/** The default show-all mode does not depend on progress or watched membership. */
+internal fun EpisodeRatingsVisibility.ratingMapWatchedPredicate(
+    isEpisodeWatched: ((MetaVideo) -> Boolean)?,
+): ((MetaVideo) -> Boolean)? =
+    if (this == EpisodeRatingsVisibility.HIDE_UNWATCHED_EPISODES) requireNotNull(isEpisodeWatched) else null
+
+internal fun buildRatingMapSeasons(
+    meta: MetaDetails,
+    visibility: EpisodeRatingsVisibility,
+    isEpisodeWatched: ((MetaVideo) -> Boolean)?,
+): List<RatingMapSeason> {
+    if (!visibility.showRatings) return emptyList()
+    val watchedPredicate = visibility.ratingMapWatchedPredicate(isEpisodeWatched)
+    return meta.groupedEpisodesForDisplay()
+        .filterKeys { it > SPECIALS_SEASON_NUMBER }
+        .toList()
+        .sortedBy { it.first }
+        .map { (season, episodes) ->
+            RatingMapSeason(
+                number = season,
+                cells = episodes
+                    .filter { it.episode != null }
+                    .distinctBy { it.episode }
+                    .map { video ->
+                        val score = video.ratingMapScore()
+                        RatingMapCell(
+                            video = video,
+                            season = season,
+                            episode = video.episode ?: 0,
+                            rating = score?.first,
+                            source = score?.second,
+                            isHidden = score != null && watchedPredicate?.invoke(video) == false,
+                        )
+                    },
+            )
+        }
+        .filter { it.cells.isNotEmpty() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,32 +189,9 @@ fun DetailEpisodeRatingMap(
 ) {
     if (!episodeRatingsVisibility.showRatings) return
 
-    val seasons: List<RatingMapSeason> = remember(meta.videos, episodeRatingsVisibility, isEpisodeWatched) {
-        meta.groupedEpisodesForDisplay()
-            .filterKeys { it > SPECIALS_SEASON_NUMBER }
-            .toList()
-            .sortedBy { it.first }
-            .map { (season, episodes) ->
-                RatingMapSeason(
-                    number = season,
-                    cells = episodes
-                        .filter { it.episode != null }
-                        .distinctBy { it.episode }
-                        .map { video ->
-                            val score = video.ratingMapScore()
-                            RatingMapCell(
-                                video = video,
-                                season = season,
-                                episode = video.episode ?: 0,
-                                rating = score?.first,
-                                source = score?.second,
-                                isHidden = score != null &&
-                                    !episodeRatingsVisibility.showRating(isEpisodeWatched(video)),
-                            )
-                        },
-                )
-            }
-            .filter { it.cells.isNotEmpty() }
+    val watchedPredicate = episodeRatingsVisibility.ratingMapWatchedPredicate(isEpisodeWatched)
+    val seasons = remember(meta.type, meta.videos, episodeRatingsVisibility, watchedPredicate) {
+        buildRatingMapSeasons(meta, episodeRatingsVisibility, watchedPredicate)
     }
     if (seasons.isEmpty()) return
 

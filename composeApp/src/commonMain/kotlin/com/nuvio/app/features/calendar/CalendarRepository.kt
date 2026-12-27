@@ -100,10 +100,7 @@ object CalendarRepository {
     val premiereTargets: Flow<List<CalendarTarget>> = combine(
         LibraryRepository.uiState.map { it.items }.distinctUntilChanged(),
         WatchProgressRepository.uiState
-            .map { state ->
-                state.entries.mapTo(HashSet()) { it.parentMetaId } to
-                    state.entries.mapNotNullTo(HashSet()) { videoSeriesId(it.videoId) }
-            }
+            .map { state -> calendarPremiereProgressIds(state.entries) }
             .distinctUntilChanged(),
         WatchedRepository.uiState
             .map { state -> state.items.asSequence().filter { it.season != null }.mapTo(HashSet()) { it.id } }

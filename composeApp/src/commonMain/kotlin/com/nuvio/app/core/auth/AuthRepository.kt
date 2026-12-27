@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.core.concurrency.cancelAndJoinNonCancellable
 import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.core.network.ServerConfigurationRepository
@@ -19,9 +20,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -125,6 +129,36 @@ object AuthRepository {
     private val _state = MutableStateFlow<AuthState>(AuthState.Loading)
     val state: StateFlow<AuthState> = _state.asStateFlow()
 
+    private val localAuthStateRevision = MutableStateFlow(0L)
+    private val sdkOwnershipRevision = MutableStateFlow(0L)
+    // Access only under sessionGeneration's ownership lock. Never persisted or emitted.
+    private var observedSdkUserId: String? = null
+
+    private fun publishAuthState(next: AuthState) {
+        if (_state.value != next) localAuthStateRevision.update { it + 1L }
+        _state.value = next
+    }
+
+    private fun observeSdkOwnership(generation: Long, userId: String?) {
+        var changed = false
+        sessionGeneration.runIfCurrent(generation) {
+            if (observedSdkUserId != userId) {
+                observedSdkUserId = userId
+                changed = true
+            }
+        }
+        if (changed) sdkOwnershipRevision.update { it + 1L }
+    }
+
+    /** Local ownership notifications, deliberately carrying no account or credential data. */
+    internal val openSessionOwnershipChanges: Flow<Unit> get() = combine(
+        state, sessionGeneration.revisions, sessionOperationGate.resetRevisions,
+        combine(
+            localAuthStateRevision, sdkOwnershipRevision, sessionOperationGate.operationRevisions,
+            ServerConfigurationRepository.active, sessionOperationGate.availability,
+        ) { _, _, _, _, _ -> Unit },
+    ) { _, _, _, _ -> Unit }
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -177,6 +211,82 @@ object AuthRepository {
         }
         return committed
     }
+
+    /** A local user interaction must never survive a reserved account/session reset. */
+    internal class OpenSessionLease internal constructor(
+        internal val identity: AuthSessionIdentity,
+        internal val resetRevision: Long,
+    ) {
+        override fun toString(): String = "OpenSessionLease"
+    }
+
+    internal fun captureOpenSessionLease(): OpenSessionLease? =
+        sessionOperationGate.captureOpenResetRevision { revision ->
+            captureSessionIdentity()?.let { OpenSessionLease(it, revision) }
+        }
+
+    internal fun runIfOpenSessionLeaseCurrent(expected: OpenSessionLease, action: () -> Unit): Boolean {
+        var committed = false
+        sessionOperationGate.runIfOpenAtResetRevision(expected.resetRevision) {
+            committed = runIfSessionIdentityCurrent(expected.identity, action)
+        }
+        return committed
+    }
+
+    /** This lease is only for local profile settings and user-authorized third-party services. */
+    internal sealed class LocalProfileSessionLease {
+        internal class Live(val lease: OpenSessionLease) : LocalProfileSessionLease()
+        internal class Cached(
+            val identity: CachedLocalAuthIdentity,
+            val stamp: AuthSessionOperationGate.IdleLocalStamp,
+        ) : LocalProfileSessionLease()
+
+        final override fun toString(): String = "LocalProfileSessionLease"
+    }
+
+    internal fun captureLocalProfileSessionLease(cachedAccountId: () -> String?): LocalProfileSessionLease? {
+        // Preserve the established authenticated path exactly.
+        captureOpenSessionLease()?.let { return LocalProfileSessionLease.Live(it) }
+        val accountId = cachedAccountId() ?: return null
+        return sessionOperationGate.captureIdleLocalStamp { stamp ->
+            val generation = sessionGeneration.current()
+            var identity: CachedLocalAuthIdentity? = null
+            sessionGeneration.runIfCurrent(generation) {
+                identity = currentCachedLocalAuthIdentity(accountId, generation)
+            }
+            identity?.let { LocalProfileSessionLease.Cached(it, stamp) }
+        }
+    }
+
+    internal fun runIfLocalProfileSessionLeaseCurrent(
+        expected: LocalProfileSessionLease,
+        action: () -> Unit,
+    ): Boolean = when (expected) {
+        is LocalProfileSessionLease.Live -> runIfOpenSessionLeaseCurrent(expected.lease, action)
+        is LocalProfileSessionLease.Cached -> {
+            var committed = false
+            sessionOperationGate.runIfIdleLocalStampCurrent(expected.stamp) {
+                sessionGeneration.runIfCurrent(expected.identity.generation) {
+                    if (currentCachedLocalAuthIdentity(expected.identity.accountId, expected.identity.generation) == expected.identity) {
+                        action()
+                        committed = true
+                    }
+                }
+            }
+            committed
+        }
+    }
+
+    private fun currentCachedLocalAuthIdentity(accountId: String, generation: Long): CachedLocalAuthIdentity? =
+        captureCachedLocalAuthIdentity(
+            cachedAccountId = accountId,
+            state = _state.value,
+            sdkUserId = SupabaseProvider.client.auth.currentSessionOrNull()?.user?.id,
+            generation = generation,
+            stateRevision = localAuthStateRevision.value,
+            sdkRevision = sdkOwnershipRevision.value,
+            configuration = ServerConfigurationRepository.active.value,
+        )
 
     private fun isCurrentSessionIdentity(expected: AuthSessionIdentity): Boolean {
         if (!sessionGeneration.isCurrent(expected.sessionGeneration)) return false
@@ -236,16 +346,19 @@ object AuthRepository {
         val client = SupabaseProvider.client
         val savedAnonId = AuthStorage.loadAnonymousUserId()
         if (savedAnonId != null) {
-            _state.value = AuthState.Authenticated(
+            publishAuthState(AuthState.Authenticated(
                 userId = savedAnonId,
                 email = null,
                 isAnonymous = true,
-            )
+            ))
         }
 
         sessionStatusJob = scope.launch {
             client.auth.sessionStatus.collect { status ->
                 if (!sessionGeneration.isCurrent(generation)) return@collect
+                val sdkUserId = if (status is SessionStatus.Authenticated) status.session.user?.id
+                    else client.auth.currentSessionOrNull()?.user?.id
+                observeSdkOwnership(generation, sdkUserId)
                 if (AuthStorage.loadAnonymousUserId() != null) return@collect
                 when (status) {
                     is SessionStatus.Authenticated -> {
@@ -260,28 +373,28 @@ object AuthRepository {
                             )
                         ) return@collect
                         sessionGeneration.runIfCurrent(generation) {
-                            _state.value = AuthState.Authenticated(
+                            publishAuthState(AuthState.Authenticated(
                                 userId = userId,
                                 email = user?.email,
                                 isAnonymous = false,
-                            )
+                            ))
                         }
                     }
                     is SessionStatus.NotAuthenticated -> {
                         sessionGeneration.runIfCurrent(generation) {
-                            _state.value = AuthState.Unauthenticated
+                            publishAuthState(AuthState.Unauthenticated)
                         }
                     }
                     is SessionStatus.Initializing -> {
                         if (AuthStorage.loadAnonymousUserId() == null) {
                             sessionGeneration.runIfCurrent(generation) {
-                                _state.value = AuthState.Loading
+                                publishAuthState(AuthState.Loading)
                             }
                         }
                     }
                     is SessionStatus.RefreshFailure -> {
                         sessionGeneration.runIfCurrent(generation) {
-                            _state.value = AuthState.Unauthenticated
+                            publishAuthState(AuthState.Unauthenticated)
                         }
                     }
                 }
@@ -338,11 +451,11 @@ object AuthRepository {
         sessionOperationGate.runIfOpen {
             _error.value = null
             AuthStorage.saveAnonymousUserId(userId)
-            _state.value = AuthState.Authenticated(
+            publishAuthState(AuthState.Authenticated(
                 userId = userId,
                 email = null,
                 isAnonymous = true,
-            )
+            ))
         }
     }
 
@@ -423,6 +536,7 @@ object AuthRepository {
                 return false
             }
             sessionGeneration.invalidate()
+            CloudLibraryRepository.invalidateOwnership()
             trustNextSessionWithoutValidation = false
             return true
         } catch (error: Throwable) {
@@ -466,7 +580,7 @@ object AuthRepository {
             }
 
             val (fallbackSessionClear, localCleanup) = withContext(NonCancellable) {
-                _state.value = AuthState.Unauthenticated
+                publishAuthState(AuthState.Unauthenticated)
                 val fallback = if (remoteSignOut.isFailure) {
                     runCatching { client.auth.clearSession() }
                         .onFailure { error -> log.w(error) { "Failed to clear Supabase session after sign-out failure" } }
@@ -526,7 +640,7 @@ object AuthRepository {
             clearRemoteSession = { SupabaseProvider.client.auth.clearSession() },
             clearLocalAccountData = { LocalAccountDataCleaner.wipe(accountUserId) },
         )
-        _state.value = AuthState.Unauthenticated
+        publishAuthState(AuthState.Unauthenticated)
         return cleanup
     }
 
@@ -536,7 +650,7 @@ object AuthRepository {
         sessionStatusJob = null
         initialized = false
         validatedRemoteUserId = null
-        if (publishLoadingState) _state.value = AuthState.Loading
+        if (publishLoadingState) publishAuthState(AuthState.Loading)
         initialize()
     }
 
@@ -583,7 +697,7 @@ object AuthRepository {
             clearAnonymousUserId = { AuthStorage.clearAnonymousUserId() },
             clearRemoteSession = clearSession,
             clearLocalAccountData = {
-                _state.value = AuthState.Unauthenticated
+                publishAuthState(AuthState.Unauthenticated)
                 LocalAccountDataCleaner.wipe(accountUserId)
             },
             shouldContinue = shouldContinue,
@@ -619,7 +733,7 @@ object AuthRepository {
             }
 
             val (localSessionClear, localCleanup) = withContext(NonCancellable) {
-                _state.value = AuthState.Unauthenticated
+                publishAuthState(AuthState.Unauthenticated)
                 val clear = runCatching { client.auth.clearSession() }
                 val cleanup = runCatching { LocalAccountDataCleaner.wipe(accountUserId) }
                 clear to cleanup

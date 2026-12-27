@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -118,7 +119,15 @@ object MetaDetailsRepository {
     private val log = Logger.withTag("MetaDetailsRepo")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
-    val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
+    private val ownerSlot = MetadataOwnerSlot()
+    private val _ownerAvailability = MutableStateFlow(MetadataOwnerAvailability())
+    private val ownerAvailabilityState = _ownerAvailability.asStateFlow()
+    internal val ownerAvailability: StateFlow<MetadataOwnerAvailability>
+        get() {
+            ownerObservation.start()
+            return ownerAvailabilityState
+        }
+    val uiState = guardedMetadataFlow(_uiState, ::currentUiState)
     // Explicit invalidation (settings/account/cache clear), not memory-pressure trimming.
     private val _metadataRevision = MutableStateFlow(0L)
     internal val metadataRevision: StateFlow<Long> = _metadataRevision.asStateFlow()
@@ -140,28 +149,123 @@ object MetaDetailsRepository {
         },
     )
 
+    private val ownerObservation = MetadataOwnerObservation(scope, ::metadataOwnershipChanges) {
+        val owner = captureMetadataAccessOwner()
+        if (owner == null) revokeStaleOwner() else admitOwner(owner)
+    }
+
+    /** Direct reads and observer delivery must use the current ready local owner. */
+    fun currentUiState(): MetaDetailsUiState =
+        ownerSlot.readCurrent { _uiState.value } ?: MetaDetailsUiState()
+
+    private fun currentOwner(): MetadataAccessOwner? {
+        ownerSlot.currentIfValid()?.let { return it }
+        val owner = captureMetadataAccessOwner()
+        if (owner == null) {
+            revokeStaleOwner()
+            return null
+        }
+        return admitOwner(owner)?.also { ownerObservation.start() }
+    }
+
+    private fun admitOwner(owner: MetadataAccessOwner): MetadataAccessOwner? {
+        var oldJob: Job? = null
+        val admitted = ownerSlot.admit(owner) { hadOwner ->
+            if (hadOwner) oldJob = resetOwnerState()
+            _ownerAvailability.update { MetadataOwnerAvailability(it.epoch + 1L, ready = true) }
+        }
+        oldJob?.cancel()
+        return owner.takeIf { admitted }
+    }
+
+    private fun revokeStaleOwner() {
+        var oldJob: Job? = null
+        ownerSlot.revokeIfStale {
+            oldJob = resetOwnerState()
+            _ownerAvailability.update { MetadataOwnerAvailability(it.epoch + 1L, ready = false) }
+        }
+        oldJob?.cancel()
+    }
+
+    /** Called under the metadata slot lock; cancel the detached job outside all locks. */
+    private fun resetOwnerState(): Job? {
+        val oldJob = detachActiveLoad()
+        activeRequestKey = null
+        cachedMetaByRequestKey.clear()
+        _uiState.value = MetaDetailsUiState()
+        _metadataRevision.update { it + 1L }
+        return oldJob
+    }
+
+    internal fun prepareMetadataOwner(expectedRevision: Long): Boolean {
+        val owner = currentOwner() ?: return false
+        return ownerSlot.read(owner) { metadataRevision.value == expectedRevision } == true
+    }
+
+    internal fun isCurrentMetadataOwner(expectedRevision: Long): Boolean =
+        ownerSlot.readCurrent { metadataRevision.value == expectedRevision } == true
+
+    internal fun withCurrentMetadataOwner(expectedRevision: Long, action: () -> Unit): Boolean =
+        ownerSlot.readCurrent {
+            if (metadataRevision.value != expectedRevision) false else { action(); true }
+        } == true
+
+    private fun captureCacheWriter(owner: MetadataAccessOwner): ((String, CachedMetaEntry) -> Boolean)? {
+        val writer = ownerSlot.read(owner) { cachedMetaByRequestKey.captureWriter() } ?: return null
+        return { key, entry -> ownerSlot.read(owner) { writer(key, entry) } == true }
+    }
+
+    private fun publishState(
+        owner: MetadataAccessOwner,
+        state: MetaDetailsUiState,
+        requestKey: String? = null,
+        requestJob: Job? = null,
+    ) {
+        ownerSlot.read(owner) {
+            if (requestJob == null || requestKey != null &&
+                isCurrentMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob, requestJob)) {
+                _uiState.value = state
+            }
+        }
+    }
+
+    private fun setActiveRequest(
+        owner: MetadataAccessOwner,
+        requestKey: String?,
+        expectedRequestKey: String? = null,
+        requestJob: Job? = null,
+    ) {
+        ownerSlot.read(owner) {
+            if (requestJob == null || expectedRequestKey != null &&
+                isCurrentMetaDetailsLoad(activeRequestKey, expectedRequestKey, activeLoadJob, requestJob)) {
+                activeRequestKey = requestKey
+            }
+        }
+    }
+
     fun load(
         type: String,
         id: String,
         preferredMetaProviderKey: String? = null,
         catalogMetaProviderKey: String? = null,
     ) {
+        val owner = currentOwner() ?: return
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
         val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         // The visible request may finish after an explicit cache clear, but its
         // old metadata must never become shared data in the new cache lifetime.
-        val cacheWrite = cachedMetaByRequestKey.captureWriter()
+        val cacheWrite = captureCacheWriter(owner) ?: return
         ServerItemRef.parse(id)?.let { ref ->
-            loadServerMeta(requestKey, ref, cacheWrite)
+            loadServerMeta(owner, requestKey, ref, cacheWrite)
             return
         }
-        val currentState = _uiState.value
+        val currentState = ownerSlot.read(owner) { _uiState.value } ?: return
         val mdbListSettings = MdbListSettingsRepository.snapshot()
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
         val sameRequestAndSettings = activeRequestKey == requestKey &&
             activeSettingsFingerprint == metaScreenSettingsFingerprint
-        val cachedEntryForRequest = cachedMetaByRequestKey[requestKey]
+        val cachedEntryForRequest = ownerSlot.read(owner) { cachedMetaByRequestKey[requestKey] }
         val shouldEnrichCachedMetaForScreen = cachedEntryForRequest?.let { cachedEntry ->
             val hasCurrentEnrichment = cachedEntry.metaScreenMeta != null &&
                 cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint
@@ -192,11 +296,11 @@ object MetaDetailsRepository {
                 val cachedDisplayMeta = cachedEntry.metaScreenMeta
                     ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
                     ?: cachedEntry.baseMeta
-                _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
+                publishState(owner, MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter()))
 
-                launchActiveLoad(requestKey, metaScreenSettingsFingerprint) { requestJob ->
+                launchActiveLoad(owner, requestKey, metaScreenSettingsFingerprint) { requestJob ->
                     val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
-                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                    if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
                     val manifests = findReadyMetaManifestCandidates(
                         type = type,
                         originalId = id,
@@ -204,7 +308,7 @@ object MetaDetailsRepository {
                         preferredProviderKey = pinnedProviderKey,
                         catalogMetaProviderKey = catalogMetaProviderKey,
                     )
-                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                    if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
                     val availableProviderKeys = manifests.map { it.manifest.voiceSearchProviderKey() }.toSet()
                     if (
                         !shouldRevalidatePreferredMetaProvider(
@@ -225,10 +329,10 @@ object MetaDetailsRepository {
                         return@launchActiveLoad
                     }
 
-                    _uiState.value = MetaDetailsUiState(
+                    publishState(owner, MetaDetailsUiState(
                         isLoading = true,
                         meta = cachedDisplayMeta.withUnreleasedFilter(),
-                    )
+                    ), requestKey, requestJob)
                     val refreshedMeta = withContext(Dispatchers.Default) {
                         runCatchingUnlessCancelled {
                             fetchFirstAvailableMeta(
@@ -238,7 +342,7 @@ object MetaDetailsRepository {
                             )
                         }.getOrNull()
                     }
-                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                    if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
 
                     if (refreshedMeta == null) {
                         val attemptState = PreferredProviderRefreshState(
@@ -252,7 +356,7 @@ object MetaDetailsRepository {
                             "Metadata/MetaDetailsRepository",
                             "Preferred metadata refresh failed provider=$pinnedProviderKey type=$type id=$id; retaining cached source=${cachedEntry.source}",
                         )
-                        _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
+                        publishState(owner, MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter()), requestKey, requestJob)
                         return@launchActiveLoad
                     }
 
@@ -280,6 +384,7 @@ object MetaDetailsRepository {
                     }
 
                     publishLoadedMeta(
+                        owner = owner,
                         requestKey = requestKey,
                         meta = refreshedMetaWithEpisodes.meta,
                         source = refreshedMetaWithEpisodes.source,
@@ -301,18 +406,18 @@ object MetaDetailsRepository {
                 ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
                 ?.let { cachedMeta ->
                     InAppLogger.debug("Metadata/MetaDetailsRepository", "Using cached enriched meta type=$type id=$id")
-                    cancelActiveLoad()
-                    activeRequestKey = requestKey
-                    _uiState.value = MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter())
+                    cancelActiveLoad(owner)
+                    setActiveRequest(owner, requestKey)
+                    publishState(owner, MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter()))
                     return
                 }
 
             val cachedBaseMeta = cachedEntry.baseMeta
             if (!shouldEnrichCachedMetaForScreen) {
                 InAppLogger.debug("Metadata/MetaDetailsRepository", "Using cached base meta type=$type id=$id")
-                cancelActiveLoad()
-                activeRequestKey = requestKey
-                _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
+                cancelActiveLoad(owner)
+                setActiveRequest(owner, requestKey)
+                publishState(owner, MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter()))
                 return
             }
 
@@ -322,14 +427,15 @@ object MetaDetailsRepository {
                 return
             }
 
-            _uiState.value = MetaDetailsUiState(
+            publishState(owner, MetaDetailsUiState(
                 isLoading = true,
                 meta = cachedBaseMeta.withUnreleasedFilter(),
-            )
+            ))
 
-            launchActiveLoad(requestKey, metaScreenSettingsFingerprint) { requestJob ->
+            launchActiveLoad(owner, requestKey, metaScreenSettingsFingerprint) { requestJob ->
                 val enrichedMeta = withContext(Dispatchers.Default) {
                     enrichForMetaScreen(
+                        owner = owner,
                         meta = cachedBaseMeta,
                         fallbackItemId = id,
                         fallbackItemType = type,
@@ -338,41 +444,41 @@ object MetaDetailsRepository {
                         requestJob = requestJob,
                     )
                 }
-                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
                 cacheWrite(
                     requestKey,
-                    (cachedMetaByRequestKey[requestKey] ?: cachedEntry).copy(
+                    (ownerSlot.read(owner) { cachedMetaByRequestKey[requestKey] } ?: cachedEntry).copy(
                         metaScreenMeta = enrichedMeta,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                     ),
                 )
                 val displayMeta = enrichedMeta.withUnreleasedFilter()
-                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-                _uiState.value = MetaDetailsUiState(meta = displayMeta)
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
+                publishState(owner, MetaDetailsUiState(meta = displayMeta), requestKey, requestJob)
             }
             return
         }
 
-        val savedOfflineMeta = OfflineMetadataRepository.getSavedMetaDetails(id)
+        val savedOfflineMeta = ownerSlot.read(owner) { OfflineMetadataRepository.getSavedMetaDetails(id) }
             ?.takeIf { isMetaForRequestedItem(it, type, id) }
         val isOffline = NetworkStatusRepository.uiState.value.isOfflineLike
 
-        if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline", cacheWrite)) return
+        if (isOffline && publishSavedOfflineMeta(owner, savedOfflineMeta, type, id, requestKey, "Offline", cacheWrite)) return
         if (savedOfflineMeta != null) {
             if (currentState.meta?.type != type || currentState.meta.id != id) {
                 log.d { "Using saved download metadata while refreshing for type=$type id=$id" }
-                _uiState.value = MetaDetailsUiState(
+                publishState(owner, MetaDetailsUiState(
                     isLoading = true,
                     meta = savedOfflineMeta.withUnreleasedFilter(),
-                )
+                ))
             }
         }
 
         if (activeRequestKey == requestKey && currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             InAppLogger.debug("Metadata/MetaDetailsRepository", "Skipping reload for current meta type=$type id=$id")
-            cancelActiveLoad()
-            activeRequestKey = requestKey
+            cancelActiveLoad(owner)
+            setActiveRequest(owner, requestKey)
             return
         }
 
@@ -383,12 +489,12 @@ object MetaDetailsRepository {
         }
 
         if (savedOfflineMeta == null) {
-            _uiState.value = MetaDetailsUiState(isLoading = true)
+            publishState(owner, MetaDetailsUiState(isLoading = true))
         }
 
-        launchActiveLoad(requestKey, metaScreenSettingsFingerprint) { requestJob ->
+        launchActiveLoad(owner, requestKey, metaScreenSettingsFingerprint) { requestJob ->
             var metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
-            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+            if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
             var manifests = findReadyMetaManifestCandidates(
                 type = type,
                 originalId = id,
@@ -396,18 +502,18 @@ object MetaDetailsRepository {
                 preferredProviderKey = preferredMetaProviderKey,
                 catalogMetaProviderKey = catalogMetaProviderKey,
             )
-            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+            if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
             // Keep direct providers on the fast path. Only bridge a TMDB-only catalogue
             // when no installed metadata provider can handle its native identifier.
             if (manifests.isEmpty() && metaLookupId == id && savedOfflineMeta == null) {
                 val mapped = OpenMetadata.resolveTitle(type, id)
-                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
                 if (mapped != null) {
                     metaLookupId = mapped
                     manifests = findReadyMetaManifestCandidates(
                         type, id, mapped, preferredMetaProviderKey, catalogMetaProviderKey,
                     )
-                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                    if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
                 }
             }
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
@@ -417,9 +523,10 @@ object MetaDetailsRepository {
 
             if (manifests.isEmpty()) {
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
-                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
                 if (tmdbMeta != null) {
                     publishLoadedMeta(
+                        owner = owner,
                         requestKey = requestKey,
                         meta = tmdbMeta,
                         source = MetaDetailsSource.Tmdb,
@@ -433,14 +540,14 @@ object MetaDetailsRepository {
                     return@launchActiveLoad
                 }
 
-                if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta", cacheWrite)) return@launchActiveLoad
+                if (publishSavedOfflineMeta(owner, savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta", cacheWrite, requestJob = requestJob)) return@launchActiveLoad
 
                 log.w { "No addon provides meta for type=$type id=$id" }
                 InAppLogger.warn("Metadata/MetaDetailsRepository", "No addon provides meta type=$type id=$id lookup=$metaLookupId")
                 val message = getString(Res.string.details_no_addon_meta)
-                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-                _uiState.value = MetaDetailsUiState(errorMessage = message)
-                activeRequestKey = null
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
+                publishState(owner, MetaDetailsUiState(errorMessage = message), requestKey, requestJob)
+                setActiveRequest(owner, null, requestKey, requestJob)
                 return@launchActiveLoad
             }
 
@@ -452,21 +559,22 @@ object MetaDetailsRepository {
                     enrichmentItemId,
                 ) { provisionalMeta ->
                     withContext(Dispatchers.Main) {
-                        if (isCurrentLoad(requestKey, requestJob)) {
-                            _uiState.value = MetaDetailsUiState(
+                        if (isCurrentLoad(owner, requestKey, requestJob)) {
+                            publishState(owner, MetaDetailsUiState(
                                 isLoading = true,
                                 meta = provisionalMeta.withUnreleasedFilter(),
-                            )
+                            ), requestKey, requestJob)
                         }
                     }
                 }
             }
-            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+            if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
             if (result != null) {
                 val preferredRefreshState = attemptedPreferredProviderKey
                     ?.takeIf { it != (result.source as? MetaDetailsSource.Addon)?.providerKey }
                     ?.let { PreferredProviderRefreshState(it, WatchedClock.nowEpochMs()) }
                 publishLoadedMeta(
+                    owner = owner,
                     requestKey = requestKey,
                     meta = result.meta,
                     source = result.source,
@@ -482,12 +590,13 @@ object MetaDetailsRepository {
             }
 
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
-            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+            if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
             if (tmdbMeta != null) {
                 val preferredRefreshState = attemptedPreferredProviderKey?.let {
                     PreferredProviderRefreshState(it, WatchedClock.nowEpochMs())
                 }
                 publishLoadedMeta(
+                    owner = owner,
                     requestKey = requestKey,
                     meta = tmdbMeta,
                     source = MetaDetailsSource.Tmdb,
@@ -507,6 +616,7 @@ object MetaDetailsRepository {
             }
             if (
                 publishSavedOfflineMeta(
+                    owner = owner,
                     savedMeta = savedOfflineMeta,
                     type = type,
                     id = id,
@@ -514,19 +624,21 @@ object MetaDetailsRepository {
                     reason = "Failed to load meta from all providers",
                     cacheWrite = cacheWrite,
                     preferredProviderRefresh = preferredRefreshState,
+                    requestJob = requestJob,
                 )
             ) return@launchActiveLoad
 
             InAppLogger.error("Metadata/MetaDetailsRepository", "Failed to load meta from all providers type=$type id=$id lookup=$metaLookupId")
             val message = getString(Res.string.details_load_failed_all_addons)
-            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-            _uiState.value = MetaDetailsUiState(errorMessage = message)
-            activeRequestKey = null
+            if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
+            publishState(owner, MetaDetailsUiState(errorMessage = message), requestKey, requestJob)
+            setActiveRequest(owner, null, requestKey, requestJob)
         }
     }
 
     /** Publishes saved offline details as the final metadata fallback. */
     private fun publishSavedOfflineMeta(
+        owner: MetadataAccessOwner,
         savedMeta: MetaDetails?,
         type: String,
         id: String,
@@ -534,6 +646,7 @@ object MetaDetailsRepository {
         reason: String,
         cacheWrite: (String, CachedMetaEntry) -> Boolean,
         preferredProviderRefresh: PreferredProviderRefreshState? = null,
+        requestJob: Job? = null,
     ): Boolean {
         val matchingSavedMeta = savedMeta?.takeIf { isMetaForRequestedItem(it, type, id) } ?: return false
         log.i { "$reason, using saved download metadata type=$type id=$id" }
@@ -542,8 +655,8 @@ object MetaDetailsRepository {
             source = MetaDetailsSource.Offline,
             preferredProviderRefresh = preferredProviderRefresh,
         ))
-        _uiState.value = MetaDetailsUiState(meta = matchingSavedMeta.withUnreleasedFilter())
-        activeRequestKey = requestKey
+        publishState(owner, MetaDetailsUiState(meta = matchingSavedMeta.withUnreleasedFilter()), requestKey, requestJob)
+        setActiveRequest(owner, requestKey, requestKey, requestJob)
         return true
     }
 
@@ -553,74 +666,105 @@ object MetaDetailsRepository {
         preferredMetaProviderKey: String? = null,
         catalogMetaProviderKey: String? = null,
     ): MetaDetails? {
+        val owner = currentOwner() ?: return null
         val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
-        val currentMeta = _uiState.value.meta?.takeIf {
-            activeRequestKey == requestKey && it.type == type && it.id == id
-        }
-        if (currentMeta != null) return currentMeta
-        return peekSharedMetadata(type, id, requestKey)
+        ownerSlot.read(owner) {
+            _uiState.value.meta?.takeIf {
+                activeRequestKey == requestKey && it.type == type && it.id == id
+            }
+        }?.let { return it }
+        val result = peekCachedMetadata(owner, requestKey) ?: peekSavedMetadata(owner, type, id)
+        return ownerSlot.read(owner) { result }
     }
 
     /** Home's cross-surface cache must not treat a still-visible detail UI as fresh shared metadata. */
     internal fun peekForHomeHero(type: String, id: String, expectedRevision: Long): MetaDetails? {
-        if (expectedRevision != metadataRevision.value) return null
-        val cached = peekSharedMetadata(type, id, metaDetailsRequestKey(type, id, null))
-        return cached.takeIf { expectedRevision == metadataRevision.value }
+        val owner = currentOwner() ?: return null
+        if (ownerSlot.read(owner) { expectedRevision == metadataRevision.value } != true) return null
+        val result = peekCachedMetadata(owner, metaDetailsRequestKey(type, id, null), allowOfflineCached = false)
+        return ownerSlot.read(owner) { result.takeIf { expectedRevision == metadataRevision.value } }
     }
 
-    private fun peekSharedMetadata(type: String, id: String, requestKey: String): MetaDetails? {
-        val cachedEntry = cachedMetaByRequestKey[requestKey]
-        if (cachedEntry != null) {
-            val cachedMeta = cachedEntry.metaScreenMeta
-                ?.takeIf {
-                    cachedEntry.metaScreenSettingsFingerprint ==
-                        buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
-                }
-                ?: cachedEntry.baseMeta
-            return cachedMeta.withUnreleasedFilter()
-        }
+    /** Saved offline metadata can be basic download info, not completed provider hydration. */
+    internal fun peekOfflineForHomeHero(type: String, id: String, expectedRevision: Long): MetaDetails? {
+        val owner = currentOwner() ?: return null
+        if (ownerSlot.read(owner) { expectedRevision == metadataRevision.value } != true) return null
+        val cachedOffline = ownerSlot.read(owner) {
+            cachedMetaByRequestKey[metaDetailsRequestKey(type, id, null)]
+                ?.takeIf { it.source == MetaDetailsSource.Offline }
+                ?.baseMeta
+                ?.takeIf { isMetaForRequestedItem(it, type, id) }
+        }?.withUnreleasedFilter()
+        val result = cachedOffline ?: peekSavedMetadata(owner, type, id)
+        return ownerSlot.read(owner) { result.takeIf { expectedRevision == metadataRevision.value } }
+    }
 
-        return OfflineMetadataRepository.getSavedMetaDetails(id)
+    private fun peekCachedMetadata(
+        owner: MetadataAccessOwner,
+        requestKey: String,
+        allowOfflineCached: Boolean = true,
+    ): MetaDetails? {
+        val cachedEntry = ownerSlot.read(owner) {
+            cachedMetaByRequestKey[requestKey]
+                ?.takeIf { allowOfflineCached || it.source != MetaDetailsSource.Offline }
+        } ?: return null
+        // Settings loading/fingerprint and presentation filtering must run outside
+        // the owner locks. Revalidate before returning to the caller.
+        val cachedMeta = cachedEntry.metaScreenMeta
+            ?.takeIf {
+                cachedEntry.metaScreenSettingsFingerprint ==
+                    buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
+            }
+            ?: cachedEntry.baseMeta
+        return cachedMeta.withUnreleasedFilter()
+    }
+
+    private fun peekSavedMetadata(owner: MetadataAccessOwner, type: String, id: String): MetaDetails? =
+        ownerSlot.read(owner) { OfflineMetadataRepository.getSavedMetaDetails(id) }
             ?.takeIf { isMetaForRequestedItem(it, type, id) }
             ?.withUnreleasedFilter()
-    }
 
     suspend fun withPreferredMoreLikeThis(
         meta: MetaDetails,
         fallbackItemId: String,
         fallbackItemType: String,
     ): MetaDetails {
-        if (meta.moreLikeThisSource == MoreLikeThisSource.SIMKL || meta.moreLikeThisSource == MoreLikeThisSource.TRAKT) {
-            return meta
+        val owner = currentOwner() ?: throw CancellationException("Metadata owner changed")
+        val result = if (meta.moreLikeThisSource == MoreLikeThisSource.SIMKL || meta.moreLikeThisSource == MoreLikeThisSource.TRAKT) {
+            meta
+        } else {
+            withContext(Dispatchers.Default) {
+                applyMoreLikeThisSource(
+                    meta = meta,
+                    fallbackItemId = fallbackItemId,
+                    fallbackItemType = fallbackItemType,
+                )
+            }.withUnreleasedFilter()
         }
-        return withContext(Dispatchers.Default) {
-            applyMoreLikeThisSource(
-                meta = meta,
-                fallbackItemId = fallbackItemId,
-                fallbackItemType = fallbackItemType,
-            )
-        }.withUnreleasedFilter()
+        currentCoroutineContext().ensureActive()
+        return ownerSlot.read(owner) { result } ?: throw CancellationException("Metadata owner changed")
     }
 
     fun clearCachedMetadata() {
         OpenMetadata.clearResponses()
-        cachedMetaByRequestKey.clear()
-        _metadataRevision.update { it + 1L }
+        ownerSlot.synchronizedState {
+            cachedMetaByRequestKey.clear()
+            _metadataRevision.update { it + 1L }
+        }
     }
 
     /** Retains only the metadata associated with the currently displayed detail request. */
     fun trimCachedMetadata() {
         OpenMetadata.clearResponses()
-        cachedMetaByRequestKey.retainOnly(activeRequestKey)
+        ownerSlot.synchronizedState { cachedMetaByRequestKey.retainOnly(activeRequestKey) }
     }
 
     fun clear() {
-        cancelActiveLoad()
-        activeRequestKey = null
         OpenMetadata.clearResponses()
-        cachedMetaByRequestKey.clear()
-        _uiState.value = MetaDetailsUiState()
-        _metadataRevision.update { it + 1L }
+        // An explicit metadata/settings clear does not revoke a still-ready profile.
+        // The account/profile lease independently rejects old-owner work during reset.
+        val oldJob = ownerSlot.synchronizedState { resetOwnerState() }
+        oldJob?.cancel()
     }
 
     suspend fun fetch(
@@ -629,6 +773,11 @@ object MetaDetailsRepository {
         cacheResult: Boolean = true,
         useCache: Boolean = true,
     ): MetaDetails? = fetchMetadata(type, id, cacheResult, useCache, AddonMetaPurpose.Display)
+
+    /** Hero display hydration reuses online details, never a basic cached offline fallback. */
+    internal suspend fun fetchForHomeHero(type: String, id: String): MetaDetails? =
+        fetchMetadata(type, id, cacheResult = true, useCache = true,
+            purpose = AddonMetaPurpose.Display, allowOfflineCached = false)
 
     // Use a full cached result when present. A badge lookup must never populate the
     // display cache with a response that has skipped presentation enrichment.
@@ -646,37 +795,47 @@ object MetaDetailsRepository {
         cacheResult: Boolean,
         useCache: Boolean,
         purpose: AddonMetaPurpose,
+        allowOfflineCached: Boolean = true,
     ): MetaDetails? {
+        val owner = currentOwner() ?: return null
         val requestKey = "$type:$id"
-        // A request started before a settings change or memory trim may still return
-        // to its caller, but must not repopulate the invalidated shared cache.
-        val cacheWrite = if (cacheResult) cachedMetaByRequestKey.captureWriter() else null
+        // Explicit cache clears may preserve a visible same-owner request, but
+        // a revoked owner's result must never return or repopulate shared data.
+        val cacheWrite = if (cacheResult) captureCacheWriter(owner) else null
+        if (cacheResult && cacheWrite == null) return null
         if (useCache) {
-            cachedMetaByRequestKey[requestKey]?.let { return it.baseMeta }
+            ownerSlot.read(owner) {
+                cachedMetaByRequestKey[requestKey]
+                    ?.takeIf { allowOfflineCached || it.source != MetaDetailsSource.Offline }
+                    ?.baseMeta
+            }?.let { return it }
         }
+        if (!owner.isCurrent()) return null
         ServerItemRef.parse(id)?.let { ref ->
-            return runCatching { ServerCatalog.details(ref).meta }
+            val meta = runCatching { ServerCatalog.details(ref).meta }
                 .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
-                ?.also {
-                    cacheWrite?.invoke(
-                        requestKey, CachedMetaEntry(baseMeta = it, source = MetaDetailsSource.Server),
-                    )
-                }
+                .getOrNull() ?: return null
+            cacheWrite?.invoke(requestKey, CachedMetaEntry(baseMeta = meta, source = MetaDetailsSource.Server))
+            currentCoroutineContext().ensureActive()
+            return ownerSlot.read(owner) { meta }
         }
 
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
+        if (!owner.isCurrent()) return null
         val manifests = findReadyMetaManifestCandidates(
             type = type,
             originalId = id,
             resolvedId = metaLookupId,
             preferredProviderKey = null,
         )
+        if (!owner.isCurrent()) return null
 
         val resolved = resolveMetaFromManifests(type, manifests) { candidate ->
+            if (!owner.isCurrent()) return@resolveMetaFromManifests null
             withTimeoutOrNull(FETCH_TIMEOUT_MS) {
                 val base = fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
                     ?: return@withTimeoutOrNull null
+                if (!owner.isCurrent()) return@withTimeoutOrNull null
                 purpose.select(base) { meta ->
                     enrichFetchedMeta(candidate.manifest, meta, metaLookupId, includeMdbList = false)
                 }
@@ -690,39 +849,46 @@ object MetaDetailsRepository {
                     source = MetaDetailsSource.Addon(resolved.manifest.manifest.voiceSearchProviderKey()),
                 ),
             )
-            return resolved.meta
+            currentCoroutineContext().ensureActive()
+            return ownerSlot.read(owner) { resolved.meta }
         }
+        if (!owner.isCurrent()) return null
 
-        return tryFetchTmdbFallbackMeta(type = type, id = id)?.also { result ->
-            cacheWrite?.invoke(
-                requestKey, CachedMetaEntry(baseMeta = result, source = MetaDetailsSource.Tmdb),
-            )
-        }
+        val result = tryFetchTmdbFallbackMeta(type = type, id = id) ?: return null
+        cacheWrite?.invoke(requestKey, CachedMetaEntry(baseMeta = result, source = MetaDetailsSource.Tmdb))
+        currentCoroutineContext().ensureActive()
+        return ownerSlot.read(owner) { result }
     }
 
     private val backgroundBackoffUntilByHost = mutableMapOf<String, Long>()
 
     internal suspend fun fetchLightweight(type: String, id: String): MetaLookupOutcome {
+        val owner = currentOwner() ?: return MetaLookupOutcome.Unavailable
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
+        if (!owner.isCurrent()) return MetaLookupOutcome.Unavailable
         val manifests = findReadyMetaManifestCandidates(
             type = type,
             originalId = id,
             resolvedId = metaLookupId,
             preferredProviderKey = null,
         )
+        if (!owner.isCurrent()) return MetaLookupOutcome.Unavailable
         if (manifests.isEmpty()) {
-            return tryFetchTmdbFallbackMeta(type = type, id = id)
+            val result = tryFetchTmdbFallbackMeta(type = type, id = id)
                 ?.let { meta -> MetaLookupOutcome.Loaded(meta) }
                 ?: MetaLookupOutcome.Unavailable
+            currentCoroutineContext().ensureActive()
+            return ownerSlot.read(owner) { result } ?: MetaLookupOutcome.Unavailable
         }
 
         var throttledUntil: Long? = null
         for (candidate in manifests) {
+            if (!owner.isCurrent()) return MetaLookupOutcome.Unavailable
             val manifest = candidate.manifest
             val requestId = candidate.requestedId
             val host = manifest.transportUrl.addonHost()
             val now = WatchedClock.nowEpochMs()
-            val blockedUntil = backgroundBackoffUntilByHost[host]
+            val blockedUntil = ownerSlot.read(owner) { backgroundBackoffUntilByHost[host] }
             if (blockedUntil != null && blockedUntil > now) {
                 throttledUntil = minOf(throttledUntil ?: blockedUntil, blockedUntil)
                 continue
@@ -749,11 +915,12 @@ object MetaDetailsRepository {
                 log.w(error) { "Lightweight meta request failed url=$url" }
                 null
             }
+            if (!owner.isCurrent()) return MetaLookupOutcome.Unavailable
             if (response == null) continue
 
             if (response.status == 429 || response.status == 503) {
                 val until = now + response.retryAfterMs()
-                backgroundBackoffUntilByHost[host] = until
+                ownerSlot.read(owner) { backgroundBackoffUntilByHost[host] = until }
                 InAppLogger.warn(
                     "Metadata/AddonFetch",
                     "Background lookups paused host=$host status=${response.status} for ${(until - now) / 1000}s",
@@ -773,7 +940,8 @@ object MetaDetailsRepository {
             }
             if (meta != null) {
                 if (isMetaForRequestedItem(meta, type, requestId)) {
-                    return MetaLookupOutcome.Loaded(meta)
+                    currentCoroutineContext().ensureActive()
+                    return ownerSlot.read(owner) { MetaLookupOutcome.Loaded(meta) } ?: MetaLookupOutcome.Unavailable
                 }
                 log.w {
                     "Ignoring mismatched lightweight meta from ${manifest.name}: " +
@@ -787,7 +955,9 @@ object MetaDetailsRepository {
             }
         }
 
-        return throttledUntil?.let { until -> MetaLookupOutcome.Throttled(until) } ?: MetaLookupOutcome.Failed
+        return ownerSlot.read(owner) {
+            throttledUntil?.let { until -> MetaLookupOutcome.Throttled(until) } ?: MetaLookupOutcome.Failed
+        } ?: MetaLookupOutcome.Unavailable
     }
 
     private fun String.addonHost(): String =
@@ -805,70 +975,89 @@ object MetaDetailsRepository {
     private const val MAX_BACKGROUND_BACKOFF_MS = 15L * 60_000L
 
     private fun loadServerMeta(
+        owner: MetadataAccessOwner,
         requestKey: String, ref: ServerItemRef, cacheWrite: (String, CachedMetaEntry) -> Boolean,
     ) {
         if (_uiState.value.isLoading && activeRequestKey == requestKey) return
-        _uiState.value = MetaDetailsUiState(
+        publishState(owner, MetaDetailsUiState(
             isLoading = true,
-            meta = cachedMetaByRequestKey[requestKey]?.baseMeta,
-        )
-        launchActiveLoad(requestKey) { requestJob ->
+            meta = ownerSlot.read(owner) { cachedMetaByRequestKey[requestKey]?.baseMeta },
+        ))
+        launchActiveLoad(owner, requestKey) { requestJob ->
             val result = runCatching { ServerCatalog.details(ref) }
-            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+            if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
             result.fold(
                 onSuccess = { details ->
-                    if (!isCurrentLoad(requestKey, requestJob)) return@fold
+                    if (!isCurrentLoad(owner, requestKey, requestJob)) return@fold
                     val meta = details.meta
-                    ServerUserStateProjection.apply(details)
+                    if (!commitActiveLoad(owner, requestKey, requestJob) { ServerUserStateProjection.apply(details) }) return@fold
                     cacheWrite(requestKey, CachedMetaEntry(
                         baseMeta = meta,
                         source = MetaDetailsSource.Server,
                     ))
-                    OfflineMetadataRepository.onMetaLoaded(meta)
-                    _uiState.value = MetaDetailsUiState(meta = meta)
+                    if (!commitActiveLoad(owner, requestKey, requestJob) { OfflineMetadataRepository.onMetaLoaded(meta) }) return@fold
+                    publishState(owner, MetaDetailsUiState(meta = meta), requestKey, requestJob)
                 },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
-                    if (!isCurrentLoad(requestKey, requestJob)) return@fold
+                    if (!isCurrentLoad(owner, requestKey, requestJob)) return@fold
                     log.w { "Server details failed: ${error.serverFailure()}" }
-                    val cached = cachedMetaByRequestKey[requestKey]?.baseMeta
+                    val cached = ownerSlot.read(owner) { cachedMetaByRequestKey[requestKey]?.baseMeta }
                     val errorMessage = if (cached == null) getString(error.serverFailure().message()) else null
-                    if (!isCurrentLoad(requestKey, requestJob)) return@fold
-                    _uiState.value = MetaDetailsUiState(
+                    if (!isCurrentLoad(owner, requestKey, requestJob)) return@fold
+                    publishState(owner, MetaDetailsUiState(
                         meta = cached,
                         errorMessage = errorMessage,
-                    )
-                    if (cached == null) activeRequestKey = null
+                    ), requestKey, requestJob)
+                    if (cached == null) setActiveRequest(owner, null, requestKey, requestJob)
                 },
             )
         }
     }
 
     private fun launchActiveLoad(
+        owner: MetadataAccessOwner,
         requestKey: String,
         settingsFingerprint: String? = null,
         block: suspend (Job) -> Unit,
     ) {
-        cancelActiveLoad()
-        activeRequestKey = requestKey
-        activeSettingsFingerprint = settingsFingerprint
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val requestJob = currentCoroutineContext()[Job] ?: return@launch
-            block(requestJob)
+        var oldJob: Job? = null
+        val job = ownerSlot.read(owner) {
+            oldJob = detachActiveLoad()
+            activeRequestKey = requestKey
+            activeSettingsFingerprint = settingsFingerprint
+            scope.launch(start = CoroutineStart.LAZY) {
+                val requestJob = currentCoroutineContext()[Job] ?: return@launch
+                if (isCurrentLoad(owner, requestKey, requestJob)) block(requestJob)
+            }.also { activeLoadJob = it }
         }
-        activeLoadJob = job
-        job.start()
+        oldJob?.cancel()
+        job?.start()
     }
 
-    private fun cancelActiveLoad() {
+    private fun detachActiveLoad(): Job? {
         val previousJob = activeLoadJob
         activeLoadJob = null
         activeSettingsFingerprint = null
-        previousJob?.cancel()
+        return previousJob
     }
 
-    private fun isCurrentLoad(requestKey: String, requestJob: Job): Boolean =
-        isCurrentMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob, requestJob)
+    private fun cancelActiveLoad(owner: MetadataAccessOwner) {
+        ownerSlot.read(owner) { detachActiveLoad() }?.cancel()
+    }
+
+    private fun commitActiveLoad(
+        owner: MetadataAccessOwner,
+        requestKey: String,
+        requestJob: Job,
+        action: () -> Unit,
+    ): Boolean = ownerSlot.readLease(
+        owner = owner,
+        check = { isCurrentMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob, requestJob) },
+    ) { action(); true } == true
+
+    private fun isCurrentLoad(owner: MetadataAccessOwner, requestKey: String, requestJob: Job): Boolean =
+        ownerSlot.read(owner) { isCurrentMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob, requestJob) } == true
 
     private const val MAX_CACHED_META_ENTRIES = 30
     private const val MAX_CACHED_META_VIDEOS = 1_500
@@ -1098,6 +1287,7 @@ object MetaDetailsRepository {
     }
 
     private suspend fun publishLoadedMeta(
+        owner: MetadataAccessOwner,
         requestKey: String,
         meta: MetaDetails,
         source: MetaDetailsSource,
@@ -1109,28 +1299,29 @@ object MetaDetailsRepository {
         requestJob: Job,
         cacheWrite: (String, CachedMetaEntry) -> Boolean,
     ) {
-        if (!isCurrentLoad(requestKey, requestJob)) return
+        if (!isCurrentLoad(owner, requestKey, requestJob)) return
         val cachedEntry = CachedMetaEntry(
             baseMeta = meta,
             source = source,
             preferredProviderRefresh = preferredProviderRefresh,
         )
         cacheWrite(requestKey, cachedEntry)
-        OfflineMetadataRepository.onMetaLoaded(meta)
+        if (!commitActiveLoad(owner, requestKey, requestJob) { OfflineMetadataRepository.onMetaLoaded(meta) }) return
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
             val displayMeta = meta.withUnreleasedFilter()
-            if (!isCurrentLoad(requestKey, requestJob)) return
-            _uiState.value = MetaDetailsUiState(meta = displayMeta)
+            if (!isCurrentLoad(owner, requestKey, requestJob)) return
+            publishState(owner, MetaDetailsUiState(meta = displayMeta), requestKey, requestJob)
             return
         }
 
-        _uiState.value = MetaDetailsUiState(
+        publishState(owner, MetaDetailsUiState(
             isLoading = true,
             meta = meta.withUnreleasedFilter(),
-        )
+        ), requestKey, requestJob)
         val enrichedMeta = withContext(Dispatchers.Default) {
             enrichForMetaScreen(
+                owner = owner,
                 meta = meta,
                 fallbackItemId = fallbackItemId,
                 fallbackItemType = fallbackItemType,
@@ -1139,17 +1330,18 @@ object MetaDetailsRepository {
                 requestJob = requestJob,
             )
         }
-        if (!isCurrentLoad(requestKey, requestJob)) return
+        if (!isCurrentLoad(owner, requestKey, requestJob)) return
         cacheWrite(requestKey, cachedEntry.copy(
             metaScreenMeta = enrichedMeta,
             metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
         ))
         val displayMeta = enrichedMeta.withUnreleasedFilter()
-        if (!isCurrentLoad(requestKey, requestJob)) return
-        _uiState.value = MetaDetailsUiState(meta = displayMeta)
+        if (!isCurrentLoad(owner, requestKey, requestJob)) return
+        publishState(owner, MetaDetailsUiState(meta = displayMeta), requestKey, requestJob)
     }
 
     private suspend fun enrichForMetaScreen(
+        owner: MetadataAccessOwner,
         meta: MetaDetails,
         fallbackItemId: String,
         fallbackItemType: String,
@@ -1163,8 +1355,8 @@ object MetaDetailsRepository {
         preferred = { enrichPreferredSources(meta, fallbackItemId, fallbackItemType, settings) },
     ) { partial ->
         withContext(Dispatchers.Main) {
-            if (isCurrentLoad(requestKey, requestJob)) {
-                _uiState.value = MetaDetailsUiState(isLoading = true, meta = partial.withUnreleasedFilter())
+            if (isCurrentLoad(owner, requestKey, requestJob)) {
+                publishState(owner, MetaDetailsUiState(isLoading = true, meta = partial.withUnreleasedFilter()), requestKey, requestJob)
             }
         }
     }
@@ -1374,10 +1566,15 @@ object MetaDetailsRepository {
 
    
     fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {
-        val meta = _uiState.value.meta ?: return emptyList()
-        return findEmbeddedStreamsForMeta(meta, videoId)
+        return ownerSlot.readEmbeddedStreams(videoId) { _uiState.value.meta }
     }
 }
+
+internal fun MetadataOwnerSlot.readEmbeddedStreams(
+    videoId: String,
+    meta: () -> MetaDetails?,
+): List<com.nuvio.app.features.streams.StreamItem> =
+    readCurrent { meta()?.let { findEmbeddedStreamsForMeta(it, videoId) }.orEmpty() }.orEmpty()
 
 internal fun findEmbeddedStreamsForMeta(
     meta: MetaDetails,

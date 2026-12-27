@@ -5,6 +5,7 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -65,7 +66,15 @@ internal fun <T, K, R : Any> libraryMetadataResults(
                         try {
                             semaphore.withPermit {
                                 fetch(item)?.let { result ->
-                                    output.send(key to result)
+                                    // A provider can finish while unwinding cancellation,
+                                    // and a buffered send may not suspend to check it.
+                                    val stillOwned = synchronized(jobsLock) {
+                                        activeJobs[key] === ownJob
+                                    }
+                                    if (stillOwned) {
+                                        ownJob.ensureActive()
+                                        output.send(key to result)
+                                    }
                                 }
                             }
                         } finally {

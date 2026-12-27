@@ -2,6 +2,9 @@ package com.nuvio.app.core.auth
 
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Identifies the AuthRepository session-status collector that currently owns auth state.
@@ -11,18 +14,21 @@ import kotlinx.atomicfu.locks.synchronized
 internal class AuthSessionGeneration {
     private val lock = SynchronizedObject()
     private var value = 0L
+    private val mutableRevisions = MutableStateFlow(0L)
+    val revisions = mutableRevisions.asStateFlow()
 
-    fun begin(): Long = synchronized(lock) {
-        value += 1L
-        value
+    fun begin(): Long = advance()
+
+    private fun advance(): Long {
+        val next = synchronized(lock) { ++value }
+        // Publish outside the generation lock; concurrent notifications never move backwards.
+        mutableRevisions.update { maxOf(it, next) }
+        return next
     }
 
     fun current(): Long = synchronized(lock) { value }
 
-    fun invalidate(): Long = synchronized(lock) {
-        value += 1L
-        value
-    }
+    fun invalidate(): Long = advance()
 
     fun isCurrent(candidate: Long): Boolean = synchronized(lock) {
         value == candidate

@@ -1443,12 +1443,20 @@ private fun ExoPlayerSurface(
         )
     }
 
-    DisposableEffect(exoPlayer) {
-        PlayerPictureInPictureManager.registerPausePlaybackCallback {
-            audioFocus.onUserPause()
-            exoPlayer.pause()
+    val pipActivity = context.findActivity()
+    DisposableEffect(exoPlayer, pipActivity, audioFocus) {
+        val registration = pipActivity?.let { activity ->
+            PlayerPictureInPictureManager.registerPausePlaybackCallback(activity) {
+                audioFocus.onUserPause()
+                exoPlayer.pause()
+            }
         }
+        onDispose {
+            registration?.let(PlayerPictureInPictureManager::unregisterPausePlaybackCallback)
+        }
+    }
 
+    DisposableEffect(exoPlayer) {
         var errorDisplayMessageJob: Job? = null
         val audioRecovery = AudioDecoderRecoveryGate()
         var errorListenerDisposed = false
@@ -2252,7 +2260,6 @@ private fun ExoPlayerSurface(
         exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
             errorListenerDisposed = true
-            PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             exoPlayer.removeListener(listener)
             exoPlayer.removeAnalyticsListener(analyticsListener)
             alwaysFrameRateController?.release()
@@ -3043,16 +3050,20 @@ private fun LibmpvPlayerSurface(
 
     DisposableEffect(playerViewRef, nowPlayingController) {
         val view = playerViewRef ?: return@DisposableEffect onDispose {}
-        fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
-            coroutineScope.launch(Dispatchers.Main.immediate) {
-                val snapshot = view.snapshot()
-                latestOnSnapshot.value(snapshot)
-                nowPlayingController?.syncPlayback(snapshot)
-                if (updateKeepScreenOn) {
-                    view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-                }
+        suspend fun publishSnapshot(updateKeepScreenOn: Boolean = false) {
+            val snapshot = view.snapshot()
+            latestOnSnapshot.value(snapshot)
+            nowPlayingController?.syncPlayback(snapshot)
+            if (updateKeepScreenOn) {
+                view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
             }
         }
+        fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
+            coroutineScope.launch(Dispatchers.Main.immediate) { publishSnapshot(updateKeepScreenOn) }
+        }
+        // Position events are observations, not command history. A burst while the native
+        // dispatcher is busy needs only the latest trailing observation; keep other events direct.
+        val positionSnapshotPump = MpvPositionSnapshotPump(coroutineScope) { publishSnapshot() }
         val recentErrorLogs = ArrayDeque<String>()
         val progressWatchdog = MpvPlaybackProgressWatchdog()
         val playbackRestarted = AtomicBoolean(false)
@@ -3094,7 +3105,9 @@ private fun LibmpvPlayerSurface(
             }
             override fun eventProperty(property: String, value: Double) {
                 if (property == "demuxer-cache-duration") view.updateStartupCacheDuration(value)
-                if (property == "duration" || property == "time-pos" || property == "speed") {
+                if (property == "time-pos") {
+                    positionSnapshotPump.request()
+                } else if (property == "duration" || property == "speed") {
                     dispatchSnapshot()
                 }
                 if (property == "duration" || property == "speed" || property == "current-tracks/video/demux-fps") {
@@ -3305,20 +3318,30 @@ private fun LibmpvPlayerSurface(
             }
         }
         onDispose {
+            positionSnapshotPump.close()
             progressWatchdogJob.cancel()
             view.removeObserver(observer)
             view.removeLogObserver(logObserver)
         }
     }
 
-    DisposableEffect(playerViewRef) {
+    val pipActivity = context.findActivity()
+    DisposableEffect(playerViewRef, pipActivity, audioFocus) {
         val view = playerViewRef ?: return@DisposableEffect onDispose {}
-        PlayerPictureInPictureManager.registerPausePlaybackCallback {
-            audioFocus.onUserPause()
-            view.setPaused(true)
+        val registration = pipActivity?.let { activity ->
+            PlayerPictureInPictureManager.registerPausePlaybackCallback(activity) {
+                audioFocus.onUserPause()
+                view.setPaused(true)
+            }
         }
         onDispose {
-            PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
+            registration?.let(PlayerPictureInPictureManager::unregisterPausePlaybackCallback)
+        }
+    }
+
+    DisposableEffect(playerViewRef) {
+        val view = playerViewRef ?: return@DisposableEffect onDispose {}
+        onDispose {
             view.keepScreenOn = false
         }
     }
@@ -4973,56 +4996,13 @@ private const val MPV_SUBTITLE_FONT_SIZE_MIN = 36
 private const val MPV_SUBTITLE_FONT_SIZE_MAX = 183
 private const val MPV_SUBTITLE_OUTLINE_SIZE_SCALE = 1.5
 
-private data class ExoFfmpegAudioOutputSnapshot(
-    val active: Boolean,
-    val decoderName: String?,
-    val channelCount: Int,
-    val sampleRate: Int,
-    val pcmEncoding: Int,
-    val outputTelemetryAvailable: Boolean,
-)
+private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(
+    telemetry: FfmpegAudioOutputTelemetry = FfmpegAudioOutputTelemetry(),
+): ExoFfmpegAudioOutputSnapshot =
+    telemetry.snapshot(this, this?.isAudioPathActive() == true)
 
-private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOutputSnapshot {
-    val renderer = this
-    val active = renderer?.isAudioPathActive() == true
-    if (!active || renderer == null) {
-        return ExoFfmpegAudioOutputSnapshot(
-            active = false,
-            decoderName = null,
-            channelCount = 0,
-            sampleRate = 0,
-            pcmEncoding = C.ENCODING_INVALID,
-            outputTelemetryAvailable = false,
-        )
-    }
-
-    // The local decoder AARs are upgraded atomically by the separate Media3 AAR
-    // pipeline. Reflection keeps this app source compatible with the currently
-    // checked-in AAR and exposes the richer values once the rebuilt AAR is present.
-    val rendererClass = renderer.javaClass
-    fun invokeInt(name: String): Int =
-        runCatching { rendererClass.getMethod(name).invoke(renderer) as? Int ?: 0 }
-            .getOrDefault(0)
-    fun invokeString(name: String): String? =
-        runCatching { rendererClass.getMethod(name).invoke(renderer) as? String }
-            .getOrNull()
-    fun hasMethod(name: String): Boolean =
-        runCatching { rendererClass.getMethod(name) }.isSuccess
-
-    val outputTelemetryAvailable =
-        hasMethod("getActiveOutputChannelCount") &&
-            hasMethod("getActiveOutputSampleRate")
-
-    return ExoFfmpegAudioOutputSnapshot(
-        active = true,
-        decoderName = invokeString("getActiveDecoderName"),
-        channelCount = invokeInt("getActiveOutputChannelCount"),
-        sampleRate = invokeInt("getActiveOutputSampleRate"),
-        pcmEncoding = invokeInt("getActiveOutputEncoding").takeIf { it != 0 } ?: C.ENCODING_INVALID,
-        outputTelemetryAvailable = outputTelemetryAvailable,
-    )
-}
 private class ExoMediaInfoCache {
+    private val ffmpegTelemetry = FfmpegAudioOutputTelemetry()
     private var tracks: androidx.media3.common.Tracks? = null
     private var mediaItem: MediaItem? = null
     private var videoFormat: androidx.media3.common.Format? = null
@@ -5040,7 +5020,7 @@ private class ExoMediaInfoCache {
         droppedVideoFrameCount: Long,
         ffmpegAudioRenderer: FfmpegAudioRenderer?,
     ): String {
-        val currentFfmpegOutput = ffmpegAudioRenderer.playbackInfoOutputSnapshot()
+        val currentFfmpegOutput = ffmpegAudioRenderer.playbackInfoOutputSnapshot(ffmpegTelemetry)
         val currentTracks = player.currentTracks
         val currentMediaItem = player.currentMediaItem
         val currentVideoFormat = player.videoFormat

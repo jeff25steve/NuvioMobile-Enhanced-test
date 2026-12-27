@@ -50,6 +50,54 @@ class HomeHeroMetaRowsTest {
     }
 
     @Test
+    fun languageAloneDoesNotPushMovieImdbOffThePrimaryRow() {
+        show(movie.copy(language = "en"))
+
+        compose.onNodeWithText("EN").assertIsDisplayed()
+        assertSameRow(compose.onNodeWithText("Movie"), compose.onNodeWithText("7.8"))
+        assertBelow(compose.onNodeWithText("EN"), compose.onNodeWithText("7.8"))
+    }
+
+    @Test
+    fun compactMetadataKeepsRuntimeYearBadgesLanguageAndRatingVisible() {
+        compose.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Box(Modifier.width(250.dp)) {
+                    HomeHeroMetaRows(
+                        compact = true,
+                        item = movie.copy(
+                            genres = listOf("Science Fiction"),
+                            type = "series",
+                            ageRating = "TV-MA",
+                            status = "Ended",
+                            language = "en",
+                        ),
+                        isTablet = false,
+                        showImdbRating = true,
+                        showMdbListRatings = false,
+                    )
+                }
+            }
+        }
+        listOf("Series", "Science Fiction", "1h 49m", "2026", "TV-MA", "ENDED", "7.8", "EN").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+        }
+        assertBelow(compose.onNodeWithText("7.8"), compose.onNodeWithText("Series"))
+    }
+
+    @Test
+    fun regularMetadataWrapsLongReleaseDateWithoutHidingOtherFacts() {
+        val rawRelease = "2026-09-29"
+        val release = com.nuvio.app.core.format.formatReleaseDateForDisplay(rawRelease)
+        show(movie.copy(genres = listOf("Science Fiction"), releaseInfo = rawRelease, language = "en"))
+
+        listOf("Movie", "Science Fiction", "1h 49m", release, "7.8", "EN").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+        }
+        assertBelow(compose.onNodeWithText("EN"), compose.onNodeWithText("7.8"))
+    }
+
+    @Test
     fun badgesMoveImdbToTheSecondRowWithLanguage() {
         show(
             movie.copy(

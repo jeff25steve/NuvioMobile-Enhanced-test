@@ -574,6 +574,9 @@ internal class NativeReadAheadDataSource(
         var queuedBytes = 0L
         var ended = false
         var failure: IOException? = null
+        // While upstream owns only scratch bytes, close can safely detach all mappings.
+        // The producer must check closed under this same lock before touching its tail.
+        var readingUpstream = false
         var readerDone = false
         var released = false
         var allocationFailed = false
@@ -582,7 +585,8 @@ internal class NativeReadAheadDataSource(
         var closed = false
 
         fun detachIfIdle(): List<NativeBlock> {
-            if (!closed || !readerDone || released) return emptyList()
+            if (!closed || released || (!readerDone && !readingUpstream)) return emptyList()
+            window.close()
             released = true
             val detached = buildList {
                 chunks.forEach { add(it.block) }
@@ -749,7 +753,16 @@ internal class NativeReadAheadDataSource(
                 val readLimit = awaitReadAheadCapacity(current, scratch.size)
                 if (current.closed) break
                 if (readLimit == 0) break
+                synchronized(current.lock) {
+                    if (current.closed) return
+                    current.readingUpstream = true
+                }
                 val read = upstream.read(scratch, 0, readLimit)
+                synchronized(current.lock) {
+                    current.readingUpstream = false
+                    // A close during read may have freed even a partially written tail.
+                    if (current.closed) return
+                }
                 if (read == C.RESULT_END_OF_INPUT) {
                     synchronized(current.lock) {
                         current.ended = true
@@ -801,6 +814,7 @@ internal class NativeReadAheadDataSource(
         } finally {
             val blocksToFree = synchronized(current.lock) {
                 current.window.close()
+                current.readingUpstream = false
                 current.readerDone = true
                 // Once the producer has stopped, recycled blocks can no longer be reused,
                 // even when the consumer keeps the session open to drain queued chunks.

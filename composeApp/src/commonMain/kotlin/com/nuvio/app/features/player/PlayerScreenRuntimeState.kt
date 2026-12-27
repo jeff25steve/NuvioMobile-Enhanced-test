@@ -29,6 +29,8 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
 import kotlin.time.TimeMark
 
 /**
@@ -46,10 +48,33 @@ internal data class PendingEngineSwitchTrackPreference(
     val subtitleApplied: Boolean = false,
 )
 
+/** Keep the same structural Compose state while revoking cue work on actual identity changes. */
+private fun <T> subtitleCueScopedState(
+    initial: T,
+    resetWhen: (T, T) -> Boolean = { previous, next -> previous != next },
+): ReadWriteProperty<PlayerScreenRuntime, T> = object : ReadWriteProperty<PlayerScreenRuntime, T> {
+    private var state by mutableStateOf(initial)
+
+    override fun getValue(thisRef: PlayerScreenRuntime, property: KProperty<*>): T = state
+
+    override fun setValue(thisRef: PlayerScreenRuntime, property: KProperty<*>, value: T) {
+        val previous = state
+        if (previous == value) return
+        state = value
+        if (resetWhen(previous, value)) thisRef.resetSubtitleAutoSyncCues()
+    }
+}
+
 internal class PlayerScreenRuntime(
     args: PlayerScreenArgs,
 ) {
-    var args by mutableStateOf(args)
+    var args by subtitleCueScopedState(args) { previous, next ->
+        previous.profileId != next.profileId || previous.launchId != next.launchId ||
+            previous.videoId != next.videoId || previous.parentMetaId != next.parentMetaId ||
+            previous.parentMetaType != next.parentMetaType || previous.seasonNumber != next.seasonNumber ||
+            previous.episodeNumber != next.episodeNumber || previous.sourceUrl != next.sourceUrl ||
+            previous.sourceHeaders != next.sourceHeaders
+    }
 
     val title: String get() = args.title
     val profileId: Int get() = args.profileId
@@ -100,7 +125,11 @@ internal class PlayerScreenRuntime(
     var episodeStreamsRepoState by mutableStateOf(StreamsUiState())
     var metaUiState: MetaDetailsUiState = MetaDetailsUiState()
     var addonsUiState by mutableStateOf(AddonsUiState())
-    var addonSubtitles by mutableStateOf<List<AddonSubtitle>>(emptyList())
+    var addonSubtitles by subtitleCueScopedState<List<AddonSubtitle>>(emptyList()) { previous, next ->
+        val selected = selectedAddonSubtitleId
+        previous.firstOrNull { it.selectionKey == selected }?.url !=
+            next.firstOrNull { it.selectionKey == selected }?.url
+    }
     var isLoadingAddonSubtitles by mutableStateOf(false)
 
     var horizontalSafePadding: Dp = 0.dp
@@ -129,7 +158,7 @@ internal class PlayerScreenRuntime(
             sourceAudioUrl == null &&
             sourceUrl.contains(".m3u8", ignoreCase = true)
 
-    var activeSourceUrl by mutableStateOf(sourceUrl)
+    var activeSourceUrl by subtitleCueScopedState(sourceUrl)
     var selectedPlayerQualityId by mutableStateOf<String?>(null)
     var activeSourceAudioUrl by mutableStateOf(sourceAudioUrl)
 
@@ -145,7 +174,7 @@ internal class PlayerScreenRuntime(
     )
     var nativeHlsAdaptivePlayback by mutableStateOf(false)
 
-    var activeSourceHeaders by mutableStateOf(sanitizePlaybackHeaders(sourceHeaders))
+    var activeSourceHeaders by subtitleCueScopedState(sanitizePlaybackHeaders(sourceHeaders))
     var activeSourceResponseHeaders by mutableStateOf(sanitizePlaybackResponseHeaders(sourceResponseHeaders))
     var activeStreamType by mutableStateOf(streamType)
     var activeTorrentInfoHash by mutableStateOf(torrentInfoHash)
@@ -170,12 +199,12 @@ internal class PlayerScreenRuntime(
     var currentStreamBingeGroup by mutableStateOf(initialBingeGroup)
     var currentStreamFilename by mutableStateOf(args.stream?.behaviorHints?.filename)
     var currentStreamInfoHash by mutableStateOf(args.stream?.infoHash)
-    var activeSeasonNumber by mutableStateOf(seasonNumber)
-    var activeEpisodeNumber by mutableStateOf(episodeNumber)
+    var activeSeasonNumber by subtitleCueScopedState(seasonNumber)
+    var activeEpisodeNumber by subtitleCueScopedState(episodeNumber)
     var activeEpisodeTitle by mutableStateOf(episodeTitle)
     var activeEpisodeThumbnail by mutableStateOf(episodeThumbnail)
     var activePauseDescription by mutableStateOf(pauseDescription)
-    var activeVideoId by mutableStateOf(videoId)
+    var activeVideoId by subtitleCueScopedState(videoId)
     var activeSubtitleExtras by mutableStateOf(args.subtitleExtras)
     // Provider rows can encode progress against their own runtime, not the selected stream's duration.
     // Read the matching row before playback/scrobbling can replace it, then let the first-seek path
@@ -353,8 +382,8 @@ internal class PlayerScreenRuntime(
     var subtitleTracks by mutableStateOf<List<SubtitleTrack>>(emptyList())
     var selectedAudioIndex by mutableStateOf(-1)
     var selectedSubtitleIndex by mutableStateOf(-1)
-    var selectedAddonSubtitleId by mutableStateOf<String?>(null)
-    var useCustomSubtitles by mutableStateOf(false)
+    var selectedAddonSubtitleId by subtitleCueScopedState<String?>(null)
+    var useCustomSubtitles by subtitleCueScopedState(false)
     var preferredAudioSelectionApplied by mutableStateOf(false)
     var appliedAudioPreferences: AppliedAudioPreferences? = null
     var preferredSubtitleSelectionApplied by mutableStateOf(false)
@@ -370,6 +399,7 @@ internal class PlayerScreenRuntime(
     var audioAmplificationDb by mutableStateOf(0)
     var centerMixLevelDb by mutableStateOf(0)
     var centerMixAvailable by mutableStateOf(false)
+    val subtitleCueLoadCoordinator = SubtitleCueLoadCoordinator()
     var subtitleAutoSyncState by mutableStateOf(SubtitleAutoSyncUiState())
     var showSubtitleSyncByEar by mutableStateOf(false)
     var subtitleSyncHeardPositionMs by mutableStateOf<Long?>(null)

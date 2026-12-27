@@ -17,6 +17,38 @@ import kotlin.test.assertTrue
 
 class MetaDetailsParserCommonTest {
     @Test
+    fun `episode ratings use the same finite ten-point range for strings and numbers`() {
+        val cases = listOf(
+            """" 7.5 """" to 7.5,
+            "7.5" to 7.5,
+            """"10"""" to 10.0,
+            "10" to 10.0,
+            """"0.1"""" to 0.1,
+            "0.1" to 0.1,
+            """"11"""" to null,
+            "11" to null,
+            """"Infinity"""" to null,
+            """"1e309"""" to null,
+            "1e309" to null,
+            """"NaN"""" to null,
+            """"0"""" to null,
+            "0" to null,
+            """"-2"""" to null,
+            "-2" to null,
+            "true" to null,
+            "null" to null,
+        )
+        val episodes = cases.mapIndexed { index, (rating, _) ->
+            """{"id":"ep-$index","title":"Episode $index","season":1,"episode":${index + 1},"rating":$rating}"""
+        }.joinToString(",")
+        val result = MetaDetailsParser.parse(
+            """{"id":"synthetic","type":"series","name":"Synthetic","videos":[$episodes]}""",
+        )
+        assertEquals(cases.mapIndexed { index, _ -> "ep-$index" }, result.videos.map { it.id })
+        assertEquals(cases.map { it.second }, result.videos.map { it.rating })
+    }
+
+    @Test
     fun structuredCrewUsesExactJobsAndKeepsExplicitNamesFirst() {
         val result = MetaDetailsParser.parse(
             """{"id":"tt4154796","type":"movie","name":"Avengers: Endgame",

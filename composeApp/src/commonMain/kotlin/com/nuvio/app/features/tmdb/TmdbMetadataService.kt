@@ -7,6 +7,7 @@ import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.MetaTrailer
+import com.nuvio.app.features.details.mergeTrailersWithDescriptions
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.MoreLikeThisPage
 import com.nuvio.app.features.details.MoreLikeThisSource
@@ -976,7 +977,7 @@ object TmdbMetadataService {
         }
 
         if (enrichment != null && settings.useTrailers && enrichment.trailers.isNotEmpty()) {
-            updated = updated.copy(trailers = (enrichment.trailers + updated.trailers).distinctBy { it.key })
+            updated = updated.copy(trailers = mergeTrailersWithDescriptions(enrichment.trailers, updated.trailers))
         }
 
         return updated

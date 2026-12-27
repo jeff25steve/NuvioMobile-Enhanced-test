@@ -1,15 +1,14 @@
 package com.nuvio.app.features.trakt
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -61,7 +60,7 @@ class TraktAddonEpisodeCacheTest {
     }
 
     @Test
-    fun `mappings resolved before a restart are not resolved again`() = runTest {
+    fun `mappings resolved before a restart are not resolved again`() = runCacheTest {
         TraktAddonEpisodeCache.resolve("tt12343534", 1, 26)
         TraktAddonEpisodeCache.resolve("tt12343534", 1, 24)
         awaitSaved(episodes = 2)
@@ -80,7 +79,7 @@ class TraktAddonEpisodeCacheTest {
     }
 
     @Test
-    fun `mappings older than thirty days are resolved again`() = runTest {
+    fun `mappings older than thirty days are resolved again`() = runCacheTest {
         TraktAddonEpisodeCache.resolve("tt12343534", 1, 26)
         awaitSaved(episodes = 1)
 
@@ -92,7 +91,7 @@ class TraktAddonEpisodeCacheTest {
     }
 
     @Test
-    fun `an unavailable addon list is not remembered`() = runTest {
+    fun `an unavailable addon list is not remembered`() = runCacheTest {
         unavailable = true
         assertEquals(AddonEpisodeResolution.Unavailable, TraktAddonEpisodeCache.resolve("tt12343534", 1, 26))
         assertNull(TraktAddonEpisodeCache.known("tt12343534", 1, 26))
@@ -105,7 +104,7 @@ class TraktAddonEpisodeCacheTest {
     }
 
     @Test
-    fun `a late mapping cannot replace a result after cache refresh`() = runTest {
+    fun `a late mapping cannot replace a result after cache refresh`() = runCacheTest {
         val contentId = "tt12343534"
         val firstStarted = CompletableDeferred<Unit>()
         val finishFirst = CompletableDeferred<Unit>()
@@ -132,7 +131,7 @@ class TraktAddonEpisodeCacheTest {
     }
 
     @Test
-    fun `mappings expire in a running process without requiring a restart`() = runTest {
+    fun `mappings expire in a running process without requiring a restart`() = runCacheTest {
         TraktAddonEpisodeCache.resolve("tt12343534", 1, 26)
         awaitSaved(episodes = 1)
         nowMs += 31L * 24L * 60L * 60L * 1_000L
@@ -144,25 +143,27 @@ class TraktAddonEpisodeCacheTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `a delayed old save cannot replace a fresh mapping after clear`() = runTest {
+    fun `a delayed old save cannot replace a fresh mapping after clear`() = runCacheTest {
         val delayed = DelayedMappingStore()
         TraktAddonEpisodeCache.storage = delayed
-        TraktAddonEpisodeCache.workerScope = backgroundScope
         val contentId = "tt12343534"
         val old = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 1, title = "Old mapping"))
         val fresh = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2, title = "Fresh mapping"))
 
         TraktAddonEpisodeCache.resolver = { _, _, _, _ -> old }
         assertEquals(old, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
-        runCurrent()
-        assertTrue(delayed.firstSaveStarted.isCompleted)
+        delayed.firstSaveStarted.await()
 
         TraktAddonEpisodeCache.clear()
         TraktAddonEpisodeCache.resolver = { _, _, _, _ -> fresh }
         assertEquals(fresh, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
         runCurrent()
+        // The second save has been scheduled while the first write is blocked.
+        // It must not reach storage ahead of the older snapshot.
+        assertFalse(delayed.secondSaveFinished.isCompleted)
         delayed.finishFirstSave.complete(Unit)
-        runCurrent()
+        delayed.firstSaveFinished.await()
+        delayed.secondSaveFinished.await()
 
         val persisted = delayed.payload.orEmpty()
         assertTrue(persisted.contains("Fresh mapping"))
@@ -174,24 +175,26 @@ class TraktAddonEpisodeCacheTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `a delayed save cannot erase another mapping in the same generation`() = runTest {
+    fun `a delayed save cannot erase another mapping in the same generation`() = runCacheTest {
         val delayed = DelayedMappingStore()
         TraktAddonEpisodeCache.storage = delayed
-        TraktAddonEpisodeCache.workerScope = backgroundScope
         val contentId = "tt12343534"
         val first = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 1, title = "First mapping"))
         val second = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2, title = "Second mapping"))
 
         TraktAddonEpisodeCache.resolver = { _, _, _, _ -> first }
         assertEquals(first, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
-        runCurrent()
-        assertTrue(delayed.firstSaveStarted.isCompleted)
+        delayed.firstSaveStarted.await()
 
         TraktAddonEpisodeCache.resolver = { _, _, _, _ -> second }
         assertEquals(second, TraktAddonEpisodeCache.resolve(contentId, 1, 27))
         runCurrent()
+        // The second save has been scheduled while the first write is blocked.
+        // It must not reach storage ahead of the older snapshot.
+        assertFalse(delayed.secondSaveFinished.isCompleted)
         delayed.finishFirstSave.complete(Unit)
-        runCurrent()
+        delayed.firstSaveFinished.await()
+        delayed.secondSaveFinished.await()
 
         val persisted = delayed.payload.orEmpty()
         assertTrue(persisted.contains("First mapping"))
@@ -205,23 +208,37 @@ class TraktAddonEpisodeCacheTest {
     private class DelayedMappingStore : TraktEpisodeMappingPayloadStore {
         val firstSaveStarted = CompletableDeferred<Unit>()
         val finishFirstSave = CompletableDeferred<Unit>()
+        val firstSaveFinished = CompletableDeferred<Unit>()
+        val secondSaveFinished = CompletableDeferred<Unit>()
         var payload: String? = null
             private set
 
         override fun load(profileId: Int): String? = payload
 
         override suspend fun save(profileId: Int, payload: String) {
-            if (firstSaveStarted.complete(Unit)) finishFirstSave.await()
+            val first = firstSaveStarted.complete(Unit)
+            if (first) finishFirstSave.await()
             this.payload = payload
+            if (first) firstSaveFinished.complete(Unit) else secondSaveFinished.complete(Unit)
         }
     }
 
-    private suspend fun awaitSaved(episodes: Int) = withContext(Dispatchers.Default) {
+    /** All fake storage jobs belong to this test, including earlier non-delayed cases. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun runCacheTest(block: suspend TestScope.() -> Unit) = runTest {
+        TraktAddonEpisodeCache.workerScope = backgroundScope
+        block()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun TestScope.awaitSaved(episodes: Int) {
         withTimeout(5_000) {
             store.payloads.first { payloads ->
                 payloads[1]?.split("\"contentId\"")?.size?.minus(1) == episodes
             }
         }
+        // The storage flow is published before its caller releases saveMutex.
+        runCurrent()
     }
 
     private class MemoryMappingStore : TraktEpisodeMappingPayloadStore {

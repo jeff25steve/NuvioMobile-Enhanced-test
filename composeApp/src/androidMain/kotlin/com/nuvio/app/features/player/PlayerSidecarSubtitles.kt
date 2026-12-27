@@ -26,7 +26,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.lang.ref.WeakReference
 
 private const val SIDECAR_TAG = "NuvioSidecar"
 private val sidecarParserFactory = DefaultSubtitleParserFactory()
@@ -52,7 +51,9 @@ internal class SidecarSubtitleController(
     var subtitleMimeType: String? = null
         private set
     private var lastSidecarCueSignature: Long? = null
-    private var exoSubtitleViewRef: WeakReference<SubtitleView>? = null
+    private var lastSidecarCueBinding: SidecarViewBinding.Token<SubtitleView>? = null
+    private var lastSidecarCueGeneration = 0L
+    private val subtitleViewBinding = SidecarViewBinding<SubtitleView>()
 
     // Moving cursor over the (chronologically sorted) cue list so the 10 Hz render loop only
     // touches the cues around the current position instead of rescanning the whole list.
@@ -115,13 +116,21 @@ internal class SidecarSubtitleController(
     }
 
     fun bindSubtitleView(subtitleView: SubtitleView?) {
-        exoSubtitleViewRef = subtitleView?.let { WeakReference(it) }
-        if (subtitleView == null && activeSidecarSubtitleKey != null) {
-            return
+        val changed = subtitleViewBinding.bind(subtitleView)
+        if (subtitleView == null) return
+        val currentKey = activeSidecarSubtitleKey ?: return
+        val generation = activeSidecarGeneration.takeIf { it != 0L } ?: return
+        if (changed) {
+            // The new view has not received this attachment's generation or cues yet.
+            // Cue projection dedup below is scoped to the exact view binding.
+            postToSubtitleView { view ->
+                if (activeSidecarSubtitleKey == currentKey && activeSidecarGeneration == generation) {
+                    view.setTag(R.id.player_view_sidecar_generation_tag, generation)
+                    view.setCues(presentCues(emptyList()))
+                }
+            }
         }
-        if (activeSidecarSubtitleKey != null && sidecarTimedCues.isNotEmpty()) {
-            renderSidecarCuesAtCurrentPosition()
-        }
+        if (sidecarTimedCues.isNotEmpty()) renderSidecarCuesAtCurrentPosition()
     }
 
     fun stopSidecarAddonSubtitle(clearView: Boolean = true) {
@@ -136,8 +145,10 @@ internal class SidecarSubtitleController(
         resetSidecarCursor()
         if (clearView) {
             postToSubtitleView { view ->
-                view.setTag(R.id.player_view_sidecar_generation_tag, null)
-                view.setCues(presentCues(emptyList()))
+                if (activeSidecarGeneration == 0L && activeSidecarSubtitleKey == null) {
+                    view.setTag(R.id.player_view_sidecar_generation_tag, null)
+                    view.setCues(presentCues(emptyList()))
+                }
             }
         }
     }
@@ -161,12 +172,14 @@ internal class SidecarSubtitleController(
         activeSidecarSubtitleKey = subtitleKey
         sidecarTimedCues = emptyList()
         resetSidecarCursor()
-        postToSubtitleView { view ->
-            view.setTag(R.id.player_view_sidecar_generation_tag, generation)
-            view.setCues(presentCues(emptyList()))
-        }
         fun isCurrent() =
             activeSidecarSubtitleKey == subtitleKey && activeSidecarGeneration == generation
+        postToSubtitleView { view ->
+            if (isCurrent()) {
+                view.setTag(R.id.player_view_sidecar_generation_tag, generation)
+                view.setCues(presentCues(emptyList()))
+            }
+        }
 
         sidecarSubtitleJob = scope.launch(Dispatchers.Main.immediate) {
             try {
@@ -189,8 +202,10 @@ internal class SidecarSubtitleController(
                     activeSidecarGeneration = 0L
                     sidecarTimedCues = emptyList()
                     postToSubtitleView { view ->
-                        view.setTag(R.id.player_view_sidecar_generation_tag, null)
-                        view.setCues(presentCues(emptyList()))
+                        if (activeSidecarGeneration == 0L && activeSidecarSubtitleKey == null) {
+                            view.setTag(R.id.player_view_sidecar_generation_tag, null)
+                            view.setCues(presentCues(emptyList()))
+                        }
                     }
                     return@launch
                 }
@@ -218,8 +233,10 @@ internal class SidecarSubtitleController(
                 activeSidecarGeneration = 0L
                 sidecarTimedCues = emptyList()
                 postToSubtitleView { view ->
-                    view.setTag(R.id.player_view_sidecar_generation_tag, null)
-                    view.setCues(presentCues(emptyList()))
+                    if (activeSidecarGeneration == 0L && activeSidecarSubtitleKey == null) {
+                        view.setTag(R.id.player_view_sidecar_generation_tag, null)
+                        view.setCues(presentCues(emptyList()))
+                    }
                 }
             }
         }
@@ -227,17 +244,18 @@ internal class SidecarSubtitleController(
     }
 
     fun renderSidecarCuesAtCurrentPosition() {
+        val binding = subtitleViewBinding.current() ?: return
         val cues = sidecarTimedCues
-        if (cues.isEmpty() || activeSidecarSubtitleKey == null) return
+        if (cues.isEmpty()) return
+        val currentKey = activeSidecarSubtitleKey ?: return
+        val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
         val player = getPlayer() ?: return
         val delayUs = getSubtitleDelayMs().toLong() * 1_000L
         val positionUs = (player.currentPosition.coerceAtLeast(0L) * 1_000L + getAudioDelayUs() - delayUs)
             .coerceAtLeast(0L)
         // Null means "the active cue set did not change": nothing to allocate, nothing to post.
-        val active = activeSidecarCuesOrNull(cues, positionUs) ?: return
-        val currentKey = activeSidecarSubtitleKey ?: return
-        val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
-        postToSubtitleView { view ->
+        val active = activeSidecarCuesOrNull(cues, positionUs, binding, currentGeneration) ?: return
+        postToSubtitleView(binding) { view ->
             if (
                 activeSidecarSubtitleKey == currentKey &&
                 activeSidecarGeneration == currentGeneration &&
@@ -258,8 +276,13 @@ internal class SidecarSubtitleController(
     private fun activeSidecarCuesOrNull(
         cues: List<CuesWithTiming>,
         positionUs: Long,
+        binding: SidecarViewBinding.Token<SubtitleView>,
+        generation: Long,
     ): List<Cue>? {
         synchronized(sidecarCursorLock) {
+            if (!subtitleViewBinding.isCurrent(binding) || activeSidecarGeneration != generation ||
+                sidecarTimedCues !== cues
+            ) return null
             if (sidecarCursorCues !== cues) {
                 sidecarCursorCues = cues
                 sidecarCursorSorted = isChronologicallySorted(cues)
@@ -273,8 +296,12 @@ internal class SidecarSubtitleController(
                 legacyActiveSidecarEntries(cues, positionUs)
             }
             val signature = activeCueSignature(activeEntries)
-            if (signature == lastSidecarCueSignature) return null
+            if (signature == lastSidecarCueSignature &&
+                lastSidecarCueBinding === binding && lastSidecarCueGeneration == generation
+            ) return null
             lastSidecarCueSignature = signature
+            lastSidecarCueBinding = binding
+            lastSidecarCueGeneration = generation
             return flattenSidecarCues(activeEntries)
         }
     }
@@ -323,6 +350,8 @@ internal class SidecarSubtitleController(
             sidecarCursorPositionUs = -1L
             sidecarCursorActive.clear()
             lastSidecarCueSignature = null
+            lastSidecarCueBinding = null
+            lastSidecarCueGeneration = 0L
         }
     }
 
@@ -351,7 +380,9 @@ internal class SidecarSubtitleController(
         sidecarTimedCues = cues
         resetSidecarCursor()
         postToSubtitleView { view ->
-            view.setTag(R.id.player_view_sidecar_generation_tag, committedGeneration)
+            if (activeSidecarSubtitleKey == newUrl && activeSidecarGeneration == committedGeneration) {
+                view.setTag(R.id.player_view_sidecar_generation_tag, committedGeneration)
+            }
         }
         renderSidecarCuesAtCurrentPosition()
 
@@ -370,13 +401,16 @@ internal class SidecarSubtitleController(
         return true
     }
 
-    private fun postToSubtitleView(block: (SubtitleView) -> Unit) {
-        val view = exoSubtitleViewRef?.get() ?: return
+    private fun postToSubtitleView(
+        binding: SidecarViewBinding.Token<SubtitleView>? = subtitleViewBinding.current(),
+        block: (SubtitleView) -> Unit,
+    ) {
+        val captured = binding ?: return
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            block(view)
+            subtitleViewBinding.runIfCurrent(captured, block)
         } else {
             mainHandler.post {
-                exoSubtitleViewRef?.get()?.let(block)
+                subtitleViewBinding.runIfCurrent(captured, block)
             }
         }
     }

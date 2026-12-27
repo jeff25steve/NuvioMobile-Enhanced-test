@@ -11,7 +11,18 @@ const val CLOUD_ADDON_ID = "nuvio-cloud"
 
 object CloudStreamSource {
     private val lock = SynchronizedObject()
-    private val targets = mutableMapOf<String, Pair<String, String>>()
+    private data class TargetRef(
+        val stream: StreamItem,
+        val itemKey: String,
+        val fileKey: String,
+        val sourceToken: Any,
+    )
+    private var targets = emptyList<TargetRef>()
+
+    internal fun clearOwnedTargets() = synchronized(lock) {
+        targets = emptyList()
+        focusedContentId = null
+    }
 
     private var focusedContentId: String? = null
 
@@ -43,12 +54,16 @@ object CloudStreamSource {
         label: String,
     ): AddonStreamGroup? {
         CloudLibraryRepository.ensureLoaded()
-        val state = CloudLibraryRepository.uiState.value
-        if (!state.isEnabled || state.items.isEmpty()) return null
-        CloudMetadataRepository.request(state.items)
+        val state = CloudLibraryRepository.currentOwnedState()
+        if (state == null || !state.isEnabled || state.items.isEmpty()) {
+            clearOwnedTargets()
+            return null
+        }
+        // This legacy source is currently not wired into the stream repository.
+        // Match already known metadata only; do not activate detached lookups here.
         val contentId = contentIdOf(videoId, parentMetaId)
         val isSeries = !type.equals("movie", ignoreCase = true)
-        val streams = state.items.asSequence()
+        val entries = state.items.asSequence()
             .flatMap { it.cloudTitleFiles().asSequence() }
             .filter { titleFile ->
                 val parsed = titleFile.parsed ?: return@filter false
@@ -59,18 +74,20 @@ object CloudStreamSource {
                 if (!isSeries) return@filter true
                 parsed.episode == episode && (parsed.season ?: 1) == (season ?: 1)
             }
-            .map { titleFile -> titleFile.toStream(label) }
+            .mapNotNull { titleFile -> titleFile.toTarget(label) }
             .toList()
-        if (streams.isEmpty()) return null
+        synchronized(lock) { targets = entries }
+        if (entries.isEmpty()) return null
         return AddonStreamGroup(
             addonName = label,
             addonId = CLOUD_ADDON_ID,
-            streams = streams,
+            streams = entries.map { it.stream },
             isLoading = false,
         )
     }
 
-    private fun CloudTitleFile.toStream(label: String): StreamItem {
+    private fun CloudTitleFile.toTarget(label: String): TargetRef? {
+        val token = item.sourceToken ?: return null
         val stream = StreamItem(
             name = "$label · ${item.providerName}",
             description = file.name,
@@ -81,14 +98,16 @@ object CloudStreamSource {
                 filename = file.name,
             ),
         )
-        synchronized(lock) { targets[stream.key()] = item.stableKey to file.stableKey }
-        return stream
+        return TargetRef(stream, item.stableKey, file.stableKey, token)
     }
 
     suspend fun resolve(stream: StreamItem): StreamItem? {
-        val (itemKey, fileKey) = synchronized(lock) { targets[stream.key()] } ?: return null
-        val item = CloudLibraryRepository.uiState.value.items.firstOrNull { it.stableKey == itemKey } ?: return null
-        val file = item.files.firstOrNull { it.stableKey == fileKey } ?: return null
+        val target = synchronized(lock) { targets.singleOrNull { it.stream === stream } } ?: return null
+        val state = CloudLibraryRepository.currentOwnedState() ?: return null
+        val item = state.items.singleOrNull {
+            it.stableKey == target.itemKey && it.sourceToken === target.sourceToken
+        } ?: return null
+        val file = item.files.singleOrNull { it.stableKey == target.fileKey } ?: return null
         val resolved = CloudLibraryRepository.resolvePlayback(item, file) as? CloudLibraryPlaybackResult.Success ?: return null
         return stream.copy(
             url = resolved.url,
@@ -98,5 +117,4 @@ object CloudStreamSource {
         )
     }
 
-    private fun StreamItem.key(): String = "$name|$description"
 }

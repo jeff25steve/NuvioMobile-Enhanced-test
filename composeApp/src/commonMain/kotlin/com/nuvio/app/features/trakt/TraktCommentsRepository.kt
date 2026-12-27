@@ -5,18 +5,12 @@ import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.details.MetaDetails
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
 private const val COMMENTS_SORT = "likes"
 private const val COMMENTS_LIMIT = 100
-private val INLINE_SPOILER_REGEX = Regex(
-    "(?is)\\[spoiler\\].*?\\[/spoiler\\]"
-)
-private val INLINE_SPOILER_TAG_REGEX = Regex("\\[/?spoiler\\]", RegexOption.IGNORE_CASE)
-
 private val commentsJson = Json { ignoreUnknownKeys = true }
 
 internal suspend fun <T> bestEffortTraktCommentsLookup(
@@ -88,7 +82,7 @@ object TraktCommentsRepository {
         val itemCount = response.headers["X-Pagination-Item-Count"]?.toIntOrNull()
             ?: response.headers["x-pagination-item-count"]?.toIntOrNull()
             ?: dtos.size
-        val selected = filterDisplayableComments(dtos).map(::toReviewModel)
+        val selected = mapDisplayableTraktComments(dtos) { getString(Res.string.trakt_user_fallback) }
 
         return TraktCommentsPage(
             items = selected,
@@ -183,42 +177,4 @@ private fun TraktCommentsIdsDto.bestPathId(): String? {
         !slug.isNullOrBlank() -> slug
         else -> null
     }
-}
-
-private fun filterDisplayableComments(comments: List<TraktCommentDto>): List<TraktCommentDto> {
-    return comments.filter { !it.comment.isNullOrBlank() }
-}
-
-private fun containsInlineSpoilers(comment: String?): Boolean {
-    if (comment.isNullOrBlank()) return false
-    return INLINE_SPOILER_REGEX.containsMatchIn(comment)
-}
-
-private fun stripInlineSpoilerMarkup(comment: String?): String {
-    if (comment.isNullOrBlank()) return ""
-    return comment
-        .replace(INLINE_SPOILER_TAG_REGEX, "")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-}
-
-private fun toReviewModel(dto: TraktCommentDto): TraktCommentReview {
-    val authorDisplayName = dto.user?.name
-        ?.takeIf { it.isNotBlank() }
-        ?: dto.user?.username?.takeIf { it.isNotBlank() }
-        ?: runBlocking { getString(Res.string.trakt_user_fallback) }
-
-    return TraktCommentReview(
-        id = dto.id,
-        authorDisplayName = authorDisplayName,
-        authorUsername = dto.user?.username?.takeIf { it.isNotBlank() },
-        comment = stripInlineSpoilerMarkup(dto.comment),
-        spoiler = dto.spoiler == true,
-        containsInlineSpoilers = containsInlineSpoilers(dto.comment),
-        review = dto.review == true,
-        likes = dto.likes ?: 0,
-        rating = dto.userStats?.rating,
-        createdAt = dto.createdAt,
-        updatedAt = dto.updatedAt,
-    )
 }

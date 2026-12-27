@@ -87,6 +87,7 @@ import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.collectCurrentMetaDetailsUiState
 import com.nuvio.app.features.details.parseRuntimeMinutes
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -167,7 +168,7 @@ fun StreamsScreen(
     val useNativeNavigation = LocalUseNativeNavigation.current
     val nativeNavigationBarHidden = LocalNativeNavigationBarHidden.current
     val uiState by StreamsRepository.uiState.collectAsStateWithLifecycle()
-    val metaDetailsUiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
+    val metaDetailsUiState = collectCurrentMetaDetailsUiState()
     val streamDisplaySettings by remember {
         StreamBadgeSettingsRepository.ensureLoaded()
         StreamBadgeSettingsRepository.uiState

@@ -10,6 +10,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -170,19 +171,200 @@ class AsrMatchingTest {
         engine.setRecognizer { recognised.incrementAndGet(); emptyList() }
         engine.startSession(SubtitleSpeechTrack.fromCues(script(Random(13), 30)), emptyList())
         fun segment(frame: Int) = FloatArray(SileroVad.CHUNK_SAMPLES * 10) { frame.toFloat() }
-        // The downloads failed: past the expected time, speech is no longer recognised.
-        engine.expectReferences(200L)
-        Thread.sleep(400)
-        engine.offerSegment(100, segment(100))
-        Thread.sleep(300)
-        assertEquals(0, recognised.get(), "recognised although no reference is coming")
-        // Every reference finished without a match: expectation withdrawn at once.
-        engine.expectReferences(60_000L)
-        engine.expectReferences(0L)
-        engine.offerSegment(200, segment(200))
-        Thread.sleep(300)
-        engine.release()
-        assertEquals(0, recognised.get())
+        try {
+            // The downloads failed: past the expected time, speech is no longer recognised.
+            engine.expectReferences(200L)
+            Thread.sleep(400)
+            engine.offerSegment(100, segment(100))
+            Thread.sleep(300)
+            assertEquals(0, recognised.get(), "recognised although no reference is coming")
+
+            // No worker may admit audio while the expectation is open. The
+            // queued segment from above is intentionally retained, so opening
+            // then closing the expectation with a live recognizer would race
+            // a valid recognition between these two independent calls.
+            engine.setRecognizer(null)
+            engine.expectReferences(60_000L)
+            engine.offerSegment(200, segment(200))
+            engine.expectReferences(0L)
+            engine.setRecognizer { recognised.incrementAndGet(); emptyList() }
+            engine.offerSegment(300, segment(300))
+            Thread.sleep(300)
+            assertEquals(0, recognised.get(), "queued or new speech recognised after expectation was withdrawn")
+        } finally {
+            engine.release()
+        }
+    }
+
+    @Test
+    fun audioResetDuringAcceptedEvaluationDiscardsOldLockAndAllowsFreshEvidence() {
+        val cues = script(Random(31), 250)
+        val track = SubtitleSpeechTrack.fromCues(cues)
+        val locks = java.util.Collections.synchronizedList(ArrayList<com.nuvio.app.features.audiosync.asr.AsrLock>())
+        val invalidated = java.util.concurrent.CountDownLatch(1)
+        val drained = java.util.concurrent.CountDownLatch(1)
+        val published = java.util.concurrent.CountDownLatch(1)
+        val reset = java.util.concurrent.atomic.AtomicBoolean()
+        lateinit var engine: AsrSyncEngine
+        engine = AsrSyncEngine(
+            speech(cues),
+            onLock = { locks += it; published.countDown() },
+            log = { message ->
+                // The worker has accepted a fit and is about to deliver it.
+                // Audio changes keep the same target/session and forget earlier words.
+                if ("rateKnown=" in message && reset.compareAndSet(false, true)) {
+                    engine.forgetHeard()
+                    invalidated.countDown()
+                }
+            },
+        )
+        val frameMs = SpeechTimeline.FRAME_DURATION_MS
+        val heardLines = cues.indices.filter { cues[it].first / 1_000 in 30..150 || cues[it].first / 1_000 in 500..700 }
+        fun enqueueDialogue() {
+            heardLines.forEach { line ->
+                engine.offerSegment(
+                    (cues[line].first / frameMs).toInt(),
+                    FloatArray(SileroVad.CHUNK_SAMPLES * 10) { line.toFloat() },
+                    spread = true,
+                )
+            }
+        }
+        try {
+            engine.startSession(track, listOf(ReferenceSubtitle("en", cues, null)))
+            // Queue every old segment before recognition begins, so resetting cannot
+            // race producer offers from the test's previous batch.
+            enqueueDialogue()
+            engine.setRecognizer { samples ->
+                val line = samples[0].toInt()
+                if (line == -1) {
+                    drained.countDown()
+                    emptyList()
+                } else {
+                    val (start, end, text) = cues[line]
+                    val segmentStartSec = (start / frameMs).toInt() * frameMs / 1_000.0
+                    val words = text.split(' ')
+                    words.mapIndexed { k, word ->
+                        ((start + (end - start) * k / words.size) / 1_000.0 - segmentStartSec) to word
+                    }
+                }
+            }
+            assertTrue(invalidated.await(10, java.util.concurrent.TimeUnit.SECONDS), "no accepted fit to invalidate")
+            // A sentinel processed by the same worker proves it has passed the old
+            // callback point, without relying on a sleep to make a negative assertion.
+            engine.offerSegment(1, FloatArray(SileroVad.CHUNK_SAMPLES * 10) { -1f })
+            assertTrue(drained.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(locks.isEmpty(), "obsolete fit published after audio reset: $locks")
+
+            enqueueDialogue()
+            assertTrue(published.await(10, java.util.concurrent.TimeUnit.SECONDS), "fresh audio never locked")
+            assertTrue(locks.isNotEmpty())
+        } finally {
+            engine.release()
+        }
+    }
+
+    @Test
+    fun recognitionFinishingAfterAudioResetDoesNotRestoreForgottenWords() {
+        val oldStarted = java.util.concurrent.CountDownLatch(1)
+        val finishOld = java.util.concurrent.CountDownLatch(1)
+        val drained = java.util.concurrent.CountDownLatch(1)
+        val cues = script(Random(17), 30)
+        val engine = AsrSyncEngine(SpeechTimeline(), onLock = {})
+        try {
+            engine.startSession(SubtitleSpeechTrack.fromCues(cues), listOf(ReferenceSubtitle("en", cues, null)))
+            engine.setRecognizer { samples ->
+                if (samples[0] == 100f) {
+                    oldStarted.countDown()
+                    check(finishOld.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    listOf(0.0 to "old")
+                } else {
+                    drained.countDown()
+                    emptyList()
+                }
+            }
+            engine.offerSegment(100, FloatArray(SileroVad.CHUNK_SAMPLES * 10) { 100f })
+            assertTrue(oldStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            engine.forgetHeard()
+            engine.offerSegment(200, FloatArray(SileroVad.CHUNK_SAMPLES * 10) { 200f })
+            finishOld.countDown()
+            assertTrue(drained.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(0, engine.heardWordCount)
+        } finally {
+            finishOld.countDown()
+            engine.release()
+        }
+    }
+
+    @Test
+    fun committedLockCannotBeAdmittedByReplacementReceiverBeforeEngineRestarts() {
+        val cues = script(Random(31), 250)
+        val track = SubtitleSpeechTrack.fromCues(cues)
+        val firstOwner = Any()
+        val secondOwner = Any()
+        val receiver = java.util.concurrent.atomic.AtomicReference(firstOwner)
+        val captured = java.util.concurrent.atomic.AtomicReference<com.nuvio.app.features.audiosync.asr.AsrLock?>()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val deliver = java.util.concurrent.CountDownLatch(1)
+        val delivered = java.util.concurrent.CountDownLatch(1)
+        val fresh = java.util.concurrent.CountDownLatch(1)
+        val acceptedOld = java.util.concurrent.atomic.AtomicBoolean()
+        lateinit var engine: AsrSyncEngine
+        engine = AsrSyncEngine(speech(cues), onLock = { result ->
+            if (captured.compareAndSet(null, result)) {
+                entered.countDown()
+                check(deliver.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                acceptedOld.set(engine.isCurrentLock(result, receiver.get()))
+                delivered.countDown()
+            } else if (engine.isCurrentLock(result, receiver.get())) {
+                fresh.countDown()
+            }
+        })
+        val frameMs = SpeechTimeline.FRAME_DURATION_MS
+        val refs = listOf(ReferenceSubtitle("en", cues, null))
+        val heardLines = cues.indices.filter { cues[it].first / 1_000 in 30..150 || cues[it].first / 1_000 in 500..700 }
+        fun enqueueDialogue() {
+            heardLines.forEach { line ->
+                engine.offerSegment(
+                    (cues[line].first / frameMs).toInt(),
+                    FloatArray(SileroVad.CHUNK_SAMPLES * 10) { line.toFloat() },
+                    spread = true,
+                )
+            }
+        }
+        try {
+            engine.startSession(track, refs, ownerToken = firstOwner)
+            enqueueDialogue()
+            engine.setRecognizer { samples ->
+                val (start, end, text) = cues[samples[0].toInt()]
+                val segmentStartSec = (start / frameMs).toInt() * frameMs / 1_000.0
+                val words = text.split(' ')
+                words.mapIndexed { k, word ->
+                    ((start + (end - start) * k / words.size) / 1_000.0 - segmentStartSec) to word
+                }
+            }
+            assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS), "no committed lock")
+            val old = assertNotNull(captured.get())
+            assertTrue(engine.isCurrentLock(old, firstOwner))
+
+            // Both real callers publish their new Session before starting its ASR
+            // session: an engine-only generation check is still true in this gap.
+            receiver.set(secondOwner)
+            assertFalse(engine.isCurrentLock(old, secondOwner))
+            deliver.countDown()
+            assertTrue(delivered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse(acceptedOld.get())
+
+            // An audio reset invalidates that same publication even for the old
+            // caller token; a genuinely fresh lock for the new owner still works.
+            engine.forgetHeard()
+            assertFalse(engine.isCurrentLock(old, firstOwner))
+            engine.startSession(track, refs, ownerToken = secondOwner)
+            enqueueDialogue()
+            assertTrue(fresh.await(10, java.util.concurrent.TimeUnit.SECONDS), "fresh owner never locked")
+        } finally {
+            deliver.countDown()
+            engine.release()
+        }
     }
 
     @Test
