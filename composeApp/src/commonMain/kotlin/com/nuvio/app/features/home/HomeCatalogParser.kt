@@ -2,16 +2,18 @@ package com.nuvio.app.features.home
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 internal object HomeCatalogParser {
     private val json = Json {
         ignoreUnknownKeys = true
     }
+    private val alternateTitleKeys = listOf("aliases", "alternateTitles", "alternativeTitles", "aka")
+    private val originalTitleKeys = listOf("originalTitle", "originalName", "original_title", "original_name")
 
     fun parseCatalog(
         payload: String,
@@ -43,6 +45,10 @@ internal object HomeCatalogParser {
                     continue
                 }
 
+                // First valid identity wins. Avoid materializing the rich payload
+                // of duplicates whose result would only be discarded.
+                if (!seenKeys.add(metaPreviewStableKey(type, id))) continue
+
                 val landscapePoster = meta.artworkUrl("landscapePoster")
                 val item = MetaPreview(
                     id = id,
@@ -59,16 +65,14 @@ internal object HomeCatalogParser {
                     rawReleaseDate = meta.string("released"),
                     imdbRating = meta.string("imdbRating"),
                     genres = meta.array("genres").mapNotNull { genre ->
-                        genre.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
+                        (genre as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                     },
                     landscapePoster = landscapePoster,
                     runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
                     status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
                     alternateTitles = parseAlternateTitles(meta),
                 )
-                if (seenKeys.add(item.stableKey())) {
-                    add(item)
-                }
+                add(item)
             }
         }
         return ParsedCatalogResponse(
@@ -78,32 +82,31 @@ internal object HomeCatalogParser {
     }
 
     private fun parseAlternateTitles(meta: JsonObject): List<String> {
-        val aliases = buildList {
-            listOf("aliases", "alternateTitles", "alternativeTitles", "aka").forEach { key ->
-                meta.array(key).mapNotNull { value ->
-                    (value as? JsonPrimitive)
-                        ?.takeIf { it.isString }
-                        ?.contentOrNull
-                        ?.trim()
-                        ?.takeIf(String::isNotBlank)
-                }.forEach(::add)
-                (meta[key] as? JsonPrimitive)
-                    ?.takeIf { it.isString }
-                    ?.contentOrNull
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
-                    ?.let(::add)
+        // Most catalogue previews have no aliases. Avoid constructing a lazy
+        // pipeline (or a result list) when none of the relevant keys exist.
+        if (alternateTitleKeys.none { it in meta } && originalTitleKeys.none { it in meta }) return emptyList()
+        val values = sequence<JsonElement> {
+            for (key in alternateTitleKeys) {
+                when (val value = meta[key]) {
+                    is JsonArray -> yieldAll(value)
+                    is JsonPrimitive -> yield(value)
+                    else -> Unit
+                }
             }
-            listOf("originalTitle", "originalName", "original_title", "original_name").forEach { key ->
-                (meta[key] as? JsonPrimitive)
-                    ?.takeIf { it.isString }
-                    ?.contentOrNull
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
-                    ?.let(::add)
+            for (key in originalTitleKeys) {
+                val value = meta[key] as? JsonPrimitive ?: continue
+                yield(value)
             }
         }
-        return aliases.asSequence().map { it.take(160) }.distinctBy { it.lowercase() }.take(8).toList()
+        return boundedAlternateTitles(
+            values.mapNotNull { value ->
+                (value as? JsonPrimitive)
+                    ?.takeIf { it.isString }
+                    ?.contentOrNull
+                    ?.trim()
+                    ?.takeIf(String::isNotBlank)
+            },
+        )
     }
 
     private fun JsonObject.string(name: String): String? =
@@ -122,6 +125,10 @@ internal object HomeCatalogParser {
             else -> PosterShape.Poster
         }
 }
+
+/** Consume only enough candidates for the visible unique alias projection. */
+internal fun boundedAlternateTitles(candidates: Sequence<String>): List<String> =
+    candidates.map { it.take(160) }.distinctBy { it.lowercase() }.take(8).toList()
 
 data class ParsedCatalogResponse(
     val items: List<MetaPreview>,

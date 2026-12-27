@@ -43,7 +43,9 @@ data class MetaPreview(
     val detailArtworkFallbackUrls: List<String> = emptyList(),
 )
 
-fun MetaPreview.stableKey(): String = "$type:$id"
+internal fun metaPreviewStableKey(type: String, id: String): String = "$type:$id"
+
+fun MetaPreview.stableKey(): String = metaPreviewStableKey(type, id)
 
 enum class PosterShape {
     Poster,
