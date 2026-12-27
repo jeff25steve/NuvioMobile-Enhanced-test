@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -23,6 +25,7 @@ internal class CachedAddonEpisode(val entry: EpisodeMappingEntry?)
 internal object TraktAddonEpisodeCache {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = SynchronizedObject()
+    private val saveMutex = Mutex()
     private val episodes = mutableMapOf<String, StoredAddonEpisode>()
     private val loads = mutableMapOf<Int, Deferred<Unit>>()
     private val pendingSaves = mutableMapOf<Int, Deferred<Unit>>()
@@ -31,6 +34,7 @@ internal object TraktAddonEpisodeCache {
 
     val version: StateFlow<Long> = mutableVersion.asStateFlow()
 
+    internal var workerScope: CoroutineScope? = null
     internal var storage: TraktEpisodeMappingPayloadStore = PlatformTraktEpisodeMappingPayloadStore
     internal var activeProfileId: () -> Int = { ProfileRepository.activeProfileId }
     internal var now: () -> Long = { TraktPlatformClock.nowEpochMs() }
@@ -99,7 +103,7 @@ internal object TraktAddonEpisodeCache {
             loads[profileId]?.let { return it }
             CompletableDeferred<Unit>().also { loads[profileId] = it }
         }
-        scope.launch {
+        (workerScope ?: scope).launch {
             val stored = try {
                 storage.load(profileId)?.let { json.decodeFromString(StoredAddonEpisodes.serializer(), it) }
             } catch (error: CancellationException) {
@@ -129,26 +133,30 @@ internal object TraktAddonEpisodeCache {
             if (loads[profileId] !== load || pendingSaves[profileId] === load) return
             pendingSaves[profileId] = load
         }
-        scope.launch {
+        (workerScope ?: scope).launch {
             delay(saveDelayMs)
-            val prefix = "$profileId|"
-            val payload = synchronized(lock) {
-                if (loads[profileId] !== load || pendingSaves[profileId] !== load) return@launch
-                pendingSaves.remove(profileId)
-                val cutoff = now() - MAX_AGE_MS
-                episodes.filterKeys { it.startsWith(prefix) }.values
-                    .filter { it.resolvedAtMs >= cutoff }
-                    .sortedByDescending(StoredAddonEpisode::resolvedAtMs)
-                    .take(MAX_STORED_EPISODES)
-            }
-            try {
-                storage.save(
-                    profileId,
-                    json.encodeToString(StoredAddonEpisodes.serializer(), StoredAddonEpisodes(STORAGE_VERSION, payload)),
-                )
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
+            // Serialize snapshot creation and the write. A completed older write
+            // must not replace a newer snapshot, even after clear/reload.
+            saveMutex.withLock {
+                val prefix = "$profileId|"
+                val payload = synchronized(lock) {
+                    if (loads[profileId] !== load || pendingSaves[profileId] !== load) return@withLock
+                    pendingSaves.remove(profileId)
+                    val cutoff = now() - MAX_AGE_MS
+                    episodes.filterKeys { it.startsWith(prefix) }.values
+                        .filter { it.resolvedAtMs >= cutoff }
+                        .sortedByDescending(StoredAddonEpisode::resolvedAtMs)
+                        .take(MAX_STORED_EPISODES)
+                }
+                try {
+                    storage.save(
+                        profileId,
+                        json.encodeToString(StoredAddonEpisodes.serializer(), StoredAddonEpisodes(STORAGE_VERSION, payload)),
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -159,13 +167,13 @@ internal object TraktAddonEpisodeCache {
 
 internal interface TraktEpisodeMappingPayloadStore {
     fun load(profileId: Int): String?
-    fun save(profileId: Int, payload: String)
+    suspend fun save(profileId: Int, payload: String)
 }
 
 private object PlatformTraktEpisodeMappingPayloadStore : TraktEpisodeMappingPayloadStore {
     override fun load(profileId: Int): String? = TraktSyncStorage.loadEpisodeMappings(profileId)
 
-    override fun save(profileId: Int, payload: String) {
+    override suspend fun save(profileId: Int, payload: String) {
         TraktSyncStorage.saveEpisodeMappings(profileId, payload)
     }
 }
