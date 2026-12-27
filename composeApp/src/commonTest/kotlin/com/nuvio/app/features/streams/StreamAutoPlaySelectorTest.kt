@@ -117,6 +117,41 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `local downloads stay first when progressive groups are reordered`() {
+        val preferred = group("preferred", "Preferred", streams = listOf(
+            stream("Preferred", url = "https://example.com/network.mkv"),
+        ))
+        val debrid = group("debrid", "Debrid", addonId = "debrid:provider", streams = listOf(
+            stream("Debrid", url = "https://example.com/debrid.mkv"),
+        ))
+        val local = stream("Downloaded", url = "file:///movie.mkv").copy(addonId = DOWNLOADED_ADDON_ID)
+        val localGroup = group("local", "Downloaded", addonId = DOWNLOADED_ADDON_ID, streams = listOf(local))
+        val secondLocal = group("local2", "Downloaded", addonId = DOWNLOADED_ADDON_ID, streams = listOf(
+            stream("Downloaded", url = "file:///other.mkv").copy(addonId = DOWNLOADED_ADDON_ID),
+        ))
+        val plugin = group("plugin", "Plugin", streams = listOf(
+            stream("Plugin", url = "https://example.com/plugin.mkv"),
+        ))
+        val groups = listOf(preferred, debrid, localGroup, plugin, secondLocal)
+        for (installedOrder in listOf(emptyList(), listOf("Preferred", "Preferred"))) {
+            for (preferredIds in listOf(setOf("preferred"), setOf("preferred", DOWNLOADED_ADDON_ID))) {
+                val ordered = StreamAutoPlaySelector.orderAddonStreams(groups, installedOrder, preferredIds)
+                assertEquals(listOf(localGroup, secondLocal, preferred, debrid, plugin), ordered)
+                val evaluation = StreamAutoPlaySelector.evaluateAutoPlayStream(
+                    streams = ordered.flatMap { it.streams },
+                    mode = StreamAutoPlayMode.FIRST_STREAM,
+                    regexPattern = "",
+                    source = StreamAutoPlaySource.ALL_SOURCES,
+                    installedAddonNames = installedOrder.toSet(),
+                    selectedAddons = emptySet(),
+                    selectedPlugins = emptySet(),
+                )
+                assertEquals(local, evaluation.stream)
+            }
+        }
+    }
+
+    @Test
     fun `without installed order keeps non-debrid group order`() {
         val groups = listOf(
             group("plugin-first", "PluginFirst"),

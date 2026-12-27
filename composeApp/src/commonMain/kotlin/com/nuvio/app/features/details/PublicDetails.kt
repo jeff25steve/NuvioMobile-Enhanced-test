@@ -5,7 +5,9 @@ import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbSettings
 import io.ktor.http.decodeURLPart
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.*
+import kotlin.time.Instant
 
 private val publicId = Regex("tt[0-9]{7,10}")
 private val tvdbSeries = Regex("tvdb:[1-9][0-9]{0,9}")
@@ -82,6 +84,55 @@ private val episodeSpaces = Regex("[\\s\u00a0]+")
 
 private fun String.episodeKey() = trim().replace('’', '\'').replace(episodeSpaces, " ")
 
+private fun String?.broadcastInstant(): Instant? {
+    if (this == null || length !in 17..40 || 'T' !in this) return null
+    // Date-only releases are frequently padded to UTC midnight.
+    return runCatching { Instant.parse(this) }.getOrNull()?.takeUnless { it.epochSeconds % 86400L == 0L }
+}
+
+private fun String?.broadcastDay(): LocalDate? {
+    if (this == null || (length != 10 && broadcastInstant() == null)) return null
+    return runCatching { LocalDate.parse(take(10)) }.getOrNull()
+}
+
+// Built lazily only for mismatches. Neither side may reuse a title or a
+// broadcast instant as evidence for two different episodes.
+private class EpisodeAlignment(
+    videos: List<MetaVideo>,
+    rows: List<JsonObject>,
+    observations: List<JsonObject>,
+) {
+    // Conflicting slots cannot be matched, but still count as evidence against uniqueness.
+    private val remoteNames = observations.groupingBy { it.number("season") to it.text("name")?.episodeKey()?.lowercase() }.eachCount()
+    private val byName = rows.groupBy { it.number("season") to it.text("name")?.episodeKey()?.lowercase() }
+    private val names = videos.groupingBy { it.season to it.title.episodeKey().lowercase() }.eachCount()
+    private val slots = videos.groupingBy { it.season to it.episode }.eachCount()
+    private val localTimes = videos.groupingBy { it.released.broadcastInstant() }.eachCount()
+    private val remoteTimes = observations.groupingBy { it.text("airstamp").broadcastInstant() }.eachCount()
+
+    fun match(video: MetaVideo, numbered: JsonObject?): JsonObject? {
+        val season = video.season?.takeIf { it > 0 } ?: return null
+        if ((video.episode ?: 0) <= 0 || slots[season to video.episode] != 1) return null
+        val title = video.title.episodeKey().lowercase()
+        val key = season to title
+        val named = byName[key]
+        if (named != null || key in remoteNames) {
+            val row = named?.singleOrNull() ?: return null
+            val date = video.released.broadcastDay() ?: return null
+            if (remoteNames[key] != 1 || names[key] != 1 || title.isBlank() || row.text("airdate").broadcastDay() != date) return null
+            return row
+        }
+        // A localized name may differ. Never infer a translation from the day alone.
+        val instant = video.released.broadcastInstant() ?: return null
+        val otherTitle = numbered?.text("name")?.episodeKey()?.lowercase() ?: return null
+        if (names.containsKey(season to otherTitle)) return null
+        return numbered.takeIf {
+            localTimes[instant] == 1 && remoteTimes[instant] == 1 &&
+                it.text("airstamp").broadcastInstant() == instant
+        }
+    }
+}
+
 private fun JsonObject.uniqueEpisodes(): Map<Pair<Int, Int>, JsonObject?> = buildMap {
     for (row in rows("episodes")) {
         val season = row.number("season") ?: continue
@@ -100,6 +151,15 @@ internal fun MetaDetails.withMazeDetails(
 ): MetaDetails {
     val show = Json.parseToJsonElement(body) as? JsonObject ?: return this
     return withMazeDetails(show, expected, s, expectedShowId)
+}
+
+// A TVDB lookup can unlock IMDb-only sources, but the redirect alone is not proof.
+// The derived ID stays local to this request and never replaces an add-on route.
+internal fun MetaDetails.mazeImdbBridge(expected: String, number: Int, show: JsonObject): String? {
+    if (!tvdbSeries.matches(expected) || publicTvdbTitle(expected) != expected || show.number("id") != number) return null
+    val external = show.obj("externals") ?: return null
+    if (external.text("thetvdb") != expected.substringAfter(':')) return null
+    return external.text("imdb")?.takeIf(publicId::matches)
 }
 
 internal fun MetaDetails.withMazeDetails(
@@ -131,6 +191,13 @@ internal fun MetaDetails.withMazeDetails(
     }.toMap() + seasonPosters
     val episodes = if (!s.useEpisodes && !s.useEpisodeRatings) emptyMap() else
         data.uniqueEpisodes()
+    val alignment by lazy(LazyThreadSafetyMode.NONE) {
+        EpisodeAlignment(
+            videos,
+            episodes.values.filterNotNull(),
+            data.rows("episodes").filter { it.number("season") != null && it.number("number") != null }.distinct(),
+        )
+    }
     val updated = copy(
         description = description ?: if (s.useBasicInfo) show.summary() else null,
         poster = if (s.useArtwork && poster.isNullOrBlank()) show.image() ?: poster else poster,
@@ -149,9 +216,15 @@ internal fun MetaDetails.withMazeDetails(
         seasonPosters = posters,
         videos = if (episodes.isEmpty()) videos else videos.map { video ->
             if (video.season == null || video.episode == null) return@map video
-            val episode = episodes[video.season to video.episode] ?: return@map video
-            // Alternate cuts and localized orders can assign different stories to the same number.
-            if (!video.title.episodeKey().equals(episode.text("name")?.episodeKey(), ignoreCase = true)) return@map video
+            val slot = video.season to video.episode
+            val numbered = episodes[slot]
+            if (numbered == null && slot in episodes) return@map video
+            val episode = if (numbered != null && video.title.episodeKey().equals(numbered.text("name")?.episodeKey(), ignoreCase = true)) {
+                numbered
+            } else {
+                if (video.released.isNullOrBlank()) return@map video
+                alignment.match(video, numbered) ?: return@map video
+            }
             video.copy(
                 overview = if (s.useEpisodes && video.overview.isNullOrBlank()) episode.summary() ?: video.overview else video.overview,
                 runtime = video.runtime ?: episode.number("runtime").takeIf { s.useEpisodes },
@@ -228,13 +301,20 @@ internal fun MetaDetails.withWikiDetails(
         groups["film"].orEmpty().groupBy { it.value("series") }.mapNotNull { (seriesId, films) ->
             if (seriesId == null) return@mapNotNull null
             val title = films.first().label("seriesLabel") ?: return@mapNotNull null
-            val items = films.sortedBy { it.value("release") }.mapNotNull film@{ row ->
-                val code = row.value("code")?.takeIf(publicId::matches) ?: return@film null
-                val date = row.value("release")?.take(10)?.takeIf { it.length == 10 } ?: return@film null
-                val name = row.label("entityLabel") ?: return@film null
+            val ambiguous = films.groupBy { it.value("entity") }.filterValues { records ->
+                records.mapNotNull { it.value("code") }.distinct().size > 1
+            }.keys
+            val items = films.groupBy { it.value("code") }.mapNotNull film@{ (code, rows) ->
+                if (code == null || !publicId.matches(code)) return@film null
+                val entities = rows.mapNotNull { it.value("entity") }.distinct()
+                if (entities.size > 1 || entities.any { it in ambiguous }) return@film null
+                val entity = entities.singleOrNull()
+                if (entity != null && (entity == rows.first().value("item")) != (code == expected)) return@film null
+                val release = rows.firstPublicRelease() ?: return@film null
+                val name = rows.firstNotNullOfOrNull { it.label("entityLabel") } ?: return@film null
                 MetaPreview(code, "movie", name, poster = "https://images.metahub.space/poster/medium/$code/img",
-                    releaseInfo = date.take(4), rawReleaseDate = date)
-            }.distinctBy { it.id }
+                    releaseInfo = release.year, rawReleaseDate = release.day)
+            }.sortedWith(compareBy<MetaPreview> { it.releaseInfo }.thenBy { it.rawReleaseDate }.thenBy { it.id })
             if (items.size < 2 || items.none { it.id == expected }) return@mapNotNull null
             title to items
         }.minByOrNull { it.second.size }
