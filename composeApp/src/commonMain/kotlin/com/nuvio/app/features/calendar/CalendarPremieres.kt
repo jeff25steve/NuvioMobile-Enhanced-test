@@ -4,12 +4,29 @@ import com.nuvio.app.core.time.parseEpisodeReleaseEpochMs
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.notifications.isSeriesLibraryType
 import com.nuvio.app.features.servers.ServerItemRef
+import com.nuvio.app.features.watchprogress.WatchProgressEntry
 
 internal const val PREMIERE_LEAD_MS = 7 * CALENDAR_DAY_MS
 internal const val PREMIERE_WINDOW_MS = 7 * CALENDAR_DAY_MS
 internal const val CALENDAR_MAX_PREMIERE_CANDIDATES = 50
 
 private val YEAR_PATTERN = Regex("\\d{4}")
+
+internal fun calendarPremiereProgressIds(entries: List<WatchProgressEntry>): Pair<Set<String>, Set<String>> {
+    val contentIds = HashSet<String>()
+    val seriesIds = HashSet<String>()
+    for (entry in entries) {
+        // A standalone movie can share a provider ID with an unrelated series.
+        // Keep legacy/unknown media types and any episode coordinates as history evidence.
+        val type = entry.parentMetaType.trim()
+        if (entry.seasonNumber == null && entry.episodeNumber == null &&
+            (type.equals("movie", ignoreCase = true) || type.equals("film", ignoreCase = true))
+        ) continue
+        contentIds += entry.parentMetaId
+        videoSeriesId(entry.videoId)?.let(seriesIds::add)
+    }
+    return contentIds to seriesIds
+}
 
 internal fun calendarPremiereCandidates(
     library: List<LibraryItem>,
