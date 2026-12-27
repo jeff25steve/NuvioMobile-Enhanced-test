@@ -245,7 +245,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     LaunchedEffect(playbackSession.videoId) {
         subtitleDelayMs = PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId) ?: 0
-        subtitleAutoSyncState = SubtitleAutoSyncUiState()
+        synchronizeSubtitleAutoSyncCues()
     }
 
     LaunchedEffect(playerController, subtitleDelayMs) {
@@ -256,7 +256,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindAudioAmplificationEffects()
 
     LaunchedEffect(selectedAddonSubtitleId, useCustomSubtitles, activeSourceUrl) {
-        subtitleAutoSyncState = SubtitleAutoSyncUiState()
+        synchronizeSubtitleAutoSyncCues()
     }
 
     LaunchedEffect(playerController, subtitleStyle) {
