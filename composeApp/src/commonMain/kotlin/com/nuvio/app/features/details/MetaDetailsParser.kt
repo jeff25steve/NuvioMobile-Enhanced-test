@@ -385,7 +385,7 @@ internal object MetaDetailsParser {
     private fun JsonObject.trailers(): List<MetaTrailer> {
         val trailerStreams = array("trailerStreams")
         val streamNamesByYouTubeKey = mutableMapOf<String, String>()
-        val streamDescriptionsByYouTubeKey = mutableMapOf<String, String>()
+        val streamDescriptionsByYouTubeKey = mutableMapOf<String, TrailerDescriptionCandidates>()
         for (element in trailerStreams) {
             val stream = element as? JsonObject ?: continue
             val ytId = stream.string("ytId")?.trim()?.takeIf { it.isNotBlank() } ?: continue
@@ -395,9 +395,9 @@ internal object MetaDetailsParser {
                 }
                 if (name != null) streamNamesByYouTubeKey[ytId] = name
             }
-            if (ytId !in streamDescriptionsByYouTubeKey) {
-                val description = stream.string("description")?.trim()?.takeIf { it.isNotBlank() }
-                if (description != null) streamDescriptionsByYouTubeKey[ytId] = description
+            val description = stream.string("description")
+            if (!description.isNullOrBlank()) {
+                streamDescriptionsByYouTubeKey.getOrPut(ytId) { TrailerDescriptionCandidates() }.add(description)
             }
         }
 
@@ -415,11 +415,12 @@ internal object MetaDetailsParser {
             val ytId = stream.string("ytId")?.trim()?.takeIf { it.isNotBlank() }
             if (ytId != null) {
                 if (!seenYouTubeKeys.add(ytId)) return@mapNotNull null
+                val resolvedName = name ?: runBlocking { getString(Res.string.generic_trailer) }
                 return@mapNotNull MetaTrailer(
                     id = ytId, key = ytId,
-                    name = name ?: runBlocking { getString(Res.string.generic_trailer) },
+                    name = resolvedName,
                     site = "YouTube", thumbnail = thumbnail,
-                    description = description,
+                    description = description ?: streamDescriptionsByYouTubeKey[ytId]?.firstForTitle(resolvedName),
                 )
             }
             val url = normalizeDirectTrailerUrl(stream.string("url")) ?: return@mapNotNull null
@@ -436,7 +437,7 @@ internal object MetaDetailsParser {
 
     private fun JsonObject.legacyTrailers(
         streamNamesByYouTubeKey: Map<String, String>,
-        streamDescriptionsByYouTubeKey: Map<String, String>,
+        streamDescriptionsByYouTubeKey: Map<String, TrailerDescriptionCandidates>,
     ): List<MetaTrailer> =
         array("trailers").mapNotNull { element ->
             val trailer = element as? JsonObject ?: return@mapNotNull null
@@ -447,8 +448,8 @@ internal object MetaDetailsParser {
             val name = trailer.string("name")?.takeIf { it.isNotBlank() }
                 ?: streamNamesByYouTubeKey[normalizedKey]
                 ?: runBlocking { getString(Res.string.generic_trailer) }
-            val description = trailer.string("description")?.takeIf { it.isNotBlank() }
-                ?: streamDescriptionsByYouTubeKey[normalizedKey]
+            val description = boundedTrailerDescription(trailer.string("description"), name)
+                ?: streamDescriptionsByYouTubeKey[normalizedKey]?.firstForTitle(name)
             MetaTrailer(
                 id = trailer.string("id")?.takeIf { it.isNotBlank() } ?: normalizedKey,
                 key = normalizedKey,
@@ -461,7 +462,7 @@ internal object MetaDetailsParser {
                 publishedAt = trailer.string("published_at") ?: trailer.string("publishedAt"),
                 seasonNumber = trailer.int("seasonNumber") ?: trailer.int("season_number"),
                 displayName = trailer.string("displayName")?.takeIf { it.isNotBlank() },
-                description = boundedTrailerDescription(description, name),
+                description = description,
             )
         }
 

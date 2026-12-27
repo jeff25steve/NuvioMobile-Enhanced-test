@@ -55,11 +55,43 @@ class TrailerDescriptionParityTest {
     }
 
     @Test
+    fun duplicateStreamRowsFillMissingDescriptionWithoutChangingFirstTitleThumbnailOrOrder() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id":"tt1234567","type":"movie","name":"Fixture",
+                "trailers":[{"source":"lllllllllll","type":"Trailer","name":"Legacy title","description":"Legacy title"}],
+                "trailerStreams":[
+                  {"ytId":"fffffffffff","title":"Primary title","thumbnail":"https://example.invalid/first.jpg"},
+                  {"ytId":"ggggggggggg","title":"Other title","description":"Original details"},
+                  {"ytId":"fffffffffff","title":"Other row","description":" Primary title "},
+                  {"ytId":"fffffffffff","description":"Useful later context","thumbnail":"https://example.invalid/later.jpg"},
+                  {"ytId":"fffffffffff","description":"Do not replace previous context"},
+                  {"ytId":"ggggggggggg","description":"Do not replace original details"},
+                  {"ytId":"lllllllllll","description":"Legacy title"},
+                  {"ytId":"lllllllllll","description":"Legacy later context"}
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("lllllllllll", "fffffffffff", "ggggggggggg"), result.trailers.map { it.key })
+        assertEquals("Legacy later context", result.trailers[0].description)
+        val primary = result.trailers[1]
+        assertEquals("Primary title", primary.name)
+        assertEquals("https://example.invalid/first.jpg", primary.thumbnail)
+        assertEquals("Useful later context", primary.description)
+        assertEquals("Original details", result.trailers[2].description)
+    }
+
+    @Test
     fun subtitleUsesPlainMultilineTextThenPublishedYearAndSuppressesTitleDuplicate() {
         val trailer = MetaTrailer("id", "key", "Original title", "YouTube", publishedAt = "2024-06-07")
         assertEquals("First line • Second line", trailer.copy(description = "  First line\n\n Second line  ").trailerSubtitleLabel())
         assertEquals("2024", trailer.copy(description = "  ").trailerSubtitleLabel())
         assertEquals("2024", trailer.copy(description = "Original title").trailerSubtitleLabel())
+        assertNull(boundedTrailerDescription(" First line\n Second line ", "First line • Second line"))
         assertEquals("2024", trailer.copy(displayName = "Display title", description = "Display title").trailerSubtitleLabel())
         assertNull(trailer.copy(publishedAt = null).trailerSubtitleLabel())
         assertEquals("<b>plain text</b>", trailer.copy(description = "<b>plain text</b>").trailerSubtitleLabel())
