@@ -1,0 +1,34 @@
+// Research only: select no compiler flags here; verify the supported in-process
+// cold execution strategy requested identically for both arms.
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSuccessResult
+import java.lang.management.ManagementFactory
+
+abstract class SettingsAblationTiming implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent) || event.descriptor.taskPath != ':composeApp:compileAndroidMain') return
+        def result = event.result
+        def executed = result instanceof TaskSuccessResult && !result.upToDate && !result.fromCache
+        println "NUVIO_SETTINGS_TASK ${event.descriptor.taskPath} ${result.startTime} ${result.endTime} ${executed ? 'EXECUTED' : 'SKIPPED'}"
+    }
+}
+
+if (gradle.parent == null) {
+    gradle.beforeProject { p ->
+        if (p.path == ':composeApp') p.tasks.configureEach { t ->
+            if (t.name == 'compileAndroidMain') t.doFirst { actual ->
+                def strategy = actual.compilerExecutionStrategy.get().name()
+                if (strategy != 'IN_PROCESS') throw new GradleException('Unexpected effective research compiler execution strategy')
+                println "NUVIO_SETTINGS_PROCESS=${ManagementFactory.runtimeMXBean.pid} ${strategy}"
+            }
+        }
+    }
+    def timing = gradle.sharedServices.registerIfAbsent('nuvioSettingsAblationTiming', SettingsAblationTiming) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(timing)
+}

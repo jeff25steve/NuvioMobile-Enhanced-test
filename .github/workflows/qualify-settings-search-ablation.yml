@@ -1,0 +1,71 @@
+name: Measure SettingsSearch cold compiler-body upper bound
+
+# Deliberately nonsemantic probe, never deploy/merge this workflow or its trial outputs.
+on:
+  push:
+    branches: [dot/ci-qualify-settings-search-ablation]
+    paths:
+      - '.github/workflows/qualify-settings-search-ablation.yml'
+      - 'scripts/ci/*qualify-settings-search-ablation.py'
+      - 'scripts/gradle/qualify-settings-search-ablation.init.gradle'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-settings-search-ablation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-settings-search-ablation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [original, ablated]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 scripts/ci/test-qualify-settings-search-ablation.py
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDKs for patched Media3 and Nuvio
+        run: sdkmanager --install "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "build-tools;37.0.0"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+      - name: Route Maven Central through existing trusted mirror
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Prepare exact patched Media3 UI
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+      - name: Verify identical supported JDK and fresh compiler graph
+        env:
+          FIRST: ${{ matrix.first }}
+        run: |
+          set -euo pipefail
+          java -version 2>&1 | grep -F 'Temurin-27.0.1.1+4'
+          ./gradlew --version | tee "$RUNNER_TEMP/gradle-version"
+          grep -Fx 'Gradle 9.9.4' "$RUNNER_TEMP/gradle-version"
+          grep -E '^Launcher JVM:[[:space:]]+27[.]' "$RUNNER_TEMP/gradle-version"
+          python3 scripts/ci/qualify-settings-search-ablation.py "$FIRST"
