@@ -3,6 +3,9 @@ package com.nuvio.app.core.auth
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -16,6 +19,9 @@ internal class AuthSessionOperationGate {
     private val resetMutex = Mutex()
     private var nextOperationId = 0L
     private var pendingResets = 0
+    private var resetRevision = 0L
+    private val mutableResetRevisions = MutableStateFlow(0L)
+    val resetRevisions = mutableResetRevisions.asStateFlow()
     private val operations = mutableMapOf<Long, Job>()
 
     fun beginOperation(job: Job): Long? = synchronized(lock) {
@@ -29,6 +35,17 @@ internal class AuthSessionOperationGate {
 
     fun runIfOpen(block: () -> Unit): Boolean = synchronized(lock) {
         if (pendingResets > 0) return@synchronized false
+        block()
+        true
+    }
+
+    /** A local UI lease is revoked by any reserved reset, even one that later aborts. */
+    fun <T> captureOpenResetRevision(block: (Long) -> T): T? = synchronized(lock) {
+        if (pendingResets > 0) null else block(resetRevision)
+    }
+
+    fun runIfOpenAtResetRevision(expected: Long, block: () -> Unit): Boolean = synchronized(lock) {
+        if (pendingResets > 0 || resetRevision != expected) return@synchronized false
         block()
         true
     }
@@ -49,9 +66,12 @@ internal class AuthSessionOperationGate {
         // Register the reset request before suspending on the mutex. This reservation is
         // the source of truth for the operation gate; Mutex.isLocked is only a snapshot and
         // cannot safely reconstruct gate state across a concurrent unlock/lock handoff.
-        synchronized(lock) {
+        val revision = synchronized(lock) {
             pendingResets += 1
+            ++resetRevision
         }
+        // Notify after releasing the gate lock, before waiting for exclusive reset ownership.
+        mutableResetRevisions.update { maxOf(it, revision) }
 
         try {
             resetMutex.lock()

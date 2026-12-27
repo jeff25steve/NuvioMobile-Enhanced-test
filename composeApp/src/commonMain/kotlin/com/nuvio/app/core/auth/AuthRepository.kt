@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -125,6 +126,11 @@ object AuthRepository {
     private val _state = MutableStateFlow<AuthState>(AuthState.Loading)
     val state: StateFlow<AuthState> = _state.asStateFlow()
 
+    /** Local ownership notifications, deliberately carrying no account or credential data. */
+    internal val openSessionOwnershipChanges = combine(
+        state, sessionGeneration.revisions, sessionOperationGate.resetRevisions,
+    ) { _, _, _ -> Unit }
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -174,6 +180,27 @@ object AuthRepository {
         var committed = false
         sessionOperationGate.runIfOpen {
             committed = runIfSessionIdentityCurrent(expected, action)
+        }
+        return committed
+    }
+
+    /** A local user interaction must never survive a reserved account/session reset. */
+    internal class OpenSessionLease internal constructor(
+        internal val identity: AuthSessionIdentity,
+        internal val resetRevision: Long,
+    ) {
+        override fun toString(): String = "OpenSessionLease"
+    }
+
+    internal fun captureOpenSessionLease(): OpenSessionLease? =
+        sessionOperationGate.captureOpenResetRevision { revision ->
+            captureSessionIdentity()?.let { OpenSessionLease(it, revision) }
+        }
+
+    internal fun runIfOpenSessionLeaseCurrent(expected: OpenSessionLease, action: () -> Unit): Boolean {
+        var committed = false
+        sessionOperationGate.runIfOpenAtResetRevision(expected.resetRevision) {
+            committed = runIfSessionIdentityCurrent(expected.identity, action)
         }
         return committed
     }

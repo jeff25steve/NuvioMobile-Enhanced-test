@@ -310,6 +310,8 @@ object ProfileRepository {
         }
     }
 
+    internal val profileSettingsRevocations: StateFlow<Long> get() = settingsOwnership.revocations
+
     internal fun captureProfileSettingsOwner(profileId: Int): ProfileSettingsOwner? =
         settingsOwnership.capture(profileId)
 
