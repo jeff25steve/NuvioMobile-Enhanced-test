@@ -10,6 +10,7 @@ import re
 import subprocess
 import tempfile
 import time
+import zipfile
 
 ORACLE_COMMIT='200d1714261c2708c03229a88c8e386f341c9af6'
 ORACLE_PATH='scripts/ci/qualify-material-icon-subset.py'
@@ -21,7 +22,7 @@ BRANCH='refs/heads/dot/ci-material-icon-production-qualification'
 EXTENDED={'org.jetbrains.compose.material:material-icons-extended:1.7.3',
           'androidx.compose.material:material-icons-extended:1.7.6',
           'androidx.compose.material:material-icons-extended-android:1.7.6'}
-GATES=('consumer_classes_exact','consumer_metadata_exact','native_exact','manifest_signer_exact','noncode_exact','dex_exact','icon_references_exact','external_graph_exact','module_reused')
+GATES=('consumer_classes_exact','consumer_metadata_exact','native_exact','manifest_signer_exact','noncode_exact','dex_exact','icon_references_exact','external_graph_exact','module_reused','baseline_profile_exact')
 class TrialError(RuntimeError):pass
 
 def all_gates(flags):return all(flags.get(k) is True for k in GATES)
@@ -81,6 +82,28 @@ def class_fingerprint(path):
     if sum(k.endswith('.class') for k in items)!=144:raise TrialError('Expected exactly 144 selected icon classes')
     return items
 
+def profile_identity(apk):
+    # The pinned #619 oracle excluded these two entries. Compare exact profile
+    # bytes and compression before the next build overwrites the APK.
+    if not apk.is_file() or apk.is_symlink():raise TrialError('Missing exact benchmark APK for profile comparison')
+    names=('assets/dexopt/baseline.prof','assets/dexopt/baseline.profm')
+    with zipfile.ZipFile(apk) as archive:
+        entries=archive.infolist()
+        if len({i.filename for i in entries})!=len(entries):raise TrialError('Duplicate APK entries')
+        present={i.filename:i for i in entries if i.filename in names}
+        if names[0] not in present:raise TrialError('Required baseline profile missing')
+        result={}
+        for name,info in present.items():
+            if not 0<info.file_size<1572864:raise TrialError('Empty or oversized baseline profile payload')
+            with archive.open(info) as binary:
+                result[name]=(hashlib.file_digest(binary,'sha256').hexdigest(),info.file_size,info.compress_type)
+        return result
+
+def benchmark_profile(root,distribution):
+    apks=list((root/f'androidApp/build/outputs/apk/{distribution}/benchmarkRelease').glob('*.apk'))
+    if len(apks)!=1:raise TrialError('Expected exactly one minified benchmark APK for profile proof')
+    return profile_identity(apks[0])
+
 def profile_reuse(text):
     tasks=(':materialIconsSubset:extractSelectedMaterialIcons',':materialIconsSubset:compileAndroidMain')
     return all([x.strip() for x in re.findall(re.escape(t)+r'</td>\s*<td class="numeric">[^<]+</td>\s*<td>([^<]*)</td>',text)]==['UP-TO-DATE'] for t in tasks)
@@ -127,6 +150,7 @@ def execute(root,distribution):
             key=oracle.debug_key()
             profiles=root/'build/reports/profile';before=set(profiles.glob('profile-*.html'))
             candidate,c1,n1,f1,p1,d1,m1=oracle.run_trial(root,'source-module-candidate-first',oracle.BASE_VERSION,key,distribution)
+            candidate_profile=benchmark_profile(root,distribution)
             new=set(profiles.glob('profile-*.html'))-before
             if len(new)!=1:raise TrialError('Expected exact candidate profile')
             module_reused=profile_reuse(new.pop().read_text()) and class_fingerprint(module)==prime
@@ -135,11 +159,12 @@ def execute(root,distribution):
             if distribution=='playstore':fresh_host(root,distribution,tmp)
             mode=False
             baseline,c0,n0,f0,p0,d0,m0=oracle.run_trial(root,'original-extended-second',oracle.BASE_VERSION,key,distribution)
+            baseline_profile=benchmark_profile(root,distribution)
             ref0=oracle.actual_references(root,c0,m0)
             result={'distribution':distribution,'consumer_classes_exact':{p:v for p,v in c0.items() if p.endswith('.class')}=={p:v for p,v in c1.items() if p.endswith('.class')},
                 'consumer_metadata_exact':{p:v for p,v in c0.items() if p.endswith('.kotlin_module')}=={p:v for p,v in c1.items() if p.endswith('.kotlin_module')},
                 'native_exact':n0==n1,'manifest_signer_exact':f0==f1,'noncode_exact':p0==p1,'dex_exact':d0==d1,'icon_references_exact':ref0==ref1,
-                'external_graph_exact':exact_graph,'module_reused':module_reused,'unexpected_payload_difference_categories':oracle.payload_difference_categories(p0,p1),
+                'external_graph_exact':exact_graph,'module_reused':module_reused,'baseline_profile_exact':candidate_profile==baseline_profile,'profile_entry_count':len(candidate_profile),'unexpected_payload_difference_categories':oracle.payload_difference_categories(p0,p1),
                 'apk_delta_bytes':candidate['apk_bytes']-baseline['apk_bytes'],'dex_delta_bytes':candidate['dex_bytes']-baseline['dex_bytes'],
                 'app_kotlin_delta_ms':candidate['kotlin_task_ms']-baseline['kotlin_task_ms'],'r8_delta_ms':candidate['r8_task_ms']-baseline['r8_task_ms'],
                 'wall_delta_ms':candidate['build_wall_ms']-baseline['build_wall_ms'],'candidate_first':True,'order_confounded_timings':True}

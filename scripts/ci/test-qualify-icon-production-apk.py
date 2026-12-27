@@ -47,10 +47,25 @@ class Tests(unittest.TestCase):
         self.assertEqual(proof.with_mode(original,True),original+['-Pnuvio.icon.subset=on'])
         self.assertEqual(proof.with_mode(original,False),original+['-Pnuvio.icon.subset=off'])
         with self.assertRaises(proof.TrialError):proof.with_mode(original+['-Pnuvio.icon.subset=on'],False)
+    def test_baseline_profile_identity_includes_bytes_compression_and_metadata(self):
+        with tempfile.TemporaryDirectory() as d:
+            apk=pathlib.Path(d)/'app.apk'
+            def write(profile,metadata=None,compression=zipfile.ZIP_STORED):
+                with zipfile.ZipFile(apk,'w') as archive:
+                    if profile is not None:archive.writestr('assets/dexopt/baseline.prof',profile,compress_type=compression)
+                    if metadata is not None:archive.writestr('assets/dexopt/baseline.profm',metadata,compress_type=compression)
+            write(b'profile',b'metadata');identity=proof.profile_identity(apk)
+            write(b'profile',b'metadata');self.assertEqual(proof.profile_identity(apk),identity)
+            for args in ((b'other',b'metadata'),(b'profile',None),(b'profile',b'changed'),(b'profile',b'metadata',zipfile.ZIP_DEFLATED)):
+                write(*args);self.assertNotEqual(proof.profile_identity(apk),identity)
+            for bad in (None,b''):
+                write(bad)
+                with self.assertRaises(proof.TrialError):proof.profile_identity(apk)
     def test_payload_gate_is_strict(self):
-        exact={'consumer_classes_exact':True,'consumer_metadata_exact':True,'native_exact':True,'manifest_signer_exact':True,'noncode_exact':True,'dex_exact':True,'icon_references_exact':True,'external_graph_exact':True,'module_reused':True}
+        exact={'consumer_classes_exact':True,'consumer_metadata_exact':True,'native_exact':True,'manifest_signer_exact':True,'noncode_exact':True,'dex_exact':True,'icon_references_exact':True,'external_graph_exact':True,'module_reused':True,'baseline_profile_exact':True}
         self.assertTrue(proof.all_gates(exact))
         self.assertFalse(proof.all_gates(dict(exact,dex_exact=False)))
+        self.assertFalse(proof.all_gates(dict(exact,baseline_profile_exact=False)))
         self.assertFalse(proof.all_gates({k:v for k,v in exact.items() if k!='noncode_exact'}))
 
 if __name__=='__main__':unittest.main()

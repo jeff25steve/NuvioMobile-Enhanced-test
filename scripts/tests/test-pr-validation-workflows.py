@@ -417,6 +417,13 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("retention-days: 14", workflow)
         self.assertIn("if-no-files-found: error", workflow)
 
+    def test_icon_subset_changes_trigger_both_startup_benchmark_workflows(self):
+        for name in ("android-startup-profile-benchmark.yml", "android-startup-profile-benchmark-ci.yml"):
+            workflow=read(".github/workflows/"+name)
+            push=workflow.split("  push:\n",1)[1].split("\npermissions:",1)[0].split("\n  workflow_dispatch:",1)[0]
+            paths=push.split("    paths:\n",1)[1]
+            self.assertRegex(paths,r"(?m)^      - 'materialIconsSubset/\*\*'$",name)
+
     def test_startup_profile_benchmark_reuses_or_repairs_restored_cargo_ndk(self):
         workflow = read(".github/workflows/android-startup-profile-benchmark.yml")
         self.assertIn("run: bash scripts/ci/ensure-cargo-ndk.sh", workflow)

@@ -86,6 +86,8 @@ BUILD_CONFIG_FILES = {
 BUILD_CONFIG_PREFIXES = (
     "gradle/",
     "buildSrc/",
+    # The .txt selection manifest is a compiler input, never a documentation-only change.
+    "materialIconsSubset/",
     "native/",
     "androidApp/src/main/cpp/",
 )
