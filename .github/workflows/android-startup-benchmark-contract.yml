@@ -3,7 +3,7 @@ name: Android Startup Benchmark Contract
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [main-build-testing]
+    branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**', 'dot/fix-*', 'dot/perf-*', dot/ci-pin-android-temurin27]
   workflow_dispatch:
 
 permissions:
@@ -23,8 +23,8 @@ jobs:
       run_host_regression: ${{ steps.validation-plan.outputs.run_host_regression }}
       run_benchmark_contracts: ${{ steps.validation-plan.outputs.run_benchmark_contracts }}
     steps:
-      # The classifier is loaded from the PR base commit, not the candidate.
-      # This prevents a PR from weakening the rules used to classify its own diff.
+      # Always load the classifier from maintained main-build-testing, not
+      # the stacked base or candidate whose exact event diff it classifies.
       - name: Checkout trusted base validation code
         uses: actions/checkout@v7
         with:
@@ -41,11 +41,27 @@ jobs:
         working-directory: trusted
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           git fetch --filter=blob:none --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
             echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
           }
+          # A stacked base can advance independently of its child. Fetch only
+          # a missing exact event commit, never substitute a mutable base tip.
+          # Keep the trusted main checkout unchanged and retain fail-open.
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::warning::Invalid event commit identity; the trusted planner will fail open."
+              continue
+            fi
+            if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$sha^{commit}" 2>/dev/null; then
+              git fetch --filter=blob:none --no-tags origin "$sha" || {
+                echo "::warning::Exact event commit unavailable; the trusted planner will fail open."
+              }
+            fi
+          done
 
       # The maintained integration branch must always contain the trusted
       # planner. Never fall back to executing planner code supplied by the PR.
