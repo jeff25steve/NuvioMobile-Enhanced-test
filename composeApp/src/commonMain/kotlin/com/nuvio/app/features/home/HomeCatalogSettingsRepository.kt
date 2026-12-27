@@ -148,6 +148,31 @@ private data class StoredHomeCatalogPreference(
     val titleStyle: HomeCatalogTitleStyle? = null,
 )
 
+/**
+ * A write replaces the entire stored map. Keep its read-only view with that exact
+ * version so a late reader cannot publish an old profile's rows into a newer one.
+ * Intermediate writes during catalogue sync may never need a projection.
+ */
+private class CatalogPreferences(val stored: Map<String, StoredHomeCatalogPreference>) {
+    val projected: Map<String, HomeCatalogPreference> by lazy {
+        buildMap(stored.size) {
+            for ((key, value) in stored) {
+                put(
+                    key,
+                    HomeCatalogPreference(
+                        customTitle = value.customTitle,
+                        enabled = value.enabled,
+                        heroSourceEnabled = value.heroSourceEnabled,
+                        order = value.order,
+                        rowPlacement = HomeCatalogRowPlacement.fromStorage(value.rowPlacement),
+                        titleStyle = value.titleStyle?.normalized() ?: HomeCatalogTitleStyle.DEFAULT,
+                    ),
+                )
+            }
+        }
+    }
+}
+
 @Serializable
 private data class StoredHomeCatalogSettingsPayload(
     val heroEnabled: Boolean = true,
@@ -185,11 +210,11 @@ object HomeCatalogSettingsRepository {
     private var collectionDefinitions: List<CollectionCatalogDefinition> = emptyList()
     private var lastCatalogSync: CatalogSyncInput? = null
     private var lastCollectionSync: Pair<List<Collection>, String>? = null
-    private val preferencesRef = atomic<Map<String, StoredHomeCatalogPreference>>(emptyMap())
+    private val preferencesRef = atomic(CatalogPreferences(emptyMap()))
     private var preferences: Map<String, StoredHomeCatalogPreference>
-        get() = preferencesRef.value
+        get() = preferencesRef.value.stored
         set(value) {
-            preferencesRef.value = value
+            preferencesRef.value = CatalogPreferences(value)
         }
     private var heroEnabled = true
     private var heroStyle = HomeHeroStyle.FULL_BLEED
@@ -309,16 +334,7 @@ object HomeCatalogSettingsRepository {
             showCatalogType = showCatalogType,
             hideUnreleasedContent = hideUnreleasedContent,
             shuffleCatalogPosters = shuffleCatalogPosters,
-            preferences = preferences.mapValues { (_, value) ->
-                HomeCatalogPreference(
-                    customTitle = value.customTitle,
-                    enabled = value.enabled,
-                    heroSourceEnabled = value.heroSourceEnabled,
-                    order = value.order,
-                    rowPlacement = HomeCatalogRowPlacement.fromStorage(value.rowPlacement),
-                    titleStyle = value.titleStyle?.normalized() ?: HomeCatalogTitleStyle.DEFAULT,
-                )
-            },
+            preferences = preferencesRef.value.projected,
         )
     }
 
