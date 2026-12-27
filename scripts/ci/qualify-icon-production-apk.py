@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import tempfile
 import time
 import zipfile
@@ -24,6 +25,11 @@ EXTENDED={'org.jetbrains.compose.material:material-icons-extended:1.7.3',
           'androidx.compose.material:material-icons-extended-android:1.7.6'}
 ICON_VERSION_MARKER='META-INF/androidx.compose.material_material-icons-extended.version'
 ICON_VERSION_SHA='406b9efb67a070bc32c23c3ac6c886a8d25cfac10b1861ef92e4166708aa6ce1'
+# Maven Central Kotlin compiler 2.4.21; downloaded public artifact matched published SHA-1.
+# This identifies bytes only, not a task's ownership or an acceptable second daemon.
+SECONDARY_COMPILER_NAME='kotlin-compiler-embeddable-2.4.21.jar'
+SECONDARY_COMPILER_SIZE=58593291
+SECONDARY_COMPILER_SHA256='ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02'
 GATES=('consumer_classes_exact','consumer_metadata_exact','native_exact','manifest_signer_exact','noncode_exact','dex_exact','icon_references_exact','external_graph_exact','module_reused','baseline_profile_exact')
 class TrialError(RuntimeError):pass
 
@@ -129,10 +135,45 @@ def isolated_command(launcher,tasks,distribution,enabled,registry,marker):
     return [*launcher,*tasks,*opts,'--no-configuration-cache','--no-daemon','--profile','-Pkotlin.daemon.useFallbackStrategy=false']
 
 
-def daemon_observation(marker,registry,proc_root=Path('/proc')):
+
+def pinned_secondary_compiler(args,cache):
+    # Diagnostic only: a filename substring is not compiler provenance. Require
+    # one exact compiler classpath entry and the public pinned artifact bytes.
+    # Never print a classpath, process ID, path or unknown artifact digest.
+    classpaths=[args[i+1] for i,a in enumerate(args[:-1]) if a in (b'-cp',b'-classpath',b'--class-path')]
+    if len(classpaths)!=1:return False
+    jars=[Path(os.fsdecode(a)) for a in classpaths[0].split(os.pathsep.encode())
+          if Path(os.fsdecode(a)).name.startswith('kotlin-compiler-embeddable-') and a.endswith(b'.jar')]
+    if len(jars)!=1 or jars[0].name!=SECONDARY_COMPILER_NAME or not jars[0].is_absolute():return False
+    path=jars[0]
+    def identity(info):
+        return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+    try:
+        # Nonblocking and no final symlink: even malformed synthetic proc fixtures
+        # must not turn sampling into a FIFO/file scan. Hash at most one fixed-size
+        # artifact per stat identity; repeated 500ms samples reuse the verdict.
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as binary:
+            before=os.fstat(binary.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size!=SECONDARY_COMPILER_SIZE:return False
+            key=identity(before)
+            if key in cache:return cache[key]
+            if len(cache)>=16:return False
+            digest=hashlib.sha256();remaining=SECONDARY_COMPILER_SIZE
+            while remaining:
+                chunk=binary.read(min(remaining,1024*1024))
+                if not chunk:return False
+                digest.update(chunk);remaining-=len(chunk)
+            if binary.read(1) or identity(os.fstat(binary.fileno()))!=key:return False
+            exact=digest.hexdigest()==SECONDARY_COMPILER_SHA256
+            cache[key]=exact
+            return exact
+    except (OSError,ValueError):return False
+
+def daemon_observation(marker,registry,proc_root=Path('/proc'),secondary_digest_cache=None):
     # Only inspect exact synthetic registry, marker and compiler identities.
     # Never publish JVM argument strings, process identifiers or paths.
-    found={k:set() for k in ('matching','marker_only','registry_only','other_compiler','wrong_version')}
+    if secondary_digest_cache is None:secondary_digest_cache={}
+    found={k:set() for k in ('matching','marker_only','registry_only','other_compiler','wrong_version','pinned_secondary')}
     for process in proc_root.glob('[0-9]*'):
         try:
             if (process/'comm').read_text().strip()!='java':continue
@@ -148,6 +189,10 @@ def daemon_observation(marker,registry,proc_root=Path('/proc')):
             key=('wrong_version' if not version else 'matching' if mark and registered else
                  'marker_only' if mark else 'registry_only' if registered else 'other_compiler')
             found[key].add(identity)
+            # Keep wrong_version unchanged. A verified secondary jar is still
+            # disallowed until independent task/time/role attribution is proven.
+            if key=='wrong_version' and mark and registered and pinned_secondary_compiler(args,secondary_digest_cache):
+                found['pinned_secondary'].add(identity)
         except (OSError,ValueError,IndexError):continue
     return found
 
@@ -168,13 +213,14 @@ def isolated_compile(root,tasks,distribution,enabled,label,timeout=1200,launcher
         registry=Path(d)/'registry';registry.mkdir(mode=0o700)
         marker=str(registry/'error.log')
         command=isolated_command(launcher,tasks,distribution,enabled,registry,marker)
-        empty=daemon_observation(marker,registry)
+        secondary_digest_cache={}
+        empty=daemon_observation(marker,registry,secondary_digest_cache=secondary_digest_cache)
         if any(empty[k] for k in ('matching','marker_only','registry_only','wrong_version')):raise TrialError('Nonempty fresh compiler registry identity')
         seen={k:set() for k in empty};start=time.monotonic()
         with tempfile.TemporaryFile() as output:
             with subprocess.Popen(command,cwd=root,stdout=output,stderr=subprocess.STDOUT) as proc:
                 while proc.poll() is None:
-                    for key,identities in daemon_observation(marker,registry).items():seen[key].update(identities)
+                    for key,identities in daemon_observation(marker,registry,secondary_digest_cache=secondary_digest_cache).items():seen[key].update(identities)
                     if time.monotonic()-start>timeout:
                         proc.kill();raise TrialError('Bounded compiler screen timed out')
                     time.sleep(.5)
@@ -188,7 +234,7 @@ def isolated_compile(root,tasks,distribution,enabled,label,timeout=1200,launcher
         identity=assert_isolated(seen)
         deadline=time.monotonic()+60
         while time.monotonic()<deadline:
-            alive=daemon_observation(marker,registry)
+            alive=daemon_observation(marker,registry,secondary_digest_cache=secondary_digest_cache)
             if not any(alive[k] for k in ('matching','marker_only','registry_only','wrong_version')):break
             time.sleep(.5)
         else:raise TrialError('Prior isolated compiler did not exit after single-use Gradle client')

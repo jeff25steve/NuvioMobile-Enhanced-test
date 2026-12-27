@@ -104,6 +104,43 @@ class Tests(unittest.TestCase):
             clean['matching'].add(('11',999))
             with self.assertRaises(proof.TrialError):proof.assert_isolated(clean)
 
+
+    def test_pinned_secondary_diagnostic_never_waives_wrong_version_gate(self):
+        import hashlib
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            proc=pathlib.Path(d)/'proc';proc.mkdir()
+            registry=pathlib.Path(d)/'registry';registry.mkdir()
+            marker=str(registry/'error.log')
+            jar=pathlib.Path(d)/'kotlin-compiler-embeddable-2.4.21.jar'
+            payload=b'synthetic public jar fixture'
+            jar.write_bytes(payload)
+            def fake(pid,start,classpath,mark=marker,run_path=registry):
+                p=proc/str(pid);p.mkdir();(p/'comm').write_text('java\n')
+                args=['java','-cp',classpath,'-XX:ErrorFile='+mark,
+                      'org.jetbrains.kotlin.daemon.KotlinCompileDaemon','--daemon-runFilesPath',str(run_path)]
+                (p/'cmdline').write_bytes(('\0'.join(args)+'\0').encode())
+                (p/'stat').write_text(str(pid)+' (java) S '+' '.join(['0']*18+[str(start)])+'\n')
+            fake(11,101,'/lib/kotlin-compiler-embeddable-2.5.0.jar')
+            fake(21,201,str(jar))
+            fake(22,202,str(jar)+os.pathsep+str(jar))
+            fake(23,203,str(jar),mark='unrelated')
+            fake(24,204,str(jar)+os.pathsep+'/lib/kotlin-compiler-embeddable-2.4.0.jar')
+            indirect=pathlib.Path(d)/'indirect';indirect.mkdir()
+            alias=indirect/jar.name;alias.symlink_to(jar)
+            fake(25,205,str(alias))
+            # The diagnostic tests use fixture bytes, not a real compiler process.
+            with patch.object(proof,'SECONDARY_COMPILER_SIZE',len(payload),create=True), patch.object(
+                    proof,'SECONDARY_COMPILER_SHA256',hashlib.sha256(payload).hexdigest(),create=True):
+                cache={}
+                observed=proof.daemon_observation(marker,registry,proc)
+                self.assertEqual(observed.get('pinned_secondary',set()),{('21',201)})
+                self.assertEqual(observed['wrong_version'],{('21',201),('22',202),('23',203),('24',204),('25',205)})
+                with self.assertRaises(proof.TrialError):proof.assert_isolated(observed)
+                self.assertEqual(proof.daemon_observation(marker,registry,proc,secondary_digest_cache=cache)['pinned_secondary'],{('21',201)})
+                jar.write_bytes(b'X'*len(payload))
+                self.assertEqual(proof.daemon_observation(marker,registry,proc,secondary_digest_cache=cache)['pinned_secondary'],set())
+
     def test_original_public_androidx_marker_bytes_preserved_conditionally(self):
         root=pathlib.Path(__file__).resolve().parents[2]
         marker=root/'materialIconsSubset/androidPackagingResources'/proof.ICON_VERSION_MARKER
