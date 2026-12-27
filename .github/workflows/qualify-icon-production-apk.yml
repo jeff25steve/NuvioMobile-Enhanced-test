@@ -99,6 +99,11 @@ jobs:
           distribution: temurin
           java-version: '27'
 
+      - name: Verify actual configure-on-demand graph task selection
+        env:
+          NUVIO_GRAPH_TEST_GRADLE: ${{ github.workspace }}/gradlew
+        run: python3 scripts/ci/test-qualify-icon-production-apk.py
+
       - name: Prepare arm64 Rust toolchain identity
         id: rust-toolchain
         run: |

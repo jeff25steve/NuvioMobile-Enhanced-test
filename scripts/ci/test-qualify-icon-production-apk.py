@@ -1,12 +1,36 @@
 #!/usr/bin/env python3
 import importlib.util
 import pathlib
+import os
+import json
+import subprocess
+import tempfile
+import zipfile
 import unittest
 
 spec=importlib.util.spec_from_file_location('proof',pathlib.Path(__file__).with_name('qualify-icon-production-apk.py'))
 proof=importlib.util.module_from_spec(spec);spec.loader.exec_module(proof)
 
 class Tests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get('NUVIO_GRAPH_TEST_GRADLE'), 'requires an actual Gradle executable')
+    def test_graph_task_selects_early_with_configuration_on_demand(self):
+        init=pathlib.Path(__file__).resolve().parents[1]/'gradle/qualify-icon-production-graph.init.gradle'
+        gradle=str(pathlib.Path(os.environ['NUVIO_GRAPH_TEST_GRADLE']).resolve())
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            (root/'androidApp').mkdir();(root/'other').mkdir()
+            (root/'settings.gradle').write_text("rootProject.name='fixture'; include ':androidApp', ':other'\n")
+            for p in (root/'build.gradle',root/'other/build.gradle'):p.touch()
+            repo=root/'repository/example/artifact/1.0';repo.mkdir(parents=True)
+            (repo/'artifact-1.0.pom').write_text('<project><modelVersion>4.0.0</modelVersion><groupId>example</groupId><artifactId>artifact</artifactId><version>1.0</version></project>')
+            with zipfile.ZipFile(repo/'artifact-1.0.jar','w'):pass
+            (root/'androidApp/build.gradle').write_text("repositories { maven { url = uri('../repository') } }; configurations { fullBenchmarkReleaseRuntimeClasspath }; dependencies { fullBenchmarkReleaseRuntimeClasspath 'example:artifact:1.0' }")
+            out=root/'graph.json';env=dict(os.environ,NUVIO_ICON_GRAPH_DISTRIBUTION='full',NUVIO_ICON_GRAPH_OUTPUT=str(out))
+            result=subprocess.run([gradle,':androidApp:nuvioQualifyIconRuntimeGraph','--init-script',str(init),
+                '--configure-on-demand','--no-configuration-cache','--offline','--console=plain','--max-workers=2'],
+                cwd=root,env=env,capture_output=True,text=True,timeout=180)
+            self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
+            self.assertEqual(json.loads(out.read_text()),['example:artifact:1.0'])
     def test_graph_changes_only_extended_component(self):
         full={'androidx.compose.material:material-icons-extended-android:1.7.6','org.jetbrains.compose.material:material-icons-extended:1.7.3','androidx.compose.material:material-icons-core-android:1.7.6','other:lib:1'}
         selected={x for x in full if 'icons-extended' not in x}
