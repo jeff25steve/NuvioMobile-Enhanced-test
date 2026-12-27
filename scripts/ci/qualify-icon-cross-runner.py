@@ -24,14 +24,15 @@ def observations(log):
     for task in TASKS:
         keys=sorted(set(re.findall(r'Build cache key for task '+re.escape("'"+task+"'")+r' is ('+PATTERN+r')\b',log)))
         outcomes=re.findall(r'(?m)^> Task '+re.escape(task)+r'(?: ([A-Z-]+))?$',log)
-        if len(keys)>8 or len(outcomes)>8:raise TrialError('Unbounded task observation')
-        facts[task]={'keys':keys,'outcomes':[o or 'EXECUTED' for o in outcomes]}
+        terminal=re.findall(r'(?m)^NUVIO_QUALIFICATION_ICON_OUTCOME='+re.escape(task)+r':([A-Z-]+)$',log)
+        if max(len(keys),len(outcomes),len(terminal))>8:raise TrialError('Unbounded task observation')
+        facts[task]={'keys':keys,'outcomes':[o or 'EXECUTED' for o in outcomes],'terminal':terminal}
     return facts
 
 def task_keys(log,restore):
     result={}
     for task,facts in observations(log).items():
-        if len(facts['keys'])!=1 or facts['outcomes']!=['FROM-CACHE' if restore else 'EXECUTED']:
+        if len(facts['keys'])!=1 or facts['terminal']!=['FROM-CACHE' if restore else 'SUCCESS']:
             raise TrialError('Expected unique exact icon task key and execution state')
         result[task]=facts['keys'][0]
     if len(set(result.values()))!=len(TASKS):raise TrialError('Ambiguous icon task cache key')

@@ -1,3 +1,37 @@
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFailureResult
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSkippedResult
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+// Gradle console progress prints task names before terminal FROM-CACHE lines.
+// The actual task-finish event is the only accepted execution-state evidence.
+abstract class QualificationIconOutcomeService implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent)) return
+        String path = event.descriptor.taskPath
+        if (!(path in [':materialIconsSubset:extractSelectedMaterialIcons', ':materialIconsSubset:compileAndroidMain'])) return
+        def result = event.result
+        String outcome = 'UNKNOWN'
+        if (result instanceof TaskFailureResult) outcome = 'FAILED'
+        else if (result instanceof TaskSkippedResult) outcome = 'SKIPPED'
+        else if (result instanceof TaskSuccessResult) {
+            outcome = result.fromCache ? 'FROM-CACHE' : (result.upToDate ? 'UP-TO-DATE' : 'SUCCESS')
+        }
+        println("NUVIO_QUALIFICATION_ICON_OUTCOME=${path}:${outcome}")
+    }
+}
+
+if (gradle.parent == null) {
+    def service = gradle.sharedServices.registerIfAbsent('nuvioQualificationIconOutcome', QualificationIconOutcomeService) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
+}
+
 // Isolated research: only the pinned selected icon source/module tasks can enter this cache.
 gradle.settingsEvaluated { settings ->
     if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed')
