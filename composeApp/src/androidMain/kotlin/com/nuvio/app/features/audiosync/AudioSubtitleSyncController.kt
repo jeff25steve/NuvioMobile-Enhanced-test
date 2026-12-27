@@ -73,6 +73,7 @@ internal class AudioSubtitleSyncController(
         val dialogue: List<Triple<Long, Long, String>>,
     ) {
         val tracker = AudioSyncTracker(track)
+        val recognitionOwner = Any()
 
         /** Recognition locked and keeps the mapping current; speech detection only listens. */
         @Volatile
@@ -951,10 +952,10 @@ internal class AudioSubtitleSyncController(
         val english = isEnglish(candidates.firstOrNull { it.url == current.key }?.language) ||
             looksEnglish(current.dialogue)
         if (english) {
-            engine.startSession(current.track, listOf(ReferenceSubtitle(current.key, current.dialogue, null)))
+            engine.startSession(current.track, listOf(ReferenceSubtitle(current.key, current.dialogue, null)), current.recognitionOwner)
             return
         }
-        engine.startSession(current.track, emptyList())
+        engine.startSession(current.track, emptyList(), current.recognitionOwner)
         val references = englishCandidates().take(MAX_REFERENCES)
         if (references.isEmpty()) {
             if (fallbackState == FallbackState.Loading) {
@@ -1080,13 +1081,16 @@ internal class AudioSubtitleSyncController(
 
     private fun onAsrLock(result: AsrLock) {
         val current = session ?: return
-        if (!enabled || released) return
+        val engine = asr ?: return
+        if (!enabled || released || !engine.isCurrentLock(result, current.recognitionOwner)) return
         // A provisional estimate never replaces a confirmed sync (e.g. one found through the pool).
         if (!result.final && model != null && !estimated) return
         val adopted = SubtitleSyncModel(result.segments)
         val previous = model
         val wasFinal = current.maintainedByRecognition
-        if (previous == null) manualDelayAtLockMs = manualDelayMs()
+        val initialManualDelay = if (previous == null) manualDelayMs() else null
+        if (session !== current || !enabled || released || !engine.isCurrentLock(result, current.recognitionOwner)) return
+        if (initialManualDelay != null) manualDelayAtLockMs = initialManualDelay
         current.tracker.adopt(adopted)
         if (result.final) current.maintainedByRecognition = true
         model = adopted

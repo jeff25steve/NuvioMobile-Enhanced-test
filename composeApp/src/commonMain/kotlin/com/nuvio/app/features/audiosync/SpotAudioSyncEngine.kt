@@ -84,6 +84,7 @@ internal class SpotAudioSyncEngine(
         val dialogue: List<Triple<Long, Long, String>>,
     ) {
         val tracker = AudioSyncTracker(track)
+        val recognitionOwner = Any()
 
         @Volatile
         var maintainedByRecognition = false
@@ -383,10 +384,10 @@ internal class SpotAudioSyncEngine(
         val english = isEnglish(candidates.firstOrNull { it.url == current.key }?.language) ||
             looksEnglish(current.dialogue)
         if (english) {
-            asr.startSession(current.track, listOf(ReferenceSubtitle(current.key, current.dialogue, null)))
+            asr.startSession(current.track, listOf(ReferenceSubtitle(current.key, current.dialogue, null)), current.recognitionOwner)
             return
         }
-        asr.startSession(current.track, emptyList())
+        asr.startSession(current.track, emptyList(), current.recognitionOwner)
         val references = englishCandidates().take(MAX_REFERENCES)
         if (references.isEmpty()) {
             if (fallbackState == FallbackState.Loading) {
@@ -712,11 +713,12 @@ internal class SpotAudioSyncEngine(
 
     private fun onAsrLock(result: AsrLock) {
         val current = session ?: return
-        if (!enabled || released) return
+        if (!enabled || released || !asr.isCurrentLock(result, current.recognitionOwner)) return
         if (!result.final && model != null && !estimated) return
         val adopted = SubtitleSyncModel(result.segments)
         val previous = model
         val wasFinal = current.maintainedByRecognition
+        if (session !== current || !enabled || released || !asr.isCurrentLock(result, current.recognitionOwner)) return
         current.tracker.adopt(adopted)
         if (result.final) {
             stopPool()

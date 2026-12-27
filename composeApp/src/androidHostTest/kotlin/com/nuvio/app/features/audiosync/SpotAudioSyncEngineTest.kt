@@ -2,6 +2,9 @@ package com.nuvio.app.features.audiosync
 
 import android.app.Application
 import com.nuvio.app.features.audiosync.asr.SpeechToText
+import com.nuvio.app.features.audiosync.asr.AsrLock
+import com.nuvio.app.features.audiosync.asr.AsrLockPublication
+import com.nuvio.app.features.audiosync.asr.AsrSyncEngine
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -213,6 +216,66 @@ class SpotAudioSyncEngineTest {
             val adopted = assertNotNull(engine.currentModel(), logs())
             val delayMs = adopted.delayUsAt(600_000_000L) / 1_000.0
             assertTrue(abs(delayMs - 2_500.0) < 250.0, "expected ~2500ms delay, got $delayMs\n${logs()}")
+        } finally {
+            engine.release()
+        }
+    }
+
+    @Test
+    fun replacementSessionRejectsAnAlreadyCommittedOldRecognitionCallback() {
+        val engine = engine(RecordingReader(unmetered = false), AudioSamplingMode.LOW)
+        val asr = SpotAudioSyncEngine::class.java.getDeclaredField("asr")
+            .apply { isAccessible = true }
+            .get(engine) as AsrSyncEngine
+        val sessionField = SpotAudioSyncEngine::class.java.getDeclaredField("session")
+            .apply { isAccessible = true }
+        val generationField = AsrSyncEngine::class.java.getDeclaredField("evaluationGeneration")
+            .apply { isAccessible = true }
+        val deliver = SpotAudioSyncEngine::class.java.getDeclaredMethod("onAsrLock", AsrLock::class.java)
+            .apply { isAccessible = true }
+
+        // Obtain the actual ready publication identity from the fixture's ASR
+        // engine, without requiring speech model/native recognition or network.
+        fun fixtureLock(key: String): AsrLock = assertNotNull(runBlocking {
+            withTimeoutOrNull(5_000L) {
+                var ready: AsrLock? = null
+                while (ready == null) {
+                    val session = sessionField.get(engine)
+                    if (session != null) {
+                        val owner = session.javaClass.getDeclaredField("recognitionOwner")
+                            .apply { isAccessible = true }
+                            .get(session)
+                        val candidate = AsrLock(
+                            scale = 1.0,
+                            shiftMs = 250.0,
+                            referenceKey = key,
+                            anchorScore = 1.0,
+                            fineTuned = true,
+                            final = true,
+                            publication = AsrLockPublication(owner, generationField.getLong(asr)),
+                        )
+                        if (asr.isCurrentLock(candidate, owner)) ready = candidate
+                    }
+                    if (ready == null) delay(10L)
+                }
+                ready
+            }
+        })
+
+        try {
+            engine.startSession("fixture-old", dialogue())
+            val old = fixtureLock("fixture-old")
+            engine.stopSession()
+            engine.startSession("fixture-new", dialogue())
+            val fresh = fixtureLock("fixture-new")
+
+            // A callback already committed by an old ASR session can arrive
+            // after the new Spot session is ready. It must not update its model.
+            deliver.invoke(engine, old)
+            assertNull(engine.currentModel())
+            deliver.invoke(engine, fresh)
+            assertNotNull(engine.currentModel())
+            assertTrue(engine.isModelConfirmed)
         } finally {
             engine.release()
         }
