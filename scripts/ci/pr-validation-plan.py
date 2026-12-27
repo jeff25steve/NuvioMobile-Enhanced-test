@@ -361,6 +361,7 @@ def classify_paths(
             "scripts/tests/test-android-artwork-memory-lifecycle.sh",
             "scripts/tests/test-android-baseline-profile.sh",
             "scripts/tests/test-android-ui-automator-stale-retry.sh",
+            "scripts/tests/test-home-hero-metadata-dedup.sh",
             "scripts/tests/test-home-poster-style-propagation.sh",
             "scripts/tests/test-library-provider-order-key-memoization.sh",
             "scripts/tests/test-library-vertical-row-window.sh",
