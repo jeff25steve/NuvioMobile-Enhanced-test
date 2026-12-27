@@ -6,6 +6,8 @@ import com.nuvio.app.core.network.createApiHttpClient
 import com.nuvio.app.core.network.readBoundedResponseBody
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.profiles.ProfileRepository
+import io.ktor.util.date.GMTDate
 import com.nuvio.app.features.tmdb.TmdbSettings
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import io.ktor.client.request.header
@@ -13,7 +15,10 @@ import io.ktor.client.request.prepareRequest
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +29,10 @@ import kotlin.time.TimeSource
 /** Visible detail requests only. No addon URLs, headers, title searches or account identifiers. */
 internal object OpenMetadata {
     private val client by lazy { createApiHttpClient() }
+    private val responses = PublicResponseCache()
+
+    fun clearResponses() = responses.clear()
+
     private val wiki = Origin()
     private val maze = Origin()
     private val commons = Origin()
@@ -37,9 +46,11 @@ internal object OpenMetadata {
 
     fun supports(meta: MetaDetails, requestId: String, s: TmdbSettings): Boolean =
         (meta.type == "movie" || meta.type == "series") &&
-            (meta.publicTitleId(requestId) != null ||
+            ((meta.publicTvdbTitle(requestId) != null && mazeQuery(meta, s) != null) ||
+                meta.publicTitleId(requestId) != null ||
                 (meta.id == requestId && meta.imdbId.isNullOrBlank() && publicTmdbProperty(meta.type, requestId) != null)) &&
-            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || needsMaze(meta, s))
+            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null ||
+                (meta.publicTitleId(requestId) != null && meta.hasCatalogGaps(s)))
 
     suspend fun resolveTitle(type: String, id: String): String? {
         val property = publicTmdbProperty(type, id) ?: return null
@@ -54,9 +65,26 @@ internal object OpenMetadata {
         s.useCredits || s.useDetails || s.useProductions || (s.useNetworks && meta.networks.isEmpty()) ||
             (meta.type == "movie" && s.useCollections && meta.collectionItems.isEmpty())
 
-    private fun needsMaze(meta: MetaDetails, s: TmdbSettings) =
-        meta.type == "series" && (s.useCredits || s.useDetails || s.useNetworks || s.useArtwork ||
-            s.useBasicInfo || s.useSeasonPosters || s.useEpisodes || s.useEpisodeRatings)
+    // null skips both requests. An empty query requests only the show itself.
+    fun mazeQuery(meta: MetaDetails, s: TmdbSettings): String? {
+        if (!s.enabled || meta.type != "series") return null
+        val embeds = buildList {
+            if (s.useCredits) add("cast")
+            if (s.useSeasonPosters) add("seasons")
+            if ((s.useEpisodes || s.useEpisodeRatings) && meta.videos.any { video ->
+                    video.season != null && video.episode != null &&
+                        ((s.useEpisodeRatings && video.rating == null) ||
+                            (s.useEpisodes && (video.runtime == null || video.overview.isNullOrBlank() ||
+                                video.thumbnail.isNullOrBlank())))
+                }) add("episodes")
+        }
+        if (embeds.isNotEmpty()) return embeds.joinToString("&", prefix = "?") { "embed[]=$it" }
+        val needsShow = (s.useNetworks && meta.networks.isEmpty()) ||
+            (s.useArtwork && meta.poster.isNullOrBlank()) ||
+            (s.useDetails && (meta.status == null || meta.language == null)) ||
+            (s.useBasicInfo && (meta.description == null || meta.runtime == null || meta.genres.isEmpty()))
+        return if (needsShow) "" else null
+    }
 
     suspend fun enrich(
         meta: MetaDetails,
@@ -66,45 +94,95 @@ internal object OpenMetadata {
         onProgress: suspend (MetaDetails) -> Unit,
     ): MetaDetails = coroutineScope {
         if (!supports(meta, requestId, s)) return@coroutineScope preferred()
-        val id = meta.publicTitleId(requestId) ?: resolveTitle(meta.type, requestId)
-            ?: return@coroutineScope preferred()
-        val facts = async {
-            if (needsWiki(meta, s)) wiki.fetch(wikiUrl(id, s.language)) else null
-        }
-        val show = async {
-            if (!needsMaze(meta, s)) return@async null
-            withTimeoutOrNull(5_500L) {
-                val location = maze.fetch("$MazeHost/lookup/shows?imdb=$id", locationOnly = true)
-                    ?: return@withTimeoutOrNull null
-                if (!location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
-                val number = location.removePrefix("$MazeHost/shows/").toIntOrNull()
-                    ?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
-                maze.fetch("$MazeHost/shows/$number?embed[]=cast&embed[]=seasons&embed[]=episodes")
-            }
-        }
-        val base = preferred()
-        if (base != meta && (!show.isCompleted || !facts.isCompleted)) onProgress(base)
-        val withShow = show.await()?.let { body ->
-            runCatching { base.withMazeDetails(body, id, s) }.getOrNull()
-        } ?: base
-        if (withShow !== base && !facts.isCompleted) onProgress(withShow)
         val pictures = mutableMapOf<Pair<String, String>, String>()
-        val result = facts.await()?.let { body ->
-            runCatching { withShow.withWikiDetails(body, id, s, pictures) }.getOrNull()
-        } ?: withShow
-        val details = if (s.useMoreLikeThis && result.moreLikeThis.isEmpty()) {
-            result.withLocalRelated(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
-        } else result
+        val catalog = HomeRepository.uiState.value.sections.asSequence().flatMap { it.items }
+        val query = mazeQuery(meta, s)
+        val needFacts = needsWiki(meta, s)
+        val filled = progressiveMetadata(
+            meta, s, catalog,
+            resolve = {
+                meta.publicTitleId(requestId) ?: meta.publicTvdbTitle(requestId)
+                    ?: if (needFacts || query != null) resolveTitle(meta.type, requestId) else null
+            },
+            preferred = preferred,
+            show = { id ->
+                val lookup = mazeLookupParameter(id)
+                if (query == null || lookup == null) null else withTimeoutOrNull(5_500L) {
+                    val location = maze.fetch("$MazeHost/lookup/shows?$lookup", locationOnly = true)
+                        ?: return@withTimeoutOrNull null
+                    if (!location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
+                    val number = location.removePrefix("$MazeHost/shows/").toIntOrNull()
+                        ?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
+                    maze.fetch("$MazeHost/shows/$number$query")?.let { number to it }
+                }
+            },
+            facts = { id ->
+                if (needFacts && !id.startsWith("tvdb:")) wiki.fetch(
+                    "https://query.wikidata.org/sparql?format=json&query=" + wikiQuery(meta, id, s).encodeURLParameter(),
+                ) else null
+            },
+            pictures = pictures,
+            onProgress = onProgress,
+        )
+        val details = if (s.useMoreLikeThis && filled.moreLikeThis.isEmpty()) {
+            filled.withLocalRelated(catalog)
+        } else filled
         val files = details.missingPictures(s, pictures)
-        if (files.isEmpty()) return@coroutineScope details
+        val galleryId = details.galleryId(s)
+        if (files.isEmpty() && galleryId == null) return@coroutineScope details
         onProgress(details)
+        if (galleryId == null) return@coroutineScope fetchCommons(details, files)
+
+        // Never hold the base page or attribution up for an optional artwork request.
+        val gallery = async {
+            val body = withTimeoutOrNull(2_200L) { maze.fetch("$MazeHost/shows/$galleryId/images") }
+            if (body == null) details else runCatching { details.withSeriesGallery(body, s) }.getOrDefault(details)
+        }
+        if (files.isEmpty()) return@coroutineScope gallery.await()
+        val portraits = async { fetchCommons(details, files) }
+        val first = select {
+            gallery.onAwait { it }
+            portraits.onAwait { it }
+        }
+        if (first != details && (!gallery.isCompleted || !portraits.isCompleted)) onProgress(first)
+        val artwork = gallery.await()
+        portraits.await().copy(background = artwork.background, poster = artwork.poster)
+    }
+
+    private suspend fun fetchCommons(details: MetaDetails, files: Map<Pair<String, String>, String>): MetaDetails {
         val titles = files.values.distinct().joinToString("|") { "File:$it" }.encodeURLParameter()
         val url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
             "&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=250" +
             "&iiextmetadatafilter=LicenseShortName%7CAttributionRequired%7CCopyrighted%7CArtist%7CLicenseUrl&titles=$titles"
-        val response = commons.fetch(url) ?: return@coroutineScope details
-        runCatching { details.withCommons(response, files) }.getOrDefault(details)
+        val response = commons.fetch(url) ?: return details
+        return runCatching { details.withCommons(response, files) }.getOrDefault(details)
     }
+
+    suspend fun credits(source: CreditSource, kind: CreditKind): PublicCredits =
+        withContext(Dispatchers.Default) {
+            if (source.wikiId == null && source.mazeId == null) return@withContext PublicCredits()
+            val settings = TmdbSettingsRepository.snapshot()
+            val allowed = when (kind) {
+                CreditKind.COMPANY -> settings.useProductions
+                CreditKind.NETWORK -> settings.useNetworks
+                CreditKind.PERSON -> settings.useCredits
+            }
+            if (!allowed || !enabled(settings)) return@withContext PublicCredits()
+            val query = source.wikiId?.let { creditQuery(it, kind, settings.language) }
+            val result = if (query == null) null else {
+                wiki.fetch("https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter())
+                    ?.let { runCatching { parseCredits(it, source.wikiId) }.getOrNull() }
+            }
+            val data = result ?: PublicCredits()
+            val person = source.mazeId
+            val merged = if (kind == CreditKind.PERSON && person != null && person > 0 &&
+                data.titles.none { it.type == "series" }) {
+                val shows = maze.fetch("$MazeHost/people/$person/castcredits?embed=show")
+                    ?.let { runCatching { mazeCredits(it, person) }.getOrNull() }.orEmpty()
+                data.copy(titles = (data.titles + shows).distinctBy { it.id })
+            } else data
+            merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
+        }
 
     // One in-flight request per service. Space starts below TVmaze's 20 calls/10s and
     // back off on throttling. Cancellation includes queue time and the streamed read.
@@ -114,23 +192,32 @@ internal object OpenMetadata {
         private var intervalMs = 600L
 
         suspend fun fetch(url: String, locationOnly: Boolean = false): String? = withTimeoutOrNull(5_500L) {
+            if (!enabled(TmdbSettingsRepository.snapshot())) return@withTimeoutOrNull null
+            val profile = ProfileRepository.activeProfileId
+            val scope = responses.scope(profile)
+            val key = if (locationOnly) "location:$url" else url
+            responses.get(scope, key)?.let { return@withTimeoutOrNull it }
             lock.withLock {
+                // A concurrent request may have populated the cache while we waited.
+                if (profile != ProfileRepository.activeProfileId || !enabled(TmdbSettingsRepository.snapshot())) return@withLock null
+                responses.get(scope, key)?.let { return@withLock it }
                 lastStart?.let {
                     val wait = intervalMs - it.elapsedNow().inWholeMilliseconds
                     if (wait > 600L) return@withLock null
                     if (wait > 0L) delay(wait)
                 }
-                if (NetworkStatusRepository.uiState.value.isOfflineLike ||
+                if (profile != ProfileRepository.activeProfileId || NetworkStatusRepository.uiState.value.isOfflineLike ||
                     !enabled(TmdbSettingsRepository.snapshot())
                 ) return@withLock null
-                lastStart = TimeSource.Monotonic.markNow()
+                val started = TimeSource.Monotonic.markNow()
+                lastStart = started
                 intervalMs = 600L
                 runCatchingUnlessCancelled {
                     client.prepareRequest(url) {
                         header("User-Agent", "NuvioMobileEnhanced/1.0 (https://github.com/jeff25steve/NuvioMobile-Enhanced-test)")
                         header("Accept", "application/json")
                     }.execute { response ->
-                        when {
+                        val value = when {
                             response.status.value == 429 || response.status.value == 503 -> {
                                 lastStart = TimeSource.Monotonic.markNow()
                                 intervalMs = (response.headers["Retry-After"]?.toLongOrNull() ?: 60L)
@@ -141,32 +228,62 @@ internal object OpenMetadata {
                             !locationOnly && response.status.value == 200 ->
                                 readBoundedResponseBody(response.bodyAsChannel(), response.contentLength(), 2_097_152)
                             else -> null
+                        } ?: return@execute null
+                        if (profile != ProfileRepository.activeProfileId || !enabled(TmdbSettingsRepository.snapshot())) {
+                            return@execute null
                         }
+                        val reusable = if (locationOnly) value.startsWith("$MazeHost/shows/") else
+                            response.headers["Content-Type"]?.substringBefore(';')?.trim() == "application/json"
+                        if (reusable) {
+                            val ttl = reuseMillis(response.headers, GMTDate().timestamp, started.elapsedNow().inWholeMilliseconds)
+                            responses.put(scope, key, value, ttl)
+                        }
+                        value
                     }
                 }.getOrNull()
             }
         }
     }
 
-    private fun wikiUrl(id: String, language: String): String {
-        val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
-        // Restrict P179 to actual film series and trilogies, excluding awards and critics' lists.
-        val query = """
-            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?series ?seriesLabel WHERE {
-              {
-                ?item wdt:P345 "$id". VALUES (?prop ?kind) { (wdt:P272 "studio") (wdt:P57 "director") (wdt:P58 "writer") (wdt:P449 "network") (wdt:P364 "language") (wdt:P495 "country") }
-                ?item ?prop ?entity. OPTIONAL { ?entity wdt:P154 ?picture. }
-              } UNION {
-                ?item wdt:P345 "$id". BIND("cast" AS ?kind)
-                ?item p:P161 ?statement. ?statement ps:P161 ?entity.
-                OPTIONAL { ?statement pq:P4633 ?character. } OPTIONAL { ?statement pq:P453 ?role. } OPTIONAL { ?entity wdt:P18 ?picture. }
-              } UNION {
-                ?item wdt:P345 "$id". BIND("film" AS ?kind)
-                ?item wdt:P179 ?series. VALUES ?st { wd:Q24856 wd:Q13593818 } ?series wdt:P31 ?st. ?entity wdt:P179 ?series; wdt:P345 ?code; p:P577/psv:P577 ?time; wdt:P31 wd:Q11424. ?time wikibase:timePrecision 11; wikibase:timeValue ?release.
-              }
+    internal fun wikiQuery(meta: MetaDetails, id: String, s: TmdbSettings): String {
+        require(id.matches(Regex("tt[0-9]{7,10}")))
+        val lang = s.language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
+        val properties = buildList {
+            if (s.useProductions) add("""(wdt:P272 "studio")""")
+            if (s.useNetworks) add("""(wdt:P449 "network")""")
+            if (s.useCredits) add("""(wdt:P57 "director") (wdt:P58 "writer")""")
+            if (s.useDetails) add("""(wdt:P364 "language") (wdt:P495 "country")""")
+        }
+        val branches = buildList {
+            if (properties.isNotEmpty()) {
+                val logos = if (s.useArtwork && (s.useProductions || s.useNetworks)) "OPTIONAL { ?entity wdt:P154 ?picture. }" else ""
+                add("""{ VALUES (?prop ?kind) { ${properties.joinToString(" ")} } ?item ?prop ?entity. $logos }""")
+            }
+            if (s.useCredits) {
+                val portraits = if (s.useArtwork) "OPTIONAL { ?entity wdt:P18 ?picture. }" else ""
+                add("""{ BIND("cast" AS ?kind)
+                    ?item p:P161 ?statement. ?statement wikibase:rank ?rank; ps:P161 ?entity. FILTER(?rank != wikibase:DeprecatedRank)
+                    OPTIONAL { ?statement pq:P4633 ?character. } OPTIONAL { ?statement pq:P453 ?role. } $portraits
+                }""")
+            }
+            // Only film series and trilogies, never awards or critics' lists.
+            if (s.useCollections && meta.type == "movie" && meta.collectionItems.isEmpty()) {
+                add("""{ BIND("film" AS ?kind)
+                    ?item wdt:P179 ?series. VALUES ?st { wd:Q24856 wd:Q13593818 } ?series wdt:P31 ?st.
+                    ?entity wdt:P179 ?series; wdt:P345 ?code; p:P577 ?published; wdt:P31 wd:Q11424.
+                    ?published wikibase:rank ?rank; psv:P577 ?time. FILTER(?rank != wikibase:DeprecatedRank)
+                    ?time wikibase:timePrecision ?precision; wikibase:timeValue ?release.
+                    FILTER(?precision IN (9,10,11))
+                }""")
+            }
+        }
+        require(branches.isNotEmpty())
+        return """
+            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?precision ?series ?seriesLabel WHERE {
+              ?item wdt:P345 "$id".
+              ${branches.joinToString(" UNION ")}
               SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul". }
             } LIMIT 250
         """.trimIndent()
-        return "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter()
     }
 }

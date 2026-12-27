@@ -58,6 +58,10 @@ internal object AutoSyncTimelineRetimer {
     private const val ACTIVITY_COARSE_BIN_MS = 500L
     private const val ACTIVITY_FINE_BIN_MS = 100L
     private const val ACTIVITY_MAX_OFFSET_MS = 180_000L
+    // A comparable full-length timeline can start/end several minutes apart (recaps,
+    // preroll, joined releases). Search bounded neighborhoods of its distant endpoints
+    // rather than every intervening offset. Normal offsets retain their existing sweep.
+    private const val ACTIVITY_WIDE_ENDPOINT_RADIUS_MS = 60_000L
     private const val ACTIVITY_FINE_RADIUS_MS = 750L
     // Dense dialogue saturates 500 ms coarse bins, so neighbouring offsets can score within a
     // hair of each other and the coarse argmax lands on a plateau edge. Fine refinement then
@@ -249,6 +253,22 @@ internal object AutoSyncTimelineRetimer {
             return finalized
         }
 
+        // Sparse forced subtitles intentionally omit most dialogue. Exact, globally unique
+        // cue-boundary evidence can prove their timing without weakening the ordinary DP gates.
+        val sparseMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
+        if (referenceEstimatedEndStartsMs.isEmpty()) {
+            val sparse = AutoSyncSparseTimelineEvidence.find(
+                reference, target, { activityScaleCandidates(reference, target) }, cancellationCheck,
+            )
+            if (sparse != null) {
+                val result = buildSparseExactResult(reference, target, sparse)
+                validationMs += elapsedMs(sparseMark)
+                reportTimings(result.alignmentSource)
+                return result
+            }
+        }
+        validationMs += elapsedMs(sparseMark)
+
         val prepareMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
         val referenceActivity =
             preparedReferenceActivity ?: prepareUnitActivity(reference) ?: return null
@@ -390,6 +410,47 @@ internal object AutoSyncTimelineRetimer {
             }
         }
 
+        // The global alignment search has already failed both independent activity gates.
+        // On well-observed, comparable full timelines no later cue grouping can make this
+        // transform acceptable. Incomplete/estimated references and close contenders retain
+        // the existing structural path instead of becoming stronger no-fit evidence.
+        if (delayOnly == null &&
+            referenceEstimatedEndStartsMs.isEmpty() &&
+            candidateActivityScore < ACTIVITY_MIN_SCORE &&
+            candidateActivityMargin < AutoSyncNoFitTracker.NO_FIT_MAX_ACTIVITY_MARGIN &&
+            comparableFullActivity(
+                referenceActivity, targetActivity, candidateScale, candidateInterceptMs,
+            )
+        ) {
+            cancellationCheck?.invoke()
+            reportTimings("activity-rejected")
+            return AutoSyncTimelineRetimeResult(
+                cues = emptyList(),
+                groups = emptyList(),
+                targetCoverage = 0.0,
+                referenceCoverage = 0.0,
+                skippedTargetCues = target.size,
+                skippedReferenceCues = reference.size,
+                longestTargetSkipRun = target.size,
+                averageGroupCost = Double.POSITIVE_INFINITY,
+                oneToOneGroups = 0,
+                oneToTwoGroups = 0,
+                twoToOneGroups = 0,
+                oneToThreeGroups = 0,
+                threeToOneGroups = 0,
+                twoToTwoGroups = 0,
+                confident = false,
+                alignmentSource = "activity-rejected",
+                alignmentScale = candidateScale,
+                alignmentInterceptMs = candidateInterceptMs,
+                activityScore = candidateActivityScore,
+                activityMargin = candidateActivityMargin,
+                rejectReason =
+                    "activityScore=${round3(candidateActivityScore)}<$ACTIVITY_MIN_SCORE," +
+                        "activityMargin=${round3(candidateActivityMargin)}<$ACTIVITY_MIN_MARGIN",
+            )
+        }
+
         val dpMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
         val result = retimeWithSeed(
             reference = reference,
@@ -415,6 +476,44 @@ internal object AutoSyncTimelineRetimer {
                 allowAmbiguousDelayOnlyMargin ||
                     (delayOnly?.stableSegmentMarginOverride == true),
         )
+        // A release can contain extra recap/sign cues absent from the reference. The
+        // normal target-coverage gate is still authoritative unless a separate, much
+        // stronger full-reference proof establishes one precise constant delay.
+        if (!finalized.confident &&
+            candidateScale == 1.0 &&
+            referenceEstimatedEndStartsMs.isEmpty() &&
+            finalized.targetCoverage >= MIN_TARGET_COVERAGE &&
+            finalized.targetCoverage < DISCOVERED_MIN_TARGET_COVERAGE &&
+            finalized.referenceCoverage >= DISCOVERED_MIN_TARGET_COVERAGE &&
+            finalized.averageGroupCost <= DISCOVERED_MAX_AVERAGE_GROUP_COST &&
+            finalized.simpleGroupRatio >= DISCOVERED_MIN_SIMPLE_GROUP_RATIO &&
+            candidateActivityScore >= DELAY_ONLY_FAST_PATH_MIN_SCORE &&
+            candidateActivityMargin >= DELAY_ONLY_FAST_PATH_MIN_MARGIN
+        ) {
+            val referenceDelay = proveReferenceDelayForExtraCues(
+                reference = reference,
+                target = target,
+                candidateOffsetMs = candidateInterceptMs,
+                cancellationCheck = cancellationCheck,
+            )
+            if (referenceDelay != null) {
+                val referenceValidated = finalized.copy(
+                    cues = buildUniformDelayCues(target, referenceDelay),
+                    confident = true,
+                    localizedMismatchIgnored = true,
+                    rejectReason = null,
+                    alignmentSource = "reference-delay-validated",
+                    alignmentInterceptMs = referenceDelay.toDouble(),
+                    medianGroupResidualMs = finalized.groups.map { group ->
+                        abs(reference[group.referenceStartIndex].startTimeMs -
+                            target[group.targetStartIndex].startTimeMs - referenceDelay).toDouble()
+                    }.sorted().let { it[it.size / 2] },
+                )
+                validationMs += elapsedMs(validationMark)
+                reportTimings("reference-delay")
+                return referenceValidated
+            }
+        }
         if (finalized.confident && delayOnly == null) {
             finalized = refineGroupedReplyTiming(
                 reference = reference,
@@ -434,6 +533,101 @@ internal object AutoSyncTimelineRetimer {
         } else {
             finalized
         }
+    }
+
+    private fun comparableFullActivity(
+        reference: PreparedActivity,
+        target: PreparedActivity,
+        scale: Double,
+        interceptMs: Double,
+    ): Boolean {
+        val smallerCount = min(reference.starts.size, target.starts.size)
+        val largerCount = max(reference.starts.size, target.starts.size)
+        if (smallerCount < MIN_MATCHED_TARGET_CUES * 3 ||
+            smallerCount < largerCount * PARTIAL_TARGET_SPAN_RATIO
+        ) return false
+        // Require independent dialogue evidence in each third. Repeated cues at one boundary
+        // cannot turn a sparse or clustered sample into a full-timeline no-fit observation.
+        fun hasObservedThirds(starts: LongArray): Boolean {
+            val first = starts.first()
+            val span = starts.last() - first
+            if (span <= 0L) return false
+            val counts = IntArray(3)
+            var previous = Long.MIN_VALUE
+            for (start in starts) {
+                if (start == previous) continue
+                previous = start
+                val third = ((start - first) * 3L / (span + 1L)).toInt().coerceIn(0, 2)
+                counts[third]++
+            }
+            return counts.all { it >= MIN_MATCHED_TARGET_CUES }
+        }
+        if (!hasObservedThirds(reference.starts) || !hasObservedThirds(target.starts)) return false
+        // Use the already prepared fine activity extents, not list ordering. The candidate must
+        // cover most of BOTH timelines, not simply locate a short partial subtitle inside a film.
+        val referenceStart = reference.fine.firstActive * ACTIVITY_FINE_BIN_MS.toDouble()
+        val referenceEnd = (reference.fine.lastActive + 1) * ACTIVITY_FINE_BIN_MS.toDouble()
+        val targetStart = target.fine.firstActive * ACTIVITY_FINE_BIN_MS * scale + interceptMs
+        val targetEnd = (target.fine.lastActive + 1) * ACTIVITY_FINE_BIN_MS * scale + interceptMs
+        val overlap = min(referenceEnd, targetEnd) - max(referenceStart, targetStart)
+        return overlap >= (referenceEnd - referenceStart) * PARTIAL_TARGET_SPAN_RATIO &&
+            overlap >= (targetEnd - targetStart) * PARTIAL_TARGET_SPAN_RATIO
+    }
+
+    private fun buildSparseExactResult(
+        reference: List<SubtitleSyncCue>,
+        target: List<SubtitleSyncCue>,
+        match: AutoSyncSparseTimelineEvidence.Match,
+    ): AutoSyncTimelineRetimeResult {
+        val referenceStarts = DoubleArray(reference.size) { reference[it].startTimeMs.toDouble() }
+        val referenceEnds = DoubleArray(reference.size) { reference[it].endTimeMs.toDouble() }
+        val estimatedEndPrefix = IntArray(reference.size + 1)
+        val starts = DoubleArray(target.size) {
+            transformTimeDouble(target[it].startTimeMs, match.scale, match.offsetMs)
+        }
+        val ends = DoubleArray(target.size) {
+            transformTimeDouble(target[it].endTimeMs, match.scale, match.offsetMs)
+        }
+        val groups = target.indices.map { index ->
+            val referenceIndex = match.referenceIndices[index]
+            AutoSyncCueGroup(referenceIndex, 1, index, 1, groupCost(
+                referenceStarts, referenceEnds, estimatedEndPrefix, referenceIndex, 1,
+                starts, ends, index, 1,
+            ))
+        }
+        val residuals = DoubleArray(target.size) { index ->
+            abs(referenceStarts[match.referenceIndices[index]] - starts[index])
+        }.apply { sort() }
+        val cues = target.mapIndexed { index, cue ->
+            val start = starts[index].roundToLong().coerceAtLeast(0L)
+            AutoSyncRetimedCue(
+                cue.startTimeMs, cue.endTimeMs, start,
+                ends[index].roundToLong().coerceAtLeast(start + 1L),
+            )
+        }
+        return AutoSyncTimelineRetimeResult(
+            cues = cues,
+            groups = groups,
+            targetCoverage = 1.0,
+            referenceCoverage = target.size.toDouble() / reference.size,
+            skippedTargetCues = 0,
+            skippedReferenceCues = reference.size - target.size,
+            longestTargetSkipRun = 0,
+            averageGroupCost = groups.map { it.cost }.average(),
+            oneToOneGroups = target.size,
+            oneToTwoGroups = 0,
+            twoToOneGroups = 0,
+            oneToThreeGroups = 0,
+            threeToOneGroups = 0,
+            twoToTwoGroups = 0,
+            confident = true,
+            alignmentSource = if (match.scale == 1.0) "sparse-target-delay" else "sparse-target-affine",
+            alignmentScale = match.scale,
+            alignmentInterceptMs = match.offsetMs,
+            coverageSegmentsPassed = 3,
+            simpleGroupRatio = 1.0,
+            medianGroupResidualMs = residuals[residuals.size / 2],
+        )
     }
 
     private fun finalizeDiscoveredResult(
@@ -595,7 +789,9 @@ internal object AutoSyncTimelineRetimer {
                 center = centers[targetIndex],
             )
 
+            val matchingRowMin = if (targetIndex == 0) 0 else max(0, centers[targetIndex] - BAND_RADIUS_CUES)
             while (referenceIndex <= rowMax) {
+                if ((referenceIndex and 0xFF) == 0 && referenceIndex < matchingRowMin) cancellationCheck?.invoke()
                 val cellIndex = rows.indexOf(targetIndex, referenceIndex)
                 if (cellIndex >= 0 && rows.isReachable(cellIndex)) {
                     val cellCost = rows.costs[cellIndex]
@@ -616,8 +812,15 @@ internal object AutoSyncTimelineRetimer {
                         )
                     }
 
+                    // The widened prefix is solely a bridge for missing reference cues.
+                    // Matching and target skips remain confined to the ordinary time band.
+                    if (referenceIndex < matchingRowMin) {
+                        referenceIndex++
+                        continue
+                    }
+
                     if (targetIndex < target.size &&
-                        isWithinBand(referenceIndex, targetIndex + 1, centers, reference.size)
+                        rows.indexOf(targetIndex + 1, referenceIndex) >= 0
                     ) {
                         relax(
                             rows = rows,
@@ -638,7 +841,7 @@ internal object AutoSyncTimelineRetimer {
                         val nextReferenceIndex = referenceIndex + shape.referenceCount
                         val nextTargetIndex = targetIndex + shape.targetCount
                         if (nextReferenceIndex > reference.size || nextTargetIndex > target.size) continue
-                        if (!isWithinBand(nextReferenceIndex, nextTargetIndex, centers, reference.size)) continue
+                        if (rows.indexOf(nextTargetIndex, nextReferenceIndex) < 0) continue
 
                         val groupCost = groupCost(
                             referenceStarts = referenceStarts,
@@ -837,23 +1040,28 @@ internal object AutoSyncTimelineRetimer {
         targetActivity: PreparedActivity,
         cancellationCheck: (() -> Unit)? = null,
     ): DelayOnlySearchEvidence? {
-        val offsetRange = coarseOffsetRange(referenceActivity.coarse, targetActivity.coarse)
-        val scores = DoubleArray(offsetRange.last - offsetRange.first + 1) { Double.NaN }
-        val candidates = ArrayList<ActivityCandidate>(scores.size)
+        val offsetRanges = coarseOffsetRanges(referenceActivity.coarse, targetActivity.coarse)
+        val firstOffset = offsetRanges.first().first
+        val lastOffset = offsetRanges.last().last
+        // Sparse distant windows leave NaN gaps in the reusable, offset-addressed evidence.
+        val scores = DoubleArray(lastOffset - firstOffset + 1) { Double.NaN }
+        val candidates = ArrayList<ActivityCandidate>(offsetRanges.sumOf { it.last - it.first + 1 })
 
-        for (offsetBins in offsetRange) {
-            if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
-            val score = scoreActivityOffset(
-                referenceActivity.coarse,
-                targetActivity.coarse,
-                offsetBins,
-            ) ?: continue
-            scores[offsetBins - offsetRange.first] = score
-            candidates += ActivityCandidate(
-                scale = 1.0,
-                interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
-                score = score,
-            )
+        for (offsetRange in offsetRanges) {
+            for (offsetBins in offsetRange) {
+                if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
+                val score = scoreActivityOffset(
+                    referenceActivity.coarse,
+                    targetActivity.coarse,
+                    offsetBins,
+                ) ?: continue
+                scores[offsetBins - firstOffset] = score
+                candidates += ActivityCandidate(
+                    scale = 1.0,
+                    interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
+                    score = score,
+                )
+            }
         }
 
         val seed = buildDelayOnlySearchSeed(candidates) ?: return null
@@ -865,7 +1073,7 @@ internal object AutoSyncTimelineRetimer {
         )
         return DelayOnlySearchEvidence(
             coarseScores = scores,
-            firstOffsetBins = offsetRange.first,
+            firstOffsetBins = firstOffset,
             seed = refined,
         )
     }
@@ -951,6 +1159,32 @@ internal object AutoSyncTimelineRetimer {
 
         if (best.score < DELAY_ONLY_MIN_SCORE) return null
 
+        if (!marginAccepted && allowStableSegmentMarginOverride) {
+            // Agreement in small windows around one offset cannot distinguish a repeated
+            // cadence from another equally plausible offset farther away. Compare the
+            // strongest distinct coarse competitor at fine resolution before overriding.
+            val rival = coarseSeed.distinctPlateauMs?.let { plateau ->
+                fineActivityBest(
+                    referenceFine = referenceFine,
+                    targetFine = targetFine,
+                    referenceStarts = referenceActivity.starts,
+                    targetStarts = targetActivity.starts,
+                    scale = 1.0,
+                    plateauStartMs = plateau.first,
+                    plateauEndMs = plateau.last,
+                    cancellationCheck = cancellationCheck,
+                )
+            }
+            if (rival != null &&
+                abs(rival.interceptMs - best.interceptMs) >= DELAY_ONLY_DISTINCT_OFFSET_MS &&
+                rival.score >= best.score - ACTIVITY_FINE_TIE_SCORE_EPSILON
+            ) {
+                val bestStarts = startAgreement(referenceActivity.starts, targetActivity.starts, 1.0, best.interceptMs)
+                val rivalStarts = startAgreement(referenceActivity.starts, targetActivity.starts, 1.0, rival.interceptMs)
+                if (bestStarts - rivalStarts < DELAY_ONLY_MIN_MARGIN) return null
+            }
+        }
+
         val globalOffsetBins =
             (best.interceptMs.toDouble() / ACTIVITY_FINE_BIN_MS.toDouble()).roundToInt()
         val localRadiusBins =
@@ -1007,7 +1241,12 @@ internal object AutoSyncTimelineRetimer {
         if (availableSegments < requiredSegments || passedSegments < requiredSegments) return null
 
         return AutoSyncDelayOnlyAlignment(
-            offsetMs = best.interceptMs.toDouble(),
+            offsetMs = refineValidatedDelayOffset(
+                referenceStarts = referenceActivity.starts,
+                targetStarts = targetActivity.starts,
+                validatedOffsetMs = best.interceptMs,
+                cancellationCheck = cancellationCheck,
+            ).toDouble(),
             score = best.score,
             margin = margin,
             segmentsPassed = passedSegments,
@@ -1164,7 +1403,25 @@ internal object AutoSyncTimelineRetimer {
         val coarseCandidates = mutableListOf<ActivityCandidate>()
         val unitScaleCandidates = mutableListOf<ActivityCandidate>()
 
-        for (scale in activityScaleCandidates(reference, target)) {
+        val standardScales = activityScaleCandidates(reference, target)
+        // Keep the normal FPS/span sweep unchanged. Only a weak coarse result
+        // justifies trying one additional, independently supported affine scale.
+        val scales = sequence {
+            yieldAll(standardScales)
+            if (coarseCandidates.none { it.score >= ACTIVITY_MIN_SCORE }) {
+                val inferred = inferAffineScaleFromCueStarts(
+                    referenceStarts = referenceActivity.starts,
+                    targetStarts = targetActivity.starts,
+                    minScale = ACTIVITY_MIN_SCALE,
+                    maxScale = ACTIVITY_MAX_SCALE,
+                    cancellationCheck = cancellationCheck,
+                )
+                if (inferred != null && standardScales.none { abs(it - inferred) < 1e-6 }) {
+                    yield(inferred)
+                }
+            }
+        }
+        for (scale in scales) {
             cancellationCheck?.invoke()
 
             if (scale == 1.0 && precomputedUnitEvidence != null) {
@@ -1190,18 +1447,19 @@ internal object AutoSyncTimelineRetimer {
             } else {
                 buildActivityTimeline(target, scale, ACTIVITY_COARSE_BIN_MS) ?: continue
             }
-            val offsetRange = coarseOffsetRange(referenceCoarse, targetCoarse)
-            for (offsetBins in offsetRange) {
-                if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
-                val score = scoreActivityOffset(referenceCoarse, targetCoarse, offsetBins)
-                    ?: continue
-                val candidate = ActivityCandidate(
-                    scale = scale,
-                    interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
-                    score = score,
-                )
-                coarseCandidates += candidate
-                if (scale == 1.0) unitScaleCandidates += candidate
+            for (offsetRange in coarseOffsetRanges(referenceCoarse, targetCoarse)) {
+                for (offsetBins in offsetRange) {
+                    if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
+                    val score = scoreActivityOffset(referenceCoarse, targetCoarse, offsetBins)
+                        ?: continue
+                    val candidate = ActivityCandidate(
+                        scale = scale,
+                        interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
+                        score = score,
+                    )
+                    coarseCandidates += candidate
+                    if (scale == 1.0) unitScaleCandidates += candidate
+                }
             }
         }
 
@@ -1444,12 +1702,16 @@ internal object AutoSyncTimelineRetimer {
             }
             .maxByOrNull { it.score }
         val plateau = coarsePlateauMs(candidates, coarse)
+        val margin = coarse.score - (secondDistinct?.score ?: 0.0)
         return DelayOnlySearchSeed(
             coarse = coarse,
-            margin = coarse.score - (secondDistinct?.score ?: 0.0),
+            margin = margin,
             fine = null,
             plateauStartMs = plateau.first,
             plateauEndMs = plateau.last,
+            distinctPlateauMs = secondDistinct
+                ?.takeIf { margin < DELAY_ONLY_MIN_MARGIN }
+                ?.let { coarsePlateauMs(candidates, it) },
         )
     }
 
@@ -1628,20 +1890,47 @@ internal object AutoSyncTimelineRetimer {
     }
 
     /**
-     * Coarse offsets searched for one pair: ±[ACTIVITY_MAX_OFFSET_MS] normally, widened to every
-     * placement inside the reference when the target covers only part of it (CD1/CD2 subtitles).
+     * Coarse offsets searched in increasing order: the established ±180s range, the original
+     * contiguous range for partial subtitles, or extra bounded endpoint windows when comparable
+     * full-length timelines have distant starts/ends. No confidence gates change.
      */
-    private fun coarseOffsetRange(
+    private fun coarseOffsetRanges(
         reference: ActivityTimeline,
         target: ActivityTimeline,
-    ): IntRange {
+    ): List<IntRange> {
         val baseBins = (ACTIVITY_MAX_OFFSET_MS / ACTIVITY_COARSE_BIN_MS).toInt()
+        val normal = -baseBins..baseBins
         val referenceSpan = reference.lastActive - reference.firstActive
         val targetSpan = target.lastActive - target.firstActive
-        if (targetSpan >= referenceSpan * PARTIAL_TARGET_SPAN_RATIO) return -baseBins..baseBins
+        if (targetSpan < referenceSpan * PARTIAL_TARGET_SPAN_RATIO) {
+            return listOf(
+                min(-baseBins, reference.firstActive - target.firstActive - baseBins)..
+                    max(baseBins, reference.lastActive - target.lastActive + baseBins),
+            )
+        }
+        // A far longer target is not a comparable full-length timeline. Preserve its normal search.
+        if (referenceSpan < targetSpan * PARTIAL_TARGET_SPAN_RATIO) return listOf(normal)
 
-        return min(-baseBins, reference.firstActive - target.firstActive - baseBins)..
-            max(baseBins, reference.lastActive - target.lastActive + baseBins)
+        val startShift = reference.firstActive - target.firstActive
+        val endShift = reference.lastActive - target.lastActive
+        if (startShift in normal && endShift in normal) return listOf(normal)
+
+        val radius = (ACTIVITY_WIDE_ENDPOINT_RADIUS_MS / ACTIVITY_COARSE_BIN_MS).toInt()
+        val ranges = mutableListOf(normal)
+        for (offset in intArrayOf(startShift, endShift)) {
+            if (offset !in normal) ranges += (offset - radius)..(offset + radius)
+        }
+        ranges.sortBy { it.first }
+        val merged = ArrayList<IntRange>(ranges.size)
+        for (range in ranges) {
+            val previous = merged.lastOrNull()
+            if (previous != null && range.first <= previous.last + 1) {
+                merged[merged.lastIndex] = previous.first..max(previous.last, range.last)
+            } else {
+                merged += range
+            }
+        }
+        return merged
     }
 
     private fun isDistinctActivityTransform(
@@ -1765,6 +2054,8 @@ internal object AutoSyncTimelineRetimer {
         /** Coarse score plateau around [coarse]; fine refinement covers all of it. */
         val plateauStartMs: Long = coarse.interceptMs,
         val plateauEndMs: Long = coarse.interceptMs,
+        /** Strongest separated coarse peak, retained for ambiguous-delay validation. */
+        val distinctPlateauMs: LongRange? = null,
     )
 
     internal data class DelayOnlySearchEvidence(
@@ -2191,17 +2482,6 @@ internal object AutoSyncTimelineRetimer {
         return min(referenceSize, center + BAND_RADIUS_CUES)
     }
 
-    private fun isWithinBand(
-        referenceIndex: Int,
-        targetIndex: Int,
-        centers: IntArray,
-        referenceSize: Int,
-    ): Boolean {
-        if (referenceIndex !in 0..referenceSize) return false
-        val center = centers[targetIndex.coerceIn(0, centers.lastIndex)]
-        return abs(referenceIndex - center) <= BAND_RADIUS_CUES || targetIndex == 0
-    }
-
     private fun lowerBoundReference(reference: List<SubtitleSyncCue>, timeMs: Long): Int {
         var low = 0
         var high = reference.size
@@ -2277,13 +2557,23 @@ internal object AutoSyncTimelineRetimer {
 
         init {
             var totalCells = 0
+            // A long section present only in the reference can make adjacent bands
+            // disjoint. Extend the next row backwards to the preceding center so
+            // normal reference-skip transitions can bridge the gap. A shared budget
+            // bounds total extra cells even for malformed, nonmonotone cue input.
+            var remainingBridgeCells = referenceSize
             for (targetIndex in 0..targetSize) {
-                val start =
+                val ordinaryStart =
                     if (targetIndex == 0) {
                         0
                     } else {
                         max(0, centers[targetIndex] - BAND_RADIUS_CUES)
                     }
+                val bridgeCells = if (targetIndex == 0) 0 else
+                    (ordinaryStart - centers[targetIndex - 1]).coerceAtLeast(0)
+                val extension = if (bridgeCells <= remainingBridgeCells) bridgeCells else 0
+                remainingBridgeCells -= extension
+                val start = ordinaryStart - extension
                 val end =
                     min(referenceSize, centers[targetIndex] + BAND_RADIUS_CUES)
 

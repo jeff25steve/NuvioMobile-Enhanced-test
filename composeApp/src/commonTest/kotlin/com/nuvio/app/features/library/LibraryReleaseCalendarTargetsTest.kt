@@ -1,5 +1,6 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.features.tracking.TrackingListStatus
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import kotlin.test.Test
@@ -51,6 +52,32 @@ class LibraryReleaseCalendarTargetsTest {
             isDropped = { it == "hidden-by-provider" },
         )
 
+        assertEquals(listOf("active"), targets.map(LibraryItem::id))
+    }
+
+    @Test
+    fun `local paused and dropped series cannot be restored by alias history or upcoming retention`() {
+        val now = 1_800_000_000_000L
+        val held = libraryItem("tmdb:101", "Held").copy(
+            imdbId = "tt101", status = TrackingListStatus.ON_HOLD,
+        )
+        val dropped = libraryItem("tmdb:102", "Dropped").copy(
+            imdbId = "tt102", status = TrackingListStatus.DROPPED,
+        )
+        val active = libraryItem("active", "Active").copy(status = TrackingListStatus.WATCHING)
+        val targets = libraryReleaseCalendarTargetItems(
+            library = listOf(held, dropped, active),
+            progress = listOf(progressEntry("tt101", "Held alias", now)),
+            watched = listOf(WatchedItem(
+                id = "tt102", type = "series", name = "Dropped alias",
+                season = 1, episode = 1, markedAtEpochMs = now,
+            )),
+            nowEpochMs = now,
+            upcomingIds = setOf(held.id, dropped.id),
+            currentYear = 2026,
+            limit = 1,
+            premiereLimit = 1,
+        )
         assertEquals(listOf("active"), targets.map(LibraryItem::id))
     }
 
@@ -189,6 +216,29 @@ class LibraryReleaseCalendarTargetsTest {
         )
 
         assertEquals(listOf("eligible"), targets.map(LibraryItem::id))
+    }
+
+    @Test
+    fun `targeted premiere refresh excludes local paused dropped and alias duplicates`() {
+        val library = listOf(
+            libraryItem("held", "Held").copy(
+                imdbId = "tt101", releaseInfo = "2026", status = TrackingListStatus.ON_HOLD,
+            ),
+            libraryItem("tt101", "Held alias").copy(releaseInfo = "2026"),
+            libraryItem("dropped", "Dropped").copy(
+                releaseInfo = "2026", status = TrackingListStatus.DROPPED,
+            ),
+            libraryItem("plan", "Plan").copy(
+                releaseInfo = "2026", status = TrackingListStatus.PLAN_TO_WATCH,
+            ),
+        )
+        val targets = libraryReleaseCalendarPremiereTargetItems(
+            library = library,
+            progress = emptyList(),
+            watched = emptyList(),
+            currentYear = 2026,
+        )
+        assertEquals(listOf("plan"), targets.map(LibraryItem::id))
     }
 
     @Test

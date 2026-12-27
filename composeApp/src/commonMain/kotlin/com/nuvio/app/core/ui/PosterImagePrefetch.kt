@@ -15,10 +15,12 @@ import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.size.Scale
 import coil3.size.Size
-import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlin.math.roundToInt
+import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 @OptIn(ExperimentalFoundationApi::class)
 internal val ShelfRowCacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.25f)
@@ -49,6 +51,16 @@ internal fun resolvePosterImageUrls(
     )
 }
 
+internal fun resolvePosterPrefetchFallbackUrl(
+    imageUrl: String,
+    fallbackImageUrl: String?,
+): String? = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
+
+/**
+ * Preserve interceptor-based fallback models for non-shelf surfaces that still use this shared
+ * helper. Home-shelf prefetch uses separate primary/fallback requests so it can share the visible
+ * poster's exact cache identity without adding fallback-key extras.
+ */
 internal fun posterImageModel(
     platformContext: PlatformContext,
     imageUrl: String,
@@ -64,6 +76,45 @@ internal fun posterImageModel(
     } else {
         imageUrl
     }
+
+/**
+ * Owns every request started for one prefetched item. Disposal is idempotent and safe if a
+ * fallback request is created concurrently with the item leaving the prefetch window.
+ */
+internal class PosterPrefetchRequestGroup<T>(
+    private val disposeRequest: (T) -> Unit,
+) {
+    private val lock = SynchronizedObject()
+    private val requests = ArrayList<T>()
+    private var disposed = false
+
+    val isDisposed: Boolean
+        get() = synchronized(lock) { disposed }
+
+    fun add(request: T) {
+        val disposeImmediately = synchronized(lock) {
+            if (disposed) {
+                true
+            } else {
+                requests += request
+                false
+            }
+        }
+        if (disposeImmediately) disposeRequest(request)
+    }
+
+    fun dispose() {
+        val pending = synchronized(lock) {
+            if (disposed) {
+                emptyList()
+            } else {
+                disposed = true
+                requests.toList().also { requests.clear() }
+            }
+        }
+        pending.forEach(disposeRequest)
+    }
+}
 
 internal data class PosterPrefetchTarget(
     val imageUrl: String,
@@ -118,7 +169,7 @@ internal fun PosterRowImagePrefetchEffect(
 
     LaunchedEffect(state, platformContext, density, basePosterWidthDp, targets) {
         val imageLoader = SingletonImageLoader.get(platformContext)
-        val activeRequests = mutableMapOf<Int, Disposable>()
+        val activeRequests = mutableMapOf<Int, PosterPrefetchRequestGroup<Disposable>>()
         try {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
                 .filter { it >= 0 }
@@ -129,7 +180,7 @@ internal fun PosterRowImagePrefetchEffect(
                     disposePosterPrefetchRequestsOutsideWindow(
                         activeRequests = activeRequests,
                         requiredIndexes = requestedRange,
-                        dispose = { request -> request.dispose() },
+                        dispose = { requestGroup -> requestGroup.dispose() },
                     )
                     requestedRange?.forEach { index ->
                         if (activeRequests.containsKey(index)) return@forEach
@@ -141,29 +192,50 @@ internal fun PosterRowImagePrefetchEffect(
                             width to (width / target.shape.aspectRatio)
                         }
                         if (widthPx <= 0f || heightPx <= 0f) return@forEach
-                        val model = posterImageModel(
-                            platformContext = platformContext,
+                        val requestSize = Size(widthPx.roundToInt(), heightPx.roundToInt())
+                        val requestScale = when (target.scale) {
+                            PosterPrefetchScale.CROP -> Scale.FILL
+                            PosterPrefetchScale.FIT -> Scale.FIT
+                        }
+                        val requestGroup = PosterPrefetchRequestGroup<Disposable> { request ->
+                            request.dispose()
+                        }
+                        activeRequests[index] = requestGroup
+
+                        val fallbackUrl = resolvePosterPrefetchFallbackUrl(
                             imageUrl = target.imageUrl,
                             fallbackImageUrl = target.fallbackImageUrl,
                         )
-                        val builder = when (model) {
-                            is ImageRequest -> model.newBuilder()
-                            else -> ImageRequest.Builder(platformContext).data(model)
-                        }
-                        val request = builder
-                            .size(Size(widthPx.roundToInt(), heightPx.roundToInt()))
-                            .scale(
-                                when (target.scale) {
-                                    PosterPrefetchScale.CROP -> Scale.FILL
-                                    PosterPrefetchScale.FIT -> Scale.FIT
-                                },
+                        val primaryRequest = ImageRequest.Builder(platformContext)
+                            .data(target.imageUrl)
+                            .configurePlatformPosterImageRequest(
+                                imageUrl = target.imageUrl,
+                                animateIfPossible = false,
                             )
+                            .size(requestSize)
+                            .scale(requestScale)
+                            .listener(onError = { _, _ ->
+                                // Displayed poster cards show static artwork. Use the same
+                                // request policy and a separate cache identity for the fallback.
+                                if (fallbackUrl != null && !requestGroup.isDisposed) {
+                                    val fallbackRequest = ImageRequest.Builder(platformContext)
+                                        .data(fallbackUrl)
+                                        .configurePlatformPosterImageRequest(
+                                            imageUrl = fallbackUrl,
+                                            animateIfPossible = false,
+                                        )
+                                        .size(requestSize)
+                                        .scale(requestScale)
+                                        .build()
+                                    requestGroup.add(imageLoader.enqueue(fallbackRequest))
+                                }
+                            })
                             .build()
-                        activeRequests[index] = imageLoader.enqueue(request)
+                        requestGroup.add(imageLoader.enqueue(primaryRequest))
                     }
                 }
         } finally {
-            activeRequests.values.forEach { request -> request.dispose() }
+            activeRequests.values.forEach { requestGroup -> requestGroup.dispose() }
             activeRequests.clear()
         }
     }

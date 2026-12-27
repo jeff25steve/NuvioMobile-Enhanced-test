@@ -76,7 +76,7 @@ class NewznabClientTest {
                 val caps = client.capabilities(source.indexer(key = "private-api-key"), live = true)
                 val redirectedRequest = destination.takeRequest().requestUrl!!
 
-                assertTrue(caps.searchAvailable)
+                assertTrue(caps.movieParams.contains("imdbid"))
                 assertEquals(1, source.requestCount)
                 assertEquals(1, destination.requestCount)
                 assertNull(redirectedRequest.queryParameter("apikey"))

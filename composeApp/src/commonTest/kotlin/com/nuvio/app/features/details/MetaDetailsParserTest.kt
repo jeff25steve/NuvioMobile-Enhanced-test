@@ -17,6 +17,41 @@ import kotlin.test.assertTrue
 
 class MetaDetailsParserCommonTest {
     @Test
+    fun structuredCrewUsesExactJobsAndKeepsExplicitNamesFirst() {
+        val result = MetaDetailsParser.parse(
+            """{"id":"tt4154796","type":"movie","name":"Avengers: Endgame",
+                "director":[{"name":"Anthony Russo"}],"directors":["Joe Russo"],
+                "writers":[{"name":"Christopher Markus"}],
+                "credits":{"crew":[
+                    {"name":"Joe Russo","job":"Director"},
+                    {"name":"Stephen McFeely","job":"Screenplay"},
+                    {"name":"Assistant","job":"Assistant Director"},
+                    {"name":"Other","department":"Writing"},
+                    {"name":false,"job":"Writer"},null]}}"""
+        )
+        assertEquals(listOf("Anthony Russo", "Joe Russo"), result.director)
+        assertEquals(listOf("Christopher Markus", "Stephen McFeely"), result.writer)
+    }
+
+    @Test
+    fun nestedCastFillsMissingRolesAndExplicitIdentifiersOnly() {
+        val result = MetaDetailsParser.parse(
+            """{"id":"tt5753856","type":"series","name":"Dark",
+                "cast":["Louis Hofmann"],"app_extras":{"cast":[{"name":"Lisa Vicari","role":"Martha"}]},
+                "credits":{"cast":[
+                    {"name":"Louis Hofmann","character":"Jonas","tmdb_id":123},
+                    {"name":"Lisa Vicari","id":45,"character":"Other","profile_path":"/unsafe.jpg"},
+                    {"name":"Unknown","tmdb_id":-2,"profile_path":"javascript:alert(1)"}]},
+                "production_companies":[{"name":"Studio","id":3,"tmdb_id":99}] }"""
+        )
+        assertEquals(listOf("Lisa Vicari", "Louis Hofmann", "Unknown"), result.cast.map { it.name })
+        assertEquals(listOf("Martha", "Jonas", null), result.cast.map { it.role })
+        assertEquals(listOf(null, 123, null), result.cast.map { it.tmdbId })
+        assertTrue(result.cast.all { it.photo == null })
+        assertEquals(99, result.productionCompanies.single().tmdbId)
+    }
+
+    @Test
     fun `parse preserves addon cast IDs through duplicate entries`() {
         val result = MetaDetailsParser.parse(
             """
