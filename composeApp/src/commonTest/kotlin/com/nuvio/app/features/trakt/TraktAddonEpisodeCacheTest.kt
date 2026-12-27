@@ -1,16 +1,21 @@
 package com.nuvio.app.features.trakt
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -42,9 +47,10 @@ class TraktAddonEpisodeCacheTest {
     @AfterTest
     fun tearDown() {
         TraktAddonEpisodeCache.clear()
+        TraktAddonEpisodeCache.workerScope = null
         TraktAddonEpisodeCache.storage = object : TraktEpisodeMappingPayloadStore {
             override fun load(profileId: Int): String? = TraktSyncStorage.loadEpisodeMappings(profileId)
-            override fun save(profileId: Int, payload: String) = TraktSyncStorage.saveEpisodeMappings(profileId, payload)
+            override suspend fun save(profileId: Int, payload: String) = TraktSyncStorage.saveEpisodeMappings(profileId, payload)
         }
         TraktAddonEpisodeCache.activeProfileId = { com.nuvio.app.features.profiles.ProfileRepository.activeProfileId }
         TraktAddonEpisodeCache.now = { TraktPlatformClock.nowEpochMs() }
@@ -98,6 +104,118 @@ class TraktAddonEpisodeCacheTest {
         assertTrue(TraktAddonEpisodeCache.known("tt12343534", 1, 26)?.entry != null)
     }
 
+    @Test
+    fun `a late mapping cannot replace a result after cache refresh`() = runTest {
+        val contentId = "tt12343534"
+        val firstStarted = CompletableDeferred<Unit>()
+        val finishFirst = CompletableDeferred<Unit>()
+        val old = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 1, title = "Old mapping"))
+        val fresh = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2, title = "Fresh mapping"))
+
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ ->
+            firstStarted.complete(Unit)
+            finishFirst.await()
+            old
+        }
+        val first = async { TraktAddonEpisodeCache.resolve(contentId, 1, 26) }
+        firstStarted.await()
+
+        TraktAddonEpisodeCache.clear()
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> fresh }
+        assertEquals(fresh, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+        awaitSaved(episodes = 1)
+
+        finishFirst.complete(Unit)
+        assertEquals(old, first.await())
+        assertEquals(fresh.entry, TraktAddonEpisodeCache.known(contentId, 1, 26)?.entry)
+        assertEquals(fresh, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+    }
+
+    @Test
+    fun `mappings expire in a running process without requiring a restart`() = runTest {
+        TraktAddonEpisodeCache.resolve("tt12343534", 1, 26)
+        awaitSaved(episodes = 1)
+        nowMs += 31L * 24L * 60L * 60L * 1_000L
+
+        assertNull(TraktAddonEpisodeCache.known("tt12343534", 1, 26))
+        TraktAddonEpisodeCache.resolve("tt12343534", 1, 26)
+        assertEquals(2, requests.size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a delayed old save cannot replace a fresh mapping after clear`() = runTest {
+        val delayed = DelayedMappingStore()
+        TraktAddonEpisodeCache.storage = delayed
+        TraktAddonEpisodeCache.workerScope = backgroundScope
+        val contentId = "tt12343534"
+        val old = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 1, title = "Old mapping"))
+        val fresh = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2, title = "Fresh mapping"))
+
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> old }
+        assertEquals(old, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+        runCurrent()
+        assertTrue(delayed.firstSaveStarted.isCompleted)
+
+        TraktAddonEpisodeCache.clear()
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> fresh }
+        assertEquals(fresh, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+        runCurrent()
+        delayed.finishFirstSave.complete(Unit)
+        runCurrent()
+
+        val persisted = delayed.payload.orEmpty()
+        assertTrue(persisted.contains("Fresh mapping"))
+        assertFalse(persisted.contains("Old mapping"))
+        TraktAddonEpisodeCache.clear()
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> error("Expected persisted fresh mapping") }
+        assertEquals(fresh, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a delayed save cannot erase another mapping in the same generation`() = runTest {
+        val delayed = DelayedMappingStore()
+        TraktAddonEpisodeCache.storage = delayed
+        TraktAddonEpisodeCache.workerScope = backgroundScope
+        val contentId = "tt12343534"
+        val first = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 1, title = "First mapping"))
+        val second = AddonEpisodeResolution.Mapped(EpisodeMappingEntry(2, 2, title = "Second mapping"))
+
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> first }
+        assertEquals(first, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+        runCurrent()
+        assertTrue(delayed.firstSaveStarted.isCompleted)
+
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> second }
+        assertEquals(second, TraktAddonEpisodeCache.resolve(contentId, 1, 27))
+        runCurrent()
+        delayed.finishFirstSave.complete(Unit)
+        runCurrent()
+
+        val persisted = delayed.payload.orEmpty()
+        assertTrue(persisted.contains("First mapping"))
+        assertTrue(persisted.contains("Second mapping"))
+        TraktAddonEpisodeCache.clear()
+        TraktAddonEpisodeCache.resolver = { _, _, _, _ -> error("Expected persisted mappings") }
+        assertEquals(first, TraktAddonEpisodeCache.resolve(contentId, 1, 26))
+        assertEquals(second, TraktAddonEpisodeCache.resolve(contentId, 1, 27))
+    }
+
+    private class DelayedMappingStore : TraktEpisodeMappingPayloadStore {
+        val firstSaveStarted = CompletableDeferred<Unit>()
+        val finishFirstSave = CompletableDeferred<Unit>()
+        var payload: String? = null
+            private set
+
+        override fun load(profileId: Int): String? = payload
+
+        override suspend fun save(profileId: Int, payload: String) {
+            if (firstSaveStarted.complete(Unit)) finishFirstSave.await()
+            this.payload = payload
+        }
+    }
+
     private suspend fun awaitSaved(episodes: Int) = withContext(Dispatchers.Default) {
         withTimeout(5_000) {
             store.payloads.first { payloads ->
@@ -111,7 +229,7 @@ class TraktAddonEpisodeCacheTest {
 
         override fun load(profileId: Int): String? = payloads.value[profileId]
 
-        override fun save(profileId: Int, payload: String) {
+        override suspend fun save(profileId: Int, payload: String) {
             payloads.update { it + (profileId to payload) }
         }
     }
