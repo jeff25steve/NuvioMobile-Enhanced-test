@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 import importlib.util
+import hashlib
+import gzip
+import tarfile
 from contextlib import redirect_stdout
 import io
 import json
@@ -36,7 +39,7 @@ class Tests(unittest.TestCase):
             script=root/'scripts/tests/check-host-test-baseline.py'
             script.parent.mkdir(parents=True)
             shutil.copyfile(pathlib.Path(__file__).resolve().parents[2]/'scripts/tests/check-host-test-baseline.py',script)
-            (script.parent/'known-host-test-failures.txt').write_text('# test-count: 3\nKnownTest#known\n')
+            (script.parent/'known-host-test-failures.txt').write_text('# test-count: 3\n# skip-count: 0\nKnownTest#known\n')
             source=root/'composeApp/src/androidHostTest/kotlin/StaticFailureTest.kt'
             source.parent.mkdir(parents=True)
             source.write_text('class StaticFailureTest { fun staticFailure() {} fun `descriptive case name`() {} }\n')
@@ -45,7 +48,7 @@ class Tests(unittest.TestCase):
                 '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="raw-secret-needle"/></testcase>'
                 '<testcase classname="sample.StaticFailureTest" name="staticFailure"><failure message="raw-secret-needle"/></testcase>'
                 '<testcase classname="sample.StaticFailureTest" name="descriptive case name"><failure message="raw-secret-needle"/></testcase>'
-                '<testcase classname="sample.DynamicTest" name="raw-secret-needle"><error message="raw-secret-needle"/></testcase></testsuite>')
+                '<testcase classname="sample.DynamicTest" name="raw-secret-needle"><failure message="raw-secret-needle"/></testcase></testsuite>')
             log=root/'host.log'
             log.write_text(f'> Task {proof.HOST} FAILED\nNUVIO_HOST_TASK_OUTCOME=FAILED\nThere were failing tests.\nBUILD FAILED\n')
             out=io.StringIO()
@@ -70,6 +73,58 @@ class Tests(unittest.TestCase):
                 log.write_text('NUVIO_HOST_TASK_OUTCOME=FROM-CACHE\nBUILD SUCCESSFUL\n')
                 with self.assertRaises(proof.TrialError):
                     proof.verify_host_baseline(root,results,log,0)
+    def test_structural_archive_matches_actual_output_inventories(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d);app=root/'app';cache=root/'cache';app.mkdir();cache.mkdir()
+            (app/'classes').mkdir();(app/'classes/App.class').write_bytes(b'class')
+            (cache/'state').write_bytes(b'cache')
+            key='ab'*16
+            metadata=(
+                '#Generated origin information\n#Sun Dec 27 02:21:36 GMT 2026\n'
+                f'buildCacheKey={key}\nbuildInvocationId=a7c3uq4scna4tenf5e5vcecmsy\n'
+                'creationTime=1798338096612\nexecutionTime=4\n'
+                'gradleVersion=9.9.4\nidentity=\\:composeApp\\:compileAndroidMain\n'
+                'type=org.gradle.api.internal.tasks.execution.TaskExecution\n').encode()
+            valid=[('METADATA',metadata),('tree-destinationDirectory',None),
+                   ('tree-destinationDirectory/classes',None),('tree-destinationDirectory/classes/App.class',b'class'),
+                   ('tree-taskBuildCacheableOutputDirectory',None),('tree-taskBuildCacheableOutputDirectory/state',b'cache')]
+            archive=root/'entry'
+            def write(entries):
+                with tarfile.open(archive,'w:gz') as f:
+                    for name,data in entries:
+                        member=tarfile.TarInfo(name)
+                        if data is None: member.type=tarfile.DIRTYPE;f.addfile(member)
+                        else: member.size=len(data);f.addfile(member,io.BytesIO(data))
+            expected={'classes/App.class':hashlib.sha256(b'class').hexdigest()}
+            write(valid)
+            result=proof.audit_compiler_archive(archive,key,app,cache,expected)
+            self.assertEqual(result['app_files'],1)
+            self.assertEqual(result['cache_files'],1)
+            for malformed in (
+                valid+[('tree-destinationDirectory/unexpected',None)],
+                valid+[('tree-other/input',b'not allowed')],
+                valid+[valid[3]],valid[:-1],
+                valid[:-1]+[(valid[-1][0],b'changed')],
+                valid+[(valid[-1][0]+'/../bad',b'path')],
+                [(valid[0][0],metadata+b'unexpected=secret\n')]+valid[1:],
+                [(valid[0][0],metadata.replace(key.encode(),b'c'*32))]+valid[1:],
+                [(valid[0][0],metadata+b'identity=duplicate\n')]+valid[1:],
+            ):
+                write(malformed)
+                with self.assertRaises(proof.TrialError):
+                    proof.audit_compiler_archive(archive,key,app,cache,expected)
+            write(valid)
+            with self.assertRaises(proof.TrialError):
+                proof.audit_compiler_archive(archive,key,app,cache,{'other':'hash'})
+            with gzip.open(archive,'ab') as extra: extra.write(b'nonpadding')
+            with self.assertRaises(proof.TrialError):
+                proof.audit_compiler_archive(archive,key,app,cache,expected)
+            write(valid)
+            with tarfile.open(archive,'w:gz') as f:
+                link=tarfile.TarInfo('tree-destinationDirectory/classes/App.class')
+                link.type=tarfile.SYMTYPE;link.linkname='elsewhere';f.addfile(link)
+            with self.assertRaises(proof.TrialError):
+                proof.audit_compiler_archive(archive,key,app,cache,expected)
     def test_fingerprint_order_independent_and_sensitive(self):
         self.assertEqual(proof.fingerprint({'b':'2','a':'1'}),proof.fingerprint({'a':'1','b':'2'}))
         self.assertNotEqual(proof.fingerprint({'a':'1'}),proof.fingerprint({'a':'2'}))

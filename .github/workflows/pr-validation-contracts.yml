@@ -25,6 +25,12 @@ on:
   pull_request:
     branches:
       - main-build-testing
+      - 'fix/**'
+      - 'perf/**'
+      - 'quality/**'
+      - 'dot/fix-*'
+      - 'dot/perf-*'
+      - dot/ci-pin-android-temurin27
     paths:
       - '.github/workflows/**'
       - '.github/actions/**'

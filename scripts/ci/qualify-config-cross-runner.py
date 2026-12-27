@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tarfile
 import time
 import zipfile
 
@@ -55,6 +56,105 @@ def fingerprint(files):return hashlib.sha256(json.dumps(files,sort_keys=True,sep
 
 def digest(path):
     with path.open('rb') as binary:return hashlib.file_digest(binary,'sha256').hexdigest()
+
+# Synthetic-only transport qualification, pinned to observed Gradle 9.9.4
+# archive layout and Kotlin 2.5.0 cacheable task output properties. No generic
+# DLP guarantee; the separate existing canary scan remains mandatory.
+MAX_ENTRY_BYTES=150*1024**2
+MAX_MEMBER_BYTES=256*1024**2
+MAX_DECODED_BYTES=2*1024**3
+MAX_MEMBERS=100_000
+
+def compiler_tree(root):
+    if not root.is_dir() or root.is_symlink():raise TrialError('Missing actual compiler output directory')
+    files={};dirs={''};total=0
+    for p in root.rglob('*'):
+        if p.is_symlink() or len(files)+len(dirs)>=MAX_MEMBERS:raise TrialError('Invalid compiler output inventory')
+        rel=p.relative_to(root).as_posix()
+        if p.is_dir():dirs.add(rel);continue
+        if not p.is_file():raise TrialError('Unexpected compiler output type')
+        size=p.stat().st_size;total+=size
+        if size>MAX_MEMBER_BYTES or total>MAX_DECODED_BYTES:raise TrialError('Oversized compiler output')
+        files[rel]=(size,digest(p))
+    return files,dirs
+
+def verify_archive_metadata(data,key):
+    # Gradle writes Java Properties with these seven origin fields. Reject
+    # extra fields/comments, duplicates, malformed values and wrong identity.
+    try:lines=data.decode('ascii').splitlines()
+    except UnicodeError:raise TrialError('Invalid Gradle origin metadata encoding') from None
+    if (len(lines)!=9 or lines[0]!='#Generated origin information' or
+        not re.fullmatch(r'#[A-Za-z]{3} [A-Za-z]{3} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} (?:UTC|GMT) [0-9]{4}',lines[1])):
+        raise TrialError('Invalid Gradle origin metadata shape')
+    entries={}
+    for line in lines[2:]:
+        field,delimiter,value=line.partition('=')
+        if not delimiter or field in entries:raise TrialError('Invalid Gradle origin metadata fields')
+        entries[field]=value
+    expected={'buildCacheKey':key,'gradleVersion':'9.9.4',
+        'identity':r'\:composeApp\:compileAndroidMain','type':'org.gradle.api.internal.tasks.execution.TaskExecution'}
+    if (set(entries)!=set(expected)|{'buildInvocationId','creationTime','executionTime'} or
+        any(entries[k]!=v for k,v in expected.items()) or
+        not re.fullmatch(r'[a-z2-7]{26}',entries.get('buildInvocationId','')) or
+        not re.fullmatch(r'[1-9][0-9]{12}',entries.get('creationTime','')) or
+        not re.fullmatch(r'[0-9]{1,10}',entries.get('executionTime',''))):
+        raise TrialError('Unexpected Gradle origin metadata values')
+
+def audit_compiler_archive(path,key,app_root,cache_root,app_snapshot):
+    if (not re.fullmatch(PATTERN,key) or not path.is_file() or path.is_symlink() or
+        not 0<path.stat().st_size<MAX_ENTRY_BYTES):raise TrialError('Invalid bounded compiler archive')
+    app,app_dirs=compiler_tree(app_root);cache,cache_dirs=compiler_tree(cache_root)
+    if not app or {name:identity[1] for name,identity in app.items()}!=app_snapshot:
+        raise TrialError('App output changed since independent compiler snapshot')
+    # Exact paths from the actual output roots, including empty directories.
+    expected={}
+    for prefix,files,dirs in (('tree-destinationDirectory',app,app_dirs),
+                             ('tree-taskBuildCacheableOutputDirectory',cache,cache_dirs)):
+        expected.update({prefix+('/'+name if name else ''):None for name in dirs})
+        expected.update({prefix+'/'+name:value for name,value in files.items()})
+    seen=set();total=0;metadata=False
+    try:
+        with tarfile.open(path,'r:gz') as archive:
+            for member in archive:
+                name=member.name
+                if len(seen)>=MAX_MEMBERS or name in seen:
+                    raise TrialError('Duplicate or oversized compiler archive inventory')
+                seen.add(name)
+                # The observed Gradle TAR uses PAX mtime and may encode long
+                # paths through PAX path. No arbitrary extension values.
+                if (member.type not in (tarfile.REGTYPE,tarfile.AREGTYPE,tarfile.DIRTYPE) or
+                    member.sparse is not None or member.linkname or member.uname or member.gname or
+                    member.uid!=0 or member.gid!=0 or set(member.pax_headers)-{'mtime','path'} or
+                    ('mtime' in member.pax_headers and not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,9})?',member.pax_headers['mtime'])) or
+                    ('path' in member.pax_headers and member.pax_headers['path']!=name)):
+                    raise TrialError('Unexpected compiler TAR extension metadata')
+                if name=='METADATA':
+                    if not member.isfile() or not 0<member.size<=4096:raise TrialError('Invalid Gradle origin metadata size')
+                    with archive.extractfile(member) as f:verify_archive_metadata(f.read(),key)
+                    metadata=True;continue
+                if name not in expected:raise TrialError('Unknown compiler archive member')
+                identity=expected[name]
+                if identity is None:
+                    if not member.isdir() or member.size!=0:raise TrialError('Invalid compiler archive directory')
+                    continue
+                total+=member.size
+                if (not member.isfile() or member.size!=identity[0] or member.size>MAX_MEMBER_BYTES or
+                    total>MAX_DECODED_BYTES):raise TrialError('Unexpected compiler member size or type')
+                with archive.extractfile(member) as f:
+                    if hashlib.file_digest(f,'sha256').hexdigest()!=identity[1]:
+                        raise TrialError('Compiler archive payload differs from actual output')
+            # tarfile stops at the first zero header. Consume and bound the
+            # remaining logical TAR stream, accepting only end-block padding.
+            archive.fileobj.seek(archive.offset)
+            tail=archive.fileobj.read(10_241)
+            if not 1024<=len(tail)<=10_240 or len(tail)%512 or any(tail):
+                raise TrialError('Unexpected trailing compiler archive data')
+    except (EOFError,OSError,ValueError,tarfile.TarError):
+        raise TrialError('Malformed compiler archive') from None
+    if not metadata or seen!=set(expected)|{'METADATA'}:
+        raise TrialError('Compiler archive output inventory differs')
+    return {'app_files':len(app),'cache_files':len(cache),'archive_members':len(seen),
+        'decoded_output_bytes':total,'cacheable_sha256':fingerprint({name:value[1] for name,value in cache.items()})}
 
 def entry(cache,key,strict):
     if not re.fullmatch(PATTERN,key) or not cache.is_dir() or cache.is_symlink():raise TrialError('Invalid exact consumer cache location')
@@ -231,18 +331,21 @@ def execute(root,stage):
             appfiles,app_markers=prior.snapshot(root/'composeApp',1000)
             configfiles,config_markers=prior.snapshot(module,11)
             if app_markers or config_markers!={(label,0),(label,1)}:raise TrialError('Synthetic values escaped or absent from config module')
+            # Bind every archive member to actual exact Kotlin output trees.
+            structure=audit_compiler_archive(cache/task,task,root/'composeApp/build/classes/kotlin/android/main',
+                root/'composeApp/build/kotlin/compileAndroidMain/cacheable',appfiles)
             # Audit only the exact newly computed/restored consumer archive before any export.
             audit_home=tmp/'audit';audit_dir=audit_home/'caches/build-cache-qualification';audit_dir.mkdir(parents=True)
             shutil.copyfile(cache/task,audit_dir/task)
             # Also exclude the other nonempty synthetic credential/endpoint
             # fixtures from the exact entry; distribution names are public inputs.
-            prior.VALUES['host-fixture']=('synthetic-host-bundled-key','https://host-validation.example.invalid')
+            prior.VALUES['host-fixture']=('synthetic-host-bundled-key','https://host-validation.example.invalid','synthetic-host-publishable-key')
             try:report=prior.audit_changed_cache(audit_home,{})
             finally:del prior.VALUES['host-fixture']
             if report['cache_entries']!=1 or report['synthetic_task_entries'] or report['synthetic_transform_entries']:raise TrialError('Unexpected consumer archive audit')
-            identity={'entry':cached,'consumer_files':len(appfiles),'consumer_sha256':fingerprint(appfiles),'config_sha256':fingerprint(configfiles)}
+            identity={'entry':cached,'consumer_files':len(appfiles),'consumer_sha256':fingerprint(appfiles),'cacheable_sha256':structure['cacheable_sha256'],'config_sha256':fingerprint(configfiles)}
             if restore:
-                if any(identity[k]!=expected[k] for k in ('entry','consumer_files','consumer_sha256')) or identity['config_sha256']==expected['config_sha256']:
+                if any(identity[k]!=expected[k] for k in ('entry','consumer_files','consumer_sha256','cacheable_sha256')) or identity['config_sha256']==expected['config_sha256']:
                     raise TrialError('Expected exact consumer output and changed config module')
                 prior.verify_getters(root)
                 # Synthetic packages only. Read-only dependency setup, isolated audited app entry,
@@ -264,7 +367,7 @@ def execute(root,stage):
                 export.mkdir();shutil.copyfile(cache/task,export/task)
                 if entry(export,task,True)!=cached:raise TrialError('Exact audited export identity differs')
                 with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('identity='+json.dumps(identity,separators=(',',':'))+'\n')
-            print(json.dumps({'stage':'exact_config_cross_runner_identity','phase':stage,'identity':identity,'audit':report,'synthetic_values_confined':True,'production_change':False},sort_keys=True),flush=True)
+            print(json.dumps({'stage':'exact_config_cross_runner_identity','phase':stage,'identity':identity,'audit':report,'structural_audit':structure,'synthetic_values_confined':True,'production_change':False},sort_keys=True),flush=True)
     finally:
         compose.write_bytes(original_compose);settings.write_bytes(original_settings);props.unlink(missing_ok=True)
         if module.is_dir() and not module.is_symlink():shutil.rmtree(module)
