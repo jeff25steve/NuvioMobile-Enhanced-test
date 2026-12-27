@@ -21,8 +21,10 @@ import com.nuvio.app.R
 import com.nuvio.app.core.build.AppFeaturePolicy
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
-import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import okhttp3.Call
 import kotlin.math.abs
 
 private const val SEEK_INTERVAL_MS = 10_000L
@@ -53,9 +55,7 @@ internal class AndroidPlayerNowPlayingController(
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val artworkExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "NuvioNowPlayingArtwork").apply { isDaemon = true }
-    }
+    private val artworkWork = LatestArtworkWork()
     private val artworkGeneration = AtomicInteger(0)
     private val mediaSession = MediaSession(appContext, NOW_PLAYING_TAG).apply {
         setFlags(
@@ -167,7 +167,7 @@ internal class AndroidPlayerNowPlayingController(
             clearInternal()
             AndroidNowPlayingActionDispatcher.unregister(this)
             mediaSession.release()
-            artworkExecutor.shutdownNow()
+            artworkWork.close()
         }
     }
 
@@ -183,6 +183,7 @@ internal class AndroidPlayerNowPlayingController(
 
     private fun clearInternal() {
         artworkGeneration.incrementAndGet()
+        artworkWork.clear()
         metadata = null
         snapshot = PlayerPlaybackSnapshot()
         artworkArt = null
@@ -297,15 +298,46 @@ internal class AndroidPlayerNowPlayingController(
 
     private fun loadArtwork(urlString: String?) {
         val generation = artworkGeneration.incrementAndGet()
+        artworkWork.clear()
         if (urlString.isNullOrBlank()) return
 
-        artworkExecutor.execute {
-            val bitmap = runCatching { downloadArtwork(urlString) }
-                .onFailure { error -> Log.w(NOW_PLAYING_TAG, "Failed to load artwork", error) }
-                .getOrNull()
+        val cancelled = AtomicBoolean()
+        val activeCall = AtomicReference<Call?>(null)
+        artworkWork.replace(cancel = {
+            cancelled.set(true)
+            activeCall.get()?.cancel()
+        }, run = {
+            val bitmap = runCatching {
+                // Keep client initialization, URL parsing, transfer and decoding off Main.
+                val request = okhttp3.Request.Builder()
+                    .url(urlString)
+                    .header("Accept", "image/*")
+                    .build()
+                val call = artworkHttpClient.newCall(request)
+                activeCall.set(call)
+                // Cancellation may have arrived before the worker registered its call.
+                if (cancelled.get()) {
+                    call.cancel()
+                    null
+                } else {
+                    downloadArtwork(call)
+                }
+            }.onFailure { error ->
+                if (!cancelled.get()) {
+                    // A request URL may contain signed artwork credentials.
+                    Log.w(NOW_PLAYING_TAG, "Failed to load artwork (${error::class.simpleName})")
+                }
+            }.getOrNull()
+            activeCall.set(null)
 
-            mainHandler.post {
+            if (cancelled.get()) {
+                // Never published or handed to Android framework owners.
+                bitmap?.recycle()
+                return@replace
+            }
+            val posted = mainHandler.post {
                 if (released || generation != artworkGeneration.get() || metadata?.artworkUrl != urlString) {
+                    bitmap?.recycle()
                     return@post
                 }
                 artworkArt = bitmap
@@ -315,7 +347,8 @@ internal class AndroidPlayerNowPlayingController(
                 publishMetadata()
                 publishNotification()
             }
-        }
+            if (!posted) bitmap?.recycle()
+        })
     }
 
     private fun resetPublishedPlaybackState() {
@@ -458,12 +491,8 @@ private fun buildContentIntent(context: Context): PendingIntent? {
     )
 }
 
-private fun downloadArtwork(urlString: String): Bitmap? {
-    val request = okhttp3.Request.Builder()
-        .url(urlString)
-        .header("Accept", "image/*")
-        .build()
-    return artworkHttpClient.newCall(request).execute().use { response ->
+private fun downloadArtwork(call: Call): Bitmap? {
+    return call.execute().use { response ->
         if (response.code !in 200..299) return null
         val bytes = response.body?.byteStream()?.use { input ->
             val output = ByteArrayOutputStream()
@@ -478,7 +507,7 @@ private fun downloadArtwork(urlString: String): Bitmap? {
             }
             output.toByteArray()
         } ?: return null
-        decodeSampledBitmap(bytes, MAX_ARTWORK_EDGE_PX)
+        if (call.isCanceled()) null else decodeSampledBitmap(bytes, MAX_ARTWORK_EDGE_PX)
     }
 }
 
