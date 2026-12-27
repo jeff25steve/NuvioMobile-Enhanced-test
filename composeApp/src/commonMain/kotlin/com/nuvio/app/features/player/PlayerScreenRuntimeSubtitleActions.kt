@@ -5,7 +5,7 @@ import com.nuvio.app.core.i18n.localizedSubtitleLinesLoadError
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 internal data class SubtitleHashPlaybackIdentity(
     val profileId: Int,
@@ -114,36 +114,97 @@ internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {
     playerController?.setSubtitleDelayMs(clamped)
 }
 
+/** In-memory identity only: URLs and headers may contain playback credentials. */
+private data class SubtitleCueLoadIdentity(
+    val profileId: Int,
+    val videoId: String?,
+    val parentId: String,
+    val season: Int?,
+    val episode: Int?,
+    val sourceUrl: String,
+    val sourceHeaders: Map<String, String>,
+    val subtitleId: String,
+    val subtitleUrl: String,
+    val useCustomSubtitles: Boolean,
+) {
+    override fun toString(): String = "SubtitleCueLoadIdentity"
+}
+
+private fun PlayerScreenRuntime.subtitleCueLoadIdentity(): SubtitleCueLoadIdentity? {
+    val subtitle = selectedAddonSubtitle ?: return null
+    return SubtitleCueLoadIdentity(
+        profileId = profileId,
+        videoId = playbackSession.videoId,
+        parentId = parentMetaId,
+        season = activeSeasonNumber,
+        episode = activeEpisodeNumber,
+        sourceUrl = activeSourceUrl,
+        sourceHeaders = sanitizePlaybackHeaders(activeSourceHeaders).toMap(),
+        subtitleId = subtitle.selectionKey,
+        subtitleUrl = subtitle.url,
+        useCustomSubtitles = useCustomSubtitles,
+    )
+}
+
+private data class SubtitleCueLoadResult(val cues: List<SubtitleSyncCue>?, val errorMessage: String?)
+
+internal fun PlayerScreenRuntime.resetSubtitleAutoSyncCues() {
+    subtitleCueLoadCoordinator.invalidate()
+    subtitleAutoSyncState = SubtitleAutoSyncUiState()
+}
+
+/** Existing effect keys remain a fallback without cancelling a new matching load. */
+internal fun PlayerScreenRuntime.synchronizeSubtitleAutoSyncCues() {
+    val request = subtitleCueLoadIdentity()
+    if (request == null || (!subtitleCueLoadCoordinator.hasActive(request) &&
+            !subtitleCueLoadCoordinator.hasResult(request))) {
+        resetSubtitleAutoSyncCues()
+    }
+}
+
 internal fun PlayerScreenRuntime.loadSubtitleAutoSyncCues(force: Boolean = false) {
-    val subtitle = selectedAddonSubtitle ?: return
-    if (!force && subtitleAutoSyncState.cues.isNotEmpty()) return
+    val request = subtitleCueLoadIdentity() ?: return
+    val hasCurrentCues = subtitleCueLoadCoordinator.hasResult(request)
+    if (!force && ((hasCurrentCues && subtitleAutoSyncState.cues.isNotEmpty()) ||
+            subtitleCueLoadCoordinator.hasActive(request))) return
     // Offline: the cue download would only hang, so skip it and leave the state as is.
     if (isNetworkOffline()) return
-    subtitleAutoSyncState = subtitleAutoSyncState.copy(isLoading = true, errorMessage = null)
-    scope.launch {
-        val result = runCatching {
-            val body = httpGetTextWithHeaders(
-                url = subtitle.url,
-                headers = sanitizePlaybackHeaders(activeSourceHeaders),
+    subtitleCueLoadCoordinator.start(
+        scope = scope,
+        identity = request,
+        isCurrent = { subtitleCueLoadIdentity() == request },
+        onLoading = {
+            subtitleAutoSyncState = subtitleAutoSyncState.copy(
+                cues = if (hasCurrentCues) subtitleAutoSyncState.cues else emptyList(),
+                isLoading = true,
+                errorMessage = null,
             )
-            fixSubtitleSyncCuesForDisplay(PlayerSubtitleCueParser.parse(body, subtitle.url))
-        }
-        result.fold(
-            onSuccess = { cues ->
-                subtitleAutoSyncState = subtitleAutoSyncState.copy(
-                    cues = cues,
-                    isLoading = false,
-                    errorMessage = if (cues.isEmpty()) localizedNoSubtitleLinesFound() else null,
+        },
+        load = {
+            try {
+                val body = httpGetTextWithHeaders(
+                    url = request.subtitleUrl,
+                    headers = request.sourceHeaders,
                 )
-            },
-            onFailure = { error ->
-                subtitleAutoSyncState = subtitleAutoSyncState.copy(
-                    isLoading = false,
-                    errorMessage = error.message ?: localizedSubtitleLinesLoadError(),
-                )
-            },
-        )
-    }
+                val cues = fixSubtitleSyncCuesForDisplay(PlayerSubtitleCueParser.parse(body, request.subtitleUrl))
+                SubtitleCueLoadResult(cues, if (cues.isEmpty()) localizedNoSubtitleLinesFound() else null)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                SubtitleCueLoadResult(null, error.message ?: localizedSubtitleLinesLoadError())
+            }
+        },
+        onResult = { result ->
+            subtitleAutoSyncState = subtitleAutoSyncState.copy(
+                cues = result.cues ?: subtitleAutoSyncState.cues,
+                isLoading = false,
+                errorMessage = result.errorMessage,
+            )
+        },
+        onCancelled = {
+            subtitleAutoSyncState = subtitleAutoSyncState.copy(isLoading = false)
+        },
+    )
 }
 
 internal fun PlayerScreenRuntime.captureSubtitleAutoSyncTime() {
@@ -155,6 +216,8 @@ internal fun PlayerScreenRuntime.captureSubtitleAutoSyncTime() {
 }
 
 internal fun PlayerScreenRuntime.applySubtitleAutoSyncCue(cue: SubtitleSyncCue) {
+    val request = subtitleCueLoadIdentity() ?: return
+    if (!subtitleCueLoadCoordinator.hasResult(request) || cue !in subtitleAutoSyncState.cues) return
     val capturedPositionMs = subtitleAutoSyncState.capturedPositionMs ?: return
     val newDelayMs = (capturedPositionMs - cue.startTimeMs - SUBTITLE_AUTO_SYNC_REACTION_COMPENSATION_MS)
         .toInt()
