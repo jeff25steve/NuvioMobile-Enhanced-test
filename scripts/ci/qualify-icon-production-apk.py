@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+import uuid
 
 ORACLE_COMMIT='200d1714261c2708c03229a88c8e386f341c9af6'
 ORACLE_PATH='scripts/ci/qualify-material-icon-subset.py'
@@ -22,6 +23,8 @@ BRANCH='refs/heads/dot/ci-material-icon-production-qualification'
 EXTENDED={'org.jetbrains.compose.material:material-icons-extended:1.7.3',
           'androidx.compose.material:material-icons-extended:1.7.6',
           'androidx.compose.material:material-icons-extended-android:1.7.6'}
+ICON_VERSION_MARKER='META-INF/androidx.compose.material_material-icons-extended.version'
+ICON_VERSION_SHA='406b9efb67a070bc32c23c3ac6c886a8d25cfac10b1861ef92e4166708aa6ce1'
 GATES=('consumer_classes_exact','consumer_metadata_exact','native_exact','manifest_signer_exact','noncode_exact','dex_exact','icon_references_exact','external_graph_exact','module_reused','baseline_profile_exact')
 class TrialError(RuntimeError):pass
 
@@ -82,6 +85,88 @@ def class_fingerprint(path):
     if sum(k.endswith('.class') for k in items)!=144:raise TrialError('Expected exactly 144 selected icon classes')
     return items
 
+def digest_file(path):
+    if not path.is_file() or path.is_symlink():raise TrialError('Missing exact expected file')
+    with path.open('rb') as binary:return hashlib.file_digest(binary,'sha256').hexdigest()
+
+def metadata_diagnostics(original,candidate):
+    differences={n for n in set(original)|set(candidate) if original.get(n)!=candidate.get(n)}
+    return {'original_marker_exact':original.get(ICON_VERSION_MARKER)==ICON_VERSION_SHA,
+            'candidate_marker_exact':candidate.get(ICON_VERSION_MARKER)==ICON_VERSION_SHA,
+            'other_meta_inf_difference_count':sum(n.startswith('META-INF/') and n!=ICON_VERSION_MARKER for n in differences)}
+
+def consumer_fingerprint(path,min_classes=1000):
+    if not path.is_dir() or path.is_symlink():raise TrialError('Missing actual app compiler output')
+    items={};total=0
+    for p in sorted(path.rglob('*')):
+        if p.is_symlink():raise TrialError('Unexpected compiler output link')
+        if not p.is_file():continue
+        size=p.stat().st_size;total+=size
+        if size>64*1024**2 or total>2*1024**3 or len(items)>=100000:raise TrialError('Compiler output exceeds bound')
+        items[p.relative_to(path).as_posix()]=digest_file(p)
+    if sum(k.endswith('.class') for k in items)<min_classes or sum(k.endswith('.kotlin_module') for k in items)!=1:
+        raise TrialError('Missing exact consumer class/metadata inventory')
+    return items
+
+def screen_order(first):
+    if first=='candidate':return (True,False)
+    if first=='original':return (False,True)
+    raise TrialError('Invalid compiler screen order')
+
+def daemon_ids(marker):
+    # Inspect only the exact synthetic trial's JVM marker and program identity.
+    found=set()
+    for process in Path('/proc').glob('[0-9]*'):
+        try:
+            if (process/'comm').read_text().strip()!='java':continue
+            args=(process/'cmdline').read_bytes().split(b'\0')
+            if b'org.jetbrains.kotlin.daemon.KotlinCompileDaemon' in args and ('-XX:ErrorFile='+marker).encode() in args:
+                if any(b'kotlin-compiler-embeddable-2.5.0.jar' in arg for arg in args):found.add(process.name)
+        except OSError:continue
+    return found
+
+def compile_screen(root,distribution,first,oracle):
+    module=root/'materialIconsSubset/build/classes/kotlin/android/main'
+    invoke(root,['./gradlew',':materialIconsSubset:compileAndroidMain',*flags(distribution,True)],'screen_stable_icon_prime',timeout=420)
+    prime=class_fingerprint(module);profiles=root/'build/reports/profile';results={}
+    for enabled in screen_order(first):
+        prior=set(profiles.glob('profile-*.html'))
+        marker=str(Path(os.environ['RUNNER_TEMP'])/('nuvio-icon-screen-'+uuid.uuid4().hex+'.log'))
+        opts=[a+' -XX:ErrorFile='+marker if a.startswith(('-Dorg.gradle.jvmargs=','-Pkotlin.daemon.jvmargs=')) else a for a in flags(distribution,enabled)]
+        opts.remove('--configuration-cache')
+        command=['./gradlew',':composeApp:clean',':composeApp:compileAndroidMain',*opts,
+                 '--no-configuration-cache','--no-daemon','--profile','-Pkotlin.daemon.useFallbackStrategy=false']
+        seen=set();start=time.monotonic()
+        with tempfile.TemporaryFile() as output:
+            with subprocess.Popen(command,cwd=root,stdout=output,stderr=subprocess.STDOUT) as proc:
+                while proc.poll() is None:
+                    seen |= daemon_ids(marker)
+                    if time.monotonic()-start>1200:
+                        proc.kill();raise TrialError('Bounded compiler screen timed out')
+                    time.sleep(2)
+            if output.tell()>64*1024**2:raise TrialError('Compiler screen diagnostics exceed bounds')
+            output.seek(0);log=output.read().decode(errors='replace')
+        if proc.returncode:
+            print(json.dumps({'stage':'icon_compiler_screen_failed','candidate':enabled,'gradle_exit':proc.returncode,
+                'failure_markers':[m for m in ('Unresolved reference','OutOfMemoryError','Could not resolve','EXPECT_ACTUAL_IR_MISMATCH') if m in log]},sort_keys=True),flush=True)
+            raise TrialError('Synthetic compiler screen failed')
+        if len(seen)!=1:raise TrialError('Expected exactly one fresh Kotlin compiler daemon')
+        new=set(profiles.glob('profile-*.html'))-prior
+        if len(new)!=1:raise TrialError('Expected unique compiler profile')
+        profile=new.pop().read_text()
+        duration=oracle.profile_task_ms(profile,':composeApp:compileAndroidMain')
+        if enabled and (not profile_reuse(profile) or class_fingerprint(module)!=prime):raise TrialError('Expected stable selected module reuse')
+        files=consumer_fingerprint(root/'composeApp/build/classes/kotlin/android/main')
+        results[enabled]=(duration,files,next(iter(seen)))
+        print(json.dumps({'stage':'icon_compiler_screen_arm','candidate':enabled,'distribution':distribution,
+            'kotlin_task_ms':duration,'command_wall_ms':round((time.monotonic()-start)*1000),
+            'fresh_daemon_count':len(seen),'output_files':len(files)},sort_keys=True),flush=True)
+    orig,cand=results[False],results[True]
+    if orig[2]==cand[2] or orig[1]!=cand[1]:raise TrialError('Independent fresh app compiler output differs')
+    print(json.dumps({'stage':'icon_compiler_screen_exact','distribution':distribution,'first':first,
+        'original_ms':orig[0],'candidate_ms':cand[0],'candidate_over_original':cand[0]/orig[0],
+        'saved_ms':orig[0]-cand[0],'exact_output_files':len(orig[1]),'production_activation':False},sort_keys=True),flush=True)
+
 def profile_identity(apk):
     # The pinned #619 oracle excluded these two entries. Compare exact profile
     # bytes and compression before the next build overwrites the APK.
@@ -128,7 +213,7 @@ def verify_checkout(root,expected_sha):
     if subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=root):
         raise TrialError('Tracked qualification checkout unexpectedly changed')
 
-def execute(root,distribution):
+def execute(root,distribution,screen_first=None):
     props=root/'local.properties'
     if (os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('GITHUB_EVENT_NAME')!='push'
         or os.environ.get('GITHUB_REF')!=BRANCH or props.exists() or props.is_symlink()):
@@ -138,6 +223,10 @@ def execute(root,distribution):
     try:
         with tempfile.TemporaryDirectory() as d:
             tmp=Path(d);oracle=read_oracle(root,tmp)
+            if screen_first is not None:
+                # The prior real paired run proved exact graph selection in both
+                # distributions. Screen compiler benefit without configuring APK/NDK.
+                compile_screen(root,distribution,screen_first,oracle);return
             candidate_graph=external_graph(root,distribution,True,tmp)
             original_graph=external_graph(root,distribution,False,tmp)
             exact_graph=graph_exact(original_graph,candidate_graph)
@@ -174,6 +263,7 @@ def execute(root,distribution):
                 'consumer_metadata_exact':{p:v for p,v in c0.items() if p.endswith('.kotlin_module')}=={p:v for p,v in c1.items() if p.endswith('.kotlin_module')},
                 'native_exact':n0==n1,'manifest_signer_exact':f0==f1,'noncode_exact':p0==p1,'dex_exact':d0==d1,'icon_references_exact':ref0==ref1,
                 'external_graph_exact':exact_graph,'module_reused':module_reused,'baseline_profile_exact':candidate_profile==baseline_profile,'profile_entry_count':len(candidate_profile),'unexpected_payload_difference_categories':oracle.payload_difference_categories(p0,p1),
+                **metadata_diagnostics(p0,p1),
                 'apk_delta_bytes':candidate['apk_bytes']-baseline['apk_bytes'],'dex_delta_bytes':candidate['dex_bytes']-baseline['dex_bytes'],
                 'app_kotlin_delta_ms':candidate['kotlin_task_ms']-baseline['kotlin_task_ms'],'r8_delta_ms':candidate['r8_task_ms']-baseline['r8_task_ms'],
                 'wall_delta_ms':candidate['build_wall_ms']-baseline['build_wall_ms'],'candidate_first':True,'order_confounded_timings':True}
@@ -182,6 +272,6 @@ def execute(root,distribution):
     finally:props.unlink(missing_ok=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--distribution',choices=('full','playstore'),required=True);a=p.parse_args()
-    try:execute(Path(__file__).resolve().parents[2],a.distribution)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--distribution',choices=('full','playstore'),required=True);p.add_argument('--screen-first',choices=('original','candidate'));a=p.parse_args()
+    try:execute(Path(__file__).resolve().parents[2],a.distribution,a.screen_first)
     except (RuntimeError,subprocess.SubprocessError,OSError,ValueError) as e:p.exit(1,'Source module APK qualification failed: '+(str(e) if isinstance(e,TrialError) else 'command failed')+'\n')

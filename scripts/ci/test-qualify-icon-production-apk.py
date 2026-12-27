@@ -48,6 +48,25 @@ class Tests(unittest.TestCase):
             proof.verify_checkout(root,sha)
             (root/'input').write_text('changed')
             with self.assertRaises(proof.TrialError):proof.verify_checkout(root,sha)
+    def test_balanced_screen_configuration_and_exact_consumer_inventory(self):
+        self.assertEqual(proof.screen_order('original'),(False,True))
+        self.assertEqual(proof.screen_order('candidate'),(True,False))
+        with self.assertRaises(proof.TrialError):proof.screen_order('unknown')
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d);(root/'A.class').write_bytes(b'a')
+            (root/'META-INF').mkdir();(root/'META-INF/app.kotlin_module').write_bytes(b'm')
+            a=proof.consumer_fingerprint(root,min_classes=1)
+            (root/'A.class').write_bytes(b'b');self.assertNotEqual(proof.consumer_fingerprint(root,min_classes=1),a)
+            (root/'META-INF/app.kotlin_module').unlink()
+            with self.assertRaises(proof.TrialError):proof.consumer_fingerprint(root,min_classes=1)
+    def test_original_public_androidx_marker_bytes_preserved_conditionally(self):
+        root=pathlib.Path(__file__).resolve().parents[2]
+        marker=root/'materialIconsSubset/androidPackagingResources'/proof.ICON_VERSION_MARKER
+        self.assertEqual(proof.digest_file(marker),proof.ICON_VERSION_SHA)
+        build=(root/'androidApp/build.gradle.kts').read_text()
+        self.assertIn('if (providers.gradleProperty("nuvio.icon.subset").orElse("on").get() == "on") {\n            resources.directories.add("../materialIconsSubset/androidPackagingResources")',build)
+        self.assertEqual(proof.metadata_diagnostics({proof.ICON_VERSION_MARKER:proof.ICON_VERSION_SHA},{}),
+            {'original_marker_exact':True,'candidate_marker_exact':False,'other_meta_inf_difference_count':0})
     def test_graph_changes_only_extended_component(self):
         parent='androidx.compose.material:material-icons-extended:1.7.6'
         full={'androidx.compose.material:material-icons-extended-android:1.7.6','org.jetbrains.compose.material:material-icons-extended:1.7.3',parent,'androidx.compose.material:material-icons-core-android:1.7.6','other:lib:1'}
