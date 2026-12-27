@@ -125,6 +125,7 @@ private class AnimeShaderProgram(
 
     private var plan = MpvShaderPlan(emptyList(), MpvTextureSize(0, 0))
     private val compiled = mutableMapOf<MpvUserShaderPass, CompiledPass>()
+    private val allocatedTargets = mutableListOf<Target>()
     private val targets = mutableListOf<Target?>()
     private val outputFramebuffer = IntArray(1)
     private val inputTextureBinding = TextureBinding(texId = 0, size = MpvTextureSize(0, 0))
@@ -152,22 +153,31 @@ private class AnimeShaderProgram(
                         compiled[planned.pass] = compile(ANIME_PASS_VERTEX_SHADER, animePassFragmentShader(planned), planned.binds)
                     }
                 }
-                candidate.passes.forEachIndexed { index, planned ->
-                    val writesOutput = index == candidate.passes.lastIndex &&
-                        planned.target == MAIN &&
-                        planned.size == candidate.outputSize
-                    targets += if (writesOutput) {
-                        null
-                    } else {
-                        val texId = GlUtil.createTexture(planned.size.width, planned.size.height, planned.target != MAIN)
-                        Target(texId = texId, fboId = GlUtil.createFboForTexture(texId), size = planned.size)
+                val layout = planMpvRenderTargets(candidate)
+                layout.slots.forEach { spec ->
+                    val texId = GlUtil.createTexture(spec.size.width, spec.size.height, spec.highPrecision)
+                    val fboId = try {
+                        GlUtil.createFboForTexture(texId)
+                    } catch (error: Exception) {
+                        try {
+                            GlUtil.deleteTexture(texId)
+                        } catch (cleanupError: Exception) {
+                            error.addSuppressed(cleanupError)
+                        }
+                        throw error
                     }
+                    allocatedTargets += Target(texId = texId, fboId = fboId, size = spec.size)
                 }
+                targets.addAll(layout.passSlots.map { slot -> slot?.let { allocatedTargets[it] } })
                 plan = candidate
             } catch (error: Exception) {
-                Log.w(TAG, "Anime shader setup failed, passing frames through", error)
                 disabled = true
-                releaseTargets()
+                try {
+                    releaseTargets()
+                } catch (cleanupError: Exception) {
+                    error.addSuppressed(cleanupError)
+                }
+                Log.w(TAG, "Anime shader setup failed, passing frames through", error)
                 plan = MpvShaderPlan(emptyList(), inputSize)
             }
         }
@@ -253,11 +263,25 @@ private class AnimeShaderProgram(
     }
 
     private fun releaseTargets() {
-        targets.filterNotNull().forEach { target ->
-            GlUtil.deleteFbo(target.fboId)
-            GlUtil.deleteTexture(target.texId)
-        }
+        // The per-pass mapping may contain the same physical target more than once.
+        val owned = allocatedTargets.toList()
+        allocatedTargets.clear()
         targets.clear()
+        textureBindings.clear()
+        var failure: Exception? = null
+        fun attempt(delete: () -> Unit) {
+            try {
+                delete()
+            } catch (error: Exception) {
+                val previous = failure
+                if (previous == null) failure = error else previous.addSuppressed(error)
+            }
+        }
+        owned.forEach { target ->
+            attempt { GlUtil.deleteFbo(target.fboId) }
+            attempt { GlUtil.deleteTexture(target.texId) }
+        }
+        failure?.let { throw it }
     }
 
     private fun draw(
