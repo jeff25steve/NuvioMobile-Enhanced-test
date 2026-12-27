@@ -1084,6 +1084,10 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(nightModeEnabledKey))
     }
 
+    actual fun loadAndroidNightModeStrength(): String? = null
+
+    actual fun saveAndroidNightModeSelection(enabled: Boolean, strength: String) = Unit
+
     actual fun loadMapDV7ToHevc(): Boolean? {
         val defaults = NSUserDefaults.standardUserDefaults
         val key = ProfileScopedKey.of(mapDV7ToHevcKey)

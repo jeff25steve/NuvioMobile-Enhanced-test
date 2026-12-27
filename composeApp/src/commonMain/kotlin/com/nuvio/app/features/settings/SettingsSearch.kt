@@ -388,6 +388,7 @@ private val PlaybackAudioSettingsSearchAnchorKeys = setOf(
     "playback-audio-preferred-language",
     "playback-audio-secondary-language",
     "playback-audio-night-mode-button",
+    "playback-audio-night-mode-strength",
     "playback-audio-remember-delay",
     "playback-audio-downmix",
     "playback-audio-downmix-channels",
@@ -1788,6 +1789,7 @@ internal fun settingsSearchEntries(
             add(PlaybackSearchRow("audio-secondary-language", stringResource(Res.string.settings_playback_secondary_audio_language), page = SettingsPage.PlaybackAudio))
             add(PlaybackSearchRow("audio-night-mode-button", stringResource(Res.string.settings_playback_night_mode_button), stringResource(Res.string.settings_playback_night_mode_button_description), page = SettingsPage.PlaybackAudio))
             if (!isIos) {
+                add(PlaybackSearchRow("audio-night-mode-strength", stringResource(Res.string.settings_playback_night_mode_strength), page = SettingsPage.PlaybackAudio))
                 add(PlaybackSearchRow("audio-remember-delay", stringResource(Res.string.settings_playback_remember_audio_delay), stringResource(Res.string.settings_playback_remember_audio_delay_description), page = SettingsPage.PlaybackAudio))
                 add(PlaybackSearchRow("audio-downmix", stringResource(Res.string.settings_playback_downmix), stringResource(Res.string.settings_playback_downmix_description), page = SettingsPage.PlaybackAudio))
                 if (playerSettings.effectiveDownmixEnabled) {
