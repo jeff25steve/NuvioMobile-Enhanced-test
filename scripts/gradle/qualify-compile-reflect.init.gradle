@@ -1,0 +1,121 @@
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import java.nio.file.Files
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Research only. No configuration/transitive dependency or runtime artifact is
+// changed. Target one documented KotlinCompileTool.libraries input.
+def pinnedName = 'kotlin-reflect-2.4.21.jar'
+def pinnedSha = '7c9e8bda3cafa85b65692065acd22578b2843292b4e4baa8361bdc9175746e88'
+def pinnedBytes = 3808541L
+def mode = System.getenv('NUVIO_REFLECT_MODE')
+if (!(mode in ['baseline','candidate'])) throw new GradleException('Expected isolated reflect qualification mode')
+
+def hashFile = { File f ->
+    if (!f.isFile() || Files.isSymbolicLink(f.toPath()) || f.length() <= 0 || f.length() > 512L*1024*1024)
+        throw new GradleException('Invalid bounded compiler artifact')
+    def digest = MessageDigest.getInstance('SHA-256')
+    f.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        for (int n = input.read(buffer); n != -1; n = input.read(buffer)) {
+            digest.update(buffer, 0, n)
+        }
+    }
+    digest.digest().encodeHex().toString()
+}
+def compilerRow = { File f ->
+    if (f.isFile()) return [name:f.name, sha256:hashFile(f), bytes:f.length(), kind:'file']
+    // Class directories can also occur on a compiler classpath; preserve their
+    // complete sorted path/content inventory, never raw filesystem paths.
+    if (!f.isDirectory() || Files.isSymbolicLink(f.toPath()))
+        throw new GradleException('Missing compiler library input')
+    def digest = MessageDigest.getInstance('SHA-256')
+    long bytes = 0L
+    int count = 0
+    def entries = []
+    f.eachFileRecurse { File child ->
+        if (Files.isSymbolicLink(child.toPath())) throw new GradleException('Unexpected compiler directory link')
+        if (child.isFile()) {
+            if (++count > 100000 || (bytes += child.length()) > 512L*1024*1024)
+                throw new GradleException('Compiler directory exceeds bounds')
+            entries << [f.toPath().relativize(child.toPath()).toString(), hashFile(child)]
+        }
+    }
+    digest.update(JsonOutput.toJson(entries.sort { a,b -> a[0] <=> b[0] }).getBytes('UTF-8'))
+    [name:f.name, sha256:digest.digest().encodeHex().toString(), bytes:bytes, kind:'directory']
+}
+def writeInventory = { String kind, List rows ->
+    def path = System.getenv('NUVIO_REFLECT_INVENTORY')
+    if (!path || rows.isEmpty() || rows.size() >= 2000) throw new GradleException('Invalid bounded inventory')
+    def out = new File(path + '.' + kind)
+    if (out.exists() || Files.isSymbolicLink(out.toPath())) throw new GradleException('Expected fresh inventory path')
+    out.text = JsonOutput.toJson(rows)
+}
+
+gradle.beforeProject { p ->
+    if (p.gradle.parent != null) return
+    if (p.path == ':composeApp') {
+        p.tasks.register('nuvioReflectCompileInventory') {
+            // Materialize producer-backed library files, but never compile app source.
+            dependsOn { p.tasks.getByName('compileAndroidMain').libraries }
+            doLast {
+                def compile = p.tasks.getByName('compileAndroidMain')
+                writeInventory('compile', compile.libraries.files.collect { File f -> compilerRow(f) })
+            }
+        }
+        // Apply after the KMP Android compile task's normal configuration.
+        if (mode == 'candidate') p.afterEvaluate {
+            p.tasks.named('compileAndroidMain').configure { task ->
+                def libraries = task.libraries
+                // Snapshot original declared sources, NOT resolved files, to
+                // preserve providers and build dependencies without a self-cycle.
+                def originalSources = new ArrayList(libraries.from)
+                def explicitBuiltBy = new ArrayList(libraries.builtBy)
+                def original = p.files(originalSources).builtBy(explicitBuiltBy)
+                libraries.setFrom(original.filter { File f ->
+                    if (f.name != pinnedName) return true
+                    if (f.length() != pinnedBytes || hashFile(f) != pinnedSha)
+                        throw new GradleException('Expected exact pinned reflect compiler artifact')
+                    false
+                })
+                libraries.setBuiltBy(explicitBuiltBy)
+                task.doFirst {
+                    // Enforce actual execution-time scope as well as preflight.
+                    // If the model or input graph changes before the compiler
+                    // runs, fail rather than credit a no-op candidate.
+                    def before = original.files.toList()
+                    def hits = before.findAll { it.name == pinnedName }
+                    if (hits.size() != 1 || hits[0].length() != pinnedBytes || hashFile(hits[0]) != pinnedSha
+                            || libraries.files.toList() != before.findAll { it.name != pinnedName })
+                        throw new GradleException('Expected exact pinned reflect compiler cut at execution')
+                }
+            }
+        }
+    }
+    if (p.path == ':androidApp') {
+        p.tasks.register('nuvioReflectRuntimeInventory') {
+            doLast {
+                def conf = p.configurations.getByName('playstoreBenchmarkReleaseRuntimeClasspath')
+                if (!conf.canBeResolved) throw new GradleException('Expected resolvable Store runtime graph')
+                def view = conf.incoming.artifactView { spec ->
+                    spec.componentFilter { id -> id instanceof ModuleComponentIdentifier }
+                }
+                def rows = view.artifacts.artifacts.collect { artifact ->
+                    def id = artifact.id.componentIdentifier
+                    def f = artifact.file
+                    [coordinate:"${id.group}:${id.module}:${id.version}".toString(), sha256:hashFile(f), bytes:f.length()]
+                }.sort { a,b -> (a.coordinate <=> b.coordinate) ?: (a.sha256 <=> b.sha256) ?: (a.bytes <=> b.bytes) }
+                writeInventory('runtime', rows)
+            }
+        }
+    }
+}
+
+// A preflight may materialize dependency artifacts, but it must never execute
+// Kotlin application compilation or R8. This prevents a false cheap gate.
+if (System.getenv('NUVIO_REFLECT_INVENTORY') && gradle.parent == null) {
+    gradle.taskGraph.whenReady { graph ->
+        if (graph.hasTask(':composeApp:compileAndroidMain') || graph.hasTask(':androidApp:minifyPlaystoreBenchmarkReleaseWithR8'))
+            throw new GradleException('Unexpected application compiler task during inventory')
+    }
+}
