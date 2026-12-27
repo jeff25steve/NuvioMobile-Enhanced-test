@@ -1,7 +1,25 @@
-# test-count: 4946
-# Baseline captured from main-build-testing commit 3db074564f7a1572ed69b939208dbbafe5fb6bb7.
-# 2026-12-12: 4,946 host tests, 17 failures. PR #299 produced the exact same 17 failures.
-# Any failure not listed here is a new regression and must fail the host suite gate.
+# test-count: 5688
+# Baseline captured from main-build-testing commit deaee5ccf223582e862b4fb2a7e4146230b8cbbc.
+# 2026-12-26: Android host run 51956922219, job 160641346493, artifact 17916170581.
+# 5,681 distinct cases, 9 known failures, 14 skips, 0 errors; eight historical failures recovered.
+# Minimum distinct case count and exact skips verified on #632 host run 52039945456, job 160907057996, artifact 17947674161.
+# 5,688 cases, 9 known assertion failures, 14 skips, 0 errors; identical skips on preceding main run 52036389816.
+# Any new failure, new skip or testcase error must fail the host suite gate.
+# skip-count: 14
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#activePlaybackKeepsTheLatestNotificationWhenAnOlderStartArrives
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#activePlaybackKeepsTheLatestNotificationWhenAnOlderStartArrives[26]
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#blockedBackgroundStartFallsBackToForegroundStart
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#blockedBackgroundStartFallsBackToForegroundStart[26]
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#eachDelayedStartStillPromotesAfterRapidPublishHideCycles
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#eachDelayedStartStillPromotesAfterRapidPublishHideCycles[26]
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#startupNotificationSurvivesIntentParcelingAndServiceRecreation
+# skip: com.nuvio.app.features.player.PlayerNowPlayingServiceTest#startupNotificationSurvivesIntentParcelingAndServiceRecreation[26]
+# skip: com.nuvio.app.features.profiles.ProfileCreationTest#creationReportsTheLimitWhenAnotherDeviceFillsTheLastSlot
+# skip: com.nuvio.app.features.profiles.ProfileCreationTest#creationReportsWhenSignInIsRequired
+# skip: com.nuvio.app.features.profiles.ProfileCreationTest#emptyAccountCanCreateItsFirstProfile
+# skip: com.nuvio.app.features.profiles.ProfileCreationTest#failedProfileReadDoesNotOverwriteThePrimaryProfile
+# skip: com.nuvio.app.features.profiles.ProfileCreationTest#failedWriteLeavesTheExistingProfileUntouched
+# skip: com.nuvio.app.features.profiles.ProfileCreationTest#successfulRefreshAfterAFailedReadCreatesASeparateProfile
 AutoSyncReliabilityAndEdgeCasesTest#unbracketedExtraCuesAndLargeReferenceGapsLockAccurately
 AutoSyncReliabilityAndEdgeCasesTest#activityRejectedUnrelatedTimelineConfirmsNoFitWithoutRunningDp
 AutoSyncReliabilityAndEdgeCasesTest#negativeRegressionGatesRejectMidFilmCutsUnrelatedAndPeriodicCadences
@@ -11,11 +29,3 @@ AutoSyncReliabilityAndEdgeCasesTest#wideRecapOffsetsAndWideFpsDriftLockViaTwoTie
 AutoSyncReliabilityAndEdgeCasesTest#assFansubWithFontsKaraokeSignsAndSdhLocksAndPreservesExactSignAndKaraokeTiming
 AutoSyncReliabilityAndEdgeCasesTest#forcedPgsAndUnflaggedForcedEmbeddedTracksLockForcedExternals
 AutoSyncReliabilityAndEdgeCasesTest#sub100msPrecisionMissingCueDuration24FpsDriftAndNonStandardAffineRefine
-AutoSyncSubtitleTextRetimerTest#malformedAssFormatWithCollidingStartAndDefaultEndDoesNotCrash
-AndroidDownloadLifecycleTest#transferStateAndCredentialsSurviveProcessRecreation
-AndroidDownloadLifecycleTest#cancellingWorkerAfterUserPauseKeepsPausedStateAndPartialBytes
-DownloadSubtitlesTest#subtitleSourcesSurvivePersistenceAndLegacyDownloadsStillDecode
-PlayerScreenRuntimeStateTest#endedSnapshotRetainsDurationOnlyForTheSamePlayback
-NewznabClientTest#API keys are not forwarded to a different authority after redirect
-NewznabProtocolTest#sort filters duplicates and is stable regardless of response order
-NewznabProtocolTest#sort modes distinguish resolution size date and user indexer priority

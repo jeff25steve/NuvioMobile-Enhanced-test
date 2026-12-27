@@ -87,6 +87,19 @@ internal fun tmdbEnrichmentFallbackItemId(originalItemId: String, resolvedLookup
 internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
     meta.id == id && meta.type.equals(type, ignoreCase = true)
 
+// Watched badges use provider episode IDs, coordinates, release dates and availability.
+// Presentation enrichment changes none of them and can load every season of every show.
+internal enum class AddonMetaPurpose {
+    Display,
+    WatchedBadge,
+    ;
+
+    inline fun select(base: MetaDetails, enrich: (MetaDetails) -> MetaDetails): MetaDetails = when (this) {
+        Display -> enrich(base)
+        WatchedBadge -> base
+    }
+}
+
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
         val baseMeta: MetaDetails,
@@ -592,8 +605,29 @@ object MetaDetailsRepository {
         id: String,
         cacheResult: Boolean = true,
         useCache: Boolean = true,
+    ): MetaDetails? = fetchMetadata(type, id, cacheResult, useCache, AddonMetaPurpose.Display)
+
+    // Use a full cached result when present. A badge lookup must never populate the
+    // display cache with a response that has skipped presentation enrichment.
+    internal suspend fun fetchForWatchedBadge(id: String): MetaDetails? = fetchMetadata(
+        type = "series",
+        id = id,
+        cacheResult = false,
+        useCache = true,
+        purpose = AddonMetaPurpose.WatchedBadge,
+    )
+
+    private suspend fun fetchMetadata(
+        type: String,
+        id: String,
+        cacheResult: Boolean,
+        useCache: Boolean,
+        purpose: AddonMetaPurpose,
     ): MetaDetails? {
         val requestKey = "$type:$id"
+        // A request started before a settings change or memory trim may still return
+        // to its caller, but must not repopulate the invalidated shared cache.
+        val cacheWrite = if (cacheResult) cachedMetaByRequestKey.captureWriter() else null
         if (useCache) {
             cachedMetaByRequestKey[requestKey]?.let { return it.baseMeta }
         }
@@ -602,12 +636,9 @@ object MetaDetailsRepository {
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
                 ?.also {
-                    if (cacheResult) {
-                        cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
-                            baseMeta = it,
-                            source = MetaDetailsSource.Server,
-                        )
-                    }
+                    cacheWrite?.invoke(
+                        requestKey, CachedMetaEntry(baseMeta = it, source = MetaDetailsSource.Server),
+                    )
                 }
         }
 
@@ -621,32 +652,28 @@ object MetaDetailsRepository {
 
         val resolved = resolveMetaFromManifests(type, manifests) { candidate ->
             withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                tryFetchMeta(
-                    candidate.manifest,
-                    type,
-                    candidate.requestedId,
-                    includeMdbList = false,
-                    enrichmentId = metaLookupId,
-                )
+                val base = fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
+                    ?: return@withTimeoutOrNull null
+                purpose.select(base) { meta ->
+                    enrichFetchedMeta(candidate.manifest, meta, metaLookupId, includeMdbList = false)
+                }
             }
         }
         if (resolved != null) {
-            if (cacheResult) {
-                cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+            cacheWrite?.invoke(
+                requestKey,
+                CachedMetaEntry(
                     baseMeta = resolved.meta,
                     source = MetaDetailsSource.Addon(resolved.manifest.manifest.voiceSearchProviderKey()),
-                )
-            }
+                ),
+            )
             return resolved.meta
         }
 
         return tryFetchTmdbFallbackMeta(type = type, id = id)?.also { result ->
-            if (cacheResult) {
-                cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
-                    baseMeta = result,
-                    source = MetaDetailsSource.Tmdb,
-                )
-            }
+            cacheWrite?.invoke(
+                requestKey, CachedMetaEntry(baseMeta = result, source = MetaDetailsSource.Tmdb),
+            )
         }
     }
 
@@ -878,17 +905,6 @@ object MetaDetailsRepository {
             meta = enriched,
             source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
         )
-    }
-
-    private suspend fun tryFetchMeta(
-        manifest: AddonManifest,
-        type: String,
-        id: String,
-        includeMdbList: Boolean,
-        enrichmentId: String = id,
-    ): MetaDetails? {
-        val meta = fetchAddonMeta(manifest, type, id) ?: return null
-        return enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList)
     }
 
     private suspend fun fetchAddonMeta(

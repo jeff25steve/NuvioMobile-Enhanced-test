@@ -185,15 +185,18 @@ fun nextReleasedEpisodeAfter(
     val sortedEpisodes = episodes.sortedWith(
         compareBy<WatchingReleasedEpisode>({ normalizeSeasonNumber(it.seasonNumber) }, { it.episodeNumber ?: 0 }),
     )
+    fun playbackId(episode: WatchingReleasedEpisode): String =
+        buildPlaybackVideoId(content, episode.seasonNumber, episode.episodeNumber, episode.videoId)
+
     val watchedVideoId = buildPlaybackVideoId(content, seasonNumber, episodeNumber)
-    var watchedIndex = sortedEpisodes.indexOfFirst { episode ->
-        buildPlaybackVideoId(content, episode.seasonNumber, episode.episodeNumber, episode.videoId) == watchedVideoId
-    }
+    var watchedIndex = sortedEpisodes.indexOfFirst { playbackId(it) == watchedVideoId }
 
     // Fallback: if the seed wasn't found by season+episode (anime with absolute
     // numbering on Trakt vs multi-season on addon), try global index matching.
     if (watchedIndex < 0 && seasonNumber != null && episodeNumber != null) {
-        val mainEpisodes = sortedEpisodes.filter { episode -> normalizeSeasonNumber(episode.seasonNumber) > 0 }
+        val mainEpisodes = sortedEpisodes
+            .filter { episode -> normalizeSeasonNumber(episode.seasonNumber) > 0 }
+            .distinctBy(::playbackId)
         val addonSeasons = mainEpisodes.mapTo(mutableSetOf()) { episode ->
             normalizeSeasonNumber(episode.seasonNumber)
         }
@@ -207,10 +210,13 @@ fun nextReleasedEpisodeAfter(
 
     if (watchedIndex < 0) return null
 
-    val watchedEpisodeSeason = sortedEpisodes[watchedIndex].seasonNumber
+    val watchedEpisode = sortedEpisodes[watchedIndex]
+    val watchedEpisodeSeason = watchedEpisode.seasonNumber
+    val resolvedWatchedVideoId = playbackId(watchedEpisode)
     for (index in (watchedIndex + 1) until sortedEpisodes.size) {
         val episode = sortedEpisodes[index]
         if (normalizeSeasonNumber(episode.seasonNumber) <= 0) continue
+        if (playbackId(episode) == resolvedWatchedVideoId) continue
         if (
             shouldSurfaceNextEpisode(
                 watchedSeasonNumber = watchedEpisodeSeason,
