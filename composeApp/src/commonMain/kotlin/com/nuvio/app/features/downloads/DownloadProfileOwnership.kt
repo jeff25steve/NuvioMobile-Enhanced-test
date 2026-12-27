@@ -12,6 +12,29 @@ internal data class DownloadOperationKey(
 )
 
 /**
+ * Pause the originally admitted operation, not a row with the same ID in the
+ * visible profile. Native cancellation can synchronously publish a terminal state;
+ * only apply the paused fallback if that exact generation still owns the handle.
+ */
+internal fun pauseOwnedDownloadOperation(
+    key: DownloadOperationKey,
+    generation: Long,
+    activeOperations: MutableMap<DownloadOperationKey, Long>,
+    activeHandles: MutableMap<DownloadOperationKey, DownloadsTaskHandle>,
+    onPausedFallback: (DownloadOperationKey) -> Unit,
+) {
+    if (activeOperations[key] != generation) return
+    // A synchronous progress callback can arrive before start() returns the handle.
+    // The caller rechecks network policy after registering that handle.
+    val handle = activeHandles[key] ?: return
+    handle.cancel()
+    if (activeOperations[key] != generation) return
+    activeOperations.remove(key)
+    activeHandles.remove(key)
+    onPausedFallback(key)
+}
+
+/**
  * Replaces one download in an immutable profile snapshot.
  *
  * Returns null when the download is absent or the transform leaves it unchanged.
@@ -48,3 +71,11 @@ internal fun DownloadItem.markLocalFileUnavailable(updatedAtEpochMs: Long): Down
             updatedAtEpochMs = updatedAtEpochMs,
         )
     }
+
+/** Preserve the resumable file and byte counts; never rewind a terminal native result. */
+internal fun DownloadItem.markNetworkPaused(updatedAtEpochMs: Long): DownloadItem =
+    if (!isActive) this else copy(
+        status = DownloadStatus.Paused,
+        errorMessage = null,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
