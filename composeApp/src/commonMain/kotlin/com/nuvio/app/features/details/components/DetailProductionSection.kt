@@ -43,7 +43,10 @@ internal data class DetailProductionGroup(
 )
 
 internal fun detailProductionGroups(meta: MetaDetails): List<DetailProductionGroup> {
-    val isSeriesLike = meta.type == "series" || meta.videos.any { it.season != null || it.episode != null }
+    val isSeriesLike = when (meta.type.trim().lowercase()) {
+        "series", "tv", "show", "tvshow" -> true
+        else -> meta.videos.any { it.season != null || it.episode != null }
+    }
     return buildList {
         if (isSeriesLike) {
             if (meta.networks.isNotEmpty()) {
