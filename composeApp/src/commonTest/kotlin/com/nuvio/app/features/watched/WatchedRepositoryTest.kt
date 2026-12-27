@@ -251,6 +251,65 @@ class WatchedRepositoryTest {
     }
 
     @Test
+    fun automaticSeriesMarkerRemovalDeletesOnlyNuvioHistory() = runBlocking {
+        val calls = mutableListOf<String>()
+        deleteWatchedHistoryTargets(
+            source = WatchProgressSource.NUVIO_SYNC,
+            trackerHistorySync = WatchedTrackerHistorySync.Skip,
+            deleteNuvio = { calls += "nuvio" },
+            deleteTrackers = { calls += "trackers" },
+        )
+        assertEquals(listOf("nuvio"), calls)
+    }
+
+    @Test
+    fun explicitWatchedDeletesStillReachEveryApplicableTarget() = runBlocking {
+        val calls = mutableListOf<String>()
+        deleteWatchedHistoryTargets(
+            source = WatchProgressSource.NUVIO_SYNC,
+            trackerHistorySync = WatchedTrackerHistorySync.Mirror,
+            deleteNuvio = { calls += "nuvio" },
+            deleteTrackers = { calls += "trackers" },
+        )
+        assertEquals(listOf("nuvio", "trackers"), calls)
+
+        calls.clear()
+        deleteWatchedHistoryTargets(
+            source = WatchProgressSource.TRAKT,
+            trackerHistorySync = WatchedTrackerHistorySync.Mirror,
+            deleteNuvio = { calls += "nuvio" },
+            deleteTrackers = { calls += "trackers" },
+        )
+        assertEquals(listOf("trackers"), calls)
+    }
+
+    @Test
+    fun automaticSeriesMarkerRemovalWithProviderSourceNeverDeletesTrackerHistory() = runBlocking {
+        val calls = mutableListOf<String>()
+        deleteWatchedHistoryTargets(
+            source = WatchProgressSource.TRAKT,
+            trackerHistorySync = WatchedTrackerHistorySync.Skip,
+            deleteNuvio = { calls += "nuvio" },
+            deleteTrackers = { calls += "trackers" },
+        )
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun cancelledNuvioDeletionDoesNotContinueToTrackerHistory() = runBlocking {
+        var trackerCalled = false
+        assertFailsWith<CancellationException> {
+            deleteWatchedHistoryTargets(
+                source = WatchProgressSource.NUVIO_SYNC,
+                trackerHistorySync = WatchedTrackerHistorySync.Mirror,
+                deleteNuvio = { throw CancellationException("profile changed") },
+                deleteTrackers = { trackerCalled = true },
+            )
+        }
+        assertFalse(trackerCalled)
+    }
+
+    @Test
     fun watchedItemsForSource_keepsProviderSnapshotsIsolated() {
         val nuvioItem = watchedItem(id = "nuvio", markedAtEpochMs = 1_000L)
         val traktItem = watchedItem(id = "trakt", markedAtEpochMs = 2_000L)

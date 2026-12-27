@@ -398,6 +398,7 @@ internal object AutomaticSubtitleSync {
 
             var referenceTracks: List<ReferenceTrack> = emptyList()
             var forcedFallbackTracks: List<ReferenceTrack> = emptyList()
+            var quietIndexedTracks: List<ReferenceTrack> = emptyList()
 
             if (indexedTimeline != null) {
                 val profiles = indexedTimeline.tracks.map(::buildReferenceProfile)
@@ -419,6 +420,24 @@ internal object AutomaticSubtitleSync {
                     referenceTracks = orderReferenceProfiles(forcedProfiles)
                         .map { it.track.copy(cues = it.track.cues.toList()) }
                 }
+
+                // A genuinely quiet film may have a complete indexed dialogue track below the
+                // normal density heuristic. Retain such tracks only if no ordinary indexed candidate
+                // is eligible, with measured boundaries and comparable target extent/count.
+                // This is admission to the existing matcher, not evidence of a confident lock.
+                if (referenceTracks.isEmpty()) {
+                    val targetSpan = referenceSpanMs(seedTarget).coerceAtLeast(1L)
+                    val quietProfiles = profiles.filter { profile ->
+                        profile.dialogueCandidate &&
+                            !isForcedReferenceTrack(profile.track) &&
+                            profile.spanMs >= MIN_INDEXED_REFERENCE_SPAN_MS &&
+                            profile.track.estimatedEndStartsMs.isEmpty() &&
+                            profile.cueCount.toDouble() / seedTarget.size in 0.8..1.25 &&
+                            profile.spanMs.toDouble() / targetSpan in 0.8..1.25
+                    }
+                    quietIndexedTracks = orderReferenceProfiles(quietProfiles)
+                        .map { it.track.copy(cues = it.track.cues.toList()) }
+                }
             }
 
             if (referenceTracks.isEmpty() && allowLiveReference) {
@@ -437,6 +456,11 @@ internal object AutomaticSubtitleSync {
                 )
                 referenceTracks = liveSelection.primary
                 forcedFallbackTracks = liveSelection.forcedFallback
+            }
+
+            // Keep the existing live-reference preference when a usable track appears.
+            if (referenceTracks.isEmpty()) {
+                referenceTracks = quietIndexedTracks
             }
 
             if (referenceTracks.isEmpty()) {
@@ -1645,13 +1669,14 @@ internal object AutomaticSubtitleSync {
         val dialogueRatio =
             if (textCueCount == 0) 0.5 else dialogueCueCount.toDouble() / textCueCount
 
-        val fullDialogueCandidate =
+        val dialogueCandidate =
             cueCount >= MIN_FULL_DIALOGUE_CUES &&
                 spanMs >= MIN_FULL_DIALOGUE_CLASSIFICATION_SPAN_MS &&
                 !isCommentaryReferenceTrack(track) &&
                 !isDescriptiveReferenceTrack(track) &&
-                (track.sampled || density >= MIN_FULL_DIALOGUE_DENSITY_PER_MINUTE) &&
                 (textCueCount < 4 || dialogueRatio >= MIN_FULL_DIALOGUE_TEXT_RATIO)
+        val fullDialogueCandidate =
+            dialogueCandidate && (track.sampled || density >= MIN_FULL_DIALOGUE_DENSITY_PER_MINUTE)
         val fullDialogue =
             fullDialogueCandidate && !isForcedReferenceTrack(track)
 
@@ -1673,6 +1698,7 @@ internal object AutomaticSubtitleSync {
             cueCount = cueCount,
             spanMs = spanMs,
             densityPerMinute = density,
+            dialogueCandidate = dialogueCandidate,
             fullDialogueCandidate = fullDialogueCandidate,
             fullDialogue = fullDialogue,
             rankingScore = rankingScore,
@@ -1902,6 +1928,7 @@ internal object AutomaticSubtitleSync {
         val cueCount: Int,
         val spanMs: Long,
         val densityPerMinute: Double,
+        val dialogueCandidate: Boolean,
         val fullDialogueCandidate: Boolean,
         val fullDialogue: Boolean,
         val rankingScore: Double,
