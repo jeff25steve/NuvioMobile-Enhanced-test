@@ -28,14 +28,21 @@ def load_baseline(path: Path = BASELINE_FILE) -> tuple[set[str], int]:
     raw_count = count_lines[0].partition(":")[2].strip()
     if not raw_count.isdecimal() or int(raw_count) <= 0:
         raise RuntimeError(f"Known host-test baseline has an invalid test-count value: {raw_count!r}")
-    entries = {
+    failure_counts = [line.partition(":")[2].strip() for line in lines if line.startswith("# failure-count:")]
+    if len(failure_counts) != 1 or not re.fullmatch(r"[0-9]+", failure_counts[0]):
+        raise RuntimeError("Known host-test baseline must declare exactly one valid failure-count.")
+    entries = [
         line.strip()
         for line in lines
         if line.strip() and not line.lstrip().startswith("#")
-    }
-    if not entries:
-        raise RuntimeError("Known host-test baseline is empty; refusing to classify failures.")
-    return entries, int(raw_count)
+    ]
+    if len(entries) != int(failure_counts[0]) or len(set(entries)) != len(entries):
+        raise RuntimeError("Known host-test failure count and distinct identities do not match.")
+    for identity in entries:
+        classname, separator, method = identity.partition("#")
+        if not separator or not method or not re.fullmatch(r"[A-Za-z0-9_$.]+", classname):
+            raise RuntimeError("Malformed known host-test failure identity.")
+    return set(entries), int(raw_count)
 
 
 def load_skip_baseline(path: Path = BASELINE_FILE) -> set[str]:
@@ -133,9 +140,9 @@ def read_failures(
     return total_tests, failures, details
 
 
-def validate_gradle_log(log_text: str) -> None:
+def validate_gradle_log(log_text: str) -> str:
     # Console task lines are progress output, not authoritative task outcomes.
-    # The init-script marker is emitted once by Gradle's afterTask callback.
+    # The init-script BuildService emits one genuine host TaskFinishEvent marker.
     marker_lines = re.findall(r"^NUVIO_HOST_TASK_OUTCOME=.*$", log_text, re.MULTILINE)
     outcomes = re.findall(
         r"^NUVIO_HOST_TASK_OUTCOME=(SUCCESS|FAILED|SKIPPED|FROM-CACHE|UP-TO-DATE|NO-SOURCE)$",
@@ -165,7 +172,7 @@ def validate_gradle_log(log_text: str) -> None:
                 "Gradle host task failed outside one isolated test-assertion outcome; "
                 f"outcome was {outcome!r}, failed tasks were {sorted(failed_tasks)}."
             )
-        return
+        return outcome
 
     if outcome == "SUCCESS":
         if not build_successful or build_failed or failed_tasks:
@@ -173,7 +180,7 @@ def validate_gradle_log(log_text: str) -> None:
                 "Gradle host task success marker conflicts with the final build outcome; "
                 f"failed tasks were {sorted(failed_tasks)}."
             )
-        return
+        return outcome
 
     raise RuntimeError(
         "Gradle host task did not execute: "
@@ -193,7 +200,9 @@ def compare(
         gradle_log = REPO_ROOT / "benchmark-diagnostics/host-tests/gradle.log"
     if not gradle_log.is_file():
         raise RuntimeError(f"Gradle host-test log is missing: {gradle_log}")
-    validate_gradle_log(gradle_log.read_text(encoding="utf-8", errors="replace"))
+    outcome = validate_gradle_log(gradle_log.read_text(encoding="utf-8", errors="replace"))
+    if (outcome == "FAILED") != bool(failures):
+        raise RuntimeError("Gradle host-task outcome conflicts with JUnit assertion-failure evidence.")
     new_failures = failures - baseline
     recovered = baseline - failures
 
@@ -220,7 +229,7 @@ def self_test() -> None:
         duplicate_dir.mkdir()
         baseline = root / "baseline.txt"
         gradle_log = root / "gradle.log"
-        baseline.write_text("# test-count: 2\n# skip-count: 0\nKnownTest#known\n", encoding="utf-8")
+        baseline.write_text("# test-count: 2\n# failure-count: 1\n# skip-count: 0\nKnownTest#known\n", encoding="utf-8")
 
         if load_baseline(baseline) != ({"KnownTest#known"}, 2):
             raise RuntimeError("Self-test failed to load the declared host suite size.")
@@ -240,6 +249,70 @@ def self_test() -> None:
                 pass
             else:
                 raise RuntimeError("Self-test accepted missing, duplicate or invalid suite-count metadata.")
+
+        # An empty allowlist must be explicitly declared, not inferred from a
+        # truncated or otherwise malformed manifest.
+        zero = root / "zero-baseline.txt"
+        zero.write_text("# test-count: 2\n# failure-count: 0\n# skip-count: 0\n", encoding="utf-8")
+        if load_baseline(zero) != (set(), 2):
+            raise RuntimeError("Self-test rejected the explicitly verified zero-failure baseline.")
+        for invalid in (
+            "# test-count: 2\n# skip-count: 0\n",
+            "# test-count: 2\n# skip-count: 0\nKnownTest#known\n",
+            "# test-count: 2\n# failure-count: 1\n# skip-count: 0\n",
+            "# test-count: 2\n# failure-count: many\n# skip-count: 0\n",
+            "# test-count: 2\n# failure-count: ٠\n# skip-count: 0\n",
+            "# test-count: 2\n# failure-count: 1\n# skip-count: 0\nNoSeparator\n",
+            "# test-count: 2\n# failure-count: 0\n# failure-count: 0\n# skip-count: 0\n",
+            "# test-count: 2\n# failure-count: -1\n# skip-count: 0\n",
+            "# test-count: 2\n# failure-count: 0\n# skip-count: 0\nKnownTest#known\n",
+            "# test-count: 2\n# failure-count: 2\n# skip-count: 0\nKnownTest#known\nKnownTest#known\n",
+        ):
+            malformed = root / "invalid-failure-baseline.txt"
+            malformed.write_text(invalid, encoding="utf-8")
+            try:
+                load_baseline(malformed)
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError("Self-test accepted malformed failure-count evidence.")
+
+        valid_success = f"{OUTCOME_MARKER}SUCCESS\nBUILD SUCCESSFUL\n"
+        valid_failure = (
+            f"{OUTCOME_MARKER}FAILED\n> Task {HOST_TASK} FAILED\n"
+            "There were failing tests.\nBUILD FAILED\n"
+        )
+        clean_reports = (
+            '<testsuite><testcase classname="sample.KnownTest" name="known"/>'
+            '<testcase classname="sample.PassTest" name="pass"/></testsuite>'
+        )
+        failed_reports = clean_reports.replace(
+            '<testcase classname="sample.KnownTest" name="known"/>',
+            '<testcase classname="sample.KnownTest" name="known"><failure message="reintroduced"/></testcase>',
+        )
+        report.write_text(clean_reports, encoding="utf-8")
+        gradle_log.write_text(valid_success, encoding="utf-8")
+        with redirect_stdout(io.StringIO()):
+            total, failures, unexpected = compare(root, zero, gradle_log)
+        if total != 2 or failures or unexpected:
+            raise RuntimeError("Self-test failed to accept verified zero-failure execution.")
+
+        for reports, log in ((clean_reports, valid_failure), (failed_reports, valid_success)):
+            report.write_text(reports, encoding="utf-8")
+            gradle_log.write_text(log, encoding="utf-8")
+            try:
+                compare(root, zero, gradle_log)
+            except RuntimeError as error:
+                if "conflicts with JUnit" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test allowed conflicting task and assertion outcomes.")
+        report.write_text(failed_reports, encoding="utf-8")
+        gradle_log.write_text(valid_failure, encoding="utf-8")
+        with redirect_stdout(io.StringIO()):
+            total, failures, unexpected = compare(root, zero, gradle_log)
+        if total != 2 or failures != {"KnownTest#known"} or unexpected != failures:
+            raise RuntimeError("Self-test failed to reject a reintroduced retired baseline failure.")
 
         report.write_text(
             '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
@@ -285,7 +358,7 @@ def self_test() -> None:
 
         allowed_skip_baseline = root / "allowed-skip-baseline.txt"
         allowed_skip_baseline.write_text(
-            "# test-count: 2\n# skip-count: 1\n# skip: sample.PassTest#pass\nKnownTest#known\n",
+            "# test-count: 2\n# failure-count: 1\n# skip-count: 1\n# skip: sample.PassTest#pass\nKnownTest#known\n",
             encoding="utf-8",
         )
         with redirect_stdout(io.StringIO()):
@@ -343,9 +416,9 @@ def self_test() -> None:
             raise RuntimeError("Self-test accepted a conflicting failed and skipped testcase.")
 
         for text in (
-            "# test-count: 2\nKnownTest#known\n",
-            "# test-count: 2\n# skip-count: 1\nKnownTest#known\n",
-            "# test-count: 2\n# skip-count: 2\n# skip: sample.PassTest#pass\n# skip: sample.PassTest#pass\nKnownTest#known\n",
+            "# test-count: 2\n# failure-count: 1\nKnownTest#known\n",
+            "# test-count: 2\n# failure-count: 1\n# skip-count: 1\nKnownTest#known\n",
+            "# test-count: 2\n# failure-count: 1\n# skip-count: 2\n# skip: sample.PassTest#pass\n# skip: sample.PassTest#pass\nKnownTest#known\n",
         ):
             malformed = root / "malformed-skip-baseline.txt"
             malformed.write_text(text, encoding="utf-8")

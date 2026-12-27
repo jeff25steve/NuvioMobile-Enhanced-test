@@ -26,8 +26,9 @@ internal fun PlayerEndTimeLabel(
     isPlaying: Boolean,
     metrics: PlayerLayoutMetrics,
     modifier: Modifier = Modifier,
+    showEndTime: Boolean = true,
 ) {
-    if (durationMs <= 0L) return
+    if (!showEndTime || durationMs <= 0L) return
     val pausedTick by produceState(0, isPlaying) {
         if (!isPlaying) {
             while (true) {

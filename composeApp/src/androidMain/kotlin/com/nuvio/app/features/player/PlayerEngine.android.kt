@@ -106,6 +106,8 @@ import com.nuvio.app.features.player.aiostreams.AiostreamsAss
 import com.nuvio.app.features.player.aiostreams.AiostreamsAssEngine
 import com.nuvio.app.features.player.anime.AnimeShaderStatusTracker
 import com.nuvio.app.features.player.anime.AnimeShaders
+import com.nuvio.app.features.player.anime.AnimeShaderSelection
+import com.nuvio.app.features.player.anime.selectAnimeShaders
 import com.nuvio.app.features.player.bluray.BlurayPlaybackSession
 import com.nuvio.app.features.player.swdecoder.SoftwareVideoRenderer
 import com.nuvio.app.features.autosync.rememberLibmpvAutoSyncCoordinator
@@ -469,8 +471,7 @@ actual fun PlatformPlayerSurface(
                     debandEnabled = playerSettings.androidLibmpvDebandEnabled,
                     hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
                     yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
-                    animeUpscaleEnabled = animeContent && playerSettings.androidAnimeUpscaleEnabled,
-                    animeLineSharpenEnabled = animeContent && playerSettings.androidAnimeLineSharpenEnabled,
+                    animeSelection = playerSettings.animeShaderSelection().forContent(animeContent),
                     animeContent = animeContent,
                     preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
                     liveStream = liveStream,
@@ -984,16 +985,14 @@ private fun ExoPlayerSurface(
         val loadControl = playerSettings.buildPlaybackLoadControl(localFileSource = isLocalFileSource)
             .let { control -> if (liveStream) LiveStartLoadControl(control) else control }
 
-        val liveAnimeSettings = PlayerSettingsRepository.uiState.value
-        val animeUpscaleEnabled = latestAnimeContent.value && liveAnimeSettings.androidAnimeUpscaleEnabled
-        val animeLineSharpenEnabled = latestAnimeContent.value && liveAnimeSettings.androidAnimeLineSharpenEnabled
+        val animeSelection = PlayerSettingsRepository.uiState.value
+            .animeShaderSelection().forContent(latestAnimeContent.value)
         val animeVideoEffects = if (playerSettings.tunnelingEnabled) {
             emptyList()
         } else {
             AnimeShaders.exoVideoEffects(
                 context = context,
-                upscaleEnabled = animeUpscaleEnabled,
-                lineSharpenEnabled = animeLineSharpenEnabled,
+                selection = animeSelection,
                 statusTracker = animeStatusTracker,
             )
         }
@@ -1003,8 +1002,8 @@ private fun ExoPlayerSurface(
             "Initializing ExoPlayer decoderPriority=${effectiveDecoderPriority.decoderPriorityName()} " +
                 "decoderFallback=true tunneling=${playerSettings.tunnelingEnabled} libass=$useLibass " +
                 "libassRenderMode=$libassRenderMode mapDV7ToHevc=${playerSettings.mapDV7ToHevc} " +
-                "animeUpscale=$animeUpscaleEnabled " +
-                "animeLineSharpen=$animeLineSharpenEnabled " +
+                "animeUpscale=${animeSelection.upscaleEnabled} " +
+                "animeLineSharpen=${animeSelection.sharpenMode != null} " +
                 "animeEffects=${animeVideoEffects.isNotEmpty()}",
         )
 
@@ -1074,8 +1073,7 @@ private fun ExoPlayerSurface(
                 exoVideoEffects.update(
                     pipelineConfigured = videoEffects.isNotEmpty(),
                     animeBuilt = animeVideoEffects.isNotEmpty(),
-                    upscaleEnabled = animeUpscaleEnabled,
-                    lineSharpenEnabled = animeLineSharpenEnabled,
+                    selection = animeSelection,
                 )
             }
         } else {
@@ -1099,8 +1097,7 @@ private fun ExoPlayerSurface(
                     exoVideoEffects.update(
                         pipelineConfigured = animeVideoEffects.isNotEmpty(),
                         animeBuilt = animeVideoEffects.isNotEmpty(),
-                        upscaleEnabled = animeUpscaleEnabled,
-                        lineSharpenEnabled = animeLineSharpenEnabled,
+                        selection = animeSelection,
                     )
                 }
         }
@@ -1377,28 +1374,23 @@ private fun ExoPlayerSurface(
         return true
     }
 
-    val liveSettings by rememberAnimeToggles()
-    LaunchedEffect(
-        exoPlayer,
-        animeContent,
-        liveSettings.androidAnimeUpscaleEnabled,
-        liveSettings.androidAnimeLineSharpenEnabled,
-    ) {
-        val upscale = animeContent && liveSettings.androidAnimeUpscaleEnabled
-        val sharpen = animeContent && liveSettings.androidAnimeLineSharpenEnabled
+    val liveSelection by rememberAnimeSelection()
+    val effectiveAnimeSelection = liveSelection.forContent(animeContent)
+    LaunchedEffect(exoPlayer, effectiveAnimeSelection) {
+        val upscale = effectiveAnimeSelection.upscaleEnabled
+        val sharpen = effectiveAnimeSelection.sharpenMode != null
         if (playerSettings.tunnelingEnabled) return@LaunchedEffect
-        if (exoVideoEffects.matches(upscale, sharpen)) return@LaunchedEffect
+        if (exoVideoEffects.matches(effectiveAnimeSelection)) return@LaunchedEffect
         if (!exoVideoEffects.pipelineConfigured && !upscale && !sharpen) {
             exoVideoEffects.update(
                 pipelineConfigured = false,
                 animeBuilt = false,
-                upscaleEnabled = false,
-                lineSharpenEnabled = false,
+                selection = effectiveAnimeSelection,
             )
             return@LaunchedEffect
         }
         delay(ANIME_EFFECTS_REBUILD_DEBOUNCE_MS)
-        InAppLogger.info("ExoPlayer/Android", "anime effects changed, rebuilding player upscale=$upscale lineSharpen=$sharpen")
+        InAppLogger.info("ExoPlayer/Android", "anime effects changed, rebuilding player upscale=$upscale lineSharpen=$sharpen mode=${effectiveAnimeSelection.sharpenMode}")
         preserveAudioSelectionForReload("animeEffectsRebuild")
         preservePlaybackSpeedForReload("animeEffectsRebuild")
         val currentTracks = exoPlayer.currentTracks
@@ -2957,8 +2949,7 @@ private fun LibmpvPlayerSurface(
     debandEnabled: Boolean,
     hardwareDecodingEnabled: Boolean,
     yuv420pEnabled: Boolean,
-    animeUpscaleEnabled: Boolean,
-    animeLineSharpenEnabled: Boolean,
+    animeSelection: AnimeShaderSelection,
     animeContent: Boolean,
     preferredSubtitleLanguage: String?,
     liveStream: Boolean,
@@ -3365,18 +3356,13 @@ private fun LibmpvPlayerSurface(
         }
     }
 
-    val liveAnimeSettings by rememberAnimeToggles()
-    LaunchedEffect(
-        playerViewRef,
-        animeContent,
-        liveAnimeSettings.androidAnimeUpscaleEnabled,
-        liveAnimeSettings.androidAnimeLineSharpenEnabled,
-    ) {
+    val liveSelection by rememberAnimeSelection()
+    val effectiveAnimeSelection = liveSelection.forContent(animeContent)
+    LaunchedEffect(playerViewRef, effectiveAnimeSelection) {
         val view = playerViewRef ?: return@LaunchedEffect
         val paths = AnimeShaders.mpvShaderPaths(
             context = context,
-            upscaleEnabled = animeContent && liveAnimeSettings.androidAnimeUpscaleEnabled,
-            lineSharpenEnabled = animeContent && liveAnimeSettings.androidAnimeLineSharpenEnabled,
+            selection = effectiveAnimeSelection,
         )
         view.setAnimeShaderPaths(paths)
     }
@@ -3547,8 +3533,7 @@ private fun LibmpvPlayerSurface(
                     },
                     animeShaderPaths = AnimeShaders.mpvShaderPaths(
                         context = viewContext,
-                        upscaleEnabled = animeUpscaleEnabled,
-                        lineSharpenEnabled = animeLineSharpenEnabled,
+                        selection = animeSelection,
                     ),
                 ).apply {
                     layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
@@ -5092,24 +5077,20 @@ private class ExoMediaInfoCache {
     }
 }
 
-private data class AnimeToggles(
-    val androidAnimeUpscaleEnabled: Boolean,
-    val androidAnimeLineSharpenEnabled: Boolean,
-)
-
-private fun PlayerSettingsUiState.animeToggles() = AnimeToggles(
-    androidAnimeUpscaleEnabled = androidAnimeUpscaleEnabled,
-    androidAnimeLineSharpenEnabled = androidAnimeLineSharpenEnabled,
+internal fun PlayerSettingsUiState.animeShaderSelection(): AnimeShaderSelection = selectAnimeShaders(
+    upscaleEnabled = androidAnimeUpscaleEnabled,
+    lineSharpenEnabled = androidAnimeLineSharpenEnabled,
+    sharpenMode = androidAnimeSharpenMode,
 )
 
 @Composable
-private fun rememberAnimeToggles(): androidx.compose.runtime.State<AnimeToggles> {
-    val toggles = remember {
+private fun rememberAnimeSelection(): androidx.compose.runtime.State<AnimeShaderSelection> {
+    val selections = remember {
         PlayerSettingsRepository.uiState
-            .map { it.animeToggles() }
+            .map { it.animeShaderSelection() }
             .distinctUntilChanged()
     }
-    return toggles.collectAsState(initial = PlayerSettingsRepository.uiState.value.animeToggles())
+    return selections.collectAsState(initial = PlayerSettingsRepository.uiState.value.animeShaderSelection())
 }
 
 private const val ANIME_EFFECTS_REBUILD_DEBOUNCE_MS = 700L
@@ -5122,24 +5103,19 @@ private class ExoVideoEffectsHolder {
     var animeBuilt = false
         private set
     @Volatile
-    private var upscaleEnabled = false
-    @Volatile
-    private var lineSharpenEnabled = false
+    private var selection = AnimeShaderSelection(false, null)
 
     fun update(
         pipelineConfigured: Boolean,
         animeBuilt: Boolean,
-        upscaleEnabled: Boolean,
-        lineSharpenEnabled: Boolean,
+        selection: AnimeShaderSelection,
     ) {
         this.pipelineConfigured = pipelineConfigured
         this.animeBuilt = animeBuilt
-        this.upscaleEnabled = upscaleEnabled
-        this.lineSharpenEnabled = lineSharpenEnabled
+        this.selection = selection
     }
 
-    fun matches(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): Boolean =
-        this.upscaleEnabled == upscaleEnabled && this.lineSharpenEnabled == lineSharpenEnabled
+    fun matches(selection: AnimeShaderSelection): Boolean = this.selection == selection
 
     fun libassRenderMode(configuredMode: String): String =
         if (animeBuilt) "VIDEO_EFFECT" else configuredMode
