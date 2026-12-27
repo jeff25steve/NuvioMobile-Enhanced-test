@@ -30,8 +30,11 @@ count_fixed() {
   fail "Home hero metadata must have exactly one centralized MetaDetailsRepository fetch path."
 grep -Fq 'needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)' "$META_SOURCE" ||
   fail "The hero repository must reuse details already loaded into its own state."
-grep -Fq 'MetaDetailsRepository.peek(item.type, item.id)' "$META_SOURCE" ||
-  fail "The shared hero loader must reuse details already in the global metadata cache."
+grep -Fq 'MetaDetailsRepository.peekForHomeHero(item.type, item.id, metadataRevision)' "$META_SOURCE" ||
+  fail "The shared hero loader must reuse details from the current shared metadata cache lifetime."
+if grep -Fq 'MetaDetailsRepository.peek(item.type, item.id)' "$META_SOURCE"; then
+  fail "The hero loader must not repopulate its cache from still-visible, invalidated detail UI."
+fi
 grep -Fq 'cachedMeta?.details' "$META_SOURCE" ||
   fail "Existing hero detail payloads must be reused instead of fetched again."
 grep -Fq 'description = description?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
@@ -42,8 +45,10 @@ grep -Fq 'releaseInfo = releaseInfo ?: details?.releaseInfo' "$META_SOURCE" ||
   fail "The shared hero mapper must retain the previous release-information fallback."
 
 # TMDB title language changes must remap presentation without restarting the network effect.
-grep -Fq 'LaunchedEffect(itemKeys, retainedItemKeys, ratingSettings)' "$META_SOURCE" ||
-  fail "Hero metadata loading must depend on visible item identities, retained carousel identities and rating settings."
+grep -Fq 'LaunchedEffect(itemKeys, retainedItemKeys, ratingSettings, metadataRevision)' "$META_SOURCE" ||
+  fail "Hero metadata loading must depend on visible/retained carousel identities, rating settings and explicit metadata invalidation."
+grep -Fq 'val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()' "$META_SOURCE" ||
+  fail "Hero metadata loading must observe the shared metadata cache lifetime."
 if awk '
   /internal fun HomeHeroMetaLoadEffect\(/ { capturing = 1 }
   capturing && /^}/ { print; exit }
