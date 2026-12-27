@@ -105,12 +105,16 @@ fun CatalogScreen(
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val uiState by CatalogRepository.uiState.collectAsStateWithLifecycle()
+    val repositoryUiState by CatalogRepository.uiState.collectAsStateWithLifecycle()
+    val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
+    val owner = remember(target, homeCatalogSettingsUiState.hideUnreleasedContent) {
+        CatalogStateOwner(target, homeCatalogSettingsUiState.hideUnreleasedContent)
+    }
+    val uiState = repositoryUiState.forOwner(owner)
     val lazyKeyCache = remember {
         DuplicateSafeLazyKeysCache<MetaPreview> { item -> item.stableKey() }
     }
     val keyedCatalogItems = lazyKeyCache.getOrCreate(uiState.items)
-    val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
     val posterCardStyle = rememberPosterCardStyleUiState()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val watchedUiState by remember {
@@ -118,13 +122,8 @@ fun CatalogScreen(
         WatchedRepository.uiState
     }.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
-    val initialScrollPosition = remember(
-        target,
-        homeCatalogSettingsUiState.hideUnreleasedContent,
-    ) {
-        CatalogRepository.scrollPosition(
-            target = target,
-        )
+    val initialScrollPosition = remember(owner) {
+        CatalogRepository.scrollPosition(owner)
     }
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = initialScrollPosition.firstVisibleItemIndex,
@@ -148,19 +147,20 @@ fun CatalogScreen(
         )
     }
 
-    LaunchedEffect(gridState, target, homeCatalogSettingsUiState.hideUnreleasedContent) {
+    LaunchedEffect(gridState, owner, uiState.publicationGeneration) {
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .collect { (index, offset) ->
                 CatalogRepository.saveScrollPosition(
-                    target = target,
+                    owner = owner,
+                    generation = uiState.publicationGeneration,
                     firstVisibleItemIndex = index,
                     firstVisibleItemScrollOffset = offset,
                 )
             }
     }
 
-    LaunchedEffect(gridState, uiState.canLoadMore, uiState.isLoading) {
+    LaunchedEffect(gridState, owner, uiState.publicationGeneration, uiState.canLoadMore, uiState.isLoading) {
         snapshotFlow { gridState.layoutInfo }
             .map { layoutInfo ->
                 val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -169,7 +169,7 @@ fun CatalogScreen(
             .distinctUntilChanged()
             .filter { it && uiState.canLoadMore && !uiState.isLoading }
             .collect {
-                CatalogRepository.loadMore()
+                CatalogRepository.loadMore(owner, uiState.publicationGeneration)
             }
     }
 
