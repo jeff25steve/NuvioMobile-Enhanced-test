@@ -7,6 +7,7 @@ import com.nuvio.app.features.player.skip.NextEpisodeThresholdMode
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.isIos
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -106,6 +107,7 @@ data class PlayerSettingsUiState(
     val androidAudioPassthroughEnabled: Boolean = false,
     val nightModeButtonEnabled: Boolean = true,
     val nightModeEnabled: Boolean = false,
+    val androidNightModeStrength: NightMode = NightMode.MEDIUM,
     val exoNativeMemoryEnabled: Boolean = false,
     val customPlaybackBuffersEnabled: Boolean = false,
     val vodDiskCacheEnabled: Boolean = false,
@@ -262,6 +264,7 @@ object PlayerSettingsRepository {
     private var androidAudioPassthroughEnabled = false
     private var nightModeButtonEnabled = true
     private var nightModeEnabled = false
+    private var androidNightModeStrength = NightMode.MEDIUM
     private var exoNativeMemoryEnabled = false
     private var customPlaybackBuffersEnabled = false
     private var vodDiskCacheEnabled = false
@@ -410,6 +413,7 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = false
         nightModeButtonEnabled = true
         nightModeEnabled = false
+        androidNightModeStrength = NightMode.MEDIUM
         exoNativeMemoryEnabled = false
         customPlaybackBuffersEnabled = false
         vodDiskCacheEnabled = false
@@ -604,6 +608,7 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = PlayerSettingsStorage.loadAndroidAudioPassthroughEnabled() ?: false
         nightModeButtonEnabled = PlayerSettingsStorage.loadNightModeButtonEnabled() ?: true
         nightModeEnabled = PlayerSettingsStorage.loadNightModeEnabled() ?: false
+        androidNightModeStrength = normalizeAndroidNightModeStrength(PlayerSettingsStorage.loadAndroidNightModeStrength())
         exoNativeMemoryEnabled = PlayerSettingsStorage.loadExoNativeMemoryEnabled() ?: false
         customPlaybackBuffersEnabled = PlayerSettingsStorage.loadCustomPlaybackBuffersEnabled() ?: false
         vodDiskCacheEnabled = PlayerSettingsStorage.loadVodDiskCacheEnabled() ?: false
@@ -1302,6 +1307,18 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveNightModeEnabled(enabled)
     }
 
+    internal fun setAndroidNightMode(mode: NightMode) {
+        if (isIos) return
+        ensureLoaded()
+        val enabled = mode != NightMode.OFF
+        val strength = rememberAndroidNightModeStrength(androidNightModeStrength, mode)
+        if (nightModeEnabled == enabled && androidNightModeStrength == strength) return
+        nightModeEnabled = enabled
+        androidNightModeStrength = strength
+        PlayerSettingsStorage.saveAndroidNightModeSelection(enabled, strength.name)
+        publish()
+    }
+
     fun setExoNativeMemoryEnabled(value: Boolean) {
         ensureLoaded()
         if (exoNativeMemoryEnabled == value) return
@@ -1872,6 +1889,7 @@ object PlayerSettingsRepository {
             androidAudioPassthroughEnabled = androidAudioPassthroughEnabled,
             nightModeButtonEnabled = nightModeButtonEnabled,
             nightModeEnabled = nightModeEnabled,
+            androidNightModeStrength = androidNightModeStrength,
             exoNativeMemoryEnabled = exoNativeMemoryEnabled,
             customPlaybackBuffersEnabled = customPlaybackBuffersEnabled,
             vodDiskCacheEnabled = vodDiskCacheEnabled,

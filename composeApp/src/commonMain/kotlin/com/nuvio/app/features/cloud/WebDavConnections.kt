@@ -148,6 +148,18 @@ object WebDavRepository {
     internal fun connectionForCredential(providerId: String, fingerprint: String): WebDavConnection? =
         findConnectionForCredential(providerId = providerId, fingerprint = fingerprint)
 
+    /** Read the original owner's exact provider connection, never the active replacement's. */
+    internal fun connectionForCredential(
+        owner: CloudOwnerOperation,
+        providerId: String,
+        fingerprint: String,
+    ): WebDavConnection? = CloudLibraryRepository.withProfileOwnerOperation(owner) {
+        readConnections(owner.profileId).singleOrNull { connection ->
+            connection.providerId.equals(providerId, ignoreCase = true) &&
+                webDavCredentialFingerprint(connection) == fingerprint
+        }
+    }
+
     private fun findConnectionForCredential(providerId: String?, fingerprint: String): WebDavConnection? {
         val normalizedFingerprint = fingerprint.trim().takeIf { it.isNotBlank() } ?: return null
         return reload().firstOrNull { connection ->

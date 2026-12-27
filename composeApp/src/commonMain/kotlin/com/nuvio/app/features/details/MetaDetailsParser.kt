@@ -322,7 +322,7 @@ internal object MetaDetailsParser {
                 episode = video.int("episode") ?: video.wholeNumber("number").takeIf { video.int("season") != null },
                 overview = video.string("overview") ?: video.string("description"),
                 runtime = parseRuntimeMinutes((video["runtime"] as? JsonPrimitive)?.contentOrNull),
-                rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }
                     ?: video.numericRating("rating"),
                 streams = video.embeddedStreams(),
                 imdbId = ((video["imdb_id"] ?: video["imdbId"]) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()

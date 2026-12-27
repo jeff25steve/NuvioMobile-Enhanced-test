@@ -105,28 +105,27 @@ internal object ConnectedVoiceSearchFallback {
         if (addonRequests.isEmpty() && serverRequests.isEmpty()) return emptyList()
 
         val semaphore = Semaphore(CONNECTED_SEARCH_CONCURRENCY)
-        val requests = buildList<suspend () -> List<VoiceSearchCandidate>> {
-            addonRequests.forEach { (query, confidence, request) ->
-                add {
-                    semaphore.withPermit {
-                        loadAddon(request, query, includeMovies, includeTvShows)
-                    }.let { candidates ->
-                        scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
-                    }
-                }
-            }
-            serverRequests.forEach { (query, confidence, request) ->
-                add {
-                    semaphore.withPermit {
-                        loadServer(request, query, includeMovies, includeTvShows)
-                    }.let { candidates ->
-                        scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
-                    }
+        val addonTasks: List<suspend () -> List<VoiceSearchCandidate>> = addonRequests.map { (query, confidence, request) ->
+            {
+                semaphore.withPermit {
+                    loadAddon(request, query, includeMovies, includeTvShows)
+                }.let { candidates ->
+                    scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
                 }
             }
         }
-        val completed = collectCompletedVoiceSearchResults(
-            requests = requests,
+        val serverTasks: List<suspend () -> List<VoiceSearchCandidate>> = serverRequests.map { (query, confidence, request) ->
+            {
+                semaphore.withPermit {
+                    loadServer(request, query, includeMovies, includeTvShows)
+                }.let { candidates ->
+                    scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
+                }
+            }
+        }
+        val completed = collectConnectedVoiceSearchSourceFamilies(
+            addonRequests = addonTasks,
+            serverRequests = serverTasks,
             timeoutMs = CONNECTED_SEARCH_TIMEOUT_MS,
             onCandidates = onCandidates,
         )

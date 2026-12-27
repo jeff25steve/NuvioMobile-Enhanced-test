@@ -5,8 +5,6 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -26,23 +24,21 @@ object DebridSettingsRepository {
     private data class OwnedCloudSettings(val profileId: Int, val settings: DebridSettings)
     private val cloudSettings = MutableStateFlow<OwnedCloudSettings?>(null)
     private var loadedCloudProfileId: Int? = null
-    private val loadLock = SynchronizedObject()
-
-    /** Do not label old-profile settings with a new profile index during reload. */
-    internal fun cloudSnapshotForProfile(profileId: Int): DebridSettings? {
-        ensureLoaded()
-        if (ProfileRepository.activeProfileId != profileId) return null
-        if (cloudSettings.value?.profileId != profileId) {
-            synchronized(loadLock) {
-                if (ProfileRepository.activeProfileId == profileId && cloudSettings.value?.profileId != profileId) {
-                    loadFromDiskLocked()
-                }
-            }
+    /** Profile index publication and every local Debrid read/write share the Cloud lock. */
+    internal fun cloudSnapshotForProfile(profileId: Int): DebridSettings? =
+        CloudLibraryRepository.withCloudSettingsLock {
+            if (ProfileRepository.activeProfileId != profileId) return@withCloudSettingsLock null
+            ensureLoadedLocked()
+            cloudSettings.value?.takeIf { it.profileId == profileId }?.settings
         }
-        return cloudSettings.value?.takeIf {
-            it.profileId == profileId && ProfileRepository.activeProfileId == profileId
-        }?.settings
-    }
+
+    /** Called under the original user credential dialog's auth and ready-profile lease. */
+    internal fun readStoredProviderApiKey(providerId: String): String =
+        CloudLibraryRepository.withCloudSettingsLock {
+            DebridProviders.byId(providerId)?.let { provider ->
+                DebridSettingsStorage.loadProviderApiKey(provider.id)?.trim().orEmpty()
+            }.orEmpty()
+        }
 
     private var hasLoaded = false
     private var enabled = false
@@ -61,24 +57,61 @@ object DebridSettingsRepository {
     private var streamDescriptionTemplate = DebridStreamFormatterDefaults.DESCRIPTION_TEMPLATE
     private var formatServerResults = false
 
-    fun ensureLoaded() {
-        if (hasLoaded) return
-        loadFromDisk()
+    fun ensureLoaded() = CloudLibraryRepository.withCloudSettingsLock {
+        ensureLoadedLocked()
     }
 
-    fun onProfileChanged() {
-        loadFromDisk()
+    private fun ensureLoadedLocked() {
+        if (hasLoaded && loadedCloudProfileId == ProfileRepository.activeProfileId) return
+        loadFromDiskLocked()
     }
 
-    fun snapshot(): DebridSettings {
-        ensureLoaded()
-        return _uiState.value
+    fun onProfileChanged() = CloudLibraryRepository.withCloudSettingsLock {
+        loadFromDiskLocked()
     }
 
-    fun setEnabled(value: Boolean) {
-        ensureLoaded()
-        if (value && !hasResolverProvider()) return
-        if (enabled == value) return
+    fun snapshot(): DebridSettings = CloudLibraryRepository.withCloudSettingsLock {
+        ensureLoadedLocked()
+        _uiState.value
+    }
+
+    internal fun <T> readProfileSettingsStorage(read: () -> T): T =
+        CloudLibraryRepository.withCloudSettingsLock(read)
+
+    /** ProfileSettingsSync already holds auth and profile ownership. Keep preserve→replace→reload atomic. */
+    internal fun replaceProfileSettingsFromSync(replace: () -> Unit) =
+        CloudLibraryRepository.withCloudSettingsLock {
+            try {
+                replace()
+            } catch (error: Throwable) {
+                discardLoadedSettingsLocked()
+                throw error
+            }
+            loadFromDiskLocked()
+        }
+
+    private fun updateSettings(update: () -> Unit) = CloudLibraryRepository.withCloudSettingsLock {
+        ensureLoadedLocked()
+        try {
+            update()
+        } catch (error: Throwable) {
+            // A partial local write must not leave the old credential grant usable.
+            discardLoadedSettingsLocked()
+            throw error
+        }
+    }
+
+    private fun discardLoadedSettingsLocked() {
+        hasLoaded = false
+        loadedCloudProfileId = null
+        cloudSettings.value = null
+        CloudLibraryRepository.invalidateOwnership()
+        _uiState.value = DebridSettings()
+    }
+
+    fun setEnabled(value: Boolean) = updateSettings {
+        if (value && !hasResolverProvider()) return@updateSettings
+        if (enabled == value) return@updateSettings
         enabled = value
         publish()
         DebridSettingsStorage.saveEnabled(value)
@@ -88,20 +121,19 @@ object DebridSettingsRepository {
         setEnabled(value)
     }
 
-    fun setCloudLibraryEnabled(value: Boolean) {
-        ensureLoaded()
-        if (value && !hasCloudLibraryProvider()) return
-        if (cloudLibraryEnabled == value) return
+    fun setCloudLibraryEnabled(value: Boolean) = updateSettings {
+        if (value && !hasCloudLibraryProvider()) return@updateSettings
+        if (cloudLibraryEnabled == value) return@updateSettings
+        DebridSettingsStorage.saveCloudLibraryEnabled(value)
         cloudLibraryEnabled = value
         publish()
-        DebridSettingsStorage.saveCloudLibraryEnabled(value)
     }
 
-    fun setProviderApiKey(providerId: String, value: String) {
-        ensureLoaded()
-        val provider = DebridProviders.byId(providerId) ?: return
+    fun setProviderApiKey(providerId: String, value: String) = updateSettings {
+        val provider = DebridProviders.byId(providerId) ?: return@updateSettings
         val normalized = value.trim()
-        if (providerApiKeys[provider.id].orEmpty() == normalized) return
+        if (providerApiKeys[provider.id].orEmpty() == normalized) return@updateSettings
+        DebridSettingsStorage.saveProviderApiKey(provider.id, normalized)
         providerApiKeys = if (normalized.isBlank()) {
             providerApiKeys - provider.id
         } else {
@@ -110,7 +142,6 @@ object DebridSettingsRepository {
         normalizePreferredResolverProviderId(save = true)
         disableIfNoResolver()
         publish()
-        DebridSettingsStorage.saveProviderApiKey(provider.id, normalized)
     }
 
     fun setTorboxApiKey(value: String) {
@@ -125,31 +156,28 @@ object DebridSettingsRepository {
         setProviderApiKey(DebridProviders.PREMIUMIZE_ID, value)
     }
 
-    fun setPreferredResolverProviderId(providerId: String) {
-        ensureLoaded()
+    fun setPreferredResolverProviderId(providerId: String) = updateSettings {
         val normalized = DebridProviders.byId(providerId)?.id.orEmpty()
         val next = connectedResolverProviderIds()
             .firstOrNull { it == normalized }
             ?: connectedResolverProviderIds().firstOrNull().orEmpty()
-        if (preferredResolverProviderId == next) return
+        if (preferredResolverProviderId == next) return@updateSettings
         preferredResolverProviderId = next
         publish()
         DebridSettingsStorage.savePreferredResolverProviderId(next)
     }
 
-    fun setInstantPlaybackPreparationLimit(value: Int) {
-        ensureLoaded()
+    fun setInstantPlaybackPreparationLimit(value: Int) = updateSettings {
         val normalized = normalizeDebridInstantPlaybackPreparationLimit(value)
-        if (instantPlaybackPreparationLimit == normalized) return
+        if (instantPlaybackPreparationLimit == normalized) return@updateSettings
         instantPlaybackPreparationLimit = normalized
         publish()
         DebridSettingsStorage.saveInstantPlaybackPreparationLimit(normalized)
     }
 
-    fun setStreamMaxResults(value: Int) {
-        ensureLoaded()
+    fun setStreamMaxResults(value: Int) = updateSettings {
         val normalized = normalizeDebridStreamMaxResults(value)
-        if (streamMaxResults == normalized && streamPreferences.maxResults == normalized) return
+        if (streamMaxResults == normalized && streamPreferences.maxResults == normalized) return@updateSettings
         streamMaxResults = normalized
         streamPreferences = streamPreferences.copy(maxResults = normalized).normalized()
         publish()
@@ -157,9 +185,8 @@ object DebridSettingsRepository {
         saveStreamPreferences()
     }
 
-    fun setStreamSortMode(value: DebridStreamSortMode) {
-        ensureLoaded()
-        if (streamSortMode == value && streamPreferences.sortCriteria == sortCriteriaForLegacyMode(value)) return
+    fun setStreamSortMode(value: DebridStreamSortMode) = updateSettings {
+        if (streamSortMode == value && streamPreferences.sortCriteria == sortCriteriaForLegacyMode(value)) return@updateSettings
         streamSortMode = value
         streamPreferences = streamPreferences.copy(sortCriteria = sortCriteriaForLegacyMode(value)).normalized()
         publish()
@@ -167,9 +194,8 @@ object DebridSettingsRepository {
         saveStreamPreferences()
     }
 
-    fun setStreamMinimumQuality(value: DebridStreamMinimumQuality) {
-        ensureLoaded()
-        if (streamMinimumQuality == value && streamPreferences.requiredResolutions == resolutionsForMinimumQuality(value)) return
+    fun setStreamMinimumQuality(value: DebridStreamMinimumQuality) = updateSettings {
+        if (streamMinimumQuality == value && streamPreferences.requiredResolutions == resolutionsForMinimumQuality(value)) return@updateSettings
         streamMinimumQuality = value
         streamPreferences = streamPreferences.copy(requiredResolutions = resolutionsForMinimumQuality(value)).normalized()
         publish()
@@ -177,9 +203,8 @@ object DebridSettingsRepository {
         saveStreamPreferences()
     }
 
-    fun setStreamDolbyVisionFilter(value: DebridStreamFeatureFilter) {
-        ensureLoaded()
-        if (streamDolbyVisionFilter == value) return
+    fun setStreamDolbyVisionFilter(value: DebridStreamFeatureFilter) = updateSettings {
+        if (streamDolbyVisionFilter == value) return@updateSettings
         streamDolbyVisionFilter = value
         streamPreferences = streamPreferences.applyDolbyVisionFilter(value).normalized()
         publish()
@@ -187,9 +212,8 @@ object DebridSettingsRepository {
         saveStreamPreferences()
     }
 
-    fun setStreamHdrFilter(value: DebridStreamFeatureFilter) {
-        ensureLoaded()
-        if (streamHdrFilter == value) return
+    fun setStreamHdrFilter(value: DebridStreamFeatureFilter) = updateSettings {
+        if (streamHdrFilter == value) return@updateSettings
         streamHdrFilter = value
         streamPreferences = streamPreferences.applyHdrFilter(value).normalized()
         publish()
@@ -197,9 +221,8 @@ object DebridSettingsRepository {
         saveStreamPreferences()
     }
 
-    fun setStreamCodecFilter(value: DebridStreamCodecFilter) {
-        ensureLoaded()
-        if (streamCodecFilter == value) return
+    fun setStreamCodecFilter(value: DebridStreamCodecFilter) = updateSettings {
+        if (streamCodecFilter == value) return@updateSettings
         streamCodecFilter = value
         streamPreferences = streamPreferences.applyCodecFilter(value).normalized()
         publish()
@@ -207,12 +230,11 @@ object DebridSettingsRepository {
         saveStreamPreferences()
     }
 
-    fun setStreamPreferences(value: DebridStreamPreferences) {
-        ensureLoaded()
+    fun setStreamPreferences(value: DebridStreamPreferences) = updateSettings {
         val normalized = value.normalized()
         val nextSortMode = legacyModeForSortCriteria(normalized.sortCriteria)
         val sortModeChanged = streamSortMode != nextSortMode
-        if (streamPreferences == normalized && !sortModeChanged) return
+        if (streamPreferences == normalized && !sortModeChanged) return@updateSettings
         streamPreferences = normalized
         streamMaxResults = normalized.maxResults
         streamSortMode = nextSortMode
@@ -224,26 +246,23 @@ object DebridSettingsRepository {
         saveStreamPreferences()
     }
 
-    fun setStreamNameTemplate(value: String) {
-        ensureLoaded()
+    fun setStreamNameTemplate(value: String) = updateSettings {
         val normalized = normalizeStreamTemplate(value, DebridTemplateKind.NAME)
-        if (streamNameTemplate == normalized) return
+        if (streamNameTemplate == normalized) return@updateSettings
         streamNameTemplate = normalized
         publish()
         DebridSettingsStorage.saveStreamNameTemplate(normalized)
     }
 
-    fun setStreamDescriptionTemplate(value: String) {
-        ensureLoaded()
+    fun setStreamDescriptionTemplate(value: String) = updateSettings {
         val normalized = normalizeStreamTemplate(value, DebridTemplateKind.DESCRIPTION)
-        if (streamDescriptionTemplate == normalized) return
+        if (streamDescriptionTemplate == normalized) return@updateSettings
         streamDescriptionTemplate = normalized
         publish()
         DebridSettingsStorage.saveStreamDescriptionTemplate(normalized)
     }
 
-    fun setStreamTemplates(nameTemplate: String, descriptionTemplate: String) {
-        ensureLoaded()
+    fun setStreamTemplates(nameTemplate: String, descriptionTemplate: String) = updateSettings {
         streamNameTemplate = normalizeStreamTemplate(nameTemplate, DebridTemplateKind.NAME)
         streamDescriptionTemplate = normalizeStreamTemplate(descriptionTemplate, DebridTemplateKind.DESCRIPTION)
         publish()
@@ -251,9 +270,8 @@ object DebridSettingsRepository {
         DebridSettingsStorage.saveStreamDescriptionTemplate(streamDescriptionTemplate)
     }
 
-    fun setFormatServerResults(value: Boolean) {
-        ensureLoaded()
-        if (formatServerResults == value) return
+    fun setFormatServerResults(value: Boolean) = updateSettings {
+        if (formatServerResults == value) return@updateSettings
         formatServerResults = value
         publish()
         DebridSettingsStorage.saveFormatServerResults(value)
@@ -306,85 +324,89 @@ object DebridSettingsRepository {
         }
     }
 
-    private fun loadFromDisk() = synchronized(loadLock) { loadFromDiskLocked() }
-
     private fun loadFromDiskLocked() {
         val requestedProfileId = ProfileRepository.activeProfileId
         val requestedGeneration = CloudLibraryRepository.captureOwnershipGeneration()
         loadedCloudProfileId = null
-        hasLoaded = true
-        providerApiKeys = DebridProviders.all()
-            .mapNotNull { provider ->
-                DebridSettingsStorage.loadProviderApiKey(provider.id)
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { apiKey -> provider.id to apiKey }
-            }
-            .toMap()
-        preferredResolverProviderId = DebridSettingsStorage.loadPreferredResolverProviderId()
-            ?.let(DebridProviders::byId)
-            ?.id
-            .orEmpty()
-        normalizePreferredResolverProviderId(save = true)
-        enabled = (DebridSettingsStorage.loadEnabled() ?: false) && hasResolverProvider()
-        cloudLibraryEnabled = DebridSettingsStorage.loadCloudLibraryEnabled() ?: true
-        instantPlaybackPreparationLimit = normalizeDebridInstantPlaybackPreparationLimit(
-            DebridSettingsStorage.loadInstantPlaybackPreparationLimit() ?: 0,
-        )
-        streamMaxResults = normalizeDebridStreamMaxResults(DebridSettingsStorage.loadStreamMaxResults() ?: 0)
-        streamSortMode = enumValueOrDefault(
-            DebridSettingsStorage.loadStreamSortMode(),
-            DebridStreamSortMode.DEFAULT,
-        )
-        streamMinimumQuality = enumValueOrDefault(
-            DebridSettingsStorage.loadStreamMinimumQuality(),
-            DebridStreamMinimumQuality.ANY,
-        )
-        streamDolbyVisionFilter = enumValueOrDefault(
-            DebridSettingsStorage.loadStreamDolbyVisionFilter(),
-            DebridStreamFeatureFilter.ANY,
-        )
-        streamHdrFilter = enumValueOrDefault(
-            DebridSettingsStorage.loadStreamHdrFilter(),
-            DebridStreamFeatureFilter.ANY,
-        )
-        streamCodecFilter = enumValueOrDefault(
-            DebridSettingsStorage.loadStreamCodecFilter(),
-            DebridStreamCodecFilter.ANY,
-        )
-        val parsedStreamPreferences = parseStreamPreferences(DebridSettingsStorage.loadStreamPreferences())
-        streamPreferences = parsedStreamPreferences
-            ?: legacyStreamPreferences(
-                maxResults = streamMaxResults,
-                sortMode = streamSortMode,
-                minimumQuality = streamMinimumQuality,
-                dolbyVisionFilter = streamDolbyVisionFilter,
-                hdrFilter = streamHdrFilter,
-                codecFilter = streamCodecFilter,
+        hasLoaded = false
+        try {
+            providerApiKeys = DebridProviders.all()
+                .mapNotNull { provider ->
+                    DebridSettingsStorage.loadProviderApiKey(provider.id)
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { apiKey -> provider.id to apiKey }
+                }
+                .toMap()
+            preferredResolverProviderId = DebridSettingsStorage.loadPreferredResolverProviderId()
+                ?.let(DebridProviders::byId)
+                ?.id
+                .orEmpty()
+            normalizePreferredResolverProviderId(save = true)
+            enabled = (DebridSettingsStorage.loadEnabled() ?: false) && hasResolverProvider()
+            cloudLibraryEnabled = DebridSettingsStorage.loadCloudLibraryEnabled() ?: true
+            instantPlaybackPreparationLimit = normalizeDebridInstantPlaybackPreparationLimit(
+                DebridSettingsStorage.loadInstantPlaybackPreparationLimit() ?: 0,
             )
-        if (parsedStreamPreferences != null) {
-            val normalizedSortMode = legacyModeForSortCriteria(streamPreferences.sortCriteria)
-            if (streamSortMode != normalizedSortMode) {
-                streamSortMode = normalizedSortMode
-                DebridSettingsStorage.saveStreamSortMode(normalizedSortMode.name)
+            streamMaxResults = normalizeDebridStreamMaxResults(DebridSettingsStorage.loadStreamMaxResults() ?: 0)
+            streamSortMode = enumValueOrDefault(
+                DebridSettingsStorage.loadStreamSortMode(),
+                DebridStreamSortMode.DEFAULT,
+            )
+            streamMinimumQuality = enumValueOrDefault(
+                DebridSettingsStorage.loadStreamMinimumQuality(),
+                DebridStreamMinimumQuality.ANY,
+            )
+            streamDolbyVisionFilter = enumValueOrDefault(
+                DebridSettingsStorage.loadStreamDolbyVisionFilter(),
+                DebridStreamFeatureFilter.ANY,
+            )
+            streamHdrFilter = enumValueOrDefault(
+                DebridSettingsStorage.loadStreamHdrFilter(),
+                DebridStreamFeatureFilter.ANY,
+            )
+            streamCodecFilter = enumValueOrDefault(
+                DebridSettingsStorage.loadStreamCodecFilter(),
+                DebridStreamCodecFilter.ANY,
+            )
+            val parsedStreamPreferences = parseStreamPreferences(DebridSettingsStorage.loadStreamPreferences())
+            streamPreferences = parsedStreamPreferences
+                ?: legacyStreamPreferences(
+                    maxResults = streamMaxResults,
+                    sortMode = streamSortMode,
+                    minimumQuality = streamMinimumQuality,
+                    dolbyVisionFilter = streamDolbyVisionFilter,
+                    hdrFilter = streamHdrFilter,
+                    codecFilter = streamCodecFilter,
+                )
+            if (parsedStreamPreferences != null) {
+                val normalizedSortMode = legacyModeForSortCriteria(streamPreferences.sortCriteria)
+                if (streamSortMode != normalizedSortMode) {
+                    streamSortMode = normalizedSortMode
+                    DebridSettingsStorage.saveStreamSortMode(normalizedSortMode.name)
+                }
             }
+            streamNameTemplate = normalizeStreamTemplate(
+                DebridSettingsStorage.loadStreamNameTemplate()
+                    ?: DebridStreamFormatterDefaults.NAME_TEMPLATE,
+                DebridTemplateKind.NAME,
+            )
+            streamDescriptionTemplate = normalizeStreamTemplate(
+                DebridSettingsStorage.loadStreamDescriptionTemplate()
+                    ?: DebridStreamFormatterDefaults.DESCRIPTION_TEMPLATE,
+                DebridTemplateKind.DESCRIPTION,
+            )
+            formatServerResults = DebridSettingsStorage.loadFormatServerResults() ?: false
+            loadedCloudProfileId = requestedProfileId.takeIf {
+                it == ProfileRepository.activeProfileId &&
+                    requestedGeneration == CloudLibraryRepository.captureOwnershipGeneration()
+            }
+            hasLoaded = loadedCloudProfileId != null
+            publish(requestedGeneration)
+        } catch (error: Throwable) {
+            discardLoadedSettingsLocked()
+            throw error
         }
-        streamNameTemplate = normalizeStreamTemplate(
-            DebridSettingsStorage.loadStreamNameTemplate()
-                ?: DebridStreamFormatterDefaults.NAME_TEMPLATE,
-            DebridTemplateKind.NAME,
-        )
-        streamDescriptionTemplate = normalizeStreamTemplate(
-            DebridSettingsStorage.loadStreamDescriptionTemplate()
-                ?: DebridStreamFormatterDefaults.DESCRIPTION_TEMPLATE,
-            DebridTemplateKind.DESCRIPTION,
-        )
-        formatServerResults = DebridSettingsStorage.loadFormatServerResults() ?: false
-        loadedCloudProfileId = requestedProfileId.takeIf {
-            it == ProfileRepository.activeProfileId &&
-                requestedGeneration == CloudLibraryRepository.captureOwnershipGeneration()
-        }
-        publish(requestedGeneration)
     }
 
     private fun publish(expectedOwnershipGeneration: Long? = null) {
@@ -411,7 +433,10 @@ object DebridSettingsRepository {
             val previous = previousSnapshot?.takeIf { it.profileId == profileId }?.settings
             val changed = if (previous == null) emptySet() else
                 (previous.providerApiKeys.keys + settings.providerApiKeys.keys)
-                    .filterTo(mutableSetOf()) { previous.providerApiKeys[it] != settings.providerApiKeys[it] }
+                    .filterTo(mutableSetOf()) { id ->
+                        DebridProviders.byId(id)?.let { it.visibleInUi && it.supports(DebridProviderCapability.CloudLibrary) } == true &&
+                            previous.providerApiKeys[id] != settings.providerApiKeys[id]
+                    }
             val disabled = previous?.cloudLibraryEnabled == true && !settings.cloudLibraryEnabled
             val committed = CloudLibraryRepository.commitCloudSettings(
                 profileId,
@@ -423,6 +448,7 @@ object DebridSettingsRepository {
             }
             if (!committed) {
                 loadedCloudProfileId = null
+                hasLoaded = false
                 cloudSettings.compareAndSet(previousSnapshot, null)
             }
         } else {

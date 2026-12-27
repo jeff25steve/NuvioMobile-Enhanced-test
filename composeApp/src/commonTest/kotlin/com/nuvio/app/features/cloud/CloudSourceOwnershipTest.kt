@@ -1,5 +1,6 @@
 package com.nuvio.app.features.cloud
 
+import com.nuvio.app.features.profiles.ProfileSettingsOwnership
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -45,6 +46,25 @@ class CloudSourceOwnershipTest {
         assertNotSame(current, ownership.token("a"))
         ownership.clear()
         assertNull(ownership.token("a"))
+    }
+
+    @Test
+    fun readyProfileReselectionRevokesEvenIdenticalProviderCredential() {
+        val profiles = ProfileSettingsOwnership(1)
+        val firstOwner = profiles.beginSelection(1) {}
+        assertTrue(profiles.finishSelection(firstOwner))
+        val ownership = CloudSourceOwnership<com.nuvio.app.features.profiles.ProfileSettingsOwner>()
+        ownership.reconcile(firstOwner, mapOf("alpha" to "same"))
+        val old = ownership.token("alpha")
+
+        profiles.invalidate { ownership.clear() }
+        assertNull(profiles.capture(1))
+        assertNull(ownership.token("alpha"))
+        val nextOwner = profiles.beginSelection(1) {}
+        assertTrue(profiles.finishSelection(nextOwner))
+        assertNull(profiles.runIfCurrent(firstOwner) { ownership.reconcile(firstOwner, mapOf("alpha" to "same")) })
+        assertEquals(emptySet(), ownership.reconcile(nextOwner, mapOf("alpha" to "same")))
+        assertNotSame(old, ownership.token("alpha"))
     }
 
     @Test

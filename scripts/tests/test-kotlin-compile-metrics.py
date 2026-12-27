@@ -87,6 +87,75 @@ Build attributes:
         self.assertNotIn("gc_time_ms", data[1])
         self.assertNotIn("DONT_COPY", str(data))
 
+    def test_only_bounded_numeric_workload_metrics_per_finished_known_task(self):
+        report = """Gradle start parameters:
+  tasks = [:androidApp:assembleFullBenchmarkRelease, :baselineProfile:assembleFullBenchmarkRelease]
+  Number of lines analyzed: 999999
+Size metrics:
+  Number of lines analyzed: 888888
+Task ':composeApp:compileAndroidMain' finished in 301.216 s
+Time metrics:
+  Number of lines analyzed: 777777
+Size metrics:
+  Number of lines analyzed: 418,532
+  Total compiler iteration: 1
+    Total kotlin compiler iteration: 1
+  Number of classpath entries: 262
+  Arbitrary counter: 123456
+  Total size of the cache directory: 10 MB
+  SECRET_PROPERTY: 1234
+GC metrics:
+  Number of lines analyzed: 666666
+Task ':composeApp:compileAndroidHostTest' finished in 32.060 s
+Size metrics:
+  Number of lines analyzed: 10000
+  Total compiler iteration: 2
+  Total kotlin compiler iteration: 0
+  Number of classpath entries: 999999999
+Task ':private:SECRET_TASK' finished in 100.000 s
+Size metrics:
+  Number of lines analyzed: 999999999
+Task ':androidApp:compileFullBenchmarkReleaseKotlin' was skipped: FROM-CACHE
+Size metrics:
+  Number of lines analyzed: 999999999
+"""
+        data = metrics.parse_report(report)
+        self.assertEqual(len(data), 3)
+        self.assertEqual(data[0].get("workload_counts"), {
+            "Number of lines analyzed": 418532,
+            "Total compiler iteration": 1,
+            "Total kotlin compiler iteration": 1,
+            "Number of classpath entries": 262,
+        })
+        self.assertEqual(data[1].get("workload_counts"), {
+            "Number of lines analyzed": 10000,
+            "Total compiler iteration": 2,
+            "Total kotlin compiler iteration": 0,
+            "Number of classpath entries": 999999999,
+        })
+        self.assertNotIn("workload_counts", data[2])
+        self.assertNotIn("SECRET", str(data))
+        self.assertNotIn("Arbitrary counter", str(data))
+        self.assertNotIn("Total size of the cache directory", str(data))
+
+    def test_workload_metrics_reject_non_numeric_malformed_and_oversized_values(self):
+        for value in ("-1", "+1", "1.5", "1e2", "1 MB", "12,34", "1000,000",
+                      "1,000,000,000", "1000000000", "99999999999999999",
+                      "123 /private/SECRET", "１２３", "SECRET"):
+            with self.subTest(value=value):
+                data = metrics.parse_report(
+                    "Task ':composeApp:compileAndroidMain' finished in 1.234 s\n"
+                    "Size metrics:\n"
+                    f"  Number of lines analyzed: {value}\n"
+                    "  Total compiler iteration: 1\n"
+                    "  Number of classpath entries: 12,345\n"
+                )
+                self.assertEqual(data[0].get("workload_counts"), {
+                    "Total compiler iteration": 1,
+                    "Number of classpath entries": 12345,
+                })
+                self.assertNotIn("SECRET", str(data))
+
     def test_report_collection_has_no_raw_names_or_symlinks(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = pathlib.Path(tmp)

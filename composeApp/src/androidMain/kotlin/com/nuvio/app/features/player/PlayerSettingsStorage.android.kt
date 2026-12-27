@@ -13,6 +13,7 @@ import com.nuvio.app.core.sync.encodeSyncInt
 import com.nuvio.app.core.sync.encodeSyncString
 import com.nuvio.app.core.sync.encodeSyncStringSet
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.MAX_PROFILES
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -136,6 +137,7 @@ actual object PlayerSettingsStorage {
     private const val nextEpisodeThresholdPercentKey = "next_episode_threshold_percent_v2"
     private const val nightModeButtonEnabledKey = "night_mode_button_enabled"
     private const val nightModeEnabledKey = "night_mode_enabled"
+    private const val androidNightModeStrengthKey = "android_night_mode_strength"
     private const val playbackBackBufferSecondsKey = "playback_back_buffer_seconds"
     private const val playbackMaxBufferSecondsKey = "playback_max_buffer_seconds"
     private const val playbackMinBufferSecondsKey = "playback_min_buffer_seconds"
@@ -1388,6 +1390,17 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(nightModeEnabledKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadAndroidNightModeStrength(): String? =
+        runCatching { preferences?.getString(ProfileScopedKey.of(androidNightModeStrengthKey), null) }.getOrNull()
+
+    actual fun saveAndroidNightModeSelection(enabled: Boolean, strength: String) {
+        val profileId = ProfileRepository.activeProfileId
+        preferences?.edit()
+            ?.putBoolean(ProfileScopedKey.of(nightModeEnabledKey, profileId), enabled)
+            ?.putString(ProfileScopedKey.of(androidNightModeStrengthKey, profileId), strength)
             ?.apply()
     }
 

@@ -52,6 +52,9 @@ import com.nuvio.app.features.cloud.WebDavException
 import com.nuvio.app.features.cloud.WebDavRepository
 import com.nuvio.app.features.cloud.normalizeWebDavUrl
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.webdav_add
@@ -84,10 +87,16 @@ internal fun LazyListScope.webDavSettingsContent(isTablet: Boolean) {
         val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
         val authState by AuthRepository.state.collectAsStateWithLifecycle()
         val profileId = profileState.activeProfile?.profileIndex ?: ProfileRepository.activeProfileId
-        LaunchedEffect(profileId, authState) { WebDavRepository.reload() }
-        var editing by remember(profileId, authState) { mutableStateOf<WebDavConnection?>(null) }
-        var adding by remember(profileId, authState) { mutableStateOf(false) }
-        var editOwner by remember(profileId, authState) { mutableStateOf<CloudOwnerOperation?>(null) }
+        val profileRevision by ProfileRepository.profileSettingsRevocations.collectAsStateWithLifecycle()
+        LaunchedEffect(profileId, authState, profileRevision) {
+            combine(
+                AuthRepository.openSessionOwnershipChanges,
+                ProfileRepository.profileSettingsAvailability,
+            ) { _, _ -> Unit }.collect { WebDavRepository.reload() }
+        }
+        var editing by remember(profileId, authState, profileRevision) { mutableStateOf<WebDavConnection?>(null) }
+        var adding by remember(profileId, authState, profileRevision) { mutableStateOf(false) }
+        var editOwner by remember(profileId, authState, profileRevision) { mutableStateOf<CloudOwnerOperation?>(null) }
 
         SettingsSection(
             title = stringResource(Res.string.webdav_section_connected),
@@ -158,6 +167,10 @@ private fun WebDavConnectionSheet(
     owner: CloudOwnerOperation,
     onDismiss: () -> Unit,
 ) {
+    if (!CloudLibraryRepository.isProfileOwnerOperationCurrent(owner)) {
+        LaunchedEffect(owner) { onDismiss() }
+        return
+    }
     val tokens = MaterialTheme.nuvio
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -169,6 +182,20 @@ private fun WebDavConnectionSheet(
     var password by remember(owner, existing?.id) { mutableStateOf(existing?.password.orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var revoked by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(owner) {
+        CloudLibraryRepository.awaitOwnerRevocation(owner)
+        scope.coroutineContext.cancelChildren()
+        name = ""
+        url = ""
+        username = ""
+        password = ""
+        error = null
+        saving = false
+        revoked = true
+        onDismiss()
+    }
+    if (revoked) return
     val invalidUrlMessage = stringResource(Res.string.webdav_error_url)
     val canSave = !saving && url.isNotBlank()
 

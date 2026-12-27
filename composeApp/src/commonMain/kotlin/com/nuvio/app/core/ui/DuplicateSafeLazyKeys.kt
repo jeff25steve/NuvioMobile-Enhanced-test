@@ -23,16 +23,24 @@ internal class DuplicateSafeLazyKeysCache<T>(
 
 internal fun <T> List<T>.withDuplicateSafeLazyKeys(key: (T) -> Any): List<DuplicateSafeLazyEntry<T>> {
     val keyCounts = groupingBy(key).eachCount()
-    val occurrences = mutableMapOf<Any, Int>()
+    // Reserve every real key before assigning synthetic keys, including keys
+    // whose text already resembles an occurrence suffix.
+    val nextOccurrence = mutableMapOf<String, Int>()
 
     return map { entry ->
         val baseKey = key(entry)
         val lazyKey = if (keyCounts[baseKey] == 1) {
             baseKey
         } else {
-            val occurrence = occurrences.getOrElse(baseKey) { 0 }
-            occurrences[baseKey] = occurrence + 1
-            "$baseKey#$occurrence"
+            val prefix = "$baseKey#"
+            var occurrence = nextOccurrence.getOrElse(prefix) { 0 }
+            var candidate = "$prefix$occurrence"
+            while (keyCounts.containsKey(candidate)) {
+                occurrence++
+                candidate = "$prefix$occurrence"
+            }
+            nextOccurrence[prefix] = occurrence + 1
+            candidate
         }
         DuplicateSafeLazyEntry(value = entry, lazyKey = lazyKey)
     }

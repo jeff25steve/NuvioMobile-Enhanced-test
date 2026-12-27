@@ -156,18 +156,35 @@ internal fun List<MetaVideo>.filteredAndSortedForNavigator(
     isWatched: (MetaVideo) -> Boolean,
 ): List<MetaVideo> {
     val trimmed = query.trim()
-    val filtered = if (trimmed.isEmpty()) this else filter { it.matchesEpisodeQuery(trimmed) }
+    val filtered = if (trimmed.isEmpty()) {
+        this
+    } else {
+        val episodeNumber = trimmed.toIntOrNull()
+        filter { it.matchesEpisodeQuery(trimmed, episodeNumber) }
+    }
     return when (sort) {
         EpisodeSortOrder.FirstToLast -> filtered
         EpisodeSortOrder.LastToFirst -> filtered.asReversed()
         EpisodeSortOrder.HighestRated -> filtered.sortedByDescending { it.imdbRating ?: it.tmdbRating ?: it.rating ?: -1.0 }
         EpisodeSortOrder.NewestAired -> filtered.sortedByDescending { it.released.orEmpty() }
-        EpisodeSortOrder.UnwatchedFirst -> filtered.sortedBy { isWatched(it) }
+        EpisodeSortOrder.UnwatchedFirst -> filtered.stableUnwatchedFirst(isWatched)
     }
 }
 
-private fun MetaVideo.matchesEpisodeQuery(query: String): Boolean {
-    query.toIntOrNull()?.let { number -> if (episode == number) return true }
+/** A stable Boolean sort is a partition, not a comparison sort. */
+private fun List<MetaVideo>.stableUnwatchedFirst(isWatched: (MetaVideo) -> Boolean): List<MetaVideo> {
+    if (size < 2) return toList()
+    return buildList(size) {
+        val watched = ArrayList<MetaVideo>()
+        for (episode in this@stableUnwatchedFirst) {
+            if (isWatched(episode)) watched += episode else add(episode)
+        }
+        addAll(watched)
+    }
+}
+
+private fun MetaVideo.matchesEpisodeQuery(query: String, episodeNumber: Int?): Boolean {
+    if (episodeNumber != null && episode == episodeNumber) return true
     return title.contains(query, ignoreCase = true) ||
         overview?.contains(query, ignoreCase = true) == true
 }
@@ -871,17 +888,18 @@ private fun EpisodeNavigatorStickyBar(
     val jumpTo: (MetaVideo) -> Unit = { target ->
         scope.launch {
             val key = target.navigatorKey()
-            if (navigator.query.isNotEmpty() &&
-                seasonEpisodes.filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
-                    .none { it.navigatorKey() == key }
-            ) {
+            var position = seasonEpisodes
+                .filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
+                .indexOfFirst { it.navigatorKey() == key }
+            if (navigator.query.isNotEmpty() && position < 0) {
                 navigator.query = ""
                 withFrameNanos { }
                 withFrameNanos { }
+                // The query changed, so resolve against the newly visible ordering.
+                position = seasonEpisodes
+                    .filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
+                    .indexOfFirst { it.navigatorKey() == key }
             }
-            val position = seasonEpisodes
-                .filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
-                .indexOfFirst { it.navigatorKey() == key }
             if (position < 0) return@launch
             listState.animateScrollToItem(firstEpisodeIndex + position)
             listState.animateScrollBy(-(floatingHeaderPx + barHeightPx))

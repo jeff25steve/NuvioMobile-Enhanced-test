@@ -2,13 +2,18 @@ package com.nuvio.app.features.cloud
 
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthSessionIdentity
+import com.nuvio.app.core.auth.AuthSessionOperationGate
+import com.nuvio.app.core.auth.CachedLocalAuthIdentity
+import com.nuvio.app.features.profiles.CachedProfileAssociation
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.features.debrid.DebridProviderCapability
 import com.nuvio.app.features.debrid.DebridProviders
 import com.nuvio.app.features.debrid.DebridServiceCredential
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.supports
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -18,6 +23,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -68,6 +77,7 @@ internal class CloudLibraryStore(
     suspend fun refresh(
         capturedCredentials: List<DebridServiceCredential>,
         reusableItems: (providerId: String) -> List<CloudLibraryItem>? = { null },
+        webDavOwner: CloudOwnerOperation? = null,
         canStart: () -> Boolean = { true },
     ): CloudLibraryUiState {
         val credentials = capturedCredentials
@@ -92,8 +102,12 @@ internal class CloudLibraryStore(
                         )
                     }
 
-                    api.listItems(credential)
-                        .fold(
+                    val result = if (webDavOwner != null && api is WebDavCloudLibraryProviderApi) {
+                        api.listItemsOwned(credential, webDavOwner, canStart)
+                    } else {
+                        api.listItems(credential)
+                    }
+                    result.fold(
                             onSuccess = { items ->
                                 CloudLibraryProviderState(
                                     provider = credential.provider,
@@ -133,6 +147,7 @@ internal class CloudLibraryStore(
         credential: DebridServiceCredential,
         item: CloudLibraryItem,
         file: CloudLibraryFile,
+        webDavOwner: CloudOwnerOperation? = null,
         canStart: () -> Boolean = { true },
     ): CloudLibraryPlaybackResult {
         currentCoroutineContext().ensureActive()
@@ -142,6 +157,9 @@ internal class CloudLibraryStore(
         val api = providerApis.firstOrNull { it.supportsProviderId(item.providerId) }
             ?: return CloudLibraryPlaybackResult.Failed()
         api.cachedPlaybackResult(item, file)?.let { return it }
+        if (webDavOwner != null && api is WebDavCloudLibraryProviderApi) {
+            return api.resolvePlaybackOwned(credential, item, file, webDavOwner, canStart)
+        }
         return api.resolvePlayback(
             apiKey = credential.apiKey,
             item = item,
@@ -152,10 +170,12 @@ internal class CloudLibraryStore(
 
 /** Captured profile/account operation identity, never persisted or logged. */
 internal data class CloudOwnerOperation(
-    val profileId: Int,
-    internal val auth: AuthSessionIdentity,
+    internal val profile: ProfileSettingsOwner,
+    internal val auth: AuthRepository.LocalProfileSessionLease,
+    internal val cachedAssociation: CachedProfileAssociation?,
     internal val generation: Long,
 ) {
+    val profileId: Int get() = profile.profileId
     override fun toString(): String = "CloudOwnerOperation"
 }
 
@@ -173,6 +193,7 @@ object CloudLibraryRepository {
     private val ownership = CloudSourceOwnership<CloudOwner>()
     private var ownershipGeneration = 0L
     private var refreshGeneration = 0L
+    private var admittedOwner: CloudOwner? = null
     private var visibleOwner: CloudOwner? = null
     private var visibleKeys: List<CloudConnectionKey> = emptyList()
     private var loadedConnectionKeys: List<CloudConnectionKey> = emptyList()
@@ -180,7 +201,51 @@ object CloudLibraryRepository {
     private var providerSavedAt: Map<String, Long> = emptyMap()
     val uiState = _uiState.asStateFlow()
 
-    private data class CloudOwner(val profileId: Int, val auth: AuthSessionIdentity)
+    // Start only when Cloud/WebDAV first has an admitted owner. This observer never starts I/O.
+    private val ownerObservation by lazy {
+        scope.launch(start = CoroutineStart.LAZY) {
+            combine(
+                AuthRepository.openSessionOwnershipChanges,
+                ProfileRepository.profileSettingsRevocations,
+            ) { _, _ -> Unit }.collect { invalidateIfDetachedOwner() }
+        }
+    }
+
+    /** Value identity, not lease-object identity: fresh captures of the same owner retain grants. */
+    private sealed class CloudAuthKey {
+        data class Live(val identity: AuthSessionIdentity, val resetRevision: Long) : CloudAuthKey()
+        data class Cached(val identity: CachedLocalAuthIdentity, val stamp: AuthSessionOperationGate.IdleLocalStamp) : CloudAuthKey()
+
+        val accountId: String get() = when (this) {
+            is Live -> identity.userId
+            is Cached -> identity.accountId
+        }
+        val backend: String get() = when (this) {
+            is Live -> identity.serverConfiguration.backendUrl
+            is Cached -> identity.configuration.backendUrl
+        }
+        fun lease(): AuthRepository.LocalProfileSessionLease = when (this) {
+            is Live -> AuthRepository.LocalProfileSessionLease.Live(AuthRepository.OpenSessionLease(identity, resetRevision))
+            is Cached -> AuthRepository.LocalProfileSessionLease.Cached(identity, stamp)
+        }
+        final override fun toString(): String = "CloudAuthKey"
+    }
+
+    private fun AuthRepository.LocalProfileSessionLease.key(): CloudAuthKey = when (this) {
+        is AuthRepository.LocalProfileSessionLease.Live -> CloudAuthKey.Live(lease.identity, lease.resetRevision)
+        is AuthRepository.LocalProfileSessionLease.Cached -> CloudAuthKey.Cached(identity, stamp)
+    }
+
+    private data class CloudOwner(
+        val profile: ProfileSettingsOwner,
+        val auth: CloudAuthKey,
+        val cachedAssociation: CachedProfileAssociation?,
+    ) {
+        val profileId: Int get() = profile.profileId
+        override fun toString(): String = "CloudOwner"
+    }
+
+    private fun CloudOwnerOperation.owner(): CloudOwner = CloudOwner(profile, auth.key(), cachedAssociation)
     private data class CloudConnectionKey(val providerId: String, val fingerprint: String)
     private data class CloudRequest(
         val owner: CloudOwner,
@@ -189,51 +254,91 @@ object CloudLibraryRepository {
         val credentials: List<DebridServiceCredential>,
         val keys: List<CloudConnectionKey>,
     ) {
+        fun operation() = CloudOwnerOperation(owner.profile, owner.auth.lease(), owner.cachedAssociation, ownershipGeneration)
+        override fun toString(): String = "CloudRequest"
+
         fun cacheSignature(): List<String> {
             if (keys.isEmpty()) return emptyList()
             // Scope persisted metadata to the account/backend, not a transient session
             // generation or any raw account/credential material.
-            val userId = owner.auth.userId
-            val backend = owner.auth.serverConfiguration.backendUrl
+            val userId = owner.auth.accountId
+            val backend = owner.auth.backend
             val ownerFingerprint = cloudCredentialFingerprint(
-                "${userId.length}:$userId${backend.length}:$backend:${owner.auth.isAnonymous}",
+                "${userId.length}:$userId${backend.length}:$backend",
             )
-            return listOf("owner-v2:$ownerFingerprint") +
+            // A proven cached profile may restore its same local provider account offline.
+            // Live/cached mode and transient reset revisions are deliberately not persisted.
+            return listOf("owner-v3:$ownerFingerprint") +
                 keys.map { key -> "${key.providerId}:${key.fingerprint}" }
         }
     }
 
     internal fun captureOwnershipGeneration(): Long = synchronized(refreshLock) { ownershipGeneration }
 
+    /**
+     * Synchronous Debrid settings I/O and publication share the profile-transition/Cloud lock.
+     * Callers must never acquire auth or profile ownership while holding this local-only lock.
+     */
+    internal fun <T> withCloudSettingsLock(block: () -> T): T = synchronized(refreshLock) { block() }
+
     private fun invalidateIfDetachedOwner() {
-        val (generation, observedOwner) = synchronized(refreshLock) { ownershipGeneration to visibleOwner }
+        val (generation, observedOwner) = synchronized(refreshLock) { ownershipGeneration to admittedOwner }
         observedOwner ?: return
-        val auth = AuthRepository.captureOpenSessionIdentity()
-        val profileId = ProfileRepository.activeProfileId
+        val currentOwner = captureOwnerOperation()?.owner()
         synchronized(refreshLock) {
-            if (generation == ownershipGeneration && observedOwner == visibleOwner &&
-                (auth != observedOwner.auth || profileId != observedOwner.profileId)
-            ) invalidateOwnershipLocked()
+            if (generation == ownershipGeneration && observedOwner == admittedOwner && currentOwner != observedOwner) {
+                invalidateOwnershipLocked()
+            }
         }
     }
 
     internal fun captureOwnerOperation(): CloudOwnerOperation? {
         val generation = captureOwnershipGeneration()
-        val auth = AuthRepository.captureOpenSessionIdentity() ?: return null
-        val op = CloudOwnerOperation(ProfileRepository.activeProfileId, auth, generation)
-        return withOwnerOperation(op) { op }
+        val profile = ProfileRepository.captureProfileSettingsOwner(ProfileRepository.activeProfileId) ?: return null
+        var cachedAssociation: CachedProfileAssociation? = null
+        val auth = AuthRepository.captureLocalProfileSessionLease {
+            ProfileRepository.captureCachedProfileAssociation(profile).also { cachedAssociation = it }?.accountId
+        } ?: return null
+        val op = CloudOwnerOperation(profile, auth, cachedAssociation, generation)
+        val admitted = withOwnerOperation(op) {
+            val owner = op.owner()
+            if (admittedOwner != null && admittedOwner != owner) invalidateOwnershipLocked()
+            admittedOwner = owner
+            op.copy(generation = ownershipGeneration)
+        }
+        if (admitted != null) ownerObservation.start()
+        return admitted
     }
 
-    internal fun <T> withOwnerOperation(op: CloudOwnerOperation, block: () -> T): T? {
+    /** Exact profile/account scope, allowing unchanged provider grants across unrelated provider rotations. */
+    internal fun <T> withProfileOwnerOperation(op: CloudOwnerOperation, block: () -> T): T? {
         var result: T? = null
-        AuthRepository.runIfOpenSessionIdentityCurrent(op.auth) {
-            synchronized(refreshLock) {
-                if (ownershipGeneration == op.generation && ProfileRepository.activeProfileId == op.profileId) {
-                    result = block()
+        AuthRepository.runIfLocalProfileSessionLeaseCurrent(op.auth) {
+            ProfileRepository.runIfCurrentSettingsOwner(op.profile) {
+                val associationCurrent = op.auth !is AuthRepository.LocalProfileSessionLease.Cached ||
+                    (op.cachedAssociation != null && ProfileRepository.captureCachedProfileAssociation(op.profile) == op.cachedAssociation)
+                if (associationCurrent) {
+                    synchronized(refreshLock) { result = block() }
                 }
             }
         }
         return result
+    }
+
+    internal fun <T> withOwnerOperation(op: CloudOwnerOperation, block: () -> T): T? =
+        withProfileOwnerOperation(op) {
+            if (ownershipGeneration == op.generation) block() else null
+        }
+
+    internal fun isProfileOwnerOperationCurrent(op: CloudOwnerOperation): Boolean =
+        withProfileOwnerOperation(op) { true } == true
+
+    internal suspend fun awaitOwnerRevocation(op: CloudOwnerOperation) {
+        if (!isProfileOwnerOperationCurrent(op)) return
+        combine(
+            AuthRepository.openSessionOwnershipChanges,
+            ProfileRepository.profileSettingsRevocations,
+        ) { _, _ -> Unit }.flowOn(Dispatchers.Default).first { !isProfileOwnerOperationCurrent(op) }
     }
 
     private fun captureRequest(): CloudRequest? {
@@ -253,7 +358,7 @@ object CloudLibraryRepository {
             val keys = credentials.map { credential ->
                 CloudConnectionKey(credential.provider.id, cloudCredentialFingerprint(credential.apiKey))
             }.sortedBy { it.providerId }
-            val request = CloudRequest(CloudOwner(op.profileId, op.auth), op.generation,
+            val request = CloudRequest(op.owner(), op.generation,
                 settings.cloudLibraryEnabled, credentials, keys)
             val captured = withOwnerOperation(op) { request }
             if (captured != null) return captured
@@ -262,10 +367,9 @@ object CloudLibraryRepository {
         return null
     }
 
-    /** Gate → auth generation → cloud lock; never take the auth gate under refreshLock. */
+    /** Gate → auth generation → ready profile → cloud lock; never invert this ordering. */
     private fun <T> withRequest(request: CloudRequest, block: () -> T): T? =
-        withOwnerOperation(CloudOwnerOperation(request.owner.profileId, request.owner.auth,
-            request.ownershipGeneration), block)
+        withOwnerOperation(request.operation(), block)
 
     /** Called with refreshLock. Retain only rows belonging to an unchanged provider owner. */
     private fun reconcileRequestLocked(request: CloudRequest) {
@@ -294,6 +398,7 @@ object CloudLibraryRepository {
         ownership.clear()
         WebDavRepository.clearVisibleConnections()
         CloudStreamSource.clearOwnedTargets()
+        admittedOwner = null
         visibleOwner = null
         visibleKeys = emptyList()
         loadedConnectionKeys = emptyList()
@@ -422,6 +527,7 @@ object CloudLibraryRepository {
                 val refreshed = store.refresh(
                     capturedCredentials = request.credentials,
                     reusableItems = { providerId -> reusable[providerId] },
+                    webDavOwner = request.operation(),
                     canStart = { isRefreshCurrent(request, generation) },
                 ).keepingItemsOnFailure(previous)
                 val reusedProviderIds = refreshed.providers.asSequence()
@@ -508,12 +614,16 @@ object CloudLibraryRepository {
     private fun currentTargetLocked(item: CloudLibraryItem, file: CloudLibraryFile): CloudLibraryPlaybackTarget? =
         _uiState.value.currentOwnedPlaybackTarget(item, file, ownership.token(item.providerId))
 
-    internal fun isPlaybackTargetCurrent(item: CloudLibraryItem, file: CloudLibraryFile): Boolean {
-        val request = captureRequest()?.takeIf { it.enabled } ?: return false
+    internal fun isPlaybackTargetCurrent(item: CloudLibraryItem, file: CloudLibraryFile): Boolean =
+        withPlaybackTargetCurrent(item, file) { true } == true
+
+    /** Final synchronous handoff must be ordered with source grant revocation. No suspension here. */
+    internal fun <T> withPlaybackTargetCurrent(item: CloudLibraryItem, file: CloudLibraryFile, handoff: () -> T): T? {
+        val request = captureRequest()?.takeIf { it.enabled } ?: return null
         return withRequest(request) {
             reconcileRequestLocked(request)
-            currentTargetLocked(item, file) != null
-        } == true
+            if (currentTargetLocked(item, file) == null) null else handoff()
+        }
     }
 
     suspend fun resolvePlayback(
@@ -530,18 +640,11 @@ object CloudLibraryRepository {
         } ?: return CloudLibraryPlaybackResult.NotPlayable
         val credential = request.credentials.singleOrNull { it.provider.id == item.providerId }
             ?: return CloudLibraryPlaybackResult.MissingCredentials
-        val result = store.resolvePlayback(credential, target.item, target.file) {
-            var current = false
-            AuthRepository.runIfOpenSessionIdentityCurrent(request.owner.auth) {
-                synchronized(refreshLock) {
-                    // Same-owner ordinary refreshes and unrelated provider changes keep
-                    // this grant; credential/profile changes revoke it immediately.
-                    current = ProfileRepository.activeProfileId == request.owner.profileId &&
-                        visibleOwner == request.owner &&
-                        currentTargetLocked(target.item, target.file) != null
-                }
-            }
-            current
+        val result = store.resolvePlayback(credential, target.item, target.file, request.operation()) {
+            withProfileOwnerOperation(request.operation()) {
+                // Same-owner ordinary refreshes and unrelated provider changes keep this grant.
+                visibleOwner == request.owner && currentTargetLocked(target.item, target.file) != null
+            } == true
         }
         currentCoroutineContext().ensureActive()
         val current = captureRequest()?.takeIf { it.enabled } ?: return CloudLibraryPlaybackResult.NotPlayable
@@ -566,6 +669,7 @@ object CloudLibraryRepository {
             } ?: return null
             val refreshed = store.refresh(
                 capturedCredentials = request.credentials,
+                webDavOwner = request.operation(),
                 canStart = { isRefreshCurrent(request, generation) },
             ).keepingItemsOnFailure(previous)
             if (!publishRefreshResult(request, generation, refreshed)) return null

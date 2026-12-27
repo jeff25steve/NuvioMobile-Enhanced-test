@@ -171,6 +171,8 @@ internal expect object PlayerSettingsStorage {
     fun saveNightModeButtonEnabled(enabled: Boolean)
     fun loadNightModeEnabled(): Boolean?
     fun saveNightModeEnabled(enabled: Boolean)
+    fun loadAndroidNightModeStrength(): String?
+    fun saveAndroidNightModeSelection(enabled: Boolean, strength: String)
     fun loadExoNativeMemoryEnabled(): Boolean?
     fun saveExoNativeMemoryEnabled(value: Boolean)
     fun loadCustomPlaybackBuffersEnabled(): Boolean?

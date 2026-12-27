@@ -2,15 +2,17 @@ package com.nuvio.app.features.downloads
 
 import android.app.job.JobInfo
 import com.nuvio.app.features.servers.ServerStorage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
@@ -238,13 +240,29 @@ class AndroidDownloadLifecycleTest {
     fun cancellingWorkerAfterUserPauseKeepsPausedStateAndPartialBytes(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val scheduler = AndroidDownloadScheduler(context)
-        MockWebServer().use { server ->
-            server.enqueue(
-                MockResponse()
-                    .setBody("abcdefghij")
-                    .throttleBody(1, 10, TimeUnit.SECONDS),
-            )
-            val item = downloadItem(server.url("/video").toString(), "pause-cancel")
+        // Send one real response byte, then hold the connection open until the test
+        // releases it. This makes the pause point independent of server throttle timing.
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 5_000
+            val prefixSent = CompletableDeferred<Unit>()
+            val releaseResponse = CompletableDeferred<Unit>()
+            val serving = async(Dispatchers.IO) {
+                server.accept().use { socket ->
+                    socket.soTimeout = 5_000
+                    val request = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    assertEquals("GET /video HTTP/1.1", request.readLine())
+                    while (true) {
+                        val header = checkNotNull(request.readLine())
+                        if (header.isEmpty()) break
+                    }
+                    val output = socket.getOutputStream()
+                    output.write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: keep-alive\r\n\r\na".toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    prefixSent.complete(Unit)
+                    releaseResponse.await()
+                }
+            }
+            val item = downloadItem("http://127.0.0.1:${server.localPort}/video", "pause-cancel")
                 .copy(fileName = "pause-cancel.mkv")
             val transfer = scheduler.store.begin(item)
             val worker = androidx.work.testing.TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
@@ -261,22 +279,26 @@ class AndroidDownloadLifecycleTest {
 
             val running = async(Dispatchers.Default) { worker.doWork() }
             try {
-                withContext(Dispatchers.IO) { assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+                withTimeout(5_000L) { prefixSent.await() }
                 val partial = File(scheduler.directory, "${item.fileName}.part")
                 withTimeout(5_000L) {
                     while (partial.length() == 0L) delay(10L)
                 }
+                assertEquals("a", partial.readText(), "Only the delivered prefix may be stored")
+                assertTrue(running.isActive, "Worker must still be waiting for the rest of the response")
 
                 val paused = assertNotNull(scheduler.pause(item.fileName, transfer.generation))
                 assertEquals(DownloadStatus.Paused, paused.item.status)
-                running.cancelAndJoin()
+                withTimeout(5_000L) { running.cancelAndJoin() }
 
                 val persisted = assertNotNull(scheduler.store.get(item.fileName))
                 assertEquals(DownloadStatus.Paused, persisted.item.status)
-                assertTrue(partial.length() > 0L, "A user pause must preserve resumable partial bytes")
+                assertEquals("a", partial.readText(), "A user pause must preserve the exact resumable prefix")
                 assertFalse(File(scheduler.directory, item.fileName).exists())
             } finally {
+                releaseResponse.complete(Unit)
                 running.cancelAndJoin()
+                serving.cancelAndJoin()
             }
         }
     }
