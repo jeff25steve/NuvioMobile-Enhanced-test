@@ -113,7 +113,6 @@ internal inline fun filterIndexedStreamItems(
  */
 internal fun additionalStreamSearchTerms(previous: List<String>?, terms: List<String>): List<String>? {
     if (previous == null) return null
-    if (previous == terms) return emptyList()
     if (!previous.all { old -> terms.any { it.contains(old) } }) return null
     return terms.filterNot { term -> previous.any { it.contains(term) } }
 }
@@ -133,18 +132,23 @@ internal class StreamSearchIndexCache {
             return groups
         }
 
-        val sameSnapshot = sourceGroups === groups
-        val additional = additionalStreamSearchTerms(cachedTerms, terms)
-        if (sameSnapshot && additional?.isEmpty() == true) return cachedFilteredGroups
+        val providersChanged = sourceGroups !== groups
+        val additional = if (cachedTerms == terms) {
+            if (!providersChanged) return cachedFilteredGroups
+            emptyList()
+        } else {
+            additionalStreamSearchTerms(cachedTerms, terms)
+        }
+        if (!providersChanged && additional?.isEmpty() == true) return cachedFilteredGroups
 
         // Index and results have the same provider order. On a provider change,
         // use one lookup table for both the search index and the earlier matches.
-        val oldPositions = if (sameSnapshot) emptyMap() else streamGroupPositions(indexedGroups)
-        val current = if (sameSnapshot) indexedGroups else {
+        val oldPositions = if (!providersChanged) emptyMap() else streamGroupPositions(indexedGroups)
+        val current = if (!providersChanged) indexedGroups else {
             reconcileIndexedStreamGroups(groups, indexedGroups, oldPositions)
         }
         val filtered = current.mapIndexed { index, group ->
-            val oldIndex = if (sameSnapshot) index else oldPositions[group.key]
+            val oldIndex = if (!providersChanged) index else oldPositions[group.key]
             val previousMatches = if (
                 additional != null && oldIndex != null &&
                 indexedGroups[oldIndex].indexedStreams === group.indexedStreams
