@@ -40,6 +40,7 @@ actual object PlayerSettingsStorage {
     private const val playerControlGlassEnabledKey = "player_glass_effect_enabled"
     private const val avoidDisplayCutoutKey = "player_avoid_display_cutout"
     private const val showSkipButtonsKey = "player_show_skip_buttons"
+    private const val showEndTimeKey = "player_show_end_time"
     private const val seekPreviewEnabledKey = "seek_preview_enabled"
     private const val seekPreviewMakersKey = "seek_preview_makers"
     private const val seekPreviewMobileDataEnabledKey = "seek_preview_mobile_data_enabled"
@@ -449,6 +450,12 @@ actual object PlayerSettingsStorage {
 
     actual fun saveShowSkipButtons(enabled: Boolean) {
         saveBoolean(showSkipButtonsKey, enabled)
+    }
+
+    actual fun loadShowEndTime(): Boolean? = loadBoolean(showEndTimeKey)
+
+    actual fun saveShowEndTime(enabled: Boolean) {
+        saveBoolean(showEndTimeKey, enabled)
     }
 
     actual fun loadSeekPreviewEnabled(): Boolean? = loadBoolean(seekPreviewEnabledKey)
@@ -1083,6 +1090,10 @@ actual object PlayerSettingsStorage {
     actual fun saveNightModeEnabled(enabled: Boolean) {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(nightModeEnabledKey))
     }
+
+    actual fun loadAndroidNightModeStrength(): String? = null
+
+    actual fun saveAndroidNightModeSelection(enabled: Boolean, strength: String) = Unit
 
     actual fun loadMapDV7ToHevc(): Boolean? {
         val defaults = NSUserDefaults.standardUserDefaults

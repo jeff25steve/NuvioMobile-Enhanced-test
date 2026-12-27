@@ -40,6 +40,26 @@ require_build_type_setting nonMinifiedRelease 'initWith(getByName("release"))'
 require_build_type_setting nonMinifiedRelease 'applicationIdSuffix = ".benchmark"'
 require_build_type_setting nonMinifiedRelease 'signingConfig = signingConfigs.getByName("debug")'
 
+# Keep non-sensitive Sentry variant labels out of the expensive common
+# Kotlin input. The app manifest, not requested Gradle task names, owns them.
+require_build_type_setting benchmarkRelease 'manifestPlaceholders["nuvioSentryEnvironment"] = "benchmark"'
+require_build_type_setting nonMinifiedRelease 'manifestPlaceholders["nuvioSentryEnvironment"] = "production"'
+grep -Fq 'manifestPlaceholders["nuvioSentryEnvironment"] = "debug"' "$APP_BUILD_FILE" &&
+grep -Fq 'manifestPlaceholders["nuvioSentryEnvironment"] = "production"' "$APP_BUILD_FILE" || {
+  echo "FAIL: app debug and production builds must declare stable diagnostics environments." >&2
+  exit 1
+}
+if grep -Fq 'sentryEnvironment' "$ROOT_DIR/composeApp/build.gradle.kts" ||
+   grep -Fq 'SentryConfig.ENVIRONMENT' "$ROOT_DIR/composeApp/src/androidMain/kotlin/com/nuvio/app/core/diagnostics/SentryInitializer.kt"; then
+  echo "FAIL: variant-dependent Sentry environment must not invalidate shared Kotlin source." >&2
+  exit 1
+fi
+python3 "$ROOT_DIR/scripts/ci/verify-sentry-environment.py" --self-test
+grep -Fq 'verify-sentry-environment.py' "$WORKFLOW" || {
+  echo "FAIL: actual benchmark APK manifest must verify Sentry environment and opt-in initialization." >&2
+  exit 1
+}
+
 # The parallel APK pipeline runs only on relevant main-build-testing pushes.
 # Manual dispatch is intentionally unavailable; the old sequential runner must
 # not also run on that branch.
@@ -411,12 +431,83 @@ printf '%s\n%s\n' "$minimum_gradle_version" "$wrapper_version" | sort -V -C || {
   exit 1
 }
 
+# Exercise the exact transport scripts without Android, uploading or a real mapping.
+python3 - "$WORKFLOW" <<'PYTHON'
+import os, pathlib, shutil, subprocess, sys, tempfile, textwrap
+
+source = pathlib.Path(sys.argv[1]).read_text()
+compress = source.split("      - name: Compress large R8 mappings for transfer", 1)[1]
+assert "if: endsWith(matrix.id, '-r8-benchmark')" in compress.split("run: |", 1)[0]
+assert "            ${{ steps.mapping.outputs.exclude }}" in compress
+compress = textwrap.dedent(compress.split("run: |\n", 1)[1].split("\n\n", 1)[0])
+check = source[source.index('                mapping_file="'):source.index('              native_abis=')]
+check = check.rsplit('              fi', 1)[0]
+if shutil.which("zstd"):
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        path = pathlib.Path("androidApp/build/outputs/mapping/fullBenchmarkRelease/mapping.txt")
+        raw, packed = root / path, root / (str(path) + ".zst")
+        raw.parent.mkdir(parents=True)
+        output = root / "step-output"
+        output.touch()
+        def run(script, success=True):
+            result = subprocess.run(["bash", "-ec", "set -euo pipefail\n" + script],
+                                    cwd=root, capture_output=True,
+                                    env=dict(os.environ, GITHUB_OUTPUT=str(output), FLAVOR="full", flavor="full"))
+            if (result.returncode == 0) != success:
+                raise SystemExit(f"FAIL: R8 mapping transport: {result}")
+        run(check, False)
+        raw.write_bytes(b"small mapping")
+        run(compress)
+        assert not packed.exists() and not output.read_bytes()
+        run(check)
+        with raw.open("ab") as mapping:
+            mapping.truncate(33 * 1024 * 1024)
+        run(compress)
+        assert output.read_text().strip() == f"exclude=!{path}"
+        assert raw.is_file() and packed.is_file()
+        run(check, False)  # Reject ambiguous raw + compressed inputs.
+        original = raw.read_bytes()
+        raw.unlink()
+        run(check)
+        assert raw.read_bytes() == original
+        raw.unlink()
+        packed.write_bytes(packed.read_bytes()[:-2])
+        run(check, False)
+PYTHON
+
+# Run the actual workflow fan-out and join with a failing child in every
+# position. No failure may reach provenance generation, even if the last
+# child succeeds. A missing pair is also a failure of this contract.
+python3 - "$WORKFLOW" <<'PYTHON'
+import pathlib, subprocess, sys, textwrap
+
+source = pathlib.Path(sys.argv[1]).read_text()
+start = source.index("          pair_pids=()")
+stop = source.index("          cp scripts/nuvio-phone-benchmark.sh", start)
+join = textwrap.dedent(source[start:stop])
+pairs = sorted(f"{flavor}/{variant}" for flavor in ("full", "playstore")
+               for variant in ("nonMinifiedRelease", "benchmarkRelease"))
+for failure in ["", *pairs]:
+    script = """set -euo pipefail
+verify_pair() {
+    echo "$1/$2"
+    [[ "$1/$2" != "$FAIL" ]]
+    true
+}
+""" + join + "echo publish\n"
+    check = subprocess.run(["bash", "-c", script], env={"FAIL": failure},
+                           capture_output=True, text=True)
+    expected = pairs if failure else [*pairs, "publish"]
+    if sorted(check.stdout.splitlines()) != sorted(expected) or bool(check.returncode) != bool(failure):
+        raise SystemExit(f"FAIL: APK verifier join failed for {failure!r}: {check}")
+PYTHON
+
 # The final job must fail closed on missing/ambiguous APKs and verify actual APK metadata.
 for required in \
   'manifest application-id' \
-  'manifest debuggable' \
+  'verify-sentry-environment.py --benchmark-app' \
   'manifest print' \
-  'android:shell="true"' \
   'outputs/mapping/' \
   'mapping.txt' \
   'must produce exactly one app APK' \
@@ -486,5 +577,7 @@ for script in \
     exit 1
   }
 done
+
+python3 "$ROOT_DIR/scripts/ci/benchmark-push-plan.py" --self-test
 
 printf 'PASS: four-way matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'

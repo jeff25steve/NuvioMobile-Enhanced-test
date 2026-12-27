@@ -67,6 +67,23 @@ internal object MpvStartupWatchdogPolicy {
         return currentSec > previousSec + MIN_CACHE_GROWTH_SEC
     }
 
+    class CacheGrowth {
+        private var lastConfirmedCacheSec = 0.0
+
+        fun observe(cacheSec: Double): Boolean {
+            // Compare against the last meaningful high-water mark, not each poll.
+            // Sub-threshold increases can accumulate into real progress; a drop or
+            // small oscillation cannot repeatedly reset the stall timer.
+            if (!cacheSec.isFinite() || !cacheIsProgressing(lastConfirmedCacheSec, cacheSec)) return false
+            lastConfirmedCacheSec = cacheSec
+            return true
+        }
+
+        fun reset() {
+            lastConfirmedCacheSec = 0.0
+        }
+    }
+
     fun step(input: Input): Step {
         if (!input.enabled) {
             return Step(Action.Continue, Counters())
