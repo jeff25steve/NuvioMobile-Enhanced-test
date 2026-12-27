@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.nuvio.app.core.logging.InAppLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
@@ -79,13 +80,19 @@ internal fun isSeekPreviewFrameCachedAtExactPosition(
 internal class SeekPreviewFrame(val positionMs: Long, val bitmap: ImageBitmap)
 
 @Stable
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class SeekPreviewController(
     private val url: String,
     private val headers: Map<String, String>,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val decodeDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val feedFactory: (
+        String, Map<String, String>, (Long, ImageBitmap?, String?) -> Unit,
+    ) -> SeekPreviewFeed? = ::openSeekPreviewFeed,
+    private val precisionFactory: (String, Map<String, String>) -> SeekPreviewPrecisionSource? =
+        ::openSeekPreviewPrecisionSource,
 ) {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
     private val requests = MutableStateFlow<Long?>(null)
 
     private val cache = LinkedHashMap<Long, ImageBitmap>()
@@ -276,7 +283,7 @@ internal class SeekPreviewController(
         if (feedFailed) return null
         if (!feedOpened) {
             feedOpened = true
-            feed = openSeekPreviewFeed(url, headers, ::onFeedThumbnail)
+            feed = feedFactory(url, headers, ::onFeedThumbnail)
             if (feed == null) feedFailed = true
             InAppLogger.info(
                 LogTag,
@@ -558,7 +565,7 @@ internal class SeekPreviewController(
             ) return@launch
 
             try {
-                val activeSource = precisionSource ?: openSeekPreviewPrecisionSource(url, headers)?.also {
+                val activeSource = precisionSource ?: precisionFactory(url, headers)?.also {
                     precisionSource = it
                 } ?: run {
                     precisionUnavailable = true
@@ -637,6 +644,7 @@ internal class SeekPreviewController(
 
             precisionResumeJob = null
             schedulePrecisionRefinement(target.positionMs, target.immediate)
+            if (!scrubbing) schedulePrecisionRelease()
         }
     }
 
