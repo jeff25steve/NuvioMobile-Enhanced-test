@@ -653,46 +653,68 @@ fun LibraryScreen(
         }
     }
     val activeSavedSearchQuery = savedSearchQuery.takeIf { sourceMode == LibraryViewMode.Saved }.orEmpty()
-    val verticalProjection = remember(
+    val projectionSource = uiState.sourceMode
+    val projectionSectionKey = displaySettings.selectedSectionKey
+    val projectionType = displaySettings.selectedType
+    val projectionGenre = libraryGenre
+    val projectionYear = libraryYear
+    val projectionRanks = providerOrders.ranks
+    val usesFacetedProjection = sourceMode.showsLibrarySections && libraryLayoutUsesFacetedControls(displaySettings.layoutMode)
+    // Reuse a complete ordered projection once naturally requested, without
+    // sorting extra titles if a selective query is the first view of changed facets.
+    val verticalProjectionReuse = remember(
         displayedModeSections,
-        uiState.sourceMode,
-        activeSavedSearchQuery,
-        libraryGenre,
-        libraryYear,
-        libraryWatchedFilter,
-        watchedUiState.watchedKeys,
-        fullyWatchedSeriesKeys,
-        displaySettings,
+        projectionSource,
+        projectionGenre,
+        projectionYear,
+        projectionSectionKey,
+        projectionType,
+        visibleSortOption,
         sourceMode,
-        providerOrders,
+        usesFacetedProjection,
+        projectionRanks,
     ) {
-        if (sourceMode.showsLibrarySections && libraryLayoutUsesFacetedControls(displaySettings.layoutMode)) {
-            buildLibraryVerticalProjection(
-                sections = displayedModeSections,
-                sourceMode = uiState.sourceMode,
-                selectedSectionKey = displaySettings.selectedSectionKey,
-                selectedType = displaySettings.selectedType,
-                sortOption = visibleSortOption,
-                providerOrders = providerOrders.ranks,
-                selectedGenre = libraryGenre,
-                selectedYear = libraryYear,
-                watchedFilter = libraryWatchedFilter,
-                searchQuery = activeSavedSearchQuery,
-                isWatched = { item ->
-                    WatchingState.isPosterWatched(
-                        watchedKeys = watchedUiState.watchedKeys,
-                        item = item.toMetaPreview(),
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    )
-                },
-            )
-        } else {
-            LibraryVerticalProjection(
-                availableSections = emptyList(),
-                selectedSectionKey = null,
-                availableTypes = emptyList(),
-                selectedType = null,
-                entries = emptyList(),
+        LibraryVerticalProjectionReuse { query, watchedFilter, isWatched ->
+            if (usesFacetedProjection) {
+                buildLibraryVerticalProjection(
+                    sections = displayedModeSections,
+                    sourceMode = projectionSource,
+                    selectedSectionKey = projectionSectionKey,
+                    selectedType = projectionType,
+                    sortOption = visibleSortOption,
+                    providerOrders = projectionRanks,
+                    selectedGenre = projectionGenre,
+                    selectedYear = projectionYear,
+                    watchedFilter = watchedFilter,
+                    searchQuery = query,
+                    isWatched = isWatched,
+                )
+            } else {
+                LibraryVerticalProjection(
+                    availableSections = emptyList(),
+                    selectedSectionKey = null,
+                    availableTypes = emptyList(),
+                    selectedType = null,
+                    entries = emptyList(),
+                )
+            }
+        }
+    }
+    val usesWatchedFilter = libraryWatchedFilter != LibraryWatchedFilter.ALL
+    val projectionWatchedKeys = if (usesWatchedFilter) watchedUiState.watchedKeys else emptySet()
+    val projectionWatchedSeriesKeys = if (usesWatchedFilter) fullyWatchedSeriesKeys else emptySet()
+    val verticalProjection = remember(
+        verticalProjectionReuse,
+        activeSavedSearchQuery,
+        libraryWatchedFilter,
+        projectionWatchedKeys,
+        projectionWatchedSeriesKeys,
+    ) {
+        verticalProjectionReuse.project(activeSavedSearchQuery, libraryWatchedFilter) { item ->
+            WatchingState.isPosterWatched(
+                watchedKeys = projectionWatchedKeys,
+                item = item.toMetaPreview(),
+                fullyWatchedSeriesKeys = projectionWatchedSeriesKeys,
             )
         }
     }

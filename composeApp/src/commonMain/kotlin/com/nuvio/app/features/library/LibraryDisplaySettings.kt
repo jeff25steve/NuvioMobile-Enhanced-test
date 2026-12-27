@@ -443,6 +443,51 @@ private fun buildLibraryGenreOptions(
         .map { LibraryFilterOption(key = it.label, count = it.count) }
 }
 
+/**
+ * A composition-local memo. A complete projection is useful for every later search,
+ * but only build it when the unfiltered view naturally needs it. A first selective
+ * query keeps the original filter-before-sort path instead of sorting extra titles.
+ * The owner recreates this memo when sections, facets or sort inputs change.
+ */
+internal class LibraryVerticalProjectionReuse(
+    private val build: (String, LibraryWatchedFilter, (LibraryItem) -> Boolean) -> LibraryVerticalProjection,
+) {
+    private var fullProjection: LibraryVerticalProjection? = null
+
+    fun project(
+        searchQuery: String,
+        watchedFilter: LibraryWatchedFilter,
+        isWatched: (LibraryItem) -> Boolean,
+    ): LibraryVerticalProjection {
+        fullProjection?.let { return it.filterVisibleEntries(searchQuery, watchedFilter, isWatched) }
+        return build(searchQuery, watchedFilter, isWatched).also { result ->
+            if (searchQuery.isBlank() && watchedFilter == LibraryWatchedFilter.ALL) fullProjection = result
+        }
+    }
+}
+
+/**
+ * Search and watched state only restrict visible entries, not section or facet counts.
+ * Restrict the already sorted projection to preserve the same ordering and first-row
+ * identity without rescanning sections, rebuilding facets or sorting on each keypress.
+ */
+internal fun LibraryVerticalProjection.filterVisibleEntries(
+    searchQuery: String,
+    watchedFilter: LibraryWatchedFilter,
+    isWatched: (LibraryItem) -> Boolean,
+): LibraryVerticalProjection {
+    val query = searchQuery.trim()
+    if (query.isEmpty() && watchedFilter == LibraryWatchedFilter.ALL) return this
+    return copy(entries = entries.filter { entry ->
+        (query.isEmpty() || entry.item.name.contains(query, ignoreCase = true)) &&
+            when (watchedFilter) {
+                LibraryWatchedFilter.ALL -> true
+                LibraryWatchedFilter.WATCHED -> isWatched(entry.item)
+                LibraryWatchedFilter.UNWATCHED -> !isWatched(entry.item)
+            }
+    })
+}
+
 private val LibraryTypeOrder = listOf("movie", "series", "tv", "show", "anime")
 
 private fun LibraryItem.hasLibraryGenre(genre: String): Boolean =
