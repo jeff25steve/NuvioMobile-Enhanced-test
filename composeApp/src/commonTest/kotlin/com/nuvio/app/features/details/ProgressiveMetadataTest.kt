@@ -73,6 +73,39 @@ class ProgressiveMetadataTest {
         assertTrue(updates.isEmpty())
     }
 
+    @Test fun verifiedTvdbBridgeUnlocksLocalAndWikiDataWithoutChangingPlaybackIdentity() = runTest {
+        val series = base.copy(id = "tvdb:81189", tvdbId = "81189")
+        val verified = maze.replace("\"imdb\":", "\"thetvdb\":81189,\"imdb\":")
+        val calls = mutableListOf<String>()
+        val started = CompletableDeferred<Unit>()
+        val updates = mutableListOf<MetaDetails>()
+        val task = async {
+            progressiveMetadata(series, TmdbSettings(), catalog, { series.id }, { series },
+                { 169 to verified }, { calls.add(it); started.await(); wiki }, mutableMapOf(), { updates.add(it) })
+        }
+        testScheduler.runCurrent()
+        assertEquals(listOf(base.id), calls)
+        assertEquals("AMC", updates.last().networks.single().name)
+        assertEquals("https://example.org/bg", updates.last().background)
+        started.complete(Unit)
+        val final = task.await()
+        assertEquals("USA", final.country)
+        assertEquals(series.id, final.id)
+        assertNull(final.imdbId)
+    }
+
+    @Test fun invalidBridgeCannotTriggerSecondaryLookup() = runTest {
+        val series = base.copy(id = "tvdb:81189", tvdbId = "81189")
+        val verified = maze.replace("\"imdb\":", "\"thetvdb\":81189,\"imdb\":")
+        for (body in listOf(maze, verified.replace("81189", "999"), verified.replace("169", "5"),
+            verified.replace(base.id, "tt0903747:1:1"))) {
+            val result = progressiveMetadata(series, TmdbSettings(), catalog, { series.id }, { series },
+                { 169 to body }, { error("Unverified lookup") }, mutableMapOf(), {})
+            assertNull(result.background)
+            assertNull(result.country)
+        }
+    }
+
     @Test fun malformedResponsesStayIsolated() = runTest {
         val result = progressiveMetadata(base, TmdbSettings(), emptySequence(), { base.id }, { base },
             { 169 to "bad" }, { wiki }, mutableMapOf(), {})

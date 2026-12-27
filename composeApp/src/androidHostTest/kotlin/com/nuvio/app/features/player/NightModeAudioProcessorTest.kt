@@ -105,6 +105,26 @@ class NightModeAudioProcessorTest {
     }
 
     @Test
+    fun strengthChangesWhileEnabledDoNotRequireReconfiguringTheProcessor() {
+        var mode = NightMode.LIGHT
+        val processor = activeProcessor { mode }
+        val input = sine(peakDb = -30f, seconds = 2f)
+        val settledIn = input.copyOfRange(SAMPLE_RATE * CHANNELS, 2 * SAMPLE_RATE * CHANNELS)
+        for ((strength, expectedLift) in listOf(
+            NightMode.LIGHT to 6f, NightMode.MEDIUM to 10f, NightMode.STRONG to 15f,
+        )) {
+            mode = strength
+            val output = process(processor, input)
+            assertEquals(input.size, output.size)
+            val settledOut = output.copyOfRange(SAMPLE_RATE * CHANNELS, 2 * SAMPLE_RATE * CHANNELS)
+            assertEquals(expectedLift, rmsDb(settledOut) - rmsDb(settledIn), 0.75f)
+            assertTrue(output.maxOf { abs(it) } <= 0.891f + 0.001f)
+        }
+        mode = NightMode.OFF
+        assertContentEquals(input, process(processor, input))
+    }
+
+    @Test
     fun strongKeepsAFullScaleToneUnderTheLimiterCeiling() {
         val processor = activeProcessor { NightMode.STRONG }
         val output = process(processor, sine(peakDb = 0f, seconds = 1f))

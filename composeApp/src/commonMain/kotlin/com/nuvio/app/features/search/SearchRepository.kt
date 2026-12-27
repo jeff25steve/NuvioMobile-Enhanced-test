@@ -145,13 +145,7 @@ object SearchRepository {
         val loaders: List<suspend () -> HomeCatalogSection> =
             requests.map { request -> suspend { request.toSection(forceRefresh = forceRefresh) } } +
                 serverSearches.map { ref ->
-                    suspend {
-                        ServerCatalog.searchSection(ref, normalizedQuery).also { section ->
-                            require(section.items.isNotEmpty()) {
-                                getString(Res.string.search_error_no_results_for_catalog, section.title)
-                            }
-                        }
-                    }
+                    suspend { ServerCatalog.searchSection(ref, normalizedQuery) }
                 }
         if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
         val requestGeneration = searchGeneration.begin()
@@ -180,23 +174,9 @@ object SearchRepository {
 
             if (!searchGeneration.isCurrent(requestGeneration)) return@launch
 
-            val completedResults = progress.completedResults()
-            val sections = progress.orderedSections()
-            val firstFailure = completedResults.firstNotNullOfOrNull { result -> result.error?.let { it.serverMessage() ?: it.message } }
-            val allFailed = completedResults.isNotEmpty() && completedResults.all { it.error != null }
-
+            val completedState = progress.completedState(hasPendingAddonManifests)
             searchGeneration.ifCurrent(requestGeneration) {
-                _uiState.value = SearchUiState(
-                    isLoading = sections.isEmpty() && hasPendingAddonManifests,
-                    sections = sections,
-                    emptyStateReason = when {
-                        sections.isNotEmpty() -> null
-                        hasPendingAddonManifests -> null
-                        allFailed -> SearchEmptyStateReason.RequestFailed
-                        else -> SearchEmptyStateReason.NoResults
-                    },
-                    errorMessage = if (allFailed) firstFailure else null,
-                )
+                _uiState.value = completedState
             }
         }
     }
@@ -494,10 +474,6 @@ object SearchRepository {
             it.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.SEARCH)
         }
         val items = page.items.withCustomPosterUrls(posterPattern)
-        require(items.isNotEmpty()) {
-            getString(Res.string.search_error_no_results_for_catalog, catalogName)
-        }
-
         return HomeCatalogSection(
             key = "${manifest.id}:search:$type:$catalogId:${query.lowercase()}",
             title = getString(Res.string.discover_catalog_context, catalogName, type.displayLabel()),
@@ -655,14 +631,38 @@ internal class SearchProgressAccumulator(resultCount: Int) {
 
     fun record(result: IndexedSearchResult): List<HomeCatalogSection>? {
         results[result.index] = result
-        if (result.section == null) return null
+        if (result.section?.items.isNullOrEmpty()) return null
         return orderedSections()
     }
 
     fun completedResults(): List<IndexedSearchResult> = results.filterNotNull()
 
     fun orderedSections(): List<HomeCatalogSection> =
-        results.mapNotNull { result -> result?.section }
+        results.mapNotNull { result -> result?.section?.takeIf { it.items.isNotEmpty() } }
+
+    suspend fun completedState(hasPendingAddonManifests: Boolean): SearchUiState {
+        val completedResults = completedResults()
+        val sections = orderedSections()
+        // An empty successful catalog is not an error. When no results can be shown,
+        // however, a real provider failure still needs to offer a retry rather than
+        // claim the search completed exhaustively.
+        val showFailure = sections.isEmpty() && !hasPendingAddonManifests &&
+            completedResults.any { it.error != null }
+        val firstFailure = if (showFailure) completedResults.firstNotNullOfOrNull { result ->
+            result.error?.let { it.serverMessage() ?: it.message }
+        } else null
+        return SearchUiState(
+            isLoading = sections.isEmpty() && hasPendingAddonManifests,
+            sections = sections,
+            emptyStateReason = when {
+                sections.isNotEmpty() -> null
+                hasPendingAddonManifests -> null
+                showFailure -> SearchEmptyStateReason.RequestFailed
+                else -> SearchEmptyStateReason.NoResults
+            },
+            errorMessage = firstFailure,
+        )
+    }
 }
 
 private fun CatalogPage.withUnreleasedFilter(): CatalogPage {

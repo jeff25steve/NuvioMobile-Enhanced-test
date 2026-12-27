@@ -242,6 +242,7 @@ class SettingsPagesTest {
                 "playback-audio-preferred-language" to SettingsPage.PlaybackAudio,
                 "playback-preferred-subtitles" to SettingsPage.PlaybackSubtitles,
                 "playback-auto-switch-engine-on-error" to SettingsPage.PlaybackPlayer,
+                "playback-interface-end-time" to SettingsPage.PlaybackInterface,
                 "playback-libass-render-mode" to SettingsPage.PlaybackSubtitles,
                 "playback-custom-buffers" to SettingsPage.PlaybackBuffer,
                 "liquid-glass" to SettingsPage.Layout,
@@ -251,6 +252,9 @@ class SettingsPagesTest {
                 val target = entries.single { it.key == key }.target
                 assertTrue(target is SettingsSearchTarget.Page && target.page == page)
             }
+            val endTimeTarget = entries.single { it.key == "playback-interface-end-time" }.target
+            assertTrue(endTimeTarget is SettingsSearchTarget.Page)
+            assertEquals("playback-interface-end-time", endTimeTarget.anchor?.key)
             assertEquals("Services", entries.single { it.key == "tracking" }.category)
             PlayerSettingsRepository.setAndroidPlaybackEngine(AndroidPlaybackEngine.Libmpv)
         }

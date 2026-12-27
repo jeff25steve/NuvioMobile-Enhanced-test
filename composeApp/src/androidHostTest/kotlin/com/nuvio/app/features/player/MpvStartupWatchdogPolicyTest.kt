@@ -171,4 +171,43 @@ class MpvStartupWatchdogPolicyTest {
         assertTrue(MpvStartupWatchdogPolicy.cacheIsProgressing(1.0, 1.5))
         assertFalse(MpvStartupWatchdogPolicy.cacheIsProgressing(1.0, 1.1))
     }
+    @Test
+    fun slowCumulativeCacheGrowthDoesNotCausePrematureStall() {
+        val growth = MpvStartupWatchdogPolicy.CacheGrowth()
+        var counters = MpvStartupWatchdogPolicy.Counters()
+        repeat(MpvStartupWatchdogPolicy.absoluteTicksLimit - 1) { tick ->
+            val step = MpvStartupWatchdogPolicy.step(
+                MpvStartupWatchdogPolicy.Input(
+                    enabled = true, waitingForSurface = false, idleActive = false,
+                    cacheProgressing = growth.observe((tick + 1) * 0.10),
+                    counters = counters,
+                ),
+            )
+            assertEquals(MpvStartupWatchdogPolicy.Action.Continue, step.action, "tick ${tick + 1}")
+            counters = step.counters
+        }
+        val final = MpvStartupWatchdogPolicy.step(
+            MpvStartupWatchdogPolicy.Input(
+                enabled = true, waitingForSurface = false, idleActive = false,
+                cacheProgressing = growth.observe(6.0), counters = counters,
+            ),
+        )
+        assertEquals(MpvStartupWatchdogPolicy.Action.AbsoluteTimeout, final.action)
+    }
+
+    @Test
+    fun cacheFluctuationsBelowLastConfirmedGrowthDoNotCount() {
+        val growth = MpvStartupWatchdogPolicy.CacheGrowth()
+        assertTrue(growth.observe(1.0))
+        assertFalse(growth.observe(Double.NaN))
+        assertFalse(growth.observe(Double.POSITIVE_INFINITY))
+        repeat(50) {
+            assertFalse(growth.observe(0.9))
+            assertFalse(growth.observe(1.1))
+            assertFalse(growth.observe(1.2))
+        }
+        assertTrue(growth.observe(1.3))
+        growth.reset()
+        assertTrue(growth.observe(0.4))
+    }
 }
