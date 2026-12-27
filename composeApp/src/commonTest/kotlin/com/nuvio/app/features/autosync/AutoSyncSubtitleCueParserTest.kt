@@ -5,6 +5,45 @@ import kotlin.test.assertEquals
 
 class AutoSyncSubtitleCueParserTest {
     @Test
+    fun webVttWhitespaceOnlyLinesDoNotTruncateDialogue() {
+        val body = "WEBVTT\n\n00:01.000 --> 00:02.000\nFirst\n \n<00:01.500>second\n\n" +
+            "00:03.000 --> 00:04.000\nNext"
+        val cues = AutoSyncSubtitleCueParser.parse(body)
+        assertEquals(2, cues.size)
+        assertEquals("First\nsecond", cues[0].text)
+        assertEquals(1_000L, cues[0].startTimeMs)
+        assertEquals(2_000L, cues[0].endTimeMs)
+        assertEquals("Next", cues[1].text)
+    }
+
+    @Test
+    fun webVttCueCanStartWithWhitespaceOnlyLineAndUseCrLf() {
+        val body = "WEBVTT\r\n\r\n00:01.000 --> 00:02.000\r\n \t\r\nDialogue\r\n\r\n" +
+            "00:03.000 --> 00:04.000\r\nNext"
+        val cues = AutoSyncSubtitleCueParser.parse(body)
+        assertEquals(listOf("Dialogue", "Next"), cues.map { it.text })
+        assertEquals(listOf(1_000L, 3_000L), cues.map { it.startTimeMs })
+    }
+
+    @Test
+    fun webVttStillRecoversWhitespaceOnlySeparatorsBeforeNextCue() {
+        val body = "WEBVTT\n\n00:01.000 --> 00:02.000\nFirst\n \n" +
+            "identifier\n00:03.000 --> 00:04.000\nSecond\n\t\n" +
+            "00:05.000 --> 00:06.000\nThird"
+        val cues = AutoSyncSubtitleCueParser.parse(body)
+        assertEquals(listOf("First", "Second", "Third"), cues.map { it.text })
+        assertEquals(listOf(1_000L, 3_000L, 5_000L), cues.map { it.startTimeMs })
+    }
+
+    @Test
+    fun srtContinuesAcceptingWhitespaceOnlyCueSeparators() {
+        val body = "1\n00:00:01,000 --> 00:00:02,000\nFirst\n \n2\n00:00:03,000 --> 00:00:04,000\nSecond"
+        val cues = AutoSyncSubtitleCueParser.parse(body)
+        assertEquals(listOf("First", "Second"), cues.map { it.text })
+        assertEquals(listOf(1_000L, 3_000L), cues.map { it.startTimeMs })
+    }
+
+    @Test
     fun parsesRepeatedTtmlCuesWithStableTimingAndNormalizedMarkup() {
         fun timestamp(totalSeconds: Int): String {
             val minutes = (totalSeconds / 60).toString().padStart(2, '0')

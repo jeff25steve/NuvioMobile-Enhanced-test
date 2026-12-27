@@ -709,6 +709,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             skipBackwardSeconds = playerSettingsUiState.skipBackwardSeconds,
             skipForwardSeconds = playerSettingsUiState.skipForwardSeconds,
             showSkipButtons = playerSettingsUiState.showSkipButtons,
+            showEndTime = playerSettingsUiState.showEndTime,
             onResizeModeClick = { cycleResizeMode() },
             onSpeedClick = if (!isLiveTvPlayback) {
                 {

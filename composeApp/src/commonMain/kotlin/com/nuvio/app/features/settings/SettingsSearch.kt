@@ -365,6 +365,7 @@ private val PlaybackInterfaceSettingsSearchAnchorKeys = setOf(
     "playback-interface-title-logo",
     "playback-interface-control-glass",
     "playback-interface-skip-buttons",
+    "playback-interface-end-time",
     "playback-interface-toolbar-layout",
     "playback-interface-legacy-top-buttons",
     "playback-interface-legacy-bottom-buttons",
@@ -899,6 +900,7 @@ internal fun settingsSearchEntries(
     addRow(page = SettingsPage.PlaybackInterface, key = "playback-interface-title-logo", title = stringResource(Res.string.settings_playback_show_title_logo), description = stringResource(Res.string.settings_playback_show_title_logo_description), pageLabel = playbackPage, section = playbackInterfaceSection, searchTerms = listOf("movie logo", "title branding"))
     addRow(page = SettingsPage.PlaybackInterface, key = "playback-interface-control-glass", title = stringResource(Res.string.settings_playback_control_glass), description = stringResource(Res.string.settings_playback_control_glass_description), pageLabel = playbackPage, section = playbackInterfaceSection, searchTerms = listOf("glass controls", "liquid glass player controls"))
     addRow(page = SettingsPage.PlaybackInterface, key = "playback-interface-skip-buttons", title = stringResource(Res.string.settings_playback_show_skip_buttons), description = stringResource(Res.string.settings_playback_show_skip_buttons_description), pageLabel = playbackPage, section = playbackInterfaceSection, searchTerms = listOf("seek buttons", "forward backward buttons"))
+    addRow(page = SettingsPage.PlaybackInterface, key = "playback-interface-end-time", title = stringResource(Res.string.settings_playback_show_end_time), description = stringResource(Res.string.settings_playback_show_end_time_description), pageLabel = playbackPage, section = playbackInterfaceSection, searchTerms = listOf("ends at", "finish time", "estimated completion"))
     if (!playerSettings.useLegacyPlayerLayout) addRow(page = SettingsPage.PlaybackInterface, key = "playback-interface-toolbar-layout", title = stringResource(Res.string.settings_playback_toolbar_layout), description = stringResource(Res.string.settings_playback_toolbar_layout_description), pageLabel = playbackPage, section = playbackInterfaceSection, searchTerms = listOf("player toolbar", "control arrangement"))
     if (playerSettings.useLegacyPlayerLayout) {
         addRow(page = SettingsPage.PlaybackInterface, key = "playback-interface-legacy-top-buttons", title = stringResource(Res.string.settings_playback_legacy_top_buttons), description = stringResource(Res.string.settings_playback_legacy_top_buttons_description), pageLabel = playbackPage, section = playbackInterfaceSection, searchTerms = listOf("classic top buttons", "legacy controls"))

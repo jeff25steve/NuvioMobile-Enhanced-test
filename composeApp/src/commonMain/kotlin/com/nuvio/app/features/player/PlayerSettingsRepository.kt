@@ -56,6 +56,7 @@ data class PlayerSettingsUiState(
     val playerControlGlassEnabled: Boolean = true,
     val avoidDisplayCutout: Boolean = true,
     val showSkipButtons: Boolean = true,
+    val showEndTime: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val seekPreviewMobileDataEnabled: Boolean = false,
     val seekPreviewDetailedLogsEnabled: Boolean = false,
@@ -212,6 +213,7 @@ object PlayerSettingsRepository {
     private var playerControlGlassEnabled = true
     private var avoidDisplayCutout = true
     private var showSkipButtons = true
+    private var showEndTime = true
     private var seekPreviewEnabled = true
     private var seekPreviewMobileDataEnabled = false
     private var seekPreviewDetailedLogsEnabled = false
@@ -360,6 +362,7 @@ object PlayerSettingsRepository {
         playerControlGlassEnabled = true
         avoidDisplayCutout = true
         showSkipButtons = true
+        showEndTime = true
         seekPreviewEnabled = true
         seekPreviewMobileDataEnabled = false
         seekPreviewDetailedLogsEnabled = false
@@ -495,6 +498,7 @@ object PlayerSettingsRepository {
         playerControlGlassEnabled = PlayerSettingsStorage.loadPlayerControlGlassEnabled() ?: true
         avoidDisplayCutout = PlayerSettingsStorage.loadAvoidDisplayCutout() ?: true
         showSkipButtons = PlayerSettingsStorage.loadShowSkipButtons() ?: true
+        showEndTime = PlayerSettingsStorage.loadShowEndTime() ?: true
         seekPreviewEnabled = PlayerSettingsStorage.loadSeekPreviewEnabled() ?: true
         seekPreviewMobileDataEnabled = PlayerSettingsStorage.loadSeekPreviewMobileDataEnabled() ?: false
         seekPreviewDetailedLogsEnabled = PlayerSettingsStorage.loadSeekPreviewDetailedLogsEnabled() ?: false
@@ -859,6 +863,14 @@ object PlayerSettingsRepository {
         showSkipButtons = enabled
         publish()
         PlayerSettingsStorage.saveShowSkipButtons(enabled)
+    }
+
+    fun setShowEndTime(enabled: Boolean) {
+        ensureLoaded()
+        if (showEndTime == enabled) return
+        showEndTime = enabled
+        publish()
+        PlayerSettingsStorage.saveShowEndTime(enabled)
     }
 
     fun setSeekPreviewEnabled(enabled: Boolean) {
@@ -1826,6 +1838,7 @@ object PlayerSettingsRepository {
             playerControlGlassEnabled = playerControlGlassEnabled,
             avoidDisplayCutout = avoidDisplayCutout,
             showSkipButtons = showSkipButtons,
+            showEndTime = showEndTime,
             seekPreviewEnabled = seekPreviewEnabled,
             seekPreviewMobileDataEnabled = seekPreviewMobileDataEnabled,
             seekPreviewDetailedLogsEnabled = seekPreviewDetailedLogsEnabled,

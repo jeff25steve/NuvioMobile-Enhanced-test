@@ -22,6 +22,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -77,6 +78,44 @@ class MetaDetailsPosterNavigationTest {
         MdbListSettingsRepository.onProfileChanged()
         HomeCatalogSettingsRepository.onProfileChanged()
         PlayerSettingsRepository.clearLocalState()
+    }
+
+    @Test
+    fun explicitMetadataClearsAdvanceRevisionButMemoryTrimDoesNot() {
+        val revision = MetaDetailsRepository.metadataRevision.value
+        MetaDetailsRepository.trimCachedMetadata()
+        assertEquals(revision, MetaDetailsRepository.metadataRevision.value)
+
+        MetaDetailsRepository.clearCachedMetadata()
+        assertEquals(revision + 1L, MetaDetailsRepository.metadataRevision.value)
+
+        MetaDetailsRepository.clear()
+        assertEquals(revision + 2L, MetaDetailsRepository.metadataRevision.value)
+    }
+
+    @Test
+    fun heroCacheCannotResurrectActiveDetailsAcrossAnExplicitClear() {
+        val old = parent.copy(id = "tt98765432101")
+        cache(old, enriched = true)
+        MetaDetailsRepository.load(old.type, old.id)
+        val oldRevision = MetaDetailsRepository.metadataRevision.value
+        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertEquals(old.name, MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision)?.name)
+
+        MetaDetailsRepository.clearCachedMetadata()
+        val newRevision = MetaDetailsRepository.metadataRevision.value
+        assertEquals(oldRevision + 1L, newRevision)
+        // The visible detail screen (and its existing general lookup) stays intact.
+        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertEquals(old.name, MetaDetailsRepository.peek(old.type, old.id)?.name)
+        assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision))
+        assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, newRevision))
+
+        val fresh = old.copy(name = "Fresh metadata")
+        cache(fresh, enriched = true)
+        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision))
+        assertEquals(fresh.name, MetaDetailsRepository.peekForHomeHero(old.type, old.id, newRevision)?.name)
     }
 
     @Test
