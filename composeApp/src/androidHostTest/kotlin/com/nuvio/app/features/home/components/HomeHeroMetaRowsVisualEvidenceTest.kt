@@ -88,11 +88,21 @@ class HomeHeroMetaRowsVisualEvidenceTest {
             compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
             val layout = results.single()
             val ellipsized = (0 until layout.lineCount).any(layout::isLineEllipsized)
-            if (layout.hasVisualOverflow || ellipsized) {
-                overflows += "text=$text bounds=$position size=${layout.size} " +
-                    "paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height} " +
-                    "widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight} " +
-                    "exceededLines=${layout.multiParagraph.didExceedMaxLines} ellipsized=$ellipsized lines=${layout.lineCount}"
+            // FlowRow measures Text to its intrinsic content size while the
+            // paragraph reports the full available constraint width. Check
+            // actual character/line extents, not that constraint itself.
+            val complete = layout.lineCount > 0 &&
+                layout.getLineEnd(layout.lineCount - 1, visibleEnd = true) == text.length
+            val boxes = text.indices.map(layout::getBoundingBox)
+            val glyphsInside = boxes.all { box ->
+                box.left >= -1f && box.right <= layout.size.width + 1f &&
+                    box.top >= -1f && box.bottom <= layout.size.height + 1f
+            }
+            if (!complete || !glyphsInside || layout.didOverflowHeight || layout.multiParagraph.didExceedMaxLines || ellipsized) {
+                overflows += "text=$text bounds=$position size=" + layout.size +
+                    " paragraph=" + layout.multiParagraph.width + "x" + layout.multiParagraph.height +
+                    " complete=$complete glyphsInside=$glyphsInside heightOverflow=" + layout.didOverflowHeight +
+                    " exceededLines=" + layout.multiParagraph.didExceedMaxLines + " ellipsized=$ellipsized lines=" + layout.lineCount
             }
         }
         assertTrue(overflows.isEmpty(), "Metadata overflow: ${overflows.joinToString("; ")}")
