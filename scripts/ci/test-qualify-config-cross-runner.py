@@ -100,6 +100,33 @@ class Tests(unittest.TestCase):
             result=proof.audit_compiler_archive(archive,key,app,cache,expected)
             self.assertEqual(result['app_files'],1)
             self.assertEqual(result['cache_files'],1)
+            # The exact observed Gradle 9.9.4 encoded KGP 2.5.0 output root.
+            cache_root='tree-taskBuildCacheableOutputDirectory'
+            encoded=cache_root+'%24kotlin_gradle_plugin_common'
+            actual=[(name.replace(cache_root,encoded),data) for name,data in valid]
+            write(actual)
+            self.assertEqual(proof.audit_compiler_archive(archive,key,app,cache,expected)['cache_files'],1)
+            for other in (cache_root+'$kotlin_gradle_plugin_common',cache_root+'%24unknown',cache_root+'%2524kotlin_gradle_plugin_common'):
+                write([(name.replace(cache_root,other),data) for name,data in valid])
+                with self.assertRaises(proof.TrialError):
+                    proof.audit_compiler_archive(archive,key,app,cache,expected)
+            write(actual+[(cache_root,None)])
+            with self.assertRaises(proof.TrialError):
+                proof.audit_compiler_archive(archive,key,app,cache,expected)
+            # Gradle emits a single trailing slash for long PAX directories.
+            long_name='a'*110
+            (app/long_name).mkdir()
+            with tarfile.open(archive,'w:gz') as f:
+                for name,data in actual+[('tree-destinationDirectory/'+long_name,None)]:
+                    member=tarfile.TarInfo(name)
+                    if data is None:
+                        member.type=tarfile.DIRTYPE
+                        if name.endswith(long_name):member.pax_headers={'path':name+'/'}
+                        f.addfile(member)
+                    else:
+                        member.size=len(data);f.addfile(member,io.BytesIO(data))
+            self.assertEqual(proof.audit_compiler_archive(archive,key,app,cache,expected)['app_files'],1)
+            (app/long_name).rmdir()
             for malformed in (
                 valid+[('tree-destinationDirectory/unexpected',None)],
                 valid+[('tree-other/input',b'not allowed')],

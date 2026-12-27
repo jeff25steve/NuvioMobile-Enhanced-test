@@ -112,22 +112,34 @@ def audit_compiler_archive(path,key,app_root,cache_root,app_snapshot):
                              ('tree-taskBuildCacheableOutputDirectory',cache,cache_dirs)):
         expected.update({prefix+('/'+name if name else ''):None for name in dirs})
         expected.update({prefix+'/'+name:value for name,value in files.items()})
-    seen=set();total=0;metadata=False
+    seen=set();total=0;metadata=False;cache_property=None
+    canonical_cache='tree-taskBuildCacheableOutputDirectory'
+    encoded_cache=canonical_cache+'%24kotlin_gradle_plugin_common'
     try:
         with tarfile.open(path,'r:gz') as archive:
             for member in archive:
                 name=member.name
-                if len(seen)>=MAX_MEMBERS or name in seen:
-                    raise TrialError('Duplicate or oversized compiler archive inventory')
-                seen.add(name)
                 # The observed Gradle TAR uses PAX mtime and may encode long
                 # paths through PAX path. No arbitrary extension values.
                 if (member.type not in (tarfile.REGTYPE,tarfile.AREGTYPE,tarfile.DIRTYPE) or
                     member.sparse is not None or member.linkname or member.uname or member.gname or
                     member.uid!=0 or member.gid!=0 or set(member.pax_headers)-{'mtime','path'} or
                     ('mtime' in member.pax_headers and not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,9})?',member.pax_headers['mtime'])) or
-                    ('path' in member.pax_headers and member.pax_headers['path']!=name)):
+                    ('path' in member.pax_headers and member.pax_headers['path']!=name and
+                     not (member.isdir() and member.pax_headers['path']==name+'/'))):
                     raise TrialError('Unexpected compiler TAR extension metadata')
+                # Gradle 9.9.4 URI-encodes the internal Kotlin 2.5.0
+                # output getter name. Only these two exact roots can map
+                # to the live cacheable directory, never both at once.
+                prefix,separator,remainder=name.partition('/')
+                if prefix in (canonical_cache,encoded_cache):
+                    if cache_property is not None and cache_property!=prefix:
+                        raise TrialError('Ambiguous compiler archive output-property root')
+                    cache_property=prefix
+                    name=canonical_cache+separator+remainder
+                if len(seen)>=MAX_MEMBERS or name in seen:
+                    raise TrialError('Duplicate or oversized compiler archive inventory')
+                seen.add(name)
                 if name=='METADATA':
                     if not member.isfile() or not 0<member.size<=4096:raise TrialError('Invalid Gradle origin metadata size')
                     with archive.extractfile(member) as f:verify_archive_metadata(f.read(),key)
