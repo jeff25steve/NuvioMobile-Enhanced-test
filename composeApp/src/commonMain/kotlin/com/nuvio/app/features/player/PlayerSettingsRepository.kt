@@ -7,6 +7,7 @@ import com.nuvio.app.features.player.skip.NextEpisodeThresholdMode
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.isIos
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,6 +56,7 @@ data class PlayerSettingsUiState(
     val playerControlGlassEnabled: Boolean = true,
     val avoidDisplayCutout: Boolean = true,
     val showSkipButtons: Boolean = true,
+    val showEndTime: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val seekPreviewMobileDataEnabled: Boolean = false,
     val seekPreviewDetailedLogsEnabled: Boolean = false,
@@ -105,6 +107,7 @@ data class PlayerSettingsUiState(
     val androidAudioPassthroughEnabled: Boolean = false,
     val nightModeButtonEnabled: Boolean = true,
     val nightModeEnabled: Boolean = false,
+    val androidNightModeStrength: NightMode = NightMode.MEDIUM,
     val exoNativeMemoryEnabled: Boolean = false,
     val customPlaybackBuffersEnabled: Boolean = false,
     val vodDiskCacheEnabled: Boolean = false,
@@ -210,6 +213,7 @@ object PlayerSettingsRepository {
     private var playerControlGlassEnabled = true
     private var avoidDisplayCutout = true
     private var showSkipButtons = true
+    private var showEndTime = true
     private var seekPreviewEnabled = true
     private var seekPreviewMobileDataEnabled = false
     private var seekPreviewDetailedLogsEnabled = false
@@ -260,6 +264,7 @@ object PlayerSettingsRepository {
     private var androidAudioPassthroughEnabled = false
     private var nightModeButtonEnabled = true
     private var nightModeEnabled = false
+    private var androidNightModeStrength = NightMode.MEDIUM
     private var exoNativeMemoryEnabled = false
     private var customPlaybackBuffersEnabled = false
     private var vodDiskCacheEnabled = false
@@ -357,6 +362,7 @@ object PlayerSettingsRepository {
         playerControlGlassEnabled = true
         avoidDisplayCutout = true
         showSkipButtons = true
+        showEndTime = true
         seekPreviewEnabled = true
         seekPreviewMobileDataEnabled = false
         seekPreviewDetailedLogsEnabled = false
@@ -407,6 +413,7 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = false
         nightModeButtonEnabled = true
         nightModeEnabled = false
+        androidNightModeStrength = NightMode.MEDIUM
         exoNativeMemoryEnabled = false
         customPlaybackBuffersEnabled = false
         vodDiskCacheEnabled = false
@@ -491,6 +498,7 @@ object PlayerSettingsRepository {
         playerControlGlassEnabled = PlayerSettingsStorage.loadPlayerControlGlassEnabled() ?: true
         avoidDisplayCutout = PlayerSettingsStorage.loadAvoidDisplayCutout() ?: true
         showSkipButtons = PlayerSettingsStorage.loadShowSkipButtons() ?: true
+        showEndTime = PlayerSettingsStorage.loadShowEndTime() ?: true
         seekPreviewEnabled = PlayerSettingsStorage.loadSeekPreviewEnabled() ?: true
         seekPreviewMobileDataEnabled = PlayerSettingsStorage.loadSeekPreviewMobileDataEnabled() ?: false
         seekPreviewDetailedLogsEnabled = PlayerSettingsStorage.loadSeekPreviewDetailedLogsEnabled() ?: false
@@ -600,6 +608,7 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = PlayerSettingsStorage.loadAndroidAudioPassthroughEnabled() ?: false
         nightModeButtonEnabled = PlayerSettingsStorage.loadNightModeButtonEnabled() ?: true
         nightModeEnabled = PlayerSettingsStorage.loadNightModeEnabled() ?: false
+        androidNightModeStrength = normalizeAndroidNightModeStrength(PlayerSettingsStorage.loadAndroidNightModeStrength())
         exoNativeMemoryEnabled = PlayerSettingsStorage.loadExoNativeMemoryEnabled() ?: false
         customPlaybackBuffersEnabled = PlayerSettingsStorage.loadCustomPlaybackBuffersEnabled() ?: false
         vodDiskCacheEnabled = PlayerSettingsStorage.loadVodDiskCacheEnabled() ?: false
@@ -854,6 +863,14 @@ object PlayerSettingsRepository {
         showSkipButtons = enabled
         publish()
         PlayerSettingsStorage.saveShowSkipButtons(enabled)
+    }
+
+    fun setShowEndTime(enabled: Boolean) {
+        ensureLoaded()
+        if (showEndTime == enabled) return
+        showEndTime = enabled
+        publish()
+        PlayerSettingsStorage.saveShowEndTime(enabled)
     }
 
     fun setSeekPreviewEnabled(enabled: Boolean) {
@@ -1288,6 +1305,18 @@ object PlayerSettingsRepository {
         nightModeEnabled = enabled
         publish()
         PlayerSettingsStorage.saveNightModeEnabled(enabled)
+    }
+
+    internal fun setAndroidNightMode(mode: NightMode) {
+        if (isIos) return
+        ensureLoaded()
+        val enabled = mode != NightMode.OFF
+        val strength = rememberAndroidNightModeStrength(androidNightModeStrength, mode)
+        if (nightModeEnabled == enabled && androidNightModeStrength == strength) return
+        nightModeEnabled = enabled
+        androidNightModeStrength = strength
+        PlayerSettingsStorage.saveAndroidNightModeSelection(enabled, strength.name)
+        publish()
     }
 
     fun setExoNativeMemoryEnabled(value: Boolean) {
@@ -1809,6 +1838,7 @@ object PlayerSettingsRepository {
             playerControlGlassEnabled = playerControlGlassEnabled,
             avoidDisplayCutout = avoidDisplayCutout,
             showSkipButtons = showSkipButtons,
+            showEndTime = showEndTime,
             seekPreviewEnabled = seekPreviewEnabled,
             seekPreviewMobileDataEnabled = seekPreviewMobileDataEnabled,
             seekPreviewDetailedLogsEnabled = seekPreviewDetailedLogsEnabled,
@@ -1859,6 +1889,7 @@ object PlayerSettingsRepository {
             androidAudioPassthroughEnabled = androidAudioPassthroughEnabled,
             nightModeButtonEnabled = nightModeButtonEnabled,
             nightModeEnabled = nightModeEnabled,
+            androidNightModeStrength = androidNightModeStrength,
             exoNativeMemoryEnabled = exoNativeMemoryEnabled,
             customPlaybackBuffersEnabled = customPlaybackBuffersEnabled,
             vodDiskCacheEnabled = vodDiskCacheEnabled,

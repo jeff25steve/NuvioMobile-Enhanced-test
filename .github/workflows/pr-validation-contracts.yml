@@ -14,6 +14,7 @@ on:
       - 'scripts/ci/**'
       - 'scripts/tests/test-pr-validation-*.py'
       - 'scripts/tests/test-cargo-ndk-setup.sh'
+      - 'scripts/tests/test-kotlin-compile-metrics.py'
       - 'scripts/tests/test-pr-host-regression-wiring.py'
       - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-verify-apk-provenance.py'
@@ -24,6 +25,12 @@ on:
   pull_request:
     branches:
       - main-build-testing
+      - 'fix/**'
+      - 'perf/**'
+      - 'quality/**'
+      - 'dot/fix-*'
+      - 'dot/perf-*'
+      - dot/ci-pin-android-temurin27
     paths:
       - '.github/workflows/**'
       - '.github/actions/**'
@@ -31,6 +38,7 @@ on:
       - 'scripts/ci/**'
       - 'scripts/tests/test-pr-validation-*.py'
       - 'scripts/tests/test-cargo-ndk-setup.sh'
+      - 'scripts/tests/test-kotlin-compile-metrics.py'
       - 'scripts/tests/test-pr-host-regression-wiring.py'
       - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-verify-apk-provenance.py'
@@ -66,6 +74,7 @@ jobs:
           python3 scripts/tests/test-pr-validation-plan.py
           python3 scripts/tests/test-pr-validation-media-cache.py
           python3 scripts/tests/test-pr-validation-workflows.py
+          python3 scripts/tests/test-kotlin-compile-metrics.py
           bash scripts/tests/test-cargo-ndk-setup.sh
           python3 scripts/tests/test-pr-validation-ios.py
           python3 scripts/tests/test-pr-host-regression-wiring.py
