@@ -21,8 +21,12 @@ import platform.zlib.inflateInit2_
 import platform.zlib.z_stream
 import platform.zlib.zlibVersion
 
+internal actual fun readLiveTvGzip(bytes: ByteArray, maxOutputBytes: Int, consume: (String) -> Unit) {
+    consume(liveTvGunzip(bytes, maxOutputBytes).decodeToString())
+}
+
 @OptIn(ExperimentalForeignApi::class)
-internal actual fun liveTvGunzip(bytes: ByteArray, maxOutputBytes: Int): ByteArray {
+private fun liveTvGunzip(bytes: ByteArray, maxOutputBytes: Int): ByteArray {
     if (bytes.isEmpty()) return bytes
     val chunks = mutableListOf<ByteArray>()
     var total = 0

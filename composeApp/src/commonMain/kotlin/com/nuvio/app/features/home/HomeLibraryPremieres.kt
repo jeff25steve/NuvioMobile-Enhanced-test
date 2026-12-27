@@ -31,7 +31,13 @@ internal fun libraryPremiereItems(
         if (!inWindow || nextUpDismissKey(event.item.id, 1, 0) in dismissedNextUpKeys) {
             return@mapNotNull null
         }
-        val episodeTitle = event.title.takeIf(String::isNotBlank)
+        // Calendar event titles name the series. Episode rows (including persisted rows)
+        // carry the episode title after the calendar's fixed S1E1 prefix.
+        val episodeTitle = event.subtitle
+            ?.takeIf { it.startsWith("S1E1 - ") }
+            ?.removePrefix("S1E1 - ")
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
         val item = ContinueWatchingItem(
             parentMetaId = event.item.id,
             parentMetaType = event.item.type,
