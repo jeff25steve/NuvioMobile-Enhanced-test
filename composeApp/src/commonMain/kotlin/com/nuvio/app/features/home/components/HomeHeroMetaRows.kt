@@ -78,6 +78,7 @@ internal fun HomeHeroMetaRows(
     val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
     val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp, horizontalAlignment)
+    val secondaryArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp, horizontalAlignment)
     val hasSecondary = badges.isNotEmpty() || secondaryImdbRating != null || language != null
 
     Column(
@@ -96,28 +97,31 @@ internal fun HomeHeroMetaRows(
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             HeroMetaText(text = typeLabel)
-            genre?.let { HeroMetaFact(separated = !compact) { HeroMetaText(text = it) } }
-            runtime?.let { HeroMetaFact(separated = !compact) { HeroMetaText(text = it) } }
-            release?.let { HeroMetaFact(separated = !compact) { HeroMetaText(text = it) } }
+            genre?.let { HeroMetaFact(separated = true, compact = compact) { HeroMetaText(text = it) } }
+            runtime?.let { HeroMetaFact(separated = true, compact = compact) { HeroMetaText(text = it) } }
+            release?.let { HeroMetaFact(separated = true, compact = compact) { HeroMetaText(text = it) } }
             primaryImdbRating?.let {
-                HeroMetaFact(separated = true) { HeroImdbRating(rating = it) }
+                HeroMetaFact(separated = true, compact = compact) { HeroImdbRating(rating = it) }
             }
         }
         if (hasSecondary) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = rowArrangement,
+                // Compact secondary badges have less spare width. Smaller
+                // separators keep the familiar rhythm without sacrificing a
+                // field; FlowRow still wraps a whole fact when needed.
+                horizontalArrangement = secondaryArrangement,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (badges.isNotEmpty()) HeroStatusBadge(badges)
                 secondaryImdbRating?.let {
-                    HeroMetaFact(separated = !compact && badges.isNotEmpty()) {
+                    HeroMetaFact(separated = badges.isNotEmpty(), compact = compact) {
                         HeroImdbRating(rating = it)
                     }
                 }
                 language?.let {
-                    HeroMetaFact(separated = !compact && (badges.isNotEmpty() || secondaryImdbRating != null)) {
+                    HeroMetaFact(separated = badges.isNotEmpty() || secondaryImdbRating != null, compact = compact) {
                         HeroMetaText(text = it)
                     }
                 }
@@ -151,13 +155,13 @@ private fun heroRuntimeForDisplay(rawRuntime: String?): String? {
 }
 
 @Composable
-private fun HeroMetaFact(separated: Boolean, content: @Composable () -> Unit) {
+private fun HeroMetaFact(separated: Boolean, compact: Boolean, content: @Composable () -> Unit) {
     if (separated) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeroMetaDot()
+            HeroMetaDot(compact)
             content()
         }
     } else {
@@ -206,10 +210,10 @@ private fun HeroMetaText(
 }
 
 @Composable
-private fun HeroMetaDot() {
+private fun HeroMetaDot(compact: Boolean) {
     Box(
         modifier = Modifier
-            .size(3.dp)
+            .size(if (compact) 2.dp else 3.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)),
     )
