@@ -19,8 +19,8 @@ ORACLE=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(ORACLE)
 APP='resourceArtProbe'
 PACKAGE='com.nuvio.resourceart'
 COMPONENT=PACKAGE+'/.ArtProbeInstrumentation'
-VARIANTS=('original','hybrid','wide')
-METRICS=('resource_keys','resource_items','first_access_ns','first_access_alloc_bytes','representative_keys','representative_hash','representative_access_ns','representative_access_alloc_bytes','holdout_keys','holdout_hash','holdout_access_ns','holdout_access_alloc_bytes','all_keys_access_ns','all_keys_alloc_bytes')
+VARIANTS=('original','wide','indexed')
+METRICS=('resource_keys','resource_items','first_access_ns','first_access_alloc_bytes','representative_keys','representative_hash','representative_access_ns','representative_access_alloc_bytes','holdout_keys','holdout_hash','holdout_access_ns','holdout_access_alloc_bytes','all_keys_access_ns','all_keys_alloc_bytes','first_access_cpu_ns','representative_access_cpu_ns','holdout_access_cpu_ns','all_keys_access_cpu_ns')
 class TrialError(RuntimeError):pass
 
 # Per-file fixed-width row representation. 64 consecutive ASCII digits 63..126
@@ -142,6 +142,35 @@ def pack_outline(sources,wide=False):
     if total_groups<1:raise TrialError('No actual packed groups')
     return rewritten,{'packed_groups':total_groups,'packed_items':total_rows,'per_file_bit_budgets':widths,'encoded_digit_count':old_chars,'packed_digit_count':new_chars,'encoded_source_bytes':sum(len(v.encode()) for v in sources.values()),'packed_source_bytes':sum(len(v.encode()) for v in rewritten.values()),'exact_encoded_source_inverse':True}
 
+def index_paths(sources):
+    # The generated when enumerates contiguous literal paths. Replace the
+    # compiler-visible control-flow graph with one immutable private array.
+    # Preserve the exact string/order and explicit invalid-index failure.
+    result={};entries=0
+    start='private fun nuvioResourcePath(index: Int): String = when (index) {\n'
+    end='    else -> error("Invalid generated resource descriptor index")\n}'
+    for name,text in sources.items():
+        if start not in text:
+            if 'nuvioPackedResourceItems(' in text:raise TrialError('Missing expected generated path switch')
+            result[name]=text;continue
+        if text.count(start)!=1 or text.count(end)!=1 or 'nuvioResourcePaths' in text:raise TrialError('Ambiguous generated path switch')
+        first=text.index(start)+len(start);last=text.index(end,first)
+        rows=text[first:last].splitlines()
+        literals=[]
+        for i,row in enumerate(rows):
+            m=re.fullmatch(r'    ([0-9]+) -> ("[^"\\\r\n]+")',row)
+            if not m or int(m[1])!=i:raise TrialError('Noncontiguous or unknown generated path switch')
+            literals.append(m[2])
+        if not literals or len(literals)>512:raise TrialError('Generated path lookup outside bounds')
+        # Reconstruct the switch from the new index/literal inventory exactly.
+        if ''.join(f'    {i} -> {literal}\n' for i,literal in enumerate(literals))!=text[first:last]:
+            raise TrialError('Generated path switch inverse differs')
+        replacement='private val nuvioResourcePaths: Array<String> = arrayOf(\n'+''.join('    '+literal+',\n' for literal in literals)+')\nprivate fun nuvioResourcePath(index: Int): String = nuvioResourcePaths.getOrNull(index) ?: error("Invalid generated resource descriptor index")'
+        result[name]=text[:first-len(start)]+replacement+text[last+len(end):]
+        entries+=len(literals)
+    if not entries:raise TrialError('No path lookup entries')
+    return result,entries
+
 def defer_tables(sources):
     result={};object_names=set()
     for name,text in sources.items():
@@ -186,9 +215,11 @@ import org.jetbrains.compose.resources.StringResource
 fun runArtResourceProbe(): Bundle {
     fun allocated(): Long = checkNotNull(Debug.getRuntimeStat("art.gc.bytes-allocated")?.toLongOrNull())
     val a0 = allocated()
+    val c0 = Debug.threadCpuTimeNanos()
     val t0 = System.nanoTime()
     val first = Res.string.action_back
     val firstNs = System.nanoTime() - t0
+    val firstCpu = Debug.threadCpuTimeNanos() - c0
     val firstAlloc = allocated() - a0
     // Representative direct getters found in the actual app shell and Home
     // source. This is a fixture, not measured app startup order or text loading.
@@ -199,9 +230,11 @@ fun runArtResourceProbe(): Bundle {
         representativeHash=31*representativeHash+resource.key.hashCode()
     }
     val subsetAllocationStart=allocated()
+    val subsetCpuStart=Debug.threadCpuTimeNanos()
     val subsetTimeStart=System.nanoTime()
 __REPRESENTATIVE_GETTERS__
     val subsetNs=System.nanoTime()-subsetTimeStart
+    val subsetCpu=Debug.threadCpuTimeNanos()-subsetCpuStart
     val subsetAllocation=allocated()-subsetAllocationStart
     check(representativeCount==64 && subsetAllocation>=0)
     var holdoutCount=0
@@ -211,19 +244,24 @@ __REPRESENTATIVE_GETTERS__
         holdoutHash=31*holdoutHash+resource.key.hashCode()
     }
     val holdoutAllocationStart=allocated()
+    val holdoutCpuStart=Debug.threadCpuTimeNanos()
     val holdoutTimeStart=System.nanoTime()
 __HOLDOUT_GETTERS__
     val holdoutNs=System.nanoTime()-holdoutTimeStart
+    val holdoutCpu=Debug.threadCpuTimeNanos()-holdoutCpuStart
     val holdoutAllocation=allocated()-holdoutAllocationStart
     check(holdoutCount==64 && holdoutAllocation>=0)
     val a1 = allocated()
+    val c1 = Debug.threadCpuTimeNanos()
     val t1 = System.nanoTime()
     val resources = Res.allStringResources
     val allNs = System.nanoTime() - t1
+    val allCpu = Debug.threadCpuTimeNanos() - c1
     val allAlloc = allocated() - a1
     check(resources.size == 4786)
     check(resources["action_back"] === first)
     check(firstAlloc >= 0 && allAlloc >= 0)
+    check(firstCpu > 0 && subsetCpu > 0 && holdoutCpu > 0 && allCpu > 0)
     val md = MessageDigest.getInstance("SHA-256")
     fun add(value: String) {
         val bytes = value.toByteArray(Charsets.UTF_8)
@@ -266,6 +304,10 @@ __HOLDOUT_GETTERS__
         putLong("holdout_access_alloc_bytes",holdoutAllocation)
         putLong("all_keys_access_ns",allNs)
         putLong("all_keys_alloc_bytes",allAlloc)
+        putLong("first_access_cpu_ns",firstCpu)
+        putLong("representative_access_cpu_ns",subsetCpu)
+        putLong("holdout_access_cpu_ns",holdoutCpu)
+        putLong("all_keys_access_cpu_ns",allCpu)
     }
 }
 '''
@@ -388,13 +430,15 @@ def compile_apks(root,dest):
             raise TrialError('Unexpected selective descriptor inventory')
         print(json.dumps({'stage':'hybrid_static_oracle','direct_keys':len(direct),**hybrid_proof},sort_keys=True),flush=True)
         wide,wide_proof=pack_outline(selective,wide=True)
-        wide=defer_tables(wide)
+        indexed,path_count=index_paths(wide)
+        wide=defer_tables(wide);indexed=defer_tables(indexed)
         if wide_proof['packed_groups']!=hybrid_proof['packed_groups']:raise TrialError('Wide candidate descriptor inventory differs')
         print(json.dumps({'stage':'wide_hybrid_static_oracle','direct_keys':len(direct),**wide_proof},sort_keys=True),flush=True)
-        variants={'original':files,'hybrid':{**files,**{pathlib.Path(p):v for p,v in hybrid.items()}},'wide':{**files,**{pathlib.Path(p):v for p,v in wide.items()}}}
+        print(json.dumps({'stage':'indexed_path_static_oracle','exact_path_inverse':True,'path_entries':path_count},sort_keys=True),flush=True)
+        variants={'original':files,'wide':{**files,**{pathlib.Path(p):v for p,v in wide.items()}},'indexed':{**files,**{pathlib.Path(p):v for p,v in indexed.items()}}}
         mod=ORACLE.make_module(root);created.append(mod)
         app=make_app(root);created.append(app)
-        for variant in ('wide','hybrid','original'):
+        for variant in ('indexed','wide','original'):
             ORACLE.write_sources(mod,variants[variant]);probe=mod/'src/androidMain/kotlin/com/nuvio/resourceoracle/ArtProbe.kt';probe.parent.mkdir(parents=True,exist_ok=True);probe.write_text(PROBE.replace('__REPRESENTATIVE_GETTERS__',representative).replace('__HOLDOUT_GETTERS__',holdout))
             profile=ORACLE.run(root,'build_minified_art_'+variant,[f':{ORACLE.MODULE}:clean',f':{APP}:clean',f':{APP}:assembleRelease'])
             apks=list((app/'build/outputs/apk/release').glob('*.apk'))
@@ -428,6 +472,7 @@ def parse_result(text):
             if not value.isdigit():raise TrialError('Invalid actual ART count')
             results[key]=int(value)
     if results['resource_keys']!=4786 or results['resource_items']!=93637 or results['representative_keys']!=64 or results['holdout_keys']!=64:raise TrialError('Unexpected actual descriptor workload')
+    if any(results[k]<=0 for k in METRICS if k.endswith('_ns')):raise TrialError('Invalid ART time measurement')
     return results
 
 
@@ -444,7 +489,8 @@ def run_apks(dest):
     sdk=adb('shell','getprop','ro.build.version.sdk').strip()
     if sdk!='35':raise TrialError('Unexpected fixed ART SDK')
     measurements={v:[] for v in VARIANTS};fingerprints=set();representative_hashes=set();holdout_hashes=set()
-    orders=(('original','hybrid','wide'),('wide','original','hybrid'),('hybrid','wide','original'),('original','wide','hybrid'),('hybrid','original','wide'),('wide','hybrid','original'))
+    orders=(('original','wide','indexed'),('indexed','original','wide'),('wide','indexed','original'),('original','indexed','wide'),('wide','original','indexed'),('indexed','wide','original'))
+    orders=orders+tuple(reversed(orders))
     for index,order in enumerate(orders):
         for variant in order:
             apk=dest/(variant+'.apk')
@@ -460,6 +506,10 @@ def run_apks(dest):
     for v,rows in measurements.items():
         summary={k:round(statistics.median(r[k] for r in rows)) for k in METRICS}
         print(json.dumps({'stage':'art_resource_median','variant':v,'trials':len(rows),'exact_runtime_descriptor_fingerprint':True,**summary,'physical_phone_claim':False,'full_app_startup_claim':False},sort_keys=True),flush=True)
+        if v!='original':
+            paired={k:round(statistics.median(row[k]/base[k] for row,base in zip(rows,measurements['original'])),4)
+                for k in METRICS if k.endswith('_ns')}
+            print(json.dumps({'stage':'art_resource_paired_ratio','variant':v,'rounds':len(rows),'candidate_over_original':paired},sort_keys=True),flush=True)
 
 class Tests(unittest.TestCase):
     def test_fixed_packed_roundtrip_across_widths_and_escape(self):
@@ -489,6 +539,18 @@ class Tests(unittest.TestCase):
         self.assertIn('.code - 1',transformed['fake.kt'])
         self.assertIn(r'\u',transformed['fake.kt'])
 
+    def test_path_lookup_replaces_only_exact_contiguous_switch(self):
+        fixture=ORACLE.Tests().fixture()
+        encoded,_,_=ORACLE.outline({'fake.kt':fixture})
+        packed,_=pack_outline(encoded,wide=True)
+        changed,count=index_paths(packed)
+        self.assertGreater(count,0)
+        self.assertIn('private val nuvioResourcePaths: Array<String> = arrayOf(',changed['fake.kt'])
+        self.assertIn('nuvioResourcePaths.getOrNull(index)',changed['fake.kt'])
+        self.assertNotIn('when (index)',changed['fake.kt'])
+        self.assertIn('private object NuvioPackedResourceTables',defer_tables(changed)['fake.kt'])
+        bad=dict(packed);bad['fake.kt']=bad['fake.kt'].replace('    0 ->','    8 ->',1)
+        with self.assertRaises(TrialError):index_paths(bad)
     def test_packed_outline_inverse_and_no_variable_decoder(self):
         source=ORACLE.Tests().fixture()
         encoded,_,_=ORACLE.outline({'fake.kt':source})

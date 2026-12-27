@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   compile:
-    name: Compile exact original, narrow hybrid and wide hybrid synthetic APKs
+    name: Compile exact original, wide hybrid and indexed-path hybrid synthetic APKs
     if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-packed-resource-art'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -171,7 +171,7 @@ jobs:
           echo 'Android emulator did not boot in the bounded time.' >&2
           exit 1
 
-      - name: Measure fresh ART processes in all six comparison orders
+      - name: Measure 36 fresh ART processes in two balanced order cycles
         env:
           EXPECTED_APK_IDENTITY: ${{ needs.compile.outputs.apk_identity }}
         run: python3 scripts/ci/qualify-resource-packed-art.py --run --dest "$RUNNER_TEMP/nuvio-resource-art"
