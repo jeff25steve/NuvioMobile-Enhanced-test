@@ -181,6 +181,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             videoId = nextVideo.id,
             season = nextVideo.season,
             episode = nextVideo.episode,
+            parentMetaId = parentMetaId,
         )
 
         val smartSettings = SmartStreamSettingsRepository.state.value
@@ -365,6 +366,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 season = nextVideo.season,
                 episode = nextVideo.episode,
                 forceRefresh = true,
+                parentMetaId = parentMetaId,
             )
         }
         val selected = resolveRun?.resolved
@@ -391,6 +393,7 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     val nextEp = nextEpisodeInfo ?: return
     if (nextEp.hasAired != true) return
     val type = contentType ?: return
+    val preloadParentMetaId = parentMetaId
     // Offline: preloading streams is a network search; retry once connectivity returns.
     if (isNetworkOffline()) return
 
@@ -401,7 +404,8 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
             type = type,
             videoId = nextEp.videoId,
             season = nextEp.season,
-            episode = nextEp.episode
+            episode = nextEp.episode,
+            parentMetaId = preloadParentMetaId,
         )
     }
 }
