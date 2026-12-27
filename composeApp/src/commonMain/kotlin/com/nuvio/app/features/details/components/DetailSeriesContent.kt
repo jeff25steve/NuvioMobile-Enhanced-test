@@ -119,6 +119,7 @@ import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.EpisodeDownloadIndex
+import com.nuvio.app.features.downloads.episodeDownloadIndexKey
 import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.DownloadProgressSpinner
@@ -1488,18 +1489,18 @@ private fun EpisodeCodeBadge(
     }
 }
 
-/** Looks up an episode's download for title [metaId], updating as downloads change. */
+/** Looks up an episode's download for the exact typed title, updating as downloads change. */
 @Composable
-internal fun rememberEpisodeDownloadLookup(metaId: String): (MetaVideo) -> DownloadItem? {
+internal fun rememberEpisodeDownloadLookup(metaId: String, metaType: String): (MetaVideo) -> DownloadItem? {
     val downloadsUiState by remember {
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val downloadIndexKey = remember(downloadsUiState.items) {
-        downloadsUiState.items.map { it.id to it.status }
+    val downloadIndexKey = remember(downloadsUiState.items, metaId, metaType) {
+        episodeDownloadIndexKey(downloadsUiState.items, metaId, metaType)
     }
-    val index = remember(downloadIndexKey, metaId) {
-        EpisodeDownloadIndex.build(downloadsUiState.items, metaId)
+    val index = remember(downloadIndexKey, metaId, metaType) {
+        EpisodeDownloadIndex.build(downloadsUiState.items, metaId, metaType)
     }
     return remember(index, downloadsUiState.items) {
         { video ->

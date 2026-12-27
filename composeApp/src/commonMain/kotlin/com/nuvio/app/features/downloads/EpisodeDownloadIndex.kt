@@ -21,9 +21,8 @@ class EpisodeDownloadIndex private constructor(
     }
 
     companion object {
-        fun build(items: List<DownloadItem>, parentMetaId: String): EpisodeDownloadIndex {
-            val normalizedParentMetaId = parentMetaId.trim()
-            val titleItems = items.filter { it.parentMetaId.trim() == normalizedParentMetaId }
+        fun build(items: List<DownloadItem>, parentMetaId: String, parentMetaType: String): EpisodeDownloadIndex {
+            val titleItems = items.mapForEpisodeDownloadParent(parentMetaId, parentMetaType) { it }
             return EpisodeDownloadIndex(
                 byVideoId = titleItems.filter { it.videoId.isNotBlank() }.groupBy { it.videoId.trim() },
                 byEpisode = titleItems
@@ -38,5 +37,42 @@ class EpisodeDownloadIndex private constructor(
                 ?: matches.firstOrNull { it.status == DownloadStatus.Queued }
                 ?: matches.firstOrNull { it.status == DownloadStatus.Completed }
                 ?: matches.firstOrNull()
+    }
+}
+
+/** Fields that affect index membership, lookup and preference; progress bytes do not. */
+internal data class EpisodeDownloadIndexRowKey(
+    val id: String,
+    val status: DownloadStatus,
+    val videoId: String,
+    val seasonNumber: Int?,
+    val episodeNumber: Int?,
+)
+
+internal fun episodeDownloadIndexKey(
+    items: List<DownloadItem>,
+    parentMetaId: String,
+    parentMetaType: String,
+): List<EpisodeDownloadIndexRowKey> =
+    items.mapForEpisodeDownloadParent(parentMetaId, parentMetaType) { item ->
+        EpisodeDownloadIndexRowKey(
+            item.id, item.status, item.videoId.trim(), item.seasonNumber, item.episodeNumber,
+        )
+    }
+
+/** Only explicitly matching parent identities may contribute a playable/download badge row. */
+private inline fun <T> List<DownloadItem>.mapForEpisodeDownloadParent(
+    parentMetaId: String,
+    parentMetaType: String,
+    transform: (DownloadItem) -> T,
+): List<T> {
+    val id = parentMetaId.trim().takeIf { it.isNotBlank() } ?: return emptyList()
+    val type = canonicalDownloadParentType(parentMetaType) ?: return emptyList()
+    return buildList {
+        for (item in this@mapForEpisodeDownloadParent) {
+            if (item.parentMetaId.trim() == id && canonicalDownloadParentType(item.parentMetaType) == type) {
+                add(transform(item))
+            }
+        }
     }
 }

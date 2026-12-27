@@ -1119,7 +1119,7 @@ fun MetaDetailsScreen(
                     ?.let { handler -> { runPlayAction(handler, activeResumePositionMs) } }
 
                 val episodeNavigator = rememberEpisodeNavigatorState(meta.id)
-                val episodeDownloadFor = rememberEpisodeDownloadLookup(meta.id)
+                val episodeDownloadFor = rememberEpisodeDownloadLookup(meta.id, meta.type)
                 val showDownloadButton by remember {
                     DownloadsSettingsRepository.ensureLoaded()
                     DownloadsSettingsRepository.showDownloadButton
