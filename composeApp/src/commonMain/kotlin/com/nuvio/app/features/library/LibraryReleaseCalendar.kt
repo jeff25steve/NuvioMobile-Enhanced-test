@@ -373,22 +373,17 @@ internal object LibraryReleaseCalendarCache {
                 )
                 if (profileId != ProfileRepository.activeProfileId || premiereJobKey != cacheKey) return@launch
                 val latest = _premiereState.value
-                val mergedEvents = (
-                    latest.events.filterNot { it.item.librarySeriesKey() in dueKeys } + result.events
-                ).filter { it.item.librarySeriesKey() in candidateIds }.sortedLibraryCalendarEvents()
-                val seriesWithEpisodes = (
-                    latest.seriesWithEpisodes - dueKeys
-                ) + result.events.map { it.item.librarySeriesKey() }
-                val failedSeriesKeys = ((latest.failedSeriesKeys - dueKeys) + result.failedSeriesKeys)
-                    .intersect(candidateIds)
+                val merged = latest.mergeRefresh(
+                    dueKeys = dueKeys,
+                    freshEvents = result.events,
+                    failedKeys = result.failedSeriesKeys,
+                    candidateIds = candidateIds,
+                )
+                val failedSeriesKeys = merged.failedSeriesKeys
                 val retryAttemptCount = if (failedSeriesKeys.isEmpty()) 0 else previous.retryAttemptCount + 1
-                _premiereState.value = LibraryReleaseCalendarPremiereState(
+                _premiereState.value = merged.copy(
                     profileId = profileId,
                     cacheKey = cacheKey,
-                    events = mergedEvents,
-                    candidateIds = candidateIds,
-                    seriesWithEpisodes = seriesWithEpisodes,
-                    failedSeriesKeys = failedSeriesKeys,
                     retryAtEpochMs = if (failedSeriesKeys.isEmpty()) null else {
                         now + libraryPremiereRetryDelayMs(retryAttemptCount)
                     },
@@ -709,9 +704,12 @@ internal object LibraryReleaseCalendarCache {
                 )
                 val recovered = retried - result.failedSeriesKeys
                 previousBuild.copy(
-                    events = (previousBuild.events.filterNot { event ->
-                        event.key.startsWith("episode:") && event.item.librarySeriesKey() in recovered
-                    } + result.events).withoutSupersededFallbacks(targetMonthKeys),
+                    events = mergeLibraryCalendarRetryResults(
+                        previousEvents = previousBuild.events,
+                        refreshedEvents = result.events,
+                        recoveredSeriesKeys = recovered,
+                        targetMonthKeys = targetMonthKeys,
+                    ),
                     failedSeriesKeys = result.failedSeriesKeys,
                 )
             } else {

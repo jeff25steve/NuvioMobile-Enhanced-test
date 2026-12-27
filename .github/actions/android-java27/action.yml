@@ -1,0 +1,28 @@
+name: Set up Android Temurin 27
+description: Install the pinned, hash-verified Temurin 27 JDK without live vendor metadata
+runs:
+  using: composite
+  steps:
+    - name: Fetch and verify the official Temurin release archive
+      shell: bash
+      run: bash scripts/ci/download-android-jdk27.sh "$RUNNER_TEMP/nuvio-temurin27.tar.gz"
+
+    - name: Install verified local JDK archive
+      uses: actions/setup-java@v6
+      with:
+        distribution: jdkfile
+        java-version: '27.0.1+100000004'
+        jdk-file: ${{ runner.temp }}/nuvio-temurin27.tar.gz
+        architecture: x64
+        force-download: true
+        cache-jdk: false
+
+    - name: Confirm the Android application JDK
+      shell: bash
+      run: |
+        set -euo pipefail
+        java_properties="$(java -XshowSettings:properties -version 2>&1)"
+        grep -Fq 'java.specification.version = 27' <<< "$java_properties"
+        grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
+        grep -Fq 'java.version = 27.0.1.1' <<< "$java_properties"
+        java -version

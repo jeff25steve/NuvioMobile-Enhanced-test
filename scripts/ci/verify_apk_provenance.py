@@ -36,7 +36,9 @@ def sha256_file(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
-def verify_manifest(manifest_path: pathlib.Path, apk_specs: list[str]) -> list[str]:
+def verify_manifest(
+    manifest_path: pathlib.Path, apk_specs: list[str], uploaded_digests: list[str] | None = None,
+) -> list[str]:
     reject_symlink_path(manifest_path, "Provenance manifest")
     try:
         manifest: Any = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -85,6 +87,16 @@ def verify_manifest(manifest_path: pathlib.Path, apk_specs: list[str]) -> list[s
         unexpected = sorted(set(supplied) - set(recorded))
         raise ValueError(f"APK variant mismatch; missing={missing}, unexpected={unexpected}.")
 
+    if uploaded_digests is not None:
+        uploads = {}
+        for spec in uploaded_digests:
+            variant, _, digest = spec.partition("=")
+            if variant not in recorded or variant in uploads or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError("Invalid, unexpected or duplicate uploaded APK digest.")
+            uploads[variant] = digest
+        if uploads != {variant: item["sha256"] for variant, item in recorded.items()}:
+            raise ValueError("Uploaded APK digests do not match the final provenance manifest.")
+
     verified = []
     for variant, path in supplied.items():
         item = recorded[variant]
@@ -104,11 +116,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=pathlib.Path)
     parser.add_argument("--apk", action="append", default=[], metavar="VARIANT=PATH")
+    parser.add_argument("--uploaded-sha256", action="append", metavar="VARIANT=SHA256",
+                        help="Require exact unarchived upload digests for every APK.")
     args = parser.parse_args()
     try:
         if not args.apk:
             raise ValueError("At least one APK must be supplied.")
-        verified = verify_manifest(args.manifest, args.apk)
+        verified = verify_manifest(args.manifest, args.apk, args.uploaded_sha256)
     except (OSError, ValueError) as error:
         print(f"ERROR: APK provenance verification failed: {error}", file=sys.stderr)
         return 2
