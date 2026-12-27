@@ -54,6 +54,8 @@ internal expect object PlayerSettingsStorage {
     fun saveAvoidDisplayCutout(enabled: Boolean)
     fun loadShowSkipButtons(): Boolean?
     fun saveShowSkipButtons(enabled: Boolean)
+    fun loadShowEndTime(): Boolean?
+    fun saveShowEndTime(enabled: Boolean)
     fun saveSwipeToSeekEnabled(enabled: Boolean)
     fun loadSeekPreviewEnabled(): Boolean?
     fun saveSeekPreviewEnabled(enabled: Boolean)
