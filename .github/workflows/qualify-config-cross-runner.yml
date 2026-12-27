@@ -1,6 +1,6 @@
-name: Qualify synthetic config ABI cross-runner consumer reuse
+name: Qualify synthetic host-to-minified APK config ABI reuse
 
-# Research only: two different synthetic runtime configurations and one exact audited app compiler entry.
+# Research only: fresh host producer, two synthetic configs, one audited app compiler entry, exact clean APK oracle.
 on:
   push:
     branches: [dot/ci-qualify-config-cross-runner]
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   prime:
-    name: Compile synthetic configuration one and app consumer
+    name: Fresh host regression with synthetic configuration one
     if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-config-cross-runner'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -83,7 +83,7 @@ jobs:
           distribution: temurin
           java-version: '27'
 
-      - name: Prime actual stable consumer and audit exact entry
+      - name: Qualify fresh host gate and audit exact app consumer entry
         id: prime
         run: python3 scripts/ci/qualify-config-cross-runner.py prime
 
@@ -101,19 +101,19 @@ jobs:
           key: nuvio-config-cross-runner-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   restore:
-    name: Compile synthetic configuration two and restore exact app consumer
+    name: Restore app consumer with synthetic configuration two and compare clean minified APK
     if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-config-cross-runner'
     needs: prime
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 70
     steps:
       - name: Checkout exact synthetic qualification candidate
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Fetch immutable previously qualified config ABI oracle
-        run: git fetch --no-tags --depth=1 origin 8a42d89c099209f77a4c599691a266b110693938
+      - name: Fetch immutable previously qualified ABI and APK oracles
+        run: git fetch --no-tags --depth=1 origin 8a42d89c099209f77a4c599691a266b110693938 200d1714261c2708c03229a88c8e386f341c9af6
 
       - name: Test exact synthetic transfer contract
         run: python3 scripts/ci/test-qualify-config-cross-runner.py
@@ -130,11 +130,31 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK 36 for patched Media3 UI
+      - name: Install pinned Media3 UI SDK and app native toolchain
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk_root"
+          ndk_root="$sdk_root/ndk/28.2.13676358"
+          valid_ndk() {
+            [[ -s "$ndk_root/source.properties" ]] &&
+              grep -Fqx 'Pkg.Revision = 28.2.13676358' "$ndk_root/source.properties"
+          }
+          for attempt in 1 2 3; do
+            valid_ndk && break
+            sdkmanager --install "ndk;28.2.13676358" || true
+            valid_ndk && break
+            [[ ! -s "$ndk_root/source.properties" && -d "$ndk_root" ]] && rm -rf "$ndk_root"
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          valid_ndk
+          {
+            echo "ANDROID_NDK_HOME=$ndk_root"
+            echo "ANDROID_NDK_ROOT=$ndk_root"
+          } >> "$GITHUB_ENV"
+          echo "$sdk_root/build-tools/36.0.0" >> "$GITHUB_PATH"
 
       - name: Set up Java 21 for patched Media3 UI source build
         uses: actions/setup-java@v6
@@ -171,7 +191,38 @@ jobs:
           distribution: temurin
           java-version: '27'
 
-      - name: Verify fresh rotated config compilation, exact consumer restore and actual getters
+      - name: Prepare arm64 Rust toolchain identity
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          echo "cache-key=$(rustc --version | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore existing distribution R8 Cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-registry-playstore-r8-benchmark-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
+
+      - name: Restore existing Store R8 Cargo target
+        uses: actions/cache/restore@v6
+        with:
+          path: native/target/
+          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-playstore-r8-benchmark-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
+
+      - name: Restore existing pinned cargo-ndk
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-playstore-r8-benchmark-4.1.2
+
+      - name: Verify cargo-ndk version
+        run: bash scripts/ci/ensure-cargo-ndk.sh
+
+      - name: Restore rotated config and compare exact fresh minified APK
         env:
           EXPECTED_CONFIG_TRANSFER: ${{ needs.prime.outputs.identity }}
         run: python3 scripts/ci/qualify-config-cross-runner.py restore

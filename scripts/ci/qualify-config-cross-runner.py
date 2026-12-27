@@ -11,22 +11,43 @@ import shutil
 import subprocess
 import tempfile
 import time
+import zipfile
 
 APP=':composeApp:compileAndroidMain'
 CONFIG=':runtimeConfig:compileAndroidMain'
 BRANCH='refs/heads/dot/ci-qualify-config-cross-runner'
 PRIOR='8a42d89c099209f77a4c599691a266b110693938'
 PRIOR_BLOB='0110fb3fa91b196907c5e6bd237f5544af2e1e98'
+APK_ORACLE='200d1714261c2708c03229a88c8e386f341c9af6'
+APK_BLOB='c7449c76cac9bedbedf0ce8462e936151beb74fb'
+HOST=':composeApp:testAndroidHostTest'
+PACKAGE=':androidApp:assemblePlaystoreBenchmarkRelease'
+R8=':androidApp:minifyPlaystoreBenchmarkReleaseWithR8'
 PATTERN='[0-9a-f]{32,64}'
 class TrialError(RuntimeError):pass
 
+def task_outcomes(log):
+    return {t:re.findall(r'(?m)^NUVIO_CONFIG_RESEARCH_OUTCOME='+re.escape(t)+r':([A-Z-]+)$',log) for t in (APP,CONFIG)}
+
+def cache_keys(log):
+    return sorted(set(re.findall(r"Build cache key for task '"+re.escape(APP)+r"' is ("+PATTERN+r")\b",log)))
+
 def task_key(log,restore):
-    keys=sorted(set(re.findall(r"Build cache key for task '"+re.escape(APP)+r"' is ("+PATTERN+r")\b",log)))
-    outcomes={t:re.findall(r'(?m)^NUVIO_CONFIG_RESEARCH_OUTCOME='+re.escape(t)+r':([A-Z-]+)$',log) for t in (APP,CONFIG)}
+    keys=cache_keys(log);outcomes=task_outcomes(log)
     print(json.dumps({'stage':'exact_config_task_evidence','keys':keys,'terminal':outcomes},sort_keys=True),flush=True)
     if len(keys)!=1 or outcomes[APP]!=['FROM-CACHE' if restore else 'SUCCESS'] or outcomes[CONFIG]!=['SUCCESS']:
         raise TrialError('Expected exact consumer cache key and fresh credential-bearing config compilation')
     return keys[0]
+
+def verify_clean_outcomes(log):
+    outcomes=task_outcomes(log)
+    print(json.dumps({'stage':'clean_config_package_outcomes','terminal':outcomes},sort_keys=True),flush=True)
+    if cache_keys(log) or any(outcomes[t]!=['SUCCESS'] for t in (APP,CONFIG)):
+        raise TrialError('Expected actual fresh clean app and config compilation')
+
+def package_equal(candidate,clean):
+    keys={'classes','config','payload','mapping','facts'}
+    return set(candidate)==set(clean)==keys and candidate==clean
 
 def fingerprint(files):return hashlib.sha256(json.dumps(files,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
@@ -46,6 +67,41 @@ def read_prior(root,tmp):
     p=tmp/'prior.py';p.write_bytes(data);spec=importlib.util.spec_from_file_location('abi',p)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 
+def read_apk_oracle(root,tmp):
+    data=subprocess.check_output(['git','show',APK_ORACLE+':scripts/ci/qualify-material-icon-subset.py'],cwd=root)
+    if len(data)>128*1024 or hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()!=APK_BLOB:
+        raise TrialError('Pinned prior APK oracle changed')
+    p=tmp/'apk_oracle.py';p.write_bytes(data);spec=importlib.util.spec_from_file_location('apk_oracle',p)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+
+def package_identity(root,prior,oracle,key):
+    apks=list((root/'androidApp/build/outputs/apk/playstore/benchmarkRelease').glob('*.apk'))
+    if len(apks)!=1 or not apks[0].is_file() or apks[0].is_symlink():raise TrialError('Expected exact benchmark APK')
+    apk=apks[0]
+    mapping=root/'androidApp/build/outputs/mapping/playstoreBenchmarkRelease/mapping.txt'
+    if mapping.is_symlink() or oracle.mapping_version(mapping)!=oracle.BASE_VERSION or not 1000<mapping.stat().st_size<512*1024**2:
+        raise TrialError('Missing expected unchanged R8 mapping')
+    metrics=prior.inspect_minified_apk(apk)
+    facts=oracle.verify_apk(apk,root,key)
+    payload={};total=0
+    with zipfile.ZipFile(apk) as archive:
+        inventory=oracle.inventory(archive)
+        if len(inventory)>100_000:raise TrialError('APK entry inventory exceeds bound')
+        for name,info in inventory.items():
+            if info.is_dir() or re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',name,re.I):continue
+            total+=info.file_size
+            if total>2*1024**3 or info.file_size>256*1024**2:raise TrialError('APK payload exceeds bounds')
+            if name==oracle.SENTRY_ASSET:
+                oracle.verified_sentry_metadata(archive.read(info),mapping)
+            with archive.open(info) as binary:
+                payload[name]=[hashlib.file_digest(binary,'sha256').hexdigest(),info.compress_type,info.file_size]
+        if oracle.SENTRY_ASSET not in payload:raise TrialError('Missing mapping-bound Sentry asset')
+    app=oracle.class_outputs(root,'playstore')
+    config,markers=prior.snapshot(root/'runtimeConfig',11)
+    if markers!={('two',0),('two',1)}:raise TrialError('Wrong synthetic config in clean package input')
+    print(json.dumps({'stage':'actual_config_package_identity','apk_entries':len(payload),'class_files':len(app),'config_files':len(config),**metrics},sort_keys=True),flush=True)
+    return {'classes':app,'config':config,'payload':payload,'mapping':digest(mapping),'facts':facts}
+
 def verify_media3(root,path):
     script=root/'tools/media3/prepare-patched-ui-for-app-build.sh'
     expected_sha=re.findall(r'(?m)^EXPECTED_UI_SHA256="([0-9a-f]{64})"$',script.read_text())
@@ -54,21 +110,39 @@ def verify_media3(root,path):
     data=path.read_bytes()
     if hashlib.sha256(data).hexdigest()!=expected_sha[0] or hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()!=expected_blob[0]:raise TrialError('Pinned public Media3 identity mismatch')
 
-def run(root,cache,restore):
-    cmd=['./gradlew',APP,'-Pnuvio.android.distribution=playstore','-Pnuvio.ios.distribution=appstore',
-        '--build-cache','--configuration-cache','--configure-on-demand','--max-workers=2','--console=plain','--info','--profile',
+def run(root,cache,phase,tmp):
+    restore=phase=='restore';clean=phase=='clean';host=phase=='prime'
+    tasks=[':composeApp:clean',':runtimeConfig:clean',':androidApp:clean',PACKAGE] if clean else [HOST if host else PACKAGE]
+    cmd=['./gradlew',*tasks,'-Pnuvio.android.distribution=playstore','-Pnuvio.ios.distribution=appstore',
+        '--no-build-cache' if clean else '--build-cache','--configuration-cache','--configure-on-demand','--max-workers=2','--console=plain','--info','--profile',
         '--init-script','scripts/gradle/qualify-config-cross-runner.init.gradle',
         '-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC',
-        '-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC']
+        '-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC',
+        '-Dorg.gradle.vfs.watch=false','--stacktrace']
+    if host:cmd.extend(['--init-script','scripts/gradle/host-test-outcome.init.gradle'])
     env=dict(os.environ,NUVIO_CONFIG_RESEARCH_CACHE=str(cache),NUVIO_CONFIG_RESEARCH_RESTORE=str(restore).lower())
     start=time.monotonic()
     with tempfile.TemporaryFile() as out:
-        r=subprocess.run(cmd,cwd=root,env=env,stdout=out,stderr=subprocess.STDOUT,timeout=1400)
-        if out.tell()>64*1024**2:raise TrialError('Qualification diagnostics exceed bound')
+        r=subprocess.run(cmd,cwd=root,env=env,stdout=out,stderr=subprocess.STDOUT,timeout=1800)
+        if out.tell()>96*1024**2:raise TrialError('Qualification diagnostics exceed bound')
         out.seek(0);log=out.read().decode(errors='replace')
-    print(json.dumps({'stage':'actual_config_consumer_compile','restore':restore,'exit':r.returncode,'wall_ms':round((time.monotonic()-start)*1000),
-        'failure_kind':[m for m in ('Unresolved reference','Could not resolve','OutOfMemoryError','EXPECT_ACTUAL_IR_MISMATCH','Configuration cache problems') if m in log]},sort_keys=True),flush=True)
-    if r.returncode:raise TrialError('Actual synthetic compiler failed')
+    print(json.dumps({'stage':'actual_config_host_or_package','phase':phase,'exit':r.returncode,'wall_ms':round((time.monotonic()-start)*1000),
+        'failure_kind':[m for m in ('Unresolved reference','Could not resolve','OutOfMemoryError','EXPECT_ACTUAL_IR_MISMATCH','Configuration cache problems','Missing class','Duplicate class') if m in log]},sort_keys=True),flush=True)
+    if host:
+        hostlog=tmp/'host.log';hostlog.write_text(log)
+        check=subprocess.run(['python3','scripts/tests/check-host-test-baseline.py',
+            'composeApp/build/test-results/testAndroidHostTest',str(hostlog)],cwd=root,capture_output=True,text=True)
+        for line in check.stdout.splitlines():
+            if re.fullmatch(r'(?:Host tests discovered|Known baseline failures still present|Previously failing tests recovered): [0-9]+',line):print(line,flush=True)
+        print(json.dumps({'stage':'config_producer_fresh_host_baseline','passed':check.returncode==0},sort_keys=True),flush=True)
+        if check.returncode:raise TrialError('Fresh producer host baseline gate failed')
+    elif r.returncode:raise TrialError('Actual synthetic minified package failed')
+    if not host:
+        r8=re.findall(r'(?m)^NUVIO_CONFIG_RESEARCH_OUTCOME='+re.escape(R8)+r':([A-Z-]+)$',log)
+        print(json.dumps({'stage':'actual_config_package_r8','phase':phase,'terminal':r8},sort_keys=True),flush=True)
+        if r8!=['SUCCESS']:raise TrialError('Expected fresh unchanged R8 execution')
+    if clean:
+        verify_clean_outcomes(log);return None
     if not any(str(cache) in line for line in log.splitlines() if 'Using local directory build cache' in line):raise TrialError('Dedicated local cache not observed')
     return task_key(log,restore)
 
@@ -101,7 +175,7 @@ def execute(root,stage):
                 text,count=re.subn(r'(?m)^'+name+r'=[^\n]*$',name+'='+value,text)
                 if count!=1:raise TrialError('Unexpected canonical synthetic fixture')
             props.write_text(text)
-            task=run(root,cache,restore)
+            task=run(root,cache,stage,tmp)
             cached=entry(cache,task,False)
             appfiles,app_markers=prior.snapshot(root/'composeApp',1000)
             configfiles,config_markers=prior.snapshot(module,11)
@@ -109,13 +183,32 @@ def execute(root,stage):
             # Audit only the exact newly computed/restored consumer archive before any export.
             audit_home=tmp/'audit';audit_dir=audit_home/'caches/build-cache-qualification';audit_dir.mkdir(parents=True)
             shutil.copyfile(cache/task,audit_dir/task)
-            report=prior.audit_changed_cache(audit_home,{})
+            # Also exclude the other nonempty synthetic credential/endpoint
+            # fixtures from the exact entry; distribution names are public inputs.
+            prior.VALUES['host-fixture']=('synthetic-host-bundled-key','https://host-validation.example.invalid')
+            try:report=prior.audit_changed_cache(audit_home,{})
+            finally:del prior.VALUES['host-fixture']
             if report['cache_entries']!=1 or report['synthetic_task_entries'] or report['synthetic_transform_entries']:raise TrialError('Unexpected consumer archive audit')
             identity={'entry':cached,'consumer_files':len(appfiles),'consumer_sha256':fingerprint(appfiles),'config_sha256':fingerprint(configfiles)}
             if restore:
                 if any(identity[k]!=expected[k] for k in ('entry','consumer_files','consumer_sha256')) or identity['config_sha256']==expected['config_sha256']:
                     raise TrialError('Expected exact consumer output and changed config module')
                 prior.verify_getters(root)
+                # Synthetic packages only. Read-only dependency setup, isolated audited app entry,
+                # no APK, config module, task cache or transform state exported from this job.
+                oracle=read_apk_oracle(root,tmp);debug_key=oracle.debug_key()
+                candidate=package_identity(root,prior,oracle,debug_key)
+                run(root,cache,'clean',tmp)
+                clean=package_identity(root,prior,oracle,debug_key)
+                exact=package_equal(candidate,clean)
+                print(json.dumps({'stage':'clean_config_package_oracle','exact':exact,
+                    'class_outputs_exact':candidate['classes']==clean['classes'],
+                    'config_outputs_exact':candidate['config']==clean['config'],
+                    'apk_payload_exact':candidate['payload']==clean['payload'],
+                    'raw_mapping_exact':candidate['mapping']==clean['mapping'],
+                    'signer_manifest_exact':candidate['facts']==clean['facts'],
+                    'apk_payload_difference_categories':oracle.payload_difference_categories(candidate['payload'],clean['payload'])},sort_keys=True),flush=True)
+                if not exact:raise TrialError('Exact independent clean synthetic package differs')
             else:
                 export.mkdir();shutil.copyfile(cache/task,export/task)
                 if entry(export,task,True)!=cached:raise TrialError('Exact audited export identity differs')
