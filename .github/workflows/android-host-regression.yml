@@ -2,6 +2,11 @@ name: Android Host Regression Tests
 
 on:
   workflow_call:
+    inputs:
+      publish_patched_media3_ui:
+        description: Publish only the verified public Media3 UI AAR after the fresh host gate.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,9 +16,10 @@ defaults:
     shell: bash
 
 env:
-  CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
   MIN_GRADLE_VERSION: '9.9.4'
   GRADLE_MAX_WORKERS: '2'
+  # Warm one compatible daemon after the independent cache-miss fixture JVM.
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
 
 jobs:
   host-tests:
@@ -46,39 +52,6 @@ jobs:
         run: |
           set -euo pipefail
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Install the pinned application NDK
-        env:
-          ANDROID_APP_NDK_VERSION: '28.2.13676358'
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          test -n "$SDK_ROOT"
-          NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
-          installed=false
-          for attempt in 1 2 3; do
-            if [[ -s "$NDK_ROOT/source.properties" ]]; then
-              installed=true
-              break
-            fi
-            if sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION" && [[ -s "$NDK_ROOT/source.properties" ]]; then
-              installed=true
-              break
-            fi
-            # Only discard the specific incomplete package created by this
-            # ephemeral CI SDK; a complete NDK is never removed.
-            if [[ ! -s "$NDK_ROOT/source.properties" && -d "$NDK_ROOT" ]]; then
-              rm -rf "$NDK_ROOT"
-            fi
-            [[ "$attempt" -eq 3 ]] || sleep 10
-          done
-          [[ "$installed" == true ]] || {
-            echo "Could not install application NDK $ANDROID_APP_NDK_VERSION." >&2
-            exit 1
-          }
-          grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$NDK_ROOT/source.properties"
-          echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
 
       - name: Set up Java 21 for patched Media3 UI source build
         uses: actions/setup-java@v6
@@ -114,11 +87,26 @@ jobs:
           MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
-      - name: Set up Java 27 for the Nuvio application build
-        uses: actions/setup-java@v6
+      # Public pinned bytes are independently reusable even if later host tests fail or cancel.
+      - name: Stage verified Media3 UI for benchmark cache
+        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' && steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != '' }}
+        run: |
+          set -euo pipefail
+          aar="tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar"
+          [[ -f "$aar" && ! -L "$aar" && -s "$aar" ]]
+          [[ "$(sha256sum "$aar" | awk '{ print $1 }')" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
+          [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+          install -m 0644 "$aar" "$RUNNER_TEMP/media3-ui.aar"
+
+      - name: Save verified Media3 UI
+        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' && steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@v6
         with:
-          distribution: temurin
-          java-version: '27'
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: ${{ steps.media3-ui-cache.outputs.cache-primary-key }}
+
+      - name: Set up Java 27 for the Nuvio application build
+        uses: ./.github/actions/android-java27
 
       - name: Verify host outcome instrumentation on configuration-cache miss and hit
         run: bash scripts/tests/test-host-task-outcome-init.sh
@@ -142,42 +130,8 @@ jobs:
           grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$gradle_output"
           echo "Temurin 27 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
 
-      - name: Prepare runtime properties
-        env:
-          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$LOCAL_PROPERTIES_BASE64" ]]; then
-            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
-          else
-            touch local.properties
-          fi
-
-          while IFS='=' read -r key value; do
-            case "$key" in
-              *KEY*|*PASSWORD*|*SECRET*|*TOKEN*)
-                [[ -z "${value//[[:space:]]/}" ]] || echo "::add-mask::${value%$'\r'}"
-                ;;
-            esac
-          done < local.properties
-
-          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
-
-          discovery_json="$(curl --fail --silent --show-error --location \
-            --proto '=https' --tlsv1.2 \
-            --retry 3 --retry-all-errors --connect-timeout 10 --max-time 30 \
-            https://api.nuvio.tv/.well-known/nuvio)"
-          nuvio_backend_url="$(jq -er '.backend_url' <<< "$discovery_json")"
-          nuvio_publishable_key="$(jq -er '.publishable_key' <<< "$discovery_json")"
-          [[ "$nuvio_backend_url" == https://* ]] || { echo 'Discovery returned a non-HTTPS backend URL.' >&2; exit 1; }
-          test -n "$nuvio_publishable_key"
-
-          {
-            printf 'NUVIO_SUPABASE_URL=%s\n' "$nuvio_backend_url"
-            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$nuvio_publishable_key"
-            printf 'NUVIO_SUPABASE_FALLBACK_URL=\n'
-            printf 'CONTRIBUTIONS_URL=%s\n' "$CONTRIBUTIONS_URL"
-          } >> local.properties
+      - name: Prepare nonsecret host runtime properties
+        run: python3 scripts/ci/prepare-host-runtime-properties.py
 
       - name: Test Gradle build logic
         run: |
@@ -186,7 +140,7 @@ jobs:
           set +e
           ./gradlew -p buildSrc test \
             --build-cache \
-            -Dorg.gradle.jvmargs='-Xmx3g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC' \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" \
             -Dorg.gradle.vfs.watch=false \
             --max-workers="$GRADLE_MAX_WORKERS" \
             --stacktrace --console=plain \
@@ -203,14 +157,17 @@ jobs:
           mkdir -p benchmark-diagnostics/host-tests
           set +e
           # The baseline gate requires a real test execution, not restored test outputs.
+          # Only the APK project uses CMake and the application NDK. Leave that
+          # project unconfigured for this fully qualified JVM test task.
           ./gradlew :composeApp:testAndroidHostTest \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
             --configuration-cache \
             --init-script scripts/gradle/host-test-outcome.init.gradle \
-            -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" \
             -Dorg.gradle.vfs.watch=false \
             -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
             --max-workers="$GRADLE_MAX_WORKERS" \
-            --stacktrace --profile --console=plain \
+            --configure-on-demand --stacktrace --profile --console=plain \
             2>&1 | tee benchmark-diagnostics/host-tests/gradle.log
           status=${PIPESTATUS[0]}
           set -e
@@ -245,6 +202,10 @@ jobs:
           if [[ -d build/reports/profile ]]; then
             cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
           fi
+          # Kotlin's raw file report contains Gradle properties and compiler details.
+          # Retain only the fixed allowlist of timing/rebuild metrics.
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            > benchmark-diagnostics/host-tests/kotlin-compile-metrics.json
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
 
       - name: Summarize Android host test failures
@@ -265,6 +226,27 @@ jobs:
           python3 scripts/tests/check-host-test-baseline.py \
             composeApp/build/test-results/testAndroidHostTest \
             benchmark-diagnostics/host-tests/gradle.log
+
+      # The benchmark matrix already waits for this fresh host gate. Reuse
+      # the exact public AAR this job prepared instead of building it again.
+      - name: Verify patched Media3 UI AAR for benchmark publication
+        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
+        run: |
+          set -euo pipefail
+          aar="tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar"
+          [[ -f "$aar" && ! -L "$aar" && -s "$aar" ]]
+          [[ "$(sha256sum "$aar" | awk '{ print $1 }')" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
+          [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+
+      - name: Upload patched Media3 UI AAR
+        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-patched-media3-ui-1.11.1
+          path: tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
       - name: Create Android host diagnostic checksums
         if: always()

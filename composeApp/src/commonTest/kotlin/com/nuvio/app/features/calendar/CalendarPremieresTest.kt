@@ -2,6 +2,7 @@ package com.nuvio.app.features.calendar
 
 import com.nuvio.app.core.time.parseEpisodeReleaseEpochMs
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.tracking.TrackingListStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +27,8 @@ class CalendarPremieresTest {
                 library("watched"),
                 library("dropped"),
                 library("simkl-dropped", listKeys = setOf("simkl:status:dropped")),
+                library("nuvio-dropped").copy(status = TrackingListStatus.DROPPED),
+                library("nuvio-hold").copy(status = TrackingListStatus.ON_HOLD),
                 library("dynamic-list", listKeys = setOf("mdblist:dynamic:1")),
                 library("movie", type = "movie"),
                 library("srv1:connection:item"),
@@ -39,6 +42,35 @@ class CalendarPremieresTest {
         )
 
         assertEquals(listOf("new", "announced", "last-year"), candidates.map { it.contentId })
+    }
+
+    @Test
+    fun pausedOrDroppedLibraryAliasesCannotReappearAsPremieres() {
+        val candidates = calendarPremiereCandidates(
+            library = listOf(
+                library("held").copy(status = TrackingListStatus.ON_HOLD),
+                library("dropped").copy(status = TrackingListStatus.DROPPED),
+                library("held-alias"),
+                library("dropped-alias"),
+                library("ambiguous-held").copy(status = TrackingListStatus.ON_HOLD),
+                library("unrelated", savedAt = 20),
+                library("active", savedAt = 10),
+            ),
+            progressContentIds = emptySet(),
+            watchedContentIds = emptySet(),
+            siblings = mapOf(
+                "held" to setOf("held-alias"),
+                "held-alias" to setOf("held"),
+                "dropped" to setOf("dropped-alias"),
+                "dropped-alias" to setOf("dropped"),
+                "ambiguous-held" to setOf("unrelated", "__ambiguous__"),
+                "unrelated" to setOf("ambiguous-held"),
+            ),
+            isDropped = { false },
+            currentYear = 2026,
+        )
+
+        assertEquals(listOf("unrelated", "active"), candidates.map { it.contentId })
     }
 
     @Test

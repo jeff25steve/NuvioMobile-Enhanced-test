@@ -58,6 +58,58 @@ class ValidationPlanTests(unittest.TestCase):
             self.assertTrue(plan[lane], lane)
         self.assertEqual(plan["mode"], "broad")
 
+    def test_app_build_inputs_keep_all_app_checks_and_local_media_contracts(self):
+        for path in (
+            "composeApp/build.gradle.kts", "androidApp/build.gradle.kts",
+            "baselineProfile/build.gradle.kts", "gradle/wrapper/gradle-wrapper.properties",
+            "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
+            "buildSrc/build.gradle.kts", "buildSrc/settings.gradle.kts",
+        ):
+            with self.subTest(path=path):
+                for paths in ([path], [path, "scripts/tests/test-media3-build-pipeline-contract.sh"]):
+                    plan = planner.classify_paths(paths, base_ref="main-build-testing")
+                    self.assertEqual(plan["mode"], "app-build")
+                    self.assertEqual({k for k in planner.LANE_KEYS if not plan[k]},
+                                     {"run_media3_source_tests"})
+                for base in ("enhanced", ""):
+                    self.assertTrue(all(planner.classify_paths([path], base_ref=base)[k]
+                                        for k in planner.LANE_KEYS))
+
+    def test_app_build_route_is_closed_to_every_other_input(self):
+        app = "composeApp/build.gradle.kts"
+        for other in (
+            "gradle/libs.versions.toml", "settings.gradle.kts", "gradle.properties",
+            "gradle/wrapper/gradle-wrapper.jar", ".github/gradle/maven-central-mirror.init.gradle",
+            "tools/media3/patches/fix.patch", "tools/media3/manifest/1.11.1.json",
+            ".github/workflows/test-media3-source-patches.yml", "native/Cargo.lock",
+            "scripts/tests/test-media3-build-pipeline-contract.sh.bak",
+            "buildSrc/src/main/kotlin/com/nuvio/build/Unknown.kt", app + "\n",
+            "composeApp/src/commonMain/kotlin/Feature.kt", "unknown",
+        ):
+            with self.subTest(other=other):
+                plan = planner.classify_paths([app, other], base_ref="main-build-testing")
+                self.assertTrue(all(plan[k] for k in planner.LANE_KEYS))
+        for override in ({"diff_error": "missing"}, {"force_all": True}):
+            plan = planner.classify_paths([app], base_ref="main-build-testing", **override)
+            self.assertTrue(all(plan[k] for k in planner.LANE_KEYS))
+        contract = "scripts/tests/test-media3-build-pipeline-contract.sh"
+        contract_only = planner.classify_paths([contract], base_ref="main-build-testing")
+        self.assertTrue(contract_only["run_media3_source_tests"])
+
+    def test_app_build_route_executes_media3_local_contracts(self):
+        workflow = (ROOT / ".github/workflows/android-startup-benchmark-contract.yml").read_text()
+        self.assertIn("mode: ${{ steps.validation-plan.outputs.mode }}", workflow)
+        block = workflow.split("Validate app build against pinned Media3 contracts")[1].split("      - name:")[0]
+        self.assertIn("if: needs.plan.outputs.mode == 'app-build'", block)
+        self.assertIn("set -euo pipefail", block)
+        self.assertNotIn("continue-on-error", block)
+        source = (ROOT / ".github/workflows/test-media3-source-patches.yml").read_text()
+        before_checkout = source.split("Checkout pinned custom Media3 source")[0]
+        for line in before_checkout.splitlines():
+            if line.strip().startswith("sh "):
+                self.assertIn(line.strip(), block if "test-media3-build-pipeline-contract.sh" not in line else workflow)
+        self.assertIn("python3 scripts/ci/summarize-media3-junit.py --self-test", block)
+
     def test_baseline_profile_change_runs_profile_and_contract_checks_only(self):
         plan = planner.classify_paths([
             "baselineProfile/src/main/kotlin/com/nuvio/profile/NuvioBaselineProfile.kt"
@@ -248,6 +300,14 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertFalse(plan["run_full_debug"])
         self.assertFalse(plan["run_playstore_debug"])
 
+    def test_application_jdk_pin_change_requires_every_app_lane(self):
+        for path in (".github/actions/android-java27/action.yml", "scripts/ci/download-android-jdk27.sh"):
+            with self.subTest(path=path):
+                plan = planner.classify_paths([path], base_ref="main-build-testing")
+                self.assertEqual({k for k in planner.LANE_KEYS if not plan[k]}, {"run_media3_source_tests"})
+                mixed = planner.classify_paths([path, "native/Cargo.lock"], base_ref="main-build-testing")
+                self.assertTrue(all(mixed[k] for k in planner.LANE_KEYS))
+
     def test_pr_workflow_change_runs_contract_validation_without_android_builds(self):
         plan = planner.classify_paths([
             ".github/workflows/pr-full-debug-build.yml",
@@ -277,6 +337,7 @@ class ValidationPlanTests(unittest.TestCase):
     def test_known_contract_tests_select_only_the_workflow_checks(self):
         for name in (
             "test-cargo-ndk-setup.sh",
+            "test-kotlin-compile-metrics.py",
             "test-pr-host-regression-wiring.py",
             "test-pr-validation-media-cache.py",
             "test-pr-validation-ios.py",
@@ -289,6 +350,47 @@ class ValidationPlanTests(unittest.TestCase):
                 ], base_ref="main-build-testing")
                 self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
                                  {"run_benchmark_contracts"})
+
+    def test_integration_only_fixtures_have_executable_contract_coverage(self):
+        def read(path):
+            return (ROOT / path).read_text(encoding="utf-8")
+
+        workflow = read(".github/workflows/android-startup-benchmark-contract.yml")
+        phone = read("scripts/tests/test-nuvio-phone-benchmark.sh")
+        startup = read("scripts/tests/test-android-startup-initialization.sh")
+        self.assertIn("sh scripts/tests/test-nuvio-phone-benchmark.sh", workflow)
+        self.assertIn('sh "$SCRIPT_DIR/tests/test-android-startup-initialization.sh"', phone)
+        for name in (
+            "test-android-baseline-profile.sh",
+            "test-android-ui-automator-stale-retry.sh",
+            "test-home-poster-style-propagation.sh",
+            "test-library-provider-order-key-memoization.sh",
+            "test-library-vertical-row-window.sh",
+            "test-live-tv-channel-grid-allocation.sh",
+            "test-stream-search-index-cache.sh",
+            "test-android-app-icon-initialization.sh",
+            "test-android-artwork-memory-lifecycle.sh",
+        ):
+            with self.subTest(name=name):
+                path = f"scripts/tests/{name}"
+                self.assertTrue(f'sh "$SCRIPT_DIR/tests/{name}"' in phone or
+                                f'sh "$ROOT_DIR/{path}"' in startup)
+                plan = planner.classify_paths([path], base_ref="main-build-testing")
+                self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                                 {"run_benchmark_contracts"})
+                for base in ("", "enhanced"):
+                    broad = planner.classify_paths([path], base_ref=base)
+                    self.assertTrue(all(broad[key] for key in planner.LANE_KEYS))
+
+    def test_fixture_edits_never_suppress_source_validation(self):
+        fixture = "scripts/tests/test-library-vertical-row-window.sh"
+        for other in ("composeApp/src/commonMain/kotlin/Home.kt", "androidApp/src/full/res/icon.xml",
+                      fixture + ".new", "gradle/libs.versions.toml", "native/Cargo.toml"):
+            with self.subTest(other=other):
+                source = planner.classify_paths([other], base_ref="main-build-testing")
+                mixed = planner.classify_paths([fixture, other], base_ref="main-build-testing")
+                self.assertTrue(mixed["run_benchmark_contracts"])
+                self.assertTrue(all(mixed[k] for k in planner.LANE_KEYS if source[k]))
 
     def test_contract_files_cannot_mask_native_inputs_or_unknown_tests(self):
         for other in ("native/Cargo.lock", "scripts/tests/test-pr-validation-unknown.py"):
@@ -303,6 +405,70 @@ class ValidationPlanTests(unittest.TestCase):
         ], base_ref="main-build-testing")
         self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
                          {"run_benchmark_contracts", "run_full_debug"})
+
+    def test_only_exact_build_logic_tests_use_their_owning_host_job(self):
+        host = (ROOT / ".github/workflows/android-host-regression.yml").read_text()
+        self.assertIn("./gradlew -p buildSrc test", host)
+        fixtures = ["buildSrc/src/test/kotlin/com/nuvio/build/BuildLogicBytecodeTest.kt",
+                    "buildSrc/src/test/kotlin/com/nuvio/build/KotlinStringLiteralTest.kt"]
+        for paths in (fixtures, fixtures[:1], fixtures[1:]):
+            plan = planner.classify_paths(paths, base_ref="main-build-testing")
+            self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                             {"run_host_regression", "run_benchmark_contracts"})
+            for other in (paths[0] + ".new", "buildSrc/src/test/kotlin/Unknown.kt",
+                          "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
+                          "native/Cargo.toml", "composeApp/src/commonMain/kotlin/Example.kt"):
+                mixed = planner.classify_paths([*paths, other], base_ref="main-build-testing")
+                self.assertTrue(all(mixed[key] for key in planner.LANE_KEYS))
+            for base in ("", "enhanced"):
+                plan = planner.classify_paths(paths, base_ref=base)
+                self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
+    def test_host_only_instrumentation_keeps_full_host_validation(self):
+        for path in (
+            "scripts/ci/prepare-host-runtime-properties.py",
+            "scripts/gradle/host-test-outcome.init.gradle",
+            "scripts/tests/test-host-task-outcome-init.sh",
+            "scripts/tests/check-host-test-baseline.py",
+            "scripts/tests/known-host-test-failures.txt",
+            "scripts/tests/test-android-host-junit-summary.sh",
+            "scripts/summarize-android-host-test-results.py",
+        ):
+            with self.subTest(path=path):
+                plan = planner.classify_paths([path], base_ref="main-build-testing")
+                self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                                 {"run_host_regression", "run_benchmark_contracts"})
+                for base_ref in ("enhanced", "", "another-branch"):
+                    plan = planner.classify_paths([path], base_ref=base_ref)
+                    self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
+    def test_host_runtime_helper_does_not_mask_other_inputs(self):
+        helper = "scripts/ci/prepare-host-runtime-properties.py"
+        plan = planner.classify_paths([helper, "composeApp/src/commonMain/kotlin/Foo.kt"],
+                                      base_ref="main-build-testing")
+        self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                         {"run_full_debug", "run_playstore_debug",
+                          "run_host_regression", "run_benchmark_contracts"})
+        plan = planner.classify_paths([helper, "native/Cargo.lock"],
+                                      base_ref="main-build-testing")
+        self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
+    def test_host_instrumentation_does_not_mask_app_or_unknown_inputs(self):
+        host = "scripts/gradle/host-test-outcome.init.gradle"
+        for other in ("native/Cargo.lock", "scripts/gradle/unknown.init.gradle",
+                      "scripts/tests/test-host-task-outcome-unknown.sh"):
+            with self.subTest(other=other):
+                plan = planner.classify_paths([host, other], base_ref="main-build-testing")
+                self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+        plan = planner.classify_paths([host, "composeApp/src/commonMain/kotlin/Foo.kt"],
+                                      base_ref="main-build-testing")
+        self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                         {"run_full_debug", "run_playstore_debug",
+                          "run_host_regression", "run_benchmark_contracts"})
+        plan = planner.classify_paths([host, "composeApp/src/androidFull/kotlin/Foo.kt"],
+                                      base_ref="main-build-testing")
+        self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                         {"run_full_debug", "run_host_regression", "run_benchmark_contracts"})
 
     def test_contract_optimization_requires_the_integration_target(self):
         for base_ref in ("enhanced", "", "another-branch"):
