@@ -270,8 +270,14 @@ object SearchRepository {
         )
         if (canReuseRequestState(forceRefresh, requestKey, lastDiscoverRequestKey)) {
             log.d {
-                "Reusing discover state type=${current.selectedType} catalog=${current.selectedCatalogKey} " +
-                    "genre=${current.selectedGenre ?: "<all>"} items=${current.items.size} nextSkip=${current.nextSkip}"
+                "Reusing discover state " + discoverRefreshDiagnostic(
+                    server = current.selectedCatalog?.let { it.server != null },
+                    mediaType = current.selectedType,
+                    genreSelected = current.selectedGenre != null,
+                    sourceCount = sources.size,
+                    itemCount = current.items.size,
+                    nextSkip = current.nextSkip,
+                )
             }
             return
         }
@@ -322,8 +328,14 @@ object SearchRepository {
         )
 
         log.d {
-            "Discover refresh prepared type=$selectedType catalog=${selectedCatalog.key} " +
-                "genre=${selectedGenre ?: "<all>"} sources=${sources.size}"
+            "Discover refresh prepared " + discoverRefreshDiagnostic(
+                server = selectedCatalog.server != null,
+                mediaType = selectedType,
+                genreSelected = selectedGenre != null,
+                sourceCount = sources.size,
+                itemCount = 0,
+                nextSkip = null,
+            )
         }
 
         loadDiscoverFeed(
@@ -537,8 +549,9 @@ object SearchRepository {
         val requestedSkip = if (reset) 0 else current.nextSkip ?: return
         val requestGeneration = discoverGeneration.begin()
         val diagnostic = discoverRequestDiagnostic(
-            catalogKey = selectedCatalog.key,
+            generation = requestGeneration,
             server = selectedCatalog.server != null,
+            mediaType = selectedCatalog.type,
             reset = reset,
             genreSelected = current.selectedGenre != null,
             skip = requestedSkip,
