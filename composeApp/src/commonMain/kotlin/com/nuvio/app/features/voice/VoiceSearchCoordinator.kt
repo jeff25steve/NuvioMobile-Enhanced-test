@@ -635,12 +635,13 @@ object VoiceSearchCoordinator {
                         )
                         if (!isCurrent(sessionId)) return@launch
                         val current = _uiState.value
-                        if (current.choices.isNotEmpty()) {
+                        val finalChoices = rankVoiceSearchCandidates(
+                            sources = listOf(current.choices, connectedChoices),
+                            preserveReleaseVariants = voiceSearchQueryIncludesYear(current.transcript),
+                        )
+                        if (finalChoices.isNotEmpty()) {
                             _uiState.value = current.copy(
-                                choices = rankVoiceSearchCandidates(
-                                        sources = listOf(current.choices, connectedChoices),
-                                        preserveReleaseVariants = voiceSearchQueryIncludesYear(current.transcript),
-                                    ),
+                                choices = finalChoices,
                                 isSearchingConnectedSources = false,
                             )
                         } else {

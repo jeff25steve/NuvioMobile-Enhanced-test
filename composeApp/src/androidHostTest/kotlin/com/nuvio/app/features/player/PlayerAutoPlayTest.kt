@@ -327,7 +327,11 @@ class PlayerAutoPlayTest {
     }
 
     private fun startRuntime(settings: PlayerSettingsUiState? = null): PlayerScreenRuntime {
-        WatchProgressStorage.initialize(RuntimeEnvironment.getApplication())
+        val context = RuntimeEnvironment.getApplication()
+        // BindPlayerRuntimeEffects loads player settings (including the
+        // subtitle-device preference migration) in its own LaunchedEffect.
+        PlayerSettingsStorage.initialize(context)
+        WatchProgressStorage.initialize(context)
         WatchProgressRepository.clearLocalState()
         val runtime = runtime()
         if (settings != null) runtime.playerSettingsUiState = settings

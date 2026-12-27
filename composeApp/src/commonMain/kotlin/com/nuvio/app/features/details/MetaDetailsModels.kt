@@ -86,12 +86,15 @@ data class MetaPerson(
     val role: String? = null,
     val photo: String? = null,
     val tmdbId: Int? = null,
+    val wikiId: String? = null,
+    val mazeId: Int? = null,
 )
 
 data class MetaCompany(
     val name: String,
     val logo: String? = null,
     val tmdbId: Int? = null,
+    val wikiId: String? = null,
 )
 
 data class MetaLink(

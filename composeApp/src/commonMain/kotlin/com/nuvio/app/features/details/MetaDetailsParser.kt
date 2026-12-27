@@ -134,7 +134,7 @@ internal object MetaDetailsParser {
                     companies[normalized] = MetaCompany(
                         name = prior?.name ?: name,
                         logo = prior?.logo ?: obj?.imageAlias("logo") ?: obj?.imageAlias("logoUrl"),
-                        tmdbId = prior?.tmdbId ?: obj?.int("tmdbId")?.takeIf { it > 0 },
+                        tmdbId = prior?.tmdbId ?: obj?.creditTmdbId(),
                     )
                 }
             }
@@ -185,16 +185,27 @@ internal object MetaDetailsParser {
         }
     }
 
+    private fun JsonObject.creditTmdbId(): Int? =
+        int("tmdbId")?.takeIf { it > 0 } ?: int("tmdb_id")?.takeIf { it > 0 }
+
+    // Department names are too broad: an assistant director is not a director credit.
+    private fun JsonObject.crewNames(vararg jobs: String): List<String> =
+        objectValue("credits")?.array("crew")?.mapNotNull { item ->
+            val crew = item as? JsonObject ?: return@mapNotNull null
+            val job = crew.string("job")?.trim() ?: return@mapNotNull null
+            crew.string("name")?.takeIf { jobs.any { it.equals(job, ignoreCase = true) } }
+        }.orEmpty()
+
     private fun JsonObject.directors(links: List<MetaLink>): List<String> {
         val appExtras = this["app_extras"] as? JsonObject
-        val topLevel = stringListOrCsv("director")
+        val topLevel = personNameList("director") + personNameList("directors")
         val extraDirectors = appExtras.personNameList("directors")
         val linkDirectors = links.filter { link ->
             link.category.equals("director", ignoreCase = true) ||
                 link.category.equals("directors", ignoreCase = true)
         }.map(MetaLink::name)
 
-        return (topLevel + extraDirectors + linkDirectors)
+        return (topLevel + extraDirectors + linkDirectors + crewNames("Director"))
             .map(String::trim)
             .filter(String::isNotBlank)
             .distinct()
@@ -212,12 +223,12 @@ internal object MetaDetailsParser {
             MetaPerson(name = link.name)
         }
 
-        return mergePeople(appExtraCast, topLevelCast, linkedCast)
+        return mergePeople(appExtraCast, topLevelCast, linkedCast, objectValue("credits").people("cast"))
     }
 
     private fun JsonObject.writers(links: List<MetaLink>): List<String> {
         val appExtras = this["app_extras"] as? JsonObject
-        val topLevel = stringListOrCsv("writer")
+        val topLevel = personNameList("writer") + personNameList("writers")
         val extraWriters = appExtras.personNameList("writers")
         val linkWriters = links.filter { link ->
             link.category.equals("writer", ignoreCase = true) ||
@@ -225,7 +236,7 @@ internal object MetaDetailsParser {
                 link.category.equals("screenplay", ignoreCase = true)
         }.map(MetaLink::name)
 
-        return (topLevel + extraWriters + linkWriters)
+        return (topLevel + extraWriters + linkWriters + crewNames("Writer", "Screenplay"))
             .map(String::trim)
             .filter(String::isNotBlank)
             .distinct()
@@ -249,7 +260,7 @@ internal object MetaDetailsParser {
                                 ?: element.string("role")?.trim()?.takeIf(String::isNotBlank),
                             photo = element.string("photo")?.trim()?.takeIf(String::isNotBlank)
                                 ?: element.imageAlias("image"),
-                            tmdbId = (element["tmdbId"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 },
+                            tmdbId = element.creditTmdbId(),
                         )
                     }
                     is JsonPrimitive -> element
