@@ -1237,7 +1237,7 @@ private fun heroBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
 
 // Observe without consuming input: clicks, vertical scrolling and the existing pager
 // gesture remain independent. Wait for every finger to lift, not just the first pointer.
-private fun Modifier.observeHomeHeroTouch(
+internal fun Modifier.observeHomeHeroTouch(
     pagerState: PagerState,
     itemCount: Int,
     onTouchChanged: (Boolean) -> Unit,

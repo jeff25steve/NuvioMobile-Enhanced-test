@@ -1,7 +1,10 @@
 package com.nuvio.app.features.home
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.home.components.HomeHeroSection
+import com.nuvio.app.features.home.components.observeHomeHeroTouch
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -65,14 +69,17 @@ class HomeHeroPagerTest {
             down(0, Offset(width * 0.4f, height * 0.2f))
             down(1, Offset(width * 0.6f, height * 0.2f))
         }
+        commitPointerFrame()
         compose.mainClock.advanceTimeBy(10_000L)
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
 
         compose.onNodeWithTag("hero").performTouchInput { up(0) }
+        commitPointerFrame()
         compose.mainClock.advanceTimeBy(10_000L)
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
 
         compose.onNodeWithTag("hero").performTouchInput { up(1) }
+        commitPointerFrame()
         compose.mainClock.advanceTimeBy(7_000L)
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
 
@@ -87,10 +94,12 @@ class HomeHeroPagerTest {
         compose.onNodeWithTag("hero").performTouchInput {
             down(Offset(width * 0.5f, height * 0.2f))
         }
+        commitPointerFrame()
         compose.mainClock.advanceTimeBy(10_000L)
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
 
         compose.onNodeWithTag("hero").performTouchInput { cancel() }
+        commitPointerFrame()
         compose.mainClock.advanceTimeBy(7_000L)
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
 
@@ -109,6 +118,53 @@ class HomeHeroPagerTest {
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
         compose.mainClock.advanceTimeBy(2_000L)
         compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun observerDeliversLastPointerReleaseAndGestureCancellation() {
+        val transitions = mutableListOf<Boolean>()
+        compose.setContent {
+            val pagerState = rememberPagerState(pageCount = { 2 })
+            Box(
+                Modifier.size(200.dp)
+                    .testTag("touch-observer")
+                    .observeHomeHeroTouch(pagerState, 2) { transitions += it },
+            )
+        }
+        compose.mainClock.autoAdvance = false
+        commitPointerFrame()
+
+        val observer = compose.onNodeWithTag("touch-observer")
+        observer.performTouchInput {
+            down(0, Offset(width * 0.4f, height * 0.3f))
+            down(1, Offset(width * 0.6f, height * 0.3f))
+        }
+        commitPointerFrame()
+        compose.runOnIdle { assertEquals(listOf(true), transitions) }
+        compose.mainClock.advanceTimeBy(10_000L)
+
+        observer.performTouchInput { up(0) }
+        commitPointerFrame()
+        compose.runOnIdle { assertEquals(listOf(true), transitions) }
+        compose.mainClock.advanceTimeBy(10_000L)
+
+        observer.performTouchInput { up(1) }
+        commitPointerFrame()
+        compose.runOnIdle { assertEquals(listOf(true, false), transitions) }
+
+        observer.performTouchInput { down(center) }
+        commitPointerFrame()
+        compose.runOnIdle { assertEquals(listOf(true, false, true), transitions) }
+        compose.mainClock.advanceTimeBy(10_000L)
+        observer.performTouchInput { cancel() }
+        commitPointerFrame()
+        compose.runOnIdle { assertEquals(listOf(true, false, true, false), transitions) }
+    }
+
+    /** Commit pointer-triggered recomposition before measuring the next dwell on the paused clock. */
+    private fun commitPointerFrame() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
     }
 
     private fun showHero(onItemClick: ((MetaPreview) -> Unit)? = null) {
