@@ -27,6 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -106,6 +108,9 @@ internal fun LazyListScope.cloudLibraryContent(
     onRefresh: () -> Unit,
     onConnectCloudClick: (() -> Unit)?,
     onConnectTorboxApiKeyClick: (() -> Unit)? = null,
+    posterMode: Boolean = false,
+    gridColumns: Int = 2,
+    onToggleViewMode: (() -> Unit)? = null,
 ) {
     when {
         !uiState.isLoaded -> {
@@ -190,6 +195,8 @@ internal fun LazyListScope.cloudLibraryContent(
                             onRefresh = onRefresh,
                             modifier = Modifier.padding(horizontal = 16.dp),
                             showClearFilters = hasActiveFilter,
+                            posterMode = posterMode,
+                            onToggleViewMode = onToggleViewMode,
                             onClearFilters = {
                                 clearCloudLibraryFilters(
                                     onProviderSelected = onProviderSelected,
@@ -318,6 +325,8 @@ internal fun LazyListScope.cloudLibraryContent(
                             },
                         )
                     }
+                } else if (posterMode) {
+                    cloudOwnedPosterGrid(filteredItems, gridColumns, onItemSelected)
                 } else {
                     items(
                         items = filteredItems,
@@ -501,6 +510,8 @@ internal fun CloudLibraryToolbar(
     previewProviderOptions: List<NuvioDropdownOption>? = null,
     showClearFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
+    posterMode: Boolean = false,
+    onToggleViewMode: (() -> Unit)? = null,
 ) {
     val refreshLabel = stringResource(Res.string.cloud_library_refresh)
     val providerOptions = previewProviderOptions ?: buildList {
@@ -600,6 +611,47 @@ internal fun CloudLibraryToolbar(
                 defaultShape = CircleShape,
                 preview = previewGlass,
             )
+            if (onToggleViewMode != null) {
+                val modeLabel = stringResource(
+                    if (posterMode) Res.string.cloud_library_view_list else Res.string.cloud_library_view_posters,
+                )
+                IconButton(
+                    enabled = uiState.isEnabled,
+                    onClick = {
+                        onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
+                        onToggleViewMode()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("cloud_library_view_mode_button")
+                        .semantics { contentDescription = modeLabel }
+                        .then(
+                            if (cloudFiltersGlassEnabled) {
+                                Modifier.liquidGlassForSurface(
+                                    surface = LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+                                    shape = refreshShape,
+                                    tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.25f),
+                                    fallback = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    blurRadius = 12.dp,
+                                    refractionHeight = 6.dp,
+                                    refractionAmount = 9.dp,
+                                    preview = previewGlass,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    Icon(
+                        imageVector = if (posterMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                        contentDescription = null,
+                        tint = liquidGlassIconTint(
+                            LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                }
+            }
             IconButton(
                 enabled = uiState.isEnabled && !uiState.isRefreshing,
                 onClick = {
