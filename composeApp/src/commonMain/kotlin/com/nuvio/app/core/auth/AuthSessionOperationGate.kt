@@ -25,6 +25,14 @@ internal class AuthSessionOperationGate {
     private val operations = mutableMapOf<Long, Job>()
     private val mutableOperationRevisions = MutableStateFlow(0L)
     val operationRevisions = mutableOperationRevisions.asStateFlow()
+    private var availabilityRevision = 0L
+    private val mutableAvailability = MutableStateFlow(0L)
+    /** Retry signal only; ownership stamps are still checked separately. */
+    val availability = mutableAvailability.asStateFlow()
+
+    private fun notifyAvailability(revision: Long?) {
+        revision?.let { next -> mutableAvailability.update { maxOf(it, next) } }
+    }
 
     /** Local cached access additionally rejects pending or superseding session imports. */
     internal data class IdleLocalStamp(val resetRevision: Long, val operationRevision: Long)
@@ -73,9 +81,12 @@ internal class AuthSessionOperationGate {
     }
 
     fun finishOperation(operation: Long) {
-        synchronized(lock) {
-            operations.remove(operation)
+        val revision = synchronized(lock) {
+            val removed = operations.remove(operation)
+            if (removed != null && operations.isEmpty() && pendingResets == 0) ++availabilityRevision else null
         }
+        // Cached admission may become available when the last import finishes, including cancellation.
+        notifyAvailability(revision)
     }
 
     /**
@@ -98,9 +109,7 @@ internal class AuthSessionOperationGate {
         try {
             resetMutex.lock()
         } catch (error: Throwable) {
-            synchronized(lock) {
-                pendingResets -= 1
-            }
+            releaseResetReservation()
             throw error
         }
 
@@ -110,17 +119,22 @@ internal class AuthSessionOperationGate {
             }
         } catch (error: Throwable) {
             resetMutex.unlock()
-            synchronized(lock) {
-                pendingResets -= 1
-            }
+            releaseResetReservation()
             throw error
         }
     }
 
     fun endReset() {
         resetMutex.unlock()
-        synchronized(lock) {
+        releaseResetReservation()
+    }
+
+    private fun releaseResetReservation() {
+        val revision = synchronized(lock) {
             pendingResets -= 1
+            // A live lease can now be admitted even if a cached lease must still wait for imports.
+            if (pendingResets == 0) ++availabilityRevision else null
         }
+        notifyAvailability(revision)
     }
 }
