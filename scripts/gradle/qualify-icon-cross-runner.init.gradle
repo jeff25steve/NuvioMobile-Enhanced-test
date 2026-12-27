@@ -1,0 +1,17 @@
+// Isolated research: only the pinned selected icon source/module tasks can enter this cache.
+gradle.settingsEvaluated { settings ->
+    if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed')
+    settings.buildCache.local {
+        directory = new File(System.getenv('NUVIO_ICON_RESEARCH_CACHE'))
+        push = System.getenv('NUVIO_ICON_RESEARCH_RESTORE') != 'true'
+    }
+}
+gradle.beforeProject { p ->
+    p.tasks.configureEach { t ->
+        if (p.path != ':materialIconsSubset' || !(t.name in ['extractSelectedMaterialIcons', 'compileAndroidMain'])) {
+            t.outputs.cacheIf('Only exact selected icon module task transport') { false }
+        } else if (System.getenv('NUVIO_ICON_RESEARCH_RESTORE') == 'true') {
+            t.timeout.set(java.time.Duration.ofSeconds(30))
+        }
+    }
+}

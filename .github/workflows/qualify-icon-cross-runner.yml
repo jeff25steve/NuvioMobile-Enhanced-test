@@ -1,0 +1,142 @@
+name: Qualify selected Material icon module across independent runners
+
+# Research only, exact same run/attempt synthetic public source module cache.
+on:
+  push:
+    branches: [dot/ci-qualify-icon-cross-runner]
+    paths:
+      - '.github/workflows/qualify-icon-cross-runner.yml'
+      - 'scripts/ci/qualify-icon-cross-runner.py'
+      - 'scripts/ci/test-qualify-icon-cross-runner.py'
+      - 'scripts/gradle/qualify-icon-cross-runner.init.gradle'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-icon-cross-runner-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prime:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-icon-cross-runner'
+    name: Prime exact selected icon module on actual pre-edit source
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      identity: ${{ steps.prime.outputs.identity }}
+    steps:
+      - name: Checkout exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch exact historical source fixture parent
+        run: git fetch --no-tags --depth=1 origin 3aed40032d12eea2410d3c1a35e5f603f6874f7e
+
+      - name: Verify the qualification harness
+        run: |
+          python3 scripts/ci/qualify-icon-source-module.py --self-test
+          python3 scripts/ci/test-qualify-icon-cross-runner.py
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Prime public stable module using exact pre-edit fixture
+        id: prime
+        run: python3 scripts/ci/qualify-icon-cross-runner.py prime
+
+      - name: Save exactly two successful public icon task cache entries
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/nuvio-selected-icon-entry
+          key: nuvio-research-selected-icons-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  restore:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-icon-cross-runner'
+    name: Restore exact module for actual post-edit Full and Store
+    needs: prime
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch exact historical source fixture parent
+        run: git fetch --no-tags --depth=1 origin 3aed40032d12eea2410d3c1a35e5f603f6874f7e
+
+      - name: Verify the qualification harness
+        run: |
+          python3 scripts/ci/qualify-icon-source-module.py --self-test
+          python3 scripts/ci/test-qualify-icon-cross-runner.py
+
+      - name: Restore exact same-run attempt cache with no fallback
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/nuvio-selected-icon-entry
+          key: nuvio-research-selected-icons-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Verify cache hits and exact class/source identity across distributions
+        env:
+          EXPECTED_ICON_TRANSFER: ${{ needs.prime.outputs.identity }}
+        run: python3 scripts/ci/qualify-icon-cross-runner.py restore
