@@ -1,7 +1,9 @@
 package com.nuvio.app.features.trakt
 
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,6 +19,35 @@ class TraktSyncRepositoryTest {
     @AfterTest
     fun tearDown() {
         resetTraktSyncRepository(authenticated = false)
+    }
+
+    @Test
+    fun `resetting the fixture stops outstanding background refreshes`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val previousRemote = object : FakeTraktSyncRemote() {
+            override suspend fun fetchActivities(): TraktSyncActivities {
+                started.complete(Unit)
+                return try {
+                    release.await()
+                    super.fetchActivities()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }
+        }
+        resetTraktSyncRepository(previousRemote) { now }
+        TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+
+        try {
+            withTimeout(5_000) { started.await() }
+            resetTraktSyncRepository(authenticated = false)
+            assertTrue(stopped.isCompleted, "Previous fixture refresh must stop before dependencies are replaced")
+        } finally {
+            release.complete(Unit)
+            withTimeout(5_000) { stopped.await() }
+        }
     }
 
     @Test
