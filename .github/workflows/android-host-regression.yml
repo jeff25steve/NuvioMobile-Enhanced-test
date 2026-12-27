@@ -2,6 +2,11 @@ name: Android Host Regression Tests
 
 on:
   workflow_call:
+    inputs:
+      research-read-only:
+        description: Qualification only; suppress Gradle state publication.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,7 +63,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           validate-wrappers: true
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: ${{ github.event_name == 'pull_request' || inputs.research-read-only }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Route Maven Central through the existing trusted mirror
