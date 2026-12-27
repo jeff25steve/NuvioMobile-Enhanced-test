@@ -68,7 +68,11 @@ internal class SmartAutoPlayPreview(
     private var previousTarget: SmartTarget? = null
     private var previous: Map<String, Entry> = emptyMap()
 
-    fun bestInfo(groups: List<AddonStreamGroup>, target: SmartTarget): SmartStreamInfo? {
+    fun bestInfo(
+        groups: List<AddonStreamGroup>,
+        target: SmartTarget,
+        insertion: ScraperInsertion? = null,
+    ): SmartStreamInfo? {
         val reusable = if (previousTarget == target) previous else emptyMap()
         val next = HashMap<String, Entry>(groups.size)
         var best: SmartRankedStream? = null
@@ -76,8 +80,13 @@ internal class SmartAutoPlayPreview(
             val rows = group.streams
             if (rows.isEmpty()) continue
             // Duplicate IDs can cost a miss, but never let another list supply the winner.
-            val entry = reusable[group.addonId]?.takeIf { it.rows === rows }
-                ?: Entry(rows, rankGroup(rows, target))
+            val old = reusable[group.addonId]
+            val entry = when {
+                old != null && old.rows === rows -> old
+                old != null && insertion != null && old.rows === insertion.before && rows === insertion.after ->
+                    Entry(rows, withInsertion(old.winner, insertion, target))
+                else -> Entry(rows, rankGroup(rows, target))
+            }
             next[group.addonId] = entry
             val candidate = entry.winner ?: continue
             val current = best
@@ -86,6 +95,23 @@ internal class SmartAutoPlayPreview(
         previousTarget = target
         previous = next
         return best?.info
+    }
+
+    private fun withInsertion(
+        previous: SmartRankedStream?,
+        change: ScraperInsertion,
+        target: SmartTarget,
+    ): SmartRankedStream? {
+        val end = change.start + (change.after.size - change.before.size)
+        val added = rankGroup(change.after.subList(change.start, end), target) ?: return previous
+        if (previous == null || outranks(added, previous)) return added
+        if (outranks(previous, added)) return previous
+        // The ranking index counts only selectable rows. Resolve equal scores
+        // against the old display order, including any unselectable rows.
+        for (i in 0 until change.start) {
+            if (change.before[i] === previous.stream) return previous
+        }
+        return added
     }
 
     private fun outranks(candidate: SmartRankedStream, current: SmartRankedStream): Boolean {

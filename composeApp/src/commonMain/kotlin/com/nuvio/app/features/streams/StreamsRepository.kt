@@ -428,7 +428,10 @@ object StreamsRepository {
                 }
             }
 
-            fun updateAutoPlayAfterStreamsChanged(collectorPreview: SmartAutoPlayPreview? = null) {
+            fun updateAutoPlayAfterStreamsChanged(
+                collectorPreview: SmartAutoPlayPreview? = null,
+                insertion: ScraperInsertion? = null,
+            ) {
                 if (!isDirectAutoPlayFlow || autoSelectTriggered) return
 
                 if (persistedBingeGroup != null && !timeoutElapsed) {
@@ -456,7 +459,9 @@ object StreamsRepository {
                     if (summaryOnly && collectorPreview != null) {
                         val device = smartDevice ?: return
                         ranking = null
-                        candidate = collectorPreview.bestInfo(snapshot, SmartStreamRanking.target(device, smartSettings))
+                        candidate = collectorPreview.bestInfo(
+                            snapshot, SmartStreamRanking.target(device, smartSettings), insertion,
+                        )
                     } else {
                         val evaluated = smartRanking(snapshot.flatMap { it.streams }, bestOnly = summaryOnly) ?: return
                         ranking = evaluated
@@ -595,6 +600,7 @@ object StreamsRepository {
                     }
 
                     is StreamLoadCompletion.PluginScraper -> {
+                        var insertion: ScraperInsertion? = null
                         val remaining = (pluginRemainingByAddonId[completion.addonId] ?: 1) - 1
                         pluginRemainingByAddonId[completion.addonId] = remaining.coerceAtLeast(0)
                         if (!completion.error.isNullOrBlank() && pluginFirstErrorByAddonId[completion.addonId].isNullOrBlank()) {
@@ -609,6 +615,7 @@ object StreamsRepository {
                                     } else {
                                         val mergedStreams = group.streams.mergeScraperStreams(
                                             StreamBadgePresentation.applyToStreams(completion.streams, streamBadgeRules),
+                                            onInsertion = if (preview == null) null else { change -> insertion = change },
                                         )
                                         val stillLoading = remaining > 0
                                         val finalError = if (mergedStreams.isEmpty() && !stillLoading) {
@@ -633,7 +640,7 @@ object StreamsRepository {
                                 emptyStateReason = updated.toEmptyStateReason(anyLoading),
                             )
                         }
-                        updateAutoPlayAfterStreamsChanged(preview)
+                        updateAutoPlayAfterStreamsChanged(preview, insertion)
                     }
 
                 }

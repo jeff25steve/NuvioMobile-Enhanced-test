@@ -59,6 +59,39 @@ class SmartStreamRankingTest {
     }
 
     @Test
+    fun scraperInsertionsScoreOnlyNewRowsAndKeepDisplayTies() {
+        val target = SmartTarget(1080, null, 4.0, 12.0, saveData = false)
+        var visits = 0
+        val preview = SmartAutoPlayPreview { rows, _ ->
+            visits += rows.size
+            rows.firstOrNull()?.let { SmartRankedStream(it, SmartStreamQuality.cached(it), 10.0, 0) }
+        }
+        var rows = emptyList<StreamItem>()
+        var change: ScraperInsertion? = null
+        fun publish(source: String, label: String) {
+            val item = stream("Plugin", label, "https://example.org/$source").copy(sourceName = source)
+            change = null
+            rows = rows.mergeScraperStreams(listOf(item)) { change = it }
+            val group = AddonStreamGroup("Plugin", "plugin", rows)
+            val actual = preview.bestInfo(listOf(group), target, change)
+            assertEquals(SmartStreamQuality.cached(rows.first()), actual)
+        }
+        publish("Bravo", "1080p")
+        publish("Delta", "720p")
+        publish("Charlie", "720p")
+        publish("Alpha", "720p")
+        assertEquals(4, visits)
+        // A retry or unrelated replacement cannot use the old insertion.
+        val replacement = listOf(stream("Plugin", "1080p", "https://example.org/replacement"))
+        val group = AddonStreamGroup("Plugin", "plugin", replacement)
+        assertEquals(SmartStreamQuality.cached(replacement.first()), preview.bestInfo(listOf(group), target, change))
+        assertEquals(5, visits)
+        publish("ALPHA", "720p")
+        assertNull(change)
+        assertEquals(10, visits)
+    }
+
+    @Test
     fun progressivePreviewAgreesWithFullSettlementAcrossReordersAndReplacements() {
         val device = SmartDeviceProfile(
             SmartScreenInfo(1920, 1080, emptySet(), true, false, false, externalDisplay = false, isTablet = false),
