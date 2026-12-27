@@ -1,0 +1,37 @@
+// Research only: no production compiler argument or validation change.
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+abstract class BackendTrialTiming implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent) || event.descriptor.taskPath != ':composeApp:compileAndroidMain') return
+        def result = event.result
+        def executed = result instanceof TaskSuccessResult && !result.upToDate && !result.fromCache
+        println "NUVIO_BACKEND ${event.descriptor.taskPath} ${result.startTime} ${result.endTime} ${executed ? 'EXECUTED' : 'SKIPPED'}"
+    }
+}
+
+if (gradle.parent == null) {
+    def threads = System.getenv('NUVIO_RESEARCH_BACKEND_THREADS')
+    if (!(threads in ['1', '4'])) throw new GradleException('Unexpected research backend thread count')
+    gradle.beforeProject { p ->
+        if (p.path == ':composeApp') p.tasks.configureEach { t ->
+            if (t.name == 'compileAndroidMain') {
+                if (threads == '4') t.compilerOptions.freeCompilerArgs.add('-Xbackend-threads=4')
+                t.doFirst { actual ->
+                    def flags = actual.compilerOptions.freeCompilerArgs.get().findAll { it.startsWith('-Xbackend-threads') }
+                    if (flags != (threads == '4' ? ['-Xbackend-threads=4'] : [])) throw new GradleException('Unexpected effective research backend argument')
+                    println "NUVIO_BACKEND_FLAG=${threads}"
+                }
+            }
+        }
+    }
+    def timing = gradle.sharedServices.registerIfAbsent('nuvioBackendTrialTiming', BackendTrialTiming) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(timing)
+}
