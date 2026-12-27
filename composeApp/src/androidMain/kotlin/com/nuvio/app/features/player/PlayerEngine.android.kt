@@ -4973,56 +4973,13 @@ private const val MPV_SUBTITLE_FONT_SIZE_MIN = 36
 private const val MPV_SUBTITLE_FONT_SIZE_MAX = 183
 private const val MPV_SUBTITLE_OUTLINE_SIZE_SCALE = 1.5
 
-private data class ExoFfmpegAudioOutputSnapshot(
-    val active: Boolean,
-    val decoderName: String?,
-    val channelCount: Int,
-    val sampleRate: Int,
-    val pcmEncoding: Int,
-    val outputTelemetryAvailable: Boolean,
-)
+private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(
+    telemetry: FfmpegAudioOutputTelemetry = FfmpegAudioOutputTelemetry(),
+): ExoFfmpegAudioOutputSnapshot =
+    telemetry.snapshot(this, this?.isAudioPathActive() == true)
 
-private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOutputSnapshot {
-    val renderer = this
-    val active = renderer?.isAudioPathActive() == true
-    if (!active || renderer == null) {
-        return ExoFfmpegAudioOutputSnapshot(
-            active = false,
-            decoderName = null,
-            channelCount = 0,
-            sampleRate = 0,
-            pcmEncoding = C.ENCODING_INVALID,
-            outputTelemetryAvailable = false,
-        )
-    }
-
-    // The local decoder AARs are upgraded atomically by the separate Media3 AAR
-    // pipeline. Reflection keeps this app source compatible with the currently
-    // checked-in AAR and exposes the richer values once the rebuilt AAR is present.
-    val rendererClass = renderer.javaClass
-    fun invokeInt(name: String): Int =
-        runCatching { rendererClass.getMethod(name).invoke(renderer) as? Int ?: 0 }
-            .getOrDefault(0)
-    fun invokeString(name: String): String? =
-        runCatching { rendererClass.getMethod(name).invoke(renderer) as? String }
-            .getOrNull()
-    fun hasMethod(name: String): Boolean =
-        runCatching { rendererClass.getMethod(name) }.isSuccess
-
-    val outputTelemetryAvailable =
-        hasMethod("getActiveOutputChannelCount") &&
-            hasMethod("getActiveOutputSampleRate")
-
-    return ExoFfmpegAudioOutputSnapshot(
-        active = true,
-        decoderName = invokeString("getActiveDecoderName"),
-        channelCount = invokeInt("getActiveOutputChannelCount"),
-        sampleRate = invokeInt("getActiveOutputSampleRate"),
-        pcmEncoding = invokeInt("getActiveOutputEncoding").takeIf { it != 0 } ?: C.ENCODING_INVALID,
-        outputTelemetryAvailable = outputTelemetryAvailable,
-    )
-}
 private class ExoMediaInfoCache {
+    private val ffmpegTelemetry = FfmpegAudioOutputTelemetry()
     private var tracks: androidx.media3.common.Tracks? = null
     private var mediaItem: MediaItem? = null
     private var videoFormat: androidx.media3.common.Format? = null
@@ -5040,7 +4997,7 @@ private class ExoMediaInfoCache {
         droppedVideoFrameCount: Long,
         ffmpegAudioRenderer: FfmpegAudioRenderer?,
     ): String {
-        val currentFfmpegOutput = ffmpegAudioRenderer.playbackInfoOutputSnapshot()
+        val currentFfmpegOutput = ffmpegAudioRenderer.playbackInfoOutputSnapshot(ffmpegTelemetry)
         val currentTracks = player.currentTracks
         val currentMediaItem = player.currentMediaItem
         val currentVideoFormat = player.videoFormat
