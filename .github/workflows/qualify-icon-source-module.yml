@@ -34,6 +34,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Fetch exact historical source fixture parent
+        run: git fetch --no-tags --depth=1 origin 3aed40032d12eea2410d3c1a35e5f603f6874f7e
+
       - name: Verify the qualification harness
         run: python3 scripts/ci/qualify-icon-source-module.py --self-test
 
