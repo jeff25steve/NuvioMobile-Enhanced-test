@@ -382,6 +382,7 @@ for required in \
   'df -hT' \
   'memory.events' \
   'ps -eo pid,ppid,rss,%cpu,etime,comm' \
+  'bash scripts/record-runner-cpu.sh || true' \
   'benchmark-diagnostics/runner-resources/' \
   'benchmark-diagnostics/gradle-logs/' \
   'benchmark-diagnostics/gradle-profiles/' \
@@ -391,6 +392,9 @@ for required in \
     exit 1
   }
 done
+# Numeric CPU diagnostics are best-effort, with explicit fixture checks against
+# leaking arbitrary process names or cgroup paths.
+bash "$ROOT_DIR/scripts/tests/test-record-runner-cpu.sh"
 grep -Fq 'run_gradle_group "$BUILD_GROUP"' "$WORKFLOW" || {
   echo "FAIL: each matrix leg must invoke the isolated Gradle task group." >&2
   exit 1

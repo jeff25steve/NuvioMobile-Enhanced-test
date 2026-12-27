@@ -77,17 +77,26 @@ class HomeHeroMetaRowsVisualEvidenceTest {
     fun compactSeriesPreservesMetadataAtIncreasedFontScale() {
         show(series, widthDp = 250, compact = true, fontScale = 1.3f)
         captureBefore("series-compact-font130")
+        // Capture the candidate even if an assertion fails, then report every
+        // text layout separately instead of stopping at the first overflow.
+        capture("series-compact-font130")
         val all = listOf("Series", "Drama", "45m", "2026", "TV-MA", "ENDED", "7.8", "EN")
+        val overflows = mutableListOf<String>()
         all.forEach { text ->
-            bounds(text)
+            val position = bounds(text)
             val results = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
             val layout = results.single()
-            assertTrue(!layout.hasVisualOverflow && (0 until layout.lineCount).none(layout::isLineEllipsized),
-                "Metadata is clipped or ellipsized: $text")
+            val ellipsized = (0 until layout.lineCount).any(layout::isLineEllipsized)
+            if (layout.hasVisualOverflow || ellipsized) {
+                overflows += "text=$text bounds=$position size=${layout.size} " +
+                    "paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height} " +
+                    "widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight} " +
+                    "exceededLines=${layout.multiParagraph.didExceedMaxLines} ellipsized=$ellipsized lines=${layout.lineCount}"
+            }
         }
+        assertTrue(overflows.isEmpty(), "Metadata overflow: ${overflows.joinToString("; ")}")
         assertTrue(bounds("7.8").center.y > bounds("Series").center.y)
-        capture("series-compact-font130")
     }
 
     private val showBefore = mutableStateOf(false)

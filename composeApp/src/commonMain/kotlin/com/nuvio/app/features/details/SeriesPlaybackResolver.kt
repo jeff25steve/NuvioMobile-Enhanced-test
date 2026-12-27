@@ -31,10 +31,13 @@ internal fun List<MetaVideo>.filterUnavailableFutureSeasons(
     val unavailableSeasons = groupBy { episode -> normalizeSeasonNumber(episode.season) }
         .filter { (seasonNumber, episodes) ->
             if (seasonNumber <= 0) return@filter false
-            val firstEpisode = episodes.minWithOrNull(
-                compareBy<MetaVideo>({ it.episode ?: Int.MAX_VALUE }, { it.released.orEmpty() }),
-            ) ?: return@filter false
-            !firstEpisode.isReleasedBy(todayIsoDate)
+            val firstNumber = episodes.minOfOrNull { it.episode ?: Int.MAX_VALUE }
+                ?: return@filter false
+            // Providers can describe one logical premiere with several playback
+            // variants. One unavailable row must not hide an eligible variant.
+            episodes.none { episode ->
+                (episode.episode ?: Int.MAX_VALUE) == firstNumber && episode.isReleasedBy(todayIsoDate)
+            }
         }
         .keys
 
