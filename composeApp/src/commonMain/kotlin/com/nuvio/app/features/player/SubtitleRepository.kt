@@ -8,12 +8,14 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_no_subtitles_found
 import org.jetbrains.compose.resources.getString
@@ -39,6 +41,10 @@ object SubtitleRepository {
     ) = coordinator.fetchAddonSubtitlesWithHashComputation(
         type, videoId, extras, sourceUrl, sourceHeaders, onExtrasUpdated,
     )
+
+    /** A caller-owned external launch, detached from the in-app result stream. */
+    internal suspend fun <T> loadForExternalPlayer(work: suspend () -> T): T? =
+        coordinator.loadForExternalPlayer(work)
 
     fun clear() = coordinator.clear()
 }
@@ -66,6 +72,30 @@ internal class SubtitleFetchCoordinator(
     private val requestLock = SynchronizedObject()
     private var activeFetchJob: Job? = null
     private var currentRequest: Any? = null
+    private val externalLoads = mutableMapOf<Any, Job>()
+
+    /** Keep independent launch children cancellable by the existing repository clear. */
+    suspend fun <T> loadForExternalPlayer(work: suspend () -> T): T? = supervisorScope {
+        val token = Any()
+        val child = async(start = CoroutineStart.LAZY) {
+            if (!synchronized(requestLock) { token in externalLoads }) return@async null
+            currentCoroutineContext().ensureActive()
+            work()
+        }
+        synchronized(requestLock) { externalLoads[token] = child }
+        try {
+            val result = child.await()
+            synchronized(requestLock) { result.takeIf { token in externalLoads } }
+        } catch (error: CancellationException) {
+            // A clear revokes only this registered child. Caller cancellation
+            // and genuine provider cancellation must still propagate.
+            currentCoroutineContext().ensureActive()
+            if (synchronized(requestLock) { token in externalLoads }) throw error
+            null
+        } finally {
+            synchronized(requestLock) { externalLoads.remove(token) }
+        }
+    }
 
     fun fetchAddonSubtitles(
         type: String,
@@ -132,17 +162,20 @@ internal class SubtitleFetchCoordinator(
     }
 
     fun clear() {
-        val previous = synchronized(requestLock) {
+        val (previous, launches) = synchronized(requestLock) {
             currentRequest = null
             val job = activeFetchJob
             activeFetchJob = null
+            val external = externalLoads.values.toList()
+            externalLoads.clear()
             _loadingProgress.value = null
             _addonSubtitles.value = emptyList()
             _isLoading.value = false
             _error.value = null
-            job
+            job to external
         }
         previous?.cancel()
+        launches.forEach { it.cancel() }
     }
 
     private fun isCurrent(request: Any): Boolean = synchronized(requestLock) {
