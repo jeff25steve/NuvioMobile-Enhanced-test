@@ -47,33 +47,68 @@ def fingerprint(files):
 
 def tree(root):
     if not root.is_dir() or root.is_symlink(): raise TrialError('Missing actual task output tree')
-    paths={}; total=0
+    paths={}; dirs={''}; total=0
     for p in sorted(root.rglob('*')):
         if p.is_symlink(): raise TrialError('Unexpected task output symlink')
-        if p.is_dir(): continue
+        if len(paths)+len(dirs)>=MAX_MEMBERS:raise TrialError('Unexpected oversized output inventory')
+        if p.is_dir(): dirs.add(p.relative_to(root).as_posix()); continue
         size=p.stat().st_size
         if not p.is_file() or size>MAX_FILE or total+size>MAX_BYTES or len(paths)>=MAX_MEMBERS:
             raise TrialError('Unexpected or oversized task output')
         paths[p.relative_to(root).as_posix()]=digest(p); total+=size
-    return paths
+    return paths,dirs
 
 
-def audit_archive(path, app, cache):
+def origin_fields(data):
+    # Gradle 9.9.4 writes Java properties with two comments and seven
+    # origin fields. Only allow the observed shape for the app archive.
+    try:lines=data.decode('ascii').splitlines()
+    except UnicodeError:return None
+    if (len(lines)!=9 or lines[0]!='#Generated origin information' or
+        not re.fullmatch(r'#[A-Za-z]{3} [A-Za-z]{3} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} (?:UTC|GMT) [0-9]{4}',lines[1])):
+        return None
+    fields={}
+    for line in lines[2:]:
+        field,sep,value=line.partition('=')
+        if not sep or field in fields:return None
+        fields[field]=value
+    if set(fields)!={'buildCacheKey','buildInvocationId','creationTime','executionTime','gradleVersion','identity','type'}:return None
+    return fields
+
+
+def verify_app_origin(data,key):
+    fields=origin_fields(data)
+    if (not fields or fields['buildCacheKey']!=key or fields['gradleVersion']!='9.9.4' or
+        fields['type']!='org.gradle.api.internal.tasks.execution.TaskExecution' or
+        fields['identity']!=r'\:composeApp\:compileAndroidMain' or
+        not re.fullmatch(r'[a-z2-7]{26}',fields['buildInvocationId']) or
+        not re.fullmatch(r'[1-9][0-9]{12}',fields['creationTime']) or
+        not re.fullmatch(r'[0-9]{1,10}',fields['executionTime'])):
+        raise TrialError('Unexpected exact app archive origin metadata')
+
+
+def audit_archive(path, app, cache, app_dirs, cache_dirs):
     """Accept only known Gradle task-output roots, with exact live output file hashes."""
     if not path.is_file() or path.is_symlink() or not 0<path.stat().st_size<150*1024**2:
         raise TrialError('Invalid bounded Gradle cache entry')
-    by_tree={'app':{},'cache':{}}; names=set(); roots={}; total=metadata=0
+    by_tree={'app':{},'cache':{}}; by_dirs={'app':set(),'cache':set()}; names=set(); roots={}; total=metadata=0
     for tar in (tarfile.open(path,'r:*'),):
         with tar:
             for member in tar:
                 name=member.name; parts=name.split('/')
                 if (len(names)>=MAX_MEMBERS or name in names or not name or '\\' in name or
                     any(p in ('','.', '..') for p in parts) or PurePosixPath(name).is_absolute() or
-                    not (member.isdir() or member.isfile())):
+                    member.type not in (tarfile.REGTYPE,tarfile.AREGTYPE,tarfile.DIRTYPE) or
+                    member.sparse is not None or member.linkname or member.uname or member.gname or
+                    member.uid!=0 or member.gid!=0 or set(member.pax_headers)-{'mtime','path'} or
+                    ('mtime' in member.pax_headers and not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,9})?',member.pax_headers['mtime'])) or
+                    ('path' in member.pax_headers and member.pax_headers['path']!=name and
+                     not (member.isdir() and member.pax_headers['path']==name+'/'))):
                     raise TrialError('Unsafe or duplicate task cache archive member')
                 names.add(name)
                 if name=='METADATA':
-                    if not member.isfile() or not 0<member.size<=64*1024: raise TrialError('Malformed Gradle cache metadata')
+                    if not member.isfile() or not 0<member.size<=4096: raise TrialError('Malformed Gradle cache metadata')
+                    with tar.extractfile(member) as f:verify_app_origin(f.read(),path.name)
                     metadata+=1; continue
                 if parts[0]=='tree-destinationDirectory': kind='app'
                 elif re.fullmatch(r'tree-taskBuildCacheableOutputDirectory(?:\$[A-Za-z0-9_]+)?',parts[0]): kind='cache'
@@ -81,11 +116,18 @@ def audit_archive(path, app, cache):
                     # No path text printed: only safe known-root categories are exported.
                     raise TrialError('Unknown task cache output-property root digest '+hashlib.sha256(parts[0].encode()).hexdigest())
                 if roots.setdefault(kind,parts[0])!=parts[0]: raise TrialError('Ambiguous task cache output-property root')
-                if member.isdir(): continue
+                if member.isdir():
+                    if member.size!=0:raise TrialError('Invalid compiler archive directory')
+                    by_dirs[kind].add('/'.join(parts[1:]));continue
                 if len(parts)<2 or member.size>MAX_FILE or total+member.size>MAX_BYTES: raise TrialError('Oversized task cache member')
                 with tar.extractfile(member) as f: identity=hashlib.file_digest(f,'sha256').hexdigest()
                 by_tree[kind]['/'.join(parts[1:])]=identity; total+=member.size
-    if metadata!=1 or by_tree['app']!=app or by_tree['cache']!=cache or not app:
+            tar.fileobj.seek(tar.offset)
+            tail=tar.fileobj.read(10_241)
+            if not 1024<=len(tail)<=10_240 or len(tail)%512 or any(tail):
+                raise TrialError('Unexpected trailing compiler archive data')
+    if (metadata!=1 or by_tree['app']!=app or by_tree['cache']!=cache or not app or
+        by_dirs['app']!=app_dirs or by_dirs['cache']!=cache_dirs):
         raise TrialError('Archive differs from exact compiler output inventory')
     return {'app_files':len(app),'cache_files':len(cache),'archive_members':len(names),'decoded_output_bytes':total}
 
@@ -233,47 +275,47 @@ def local_transform_store_keys(log):
               if not work.startswith("task '")}
     stored={(work,key) for work,key in re.findall(r'(?m)^Stored cache entry for (.+) with cache key ('+KEY+r')$',log)
             if not work.startswith("task '")}
-    return {key for work,key in computed&stored}
+    task_stores=set(re.findall(r"(?m)^Stored cache entry for task '.+' with cache key ("+KEY+r")$",log))
+    return {key for work,key in computed&stored}-task_stores
 
 
-def recognized_local_transform(path):
-    # This is Gradle 9.9.4's observed immutable artifact transform cache entry
-    # origin, not a task cache or a transfer candidate. Inspect only bounded
-    # origin metadata; payload remains local and unpublished.
+def local_origin_category(path):
+    # Origin is a diagnostic only, never evidence to export a sibling.
+    # An explicit task origin or mismatched key is a fail-closed signal.
     try:
         with tarfile.open(path,'r:gz') as archive:
             origin=archive.next()
-            if origin is None or origin.name!='METADATA' or not origin.isfile() or not 0<origin.size<=4096:return False
-            with archive.extractfile(origin) as f:lines=f.read().decode('ascii').splitlines()
-    except (OSError,ValueError,EOFError,tarfile.TarError):return False
-    if len(lines)!=9 or lines[0]!='#Generated origin information' or not lines[1].startswith('#'):return False
-    fields={}
-    for line in lines[2:]:
-        field,sep,value=line.partition('=')
-        if not sep or field in fields:return False
-        fields[field]=value
-    expected={'buildCacheKey':path.name,'gradleVersion':'9.9.4',
-        'type':'org.gradle.api.internal.artifacts.transform.ImmutableTransformExecution'}
-    return (set(fields)==set(expected)|{'identity','buildInvocationId','creationTime','executionTime'} and
-            all(fields[k]==v for k,v in expected.items()) and
-            bool(re.fullmatch(KEY,fields['identity'])) and
-            bool(re.fullmatch(r'[a-z2-7]{26}',fields['buildInvocationId'])) and
-            bool(re.fullmatch(r'[1-9][0-9]{12}',fields['creationTime'])) and
-            bool(re.fullmatch(r'[0-9]{1,10}',fields['executionTime'])))
+            if origin is None or origin.name!='METADATA' or not origin.isfile() or not 0<origin.size<=4096:return 'unknown_shape'
+            with archive.extractfile(origin) as f:data=f.read()
+    except (OSError,ValueError,EOFError,tarfile.TarError):return 'unreadable'
+    fields=origin_fields(data)
+    # Detect task origin even if other fields make the overall shape invalid.
+    if b'type=org.gradle.api.internal.tasks.execution.TaskExecution' in data:return 'task'
+    if fields is None:return 'unknown_shape'
+    if fields['buildCacheKey']!=path.name:return 'different_key'
+    if fields['type']=='org.gradle.api.internal.artifacts.transform.ImmutableTransformExecution':
+        return 'immutable_transform'
+    if fields['type']=='org.gradle.api.internal.artifacts.transform.MutableTransformExecution':
+        return 'mutable_transform'
+    return 'unknown_type'
 
 
 def cache_entry(cache,key,local_transform_keys):
     p=cache/key
     if not re.fullmatch(KEY,key) or not p.is_file() or p.is_symlink() or not 0<p.stat().st_size<150*1024**2:raise TrialError('Missing exact isolated app cache')
-    local_transforms=0;local_bytes=0;unknown=[];unknown_count=0
+    local_transforms=0;local_bytes=0;unknown=[];unknown_count=0;local_categories={}
     for child in cache.iterdir():
         if child==p:continue
         if child.is_file() and not child.is_symlink():
             if child.name in ('gc.properties','build-cache-1.lock',cache.name+'.lock'):continue
             if (child.name in local_transform_keys and local_transforms<1024 and
-                0<child.stat().st_size<=512*1024**2 and local_bytes+child.stat().st_size<=4*1024**3 and
-                recognized_local_transform(child)):
-                local_transforms+=1;local_bytes+=child.stat().st_size;continue
+                0<child.stat().st_size<=512*1024**2 and local_bytes+child.stat().st_size<=4*1024**3):
+                category=local_origin_category(child)
+                local_categories[category]=local_categories.get(category,0)+1
+                # Siblings are not admitted or reused. The app archive is
+                # selected independently and copied alone after exact audit.
+                if category not in ('task','different_key'):
+                    local_transforms+=1;local_bytes+=child.stat().st_size;continue
         # Never emit raw unknown filenames, member names, origin values or data.
         unknown_count+=1
         if len(unknown)<16:
@@ -282,7 +324,7 @@ def cache_entry(cache,key,local_transform_keys):
                 'matches_observed_transform_key':child.name in local_transform_keys,
                 'bytes':child.stat().st_size if child.is_file() and not child.is_symlink() else None})
     print(json.dumps({'stage':'full_dag_local_cache_inventory','local_transform_entries':local_transforms,
-        'local_transform_bytes':local_bytes,'unknown_count':unknown_count,'unknown_samples':unknown,'only_app_entry_exportable':True},sort_keys=True),flush=True)
+        'local_transform_bytes':local_bytes,'local_only_origin_categories':local_categories,'unknown_count':unknown_count,'unknown_samples':unknown,'only_app_entry_exportable':True},sort_keys=True),flush=True)
     if unknown:raise TrialError('Unexpected dedicated cache inventory')
     return p
 
@@ -300,8 +342,8 @@ def check_transfer(root,transfer,expected):
     return entry
 
 
-def audit_entry(prior,entry,app,cacheable,tmp):
-    structural=audit_archive(entry,app,cacheable)
+def audit_entry(prior,entry,app,cacheable,app_dirs,cache_dirs,tmp):
+    structural=audit_archive(entry,app,cacheable,app_dirs,cache_dirs)
     audit_home=tmp/'audit'; audit_dir=audit_home/'caches/build-cache-qualification';audit_dir.mkdir(parents=True)
     shutil.copyfile(entry,audit_dir/entry.name)
     prior.VALUES['host-fixture']=('synthetic-host-bundled-key','https://host-validation.example.invalid','synthetic-host-publishable-key')
@@ -341,8 +383,10 @@ def run(root,phase):
             compiler,local_stores=compile_app(root,cache,phase); entry=cache_entry(cache,compiler['key'],local_stores)
             appfiles,app_markers=prior.snapshot(root/'composeApp',1000); configfiles,config_markers=prior.snapshot(module,11)
             if app_markers or config_markers!={(label,0),(label,1)}:raise TrialError('Synthetic values escaped or absent from configuration module')
-            cacheable=tree(root/'composeApp/build/kotlin/compileAndroidMain/cacheable')
-            audit_entry(prior,entry,appfiles,cacheable,tmp)
+            app_tree,app_dirs=tree(root/'composeApp/build/classes/kotlin/android/main')
+            cacheable,cache_dirs=tree(root/'composeApp/build/kotlin/compileAndroidMain/cacheable')
+            if app_tree!=appfiles:raise TrialError('App output changed since compiler snapshot')
+            audit_entry(prior,entry,appfiles,cacheable,app_dirs,cache_dirs,tmp)
             manifest={'head':head,'run':run_id,'attempt':attempt,'real_source_diff_files':changed,'compiler':compiler,
                       'entry_bytes':entry.stat().st_size,'entry_sha256':digest(entry),'app_files':len(appfiles),
                       'app_sha256':fingerprint(appfiles),'config_sha256':fingerprint(configfiles),'cacheable_sha256':fingerprint(cacheable)}

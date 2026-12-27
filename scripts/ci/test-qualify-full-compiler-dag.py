@@ -28,17 +28,38 @@ class FullDagTests(unittest.TestCase):
 
     def test_exact_archive_inventory_and_unknown_roots(self):
         with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)/'entry'; app={'com/App.class':self.sha(b'classes')}; cache={'lookups.bin':self.sha(b'lookup')}
-            valid=[('METADATA',b'origin'),('tree-destinationDirectory',None),
+            key='aa'*16; p = Path(tmp)/key; app={'com/App.class':self.sha(b'classes')}; cache={'lookups.bin':self.sha(b'lookup')}
+            metadata=(f'#Generated origin information\n#Sun Dec 27 02:21:36 GMT 2026\nbuildCacheKey={key}\n'
+                      'buildInvocationId=a7c3uq4scna4tenf5e5vcecmsy\ncreationTime=1798338096612\nexecutionTime=4\n'
+                      'gradleVersion=9.9.4\nidentity=\\:composeApp\\:compileAndroidMain\n'
+                      'type=org.gradle.api.internal.tasks.execution.TaskExecution\n').encode()
+            valid=[('METADATA',metadata),('tree-destinationDirectory',None),
                    ('tree-destinationDirectory/com',None),('tree-destinationDirectory/com/App.class',b'classes'),
                    ('tree-taskBuildCacheableOutputDirectory',None),('tree-taskBuildCacheableOutputDirectory/lookups.bin',b'lookup')]
             self.archive(p,valid)
-            self.assertEqual(m.audit_archive(p,app,cache)['app_files'],1)
-            for entries in (valid+[('tree-other/secret',b'other')],valid+[('tree-destinationDirectory/com/App.class',b'classes')],
+            self.assertEqual(m.audit_archive(p,app,cache,{'','com'},{''})['app_files'],1)
+            for entries in (valid+[('tree-other/secret',b'other')],valid+[('tree-destinationDirectory/unexpected',None)],valid+[('tree-destinationDirectory/com/App.class',b'classes')],
                             valid+[('tree-taskBuildCacheableOutputDirectory/../escape',b'bad')],
-                            valid[:-1],valid[:-1]+[('tree-taskBuildCacheableOutputDirectory/lookups.bin',b'changed')]):
+                            valid[:-1],valid[:-1]+[('tree-taskBuildCacheableOutputDirectory/lookups.bin',b'changed')],
+                            [('METADATA',metadata.replace(key.encode(),b'b'*32))]+valid[1:],
+                            [('METADATA',metadata+b'unknown=synthetic-secret\n')]+valid[1:]):
                 self.archive(p,entries)
-                with self.assertRaises(m.TrialError):m.audit_archive(p,app,cache)
+                with self.assertRaises(m.TrialError):m.audit_archive(p,app,cache,{'','com'},{''})
+
+    def test_long_pax_directory_matches_only_canonical_live_output_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            key='aa'*16;path=Path(d)/key;long_name='a'*110
+            meta=(f'#Generated origin information\n#Sun Dec 27 02:21:36 GMT 2026\nbuildCacheKey={key}\n'
+                  'buildInvocationId=a7c3uq4scna4tenf5e5vcecmsy\ncreationTime=1798338096612\nexecutionTime=4\n'
+                  'gradleVersion=9.9.4\nidentity=\\:composeApp\\:compileAndroidMain\n'
+                  'type=org.gradle.api.internal.tasks.execution.TaskExecution\n').encode()
+            self.archive(path,[('METADATA',meta),('tree-destinationDirectory',None),
+                ('tree-destinationDirectory/'+long_name,None),('tree-destinationDirectory/'+long_name+'/App.class',b'app'),
+                ('tree-taskBuildCacheableOutputDirectory',None)])
+            result=m.audit_archive(path,{long_name+'/App.class':self.sha(b'app')},{},{'',long_name},{''})
+            self.assertEqual(result['app_files'],1)
+            with self.assertRaises(m.TrialError):
+                m.audit_archive(path,{long_name+'/App.class':self.sha(b'app')},{},{''},{''})
 
     def test_local_gradle_transform_entries_are_not_export_candidates(self):
         with tempfile.TemporaryDirectory() as d:
@@ -57,13 +78,17 @@ class FullDagTests(unittest.TestCase):
             self.archive(cache/transform,[('METADATA',meta),('tree-outputDirectory',None),('tree-outputDirectory/out.bin',b'transform payload')])
             self.assertEqual(m.cache_entry(cache,app,stored),cache/app)
             with self.assertRaises(m.TrialError):m.cache_entry(cache,app,set())
-            self.archive(cache/transform,[('METADATA',meta.replace(b'ImmutableTransformExecution',b'TaskExecution'))])
+            self.archive(cache/transform,[('METADATA',meta.replace(b'org.gradle.api.internal.artifacts.transform.ImmutableTransformExecution',b'org.gradle.api.internal.tasks.execution.TaskExecution'))])
             with self.assertRaises(m.TrialError):m.cache_entry(cache,app,stored)
+            # Unrecognized non-task origin is quarantined: it is not an
+            # export candidate and must not block exact app archive selection.
+            self.archive(cache/transform,[('METADATA',meta.replace(b'ImmutableTransformExecution',b'UnrecognizedOrigin'))])
+            self.assertEqual(m.cache_entry(cache,app,stored),cache/app)
             self.archive(cache/transform,[('METADATA',meta)])
             (cache/'unknown-raw-name').write_bytes(b'unknown')
             with self.assertRaises(m.TrialError) as e:m.cache_entry(cache,app,stored)
             self.assertNotIn('unknown-raw-name',str(e.exception))
-            self.assertEqual(m.local_transform_store_keys(f"Stored cache entry for task ':other' with cache key {transform}\n"),set())
+            self.assertEqual(m.local_transform_store_keys(log+f"Stored cache entry for task ':other' with cache key {transform}\n"),set())
 
     def test_exact_full_task_terminal_and_cache_key(self):
         app=m.APP; config=m.CONFIG; key='a'*32
