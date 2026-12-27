@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class PlayerNextEpisodeRulesTest {
     @Test
-    fun duplicateCurrentEpisodeIsTheImmediateStableSuccessor() {
+    fun duplicateCurrentEpisodeIsSkippedWithOneLinearPass() {
         val first = MetaVideo("first", "First", season = 1, episode = 2)
         val duplicate = first.copy(id = "duplicate")
         var reads = 0
@@ -25,8 +25,14 @@ class PlayerNextEpisodeRulesTest {
                 }
             }
         }
-        assertEquals(duplicate, PlayerNextEpisodeRules.resolveNextEpisode(videos, 1, 2))
-        assertEquals(2, reads)
+        assertEquals(first.copy(episode = 3), PlayerNextEpisodeRules.resolveNextEpisode(videos, 1, 2))
+        assertEquals(videos.size, reads)
+    }
+
+    @Test
+    fun finalEpisodeWithDuplicateProviderRowsHasNoSuccessor() {
+        val current = MetaVideo("current", "Current", season = 2, episode = 8)
+        assertNull(PlayerNextEpisodeRules.resolveNextEpisode(listOf(current, current.copy(id = "alias")), 2, 8))
     }
 
     @Test
@@ -43,7 +49,9 @@ class PlayerNextEpisodeRulesTest {
                 .sortedWith(compareBy(MetaVideo::season, MetaVideo::episode))
             for (seed in catalogue) {
                 val index = ordered.indexOfFirst { it.season == seed.season && it.episode == seed.episode }
-                val expected = if (index < 0) null else ordered.getOrNull(index + 1)
+                val expected = if (index < 0) null else ordered.drop(index + 1).firstOrNull {
+                    it.season != seed.season || it.episode != seed.episode
+                }
                 assertEquals(expected, PlayerNextEpisodeRules.resolveNextEpisode(videos, seed.season, seed.episode))
             }
         }
