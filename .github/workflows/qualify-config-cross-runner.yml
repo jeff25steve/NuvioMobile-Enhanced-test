@@ -1,0 +1,177 @@
+name: Qualify synthetic config ABI cross-runner consumer reuse
+
+# Research only: two different synthetic runtime configurations and one exact audited app compiler entry.
+on:
+  push:
+    branches: [dot/ci-qualify-config-cross-runner]
+    paths:
+      - '.github/workflows/qualify-config-cross-runner.yml'
+      - 'scripts/ci/qualify-config-cross-runner.py'
+      - 'scripts/ci/test-qualify-config-cross-runner.py'
+      - 'scripts/gradle/qualify-config-cross-runner.init.gradle'
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-config-cross-runner-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prime:
+    name: Compile synthetic configuration one and app consumer
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-config-cross-runner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      identity: ${{ steps.prime.outputs.identity }}
+    steps:
+      - name: Checkout exact synthetic qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch immutable previously qualified config ABI oracle
+        run: git fetch --no-tags --depth=1 origin 8a42d89c099209f77a4c599691a266b110693938
+
+      - name: Test exact synthetic transfer contract
+        run: python3 scripts/ci/test-qualify-config-cross-runner.py
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI source build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through the existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for the Nuvio application build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Prime actual stable consumer and audit exact entry
+        id: prime
+        run: python3 scripts/ci/qualify-config-cross-runner.py prime
+
+      - name: Stage and verify exact public pinned Media3 UI
+        run: |
+          install -m 0644 tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar "$RUNNER_TEMP/nuvio-config-media3.aar"
+          python3 scripts/ci/qualify-config-cross-runner.py verify-media3 --aar "$RUNNER_TEMP/nuvio-config-media3.aar"
+
+      - name: Save only audited synthetic consumer entry and pinned public AAR
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ runner.temp }}/nuvio-config-entry
+            ${{ runner.temp }}/nuvio-config-media3.aar
+          key: nuvio-config-cross-runner-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  restore:
+    name: Compile synthetic configuration two and restore exact app consumer
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-config-cross-runner'
+    needs: prime
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact synthetic qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch immutable previously qualified config ABI oracle
+        run: git fetch --no-tags --depth=1 origin 8a42d89c099209f77a4c599691a266b110693938
+
+      - name: Test exact synthetic transfer contract
+        run: python3 scripts/ci/test-qualify-config-cross-runner.py
+
+      - name: Restore exact audited same-run attempt cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ runner.temp }}/nuvio-config-entry
+            ${{ runner.temp }}/nuvio-config-media3.aar
+          key: nuvio-config-cross-runner-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI source build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through the existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Verify exact same-run public Media3 UI AAR
+        run: python3 scripts/ci/qualify-config-cross-runner.py verify-media3 --aar "$RUNNER_TEMP/nuvio-config-media3.aar"
+
+      - name: Prepare patched Media3 UI 1.11.1 from independently verified exact AAR
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/nuvio-config-media3.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for the Nuvio application build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Verify fresh rotated config compilation, exact consumer restore and actual getters
+        env:
+          EXPECTED_CONFIG_TRANSFER: ${{ needs.prime.outputs.identity }}
+        run: python3 scripts/ci/qualify-config-cross-runner.py restore

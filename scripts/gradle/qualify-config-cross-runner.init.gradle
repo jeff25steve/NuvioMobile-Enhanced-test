@@ -1,0 +1,44 @@
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFailureResult
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSkippedResult
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+abstract class QualificationConfigOutcomeService implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent)) return
+        String path = event.descriptor.taskPath
+        if (!(path in [':composeApp:compileAndroidMain', ':runtimeConfig:compileAndroidMain'])) return
+        def result = event.result
+        String outcome = 'UNKNOWN'
+        if (result instanceof TaskFailureResult) outcome = 'FAILED'
+        else if (result instanceof TaskSkippedResult) outcome = 'SKIPPED'
+        else if (result instanceof TaskSuccessResult) outcome = result.fromCache ? 'FROM-CACHE' : (result.upToDate ? 'UP-TO-DATE' : 'SUCCESS')
+        println("NUVIO_CONFIG_RESEARCH_OUTCOME=${path}:${outcome}")
+    }
+}
+if (gradle.parent == null) {
+    def service = gradle.sharedServices.registerIfAbsent('nuvioConfigQualificationOutcome', QualificationConfigOutcomeService) {}
+    gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
+}
+gradle.settingsEvaluated { settings ->
+    if (settings.buildCache.remote != null) throw new GradleException('Remote cache not allowed')
+    settings.buildCache.local {
+        directory = new File(System.getenv('NUVIO_CONFIG_RESEARCH_CACHE'))
+        push = System.getenv('NUVIO_CONFIG_RESEARCH_RESTORE') != 'true'
+    }
+}
+gradle.beforeProject { p ->
+    p.tasks.configureEach { t ->
+        if (p.path != ':composeApp' || t.name != 'compileAndroidMain') {
+            t.outputs.cacheIf('Only synthetic app consumer cache transport') { false }
+        } else if (System.getenv('NUVIO_CONFIG_RESEARCH_RESTORE') == 'true') {
+            t.timeout.set(java.time.Duration.ofSeconds(30))
+        }
+    }
+}
