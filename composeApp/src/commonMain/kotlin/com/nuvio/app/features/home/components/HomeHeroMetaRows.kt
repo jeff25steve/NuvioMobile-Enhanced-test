@@ -30,6 +30,7 @@ import com.nuvio.app.features.details.components.RatingsRow
 import com.nuvio.app.features.details.components.formatOneDecimal
 import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.homeHeroReleaseInfo
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.details_runtime_hours_minutes
 import nuvio.composeapp.generated.resources.details_runtime_hours_only
@@ -59,7 +60,8 @@ internal fun HomeHeroMetaRows(
     }
     val genre = if (inlineGenre) item.genres.firstOrNull { it.isNotBlank() }?.trim() else null
     val runtime = heroRuntimeForDisplay(item.runtime)
-    val release = item.releaseInfo?.takeIf { it.isNotBlank() }?.let(::formatReleaseDateForDisplay)
+    val releaseInfo = remember(item.releaseInfo, item.rawReleaseDate, item.type) { item.homeHeroReleaseInfo() }
+    val release = releaseInfo?.let(::formatReleaseDateForDisplay)
     val status = item.status?.trim()?.takeIf { it.isNotBlank() }
         ?.let { localizedMediaStatusLabel(it, isSeries).uppercase() }
     val badges = listOfNotNull(item.ageRating?.trim()?.takeIf { it.isNotBlank() }, status)
