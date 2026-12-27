@@ -246,8 +246,16 @@ for candidate in ("1.11.1", "1.11.1.git.kitware.jobserver-1"):
 for candidate in ("1.11.2", "1.12.0", "2.0.0", "1.11.10"):
     if ninja_version_pattern.fullmatch(candidate) is not None:
         raise SystemExit(f"FAIL: unsupported pip Ninja version fixture accepted: {candidate}")
-if 'implementation(fileTree("libs")' not in app_gradle or 'include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")' not in app_gradle:
-    raise SystemExit("FAIL: app Gradle dependency configuration no longer consumes the local decoder AAR family.")
+# Local AAR membership remains dynamic, but classpath root order must not
+# depend on filesystem enumeration (Gradle FileTree has no stable order).
+ordered_local_aars = re.compile(
+    r'val localDecoderAars\s*=\s*fileTree\("libs"\)\s*\{\s*'
+    r'include\("lib-decoder-\*\.aar",\s*"lib-nuvio-engine-android-\*\.aar"\)\s*'
+    r'\}\.files\.sortedBy\s*\{\s*it\.name\s*\}\s*'
+    r'implementation\(files\(localDecoderAars\)\)'
+)
+if not ordered_local_aars.search(app_gradle):
+    raise SystemExit("FAIL: app Gradle must consume the same local AAR family in stable filename order.")
 
 app_ndk_match = re.search(r'(?m)^android-ndk\s*=\s*"([^"]+)"$', android_versions)
 if app_ndk_match is None:
@@ -770,7 +778,7 @@ if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in s
     raise SystemExit("FAIL: Media3 SDK 36 host tests must run on Java 21.")
 if "java-version: '17'" in source_test_workflow:
     raise SystemExit("FAIL: Media3 SDK 36 host tests cannot run on Java 17.")
-if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
+if not re.search(r"^\s*branches:\s*\[main-build-testing(?:\s*,|\s*\])", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
 if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")
@@ -1351,7 +1359,7 @@ if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in s
     raise SystemExit("FAIL: Media3 SDK 36 host tests must run on Java 21.")
 if "java-version: '17'" in source_test_workflow:
     raise SystemExit("FAIL: Media3 SDK 36 host tests cannot run on Java 17.")
-if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
+if not re.search(r"^\s*branches:\s*\[main-build-testing(?:\s*,|\s*\])", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
 if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")

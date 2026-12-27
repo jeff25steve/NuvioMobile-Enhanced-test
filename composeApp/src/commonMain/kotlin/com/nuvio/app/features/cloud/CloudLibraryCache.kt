@@ -3,7 +3,6 @@ package com.nuvio.app.features.cloud
 import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.core.storage.ProfileScopedKey
 import com.nuvio.app.features.debrid.DebridProvider
-import com.nuvio.app.features.debrid.DebridProviders
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -52,17 +51,19 @@ internal data class CachedCloudLibrary(
 )
 
 internal object CloudLibraryCacheStore {
-    private fun path(): String = "cloud_library/${ProfileScopedKey.of("items")}.json"
+    private fun path(profileId: Int): String = "cloud_library/${ProfileScopedKey.of("items", profileId)}.json"
 
-    fun load(signature: List<String>): CachedCloudLibrary? = runCatching {
+    fun load(
+        signature: List<String>,
+        profileId: Int,
+        providersById: Map<String, DebridProvider>,
+    ): CachedCloudLibrary? = runCatching {
         if (signature.isEmpty()) return null
-        val payload = AppFileCache.read(path())?.takeIf(String::isNotBlank) ?: return null
+        val payload = AppFileCache.read(path(profileId))?.takeIf(String::isNotBlank) ?: return null
         val decoded = cloudLibraryCacheJson.decodeFromString<CachedCloudLibraryPayload>(payload)
         if (decoded.signature != signature) return null
         val restored = decoded.providers.mapNotNull { cachedProvider ->
-            val provider = DebridProviders.byId(cachedProvider.providerId)
-                ?: WebDavRepository.provider(cachedProvider.providerId)
-                ?: return@mapNotNull null
+            val provider = providersById[cachedProvider.providerId] ?: return@mapNotNull null
             cachedProvider to CloudLibraryProviderState(
                 provider = provider,
                 items = cachedProvider.items.mapNotNull { it.toCloudLibraryItem(provider) },
@@ -80,10 +81,11 @@ internal object CloudLibraryCacheStore {
         signature: List<String>,
         providers: List<CloudLibraryProviderState>,
         savedAtEpochMs: Map<String, Long> = emptyMap(),
+        profileId: Int,
     ) {
         runCatching {
             if (signature.isEmpty()) {
-                AppFileCache.write(path(), "")
+                AppFileCache.write(path(profileId), "")
                 return
             }
             val payload = CachedCloudLibraryPayload(
@@ -96,7 +98,7 @@ internal object CloudLibraryCacheStore {
                     )
                 },
             )
-            AppFileCache.write(path(), cloudLibraryCacheJson.encodeToString(payload))
+            AppFileCache.write(path(profileId), cloudLibraryCacheJson.encodeToString(payload))
         }
     }
 }

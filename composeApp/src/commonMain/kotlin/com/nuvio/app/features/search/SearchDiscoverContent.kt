@@ -114,6 +114,16 @@ internal fun LazyListScope.discoverContent(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
+            } else if (state.canRetryPagination) {
+                item(key = "discover-retry-footer", contentType = "discover_empty_state") {
+                    DiscoverEmptyStateCard(
+                        reason = state.emptyStateReason,
+                        errorMessage = state.errorMessage,
+                        networkCondition = networkCondition,
+                        onRetry = onRetry,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
         }
     }

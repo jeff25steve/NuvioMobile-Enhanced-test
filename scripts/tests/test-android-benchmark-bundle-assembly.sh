@@ -151,16 +151,23 @@ grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$WORKFLOW" || 
   echo "FAIL: parallel APK workflow must use the shared host regression workflow." >&2
   exit 1
 }
-grep -Fq '  patched-media3-ui:' "$WORKFLOW" || {
-  echo "FAIL: the APK matrix must have a dedicated patched Media3 UI preparation job." >&2
+if grep -Fq '  patched-media3-ui:' "$WORKFLOW"; then
+  echo "FAIL: benchmark must not duplicate the host's public Media3 UI build." >&2
+  exit 1
+fi
+grep -Fq 'publish_patched_media3_ui: true' "$WORKFLOW" || {
+  echo "FAIL: the fresh host workflow must produce the verified public Media3 UI AAR." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight]' "$WORKFLOW" || {
-  echo "FAIL: patched Media3 UI preparation must wait for preflight." >&2
+grep -Fq 'needs: [preflight, host-tests]' "$WORKFLOW" || {
+  echo "FAIL: no APK matrix leg may start before preflight and host tests pass." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight, host-tests, patched-media3-ui]' "$WORKFLOW" || {
-  echo "FAIL: no APK matrix leg may start before preflight, host tests and patched Media3 UI preparation pass." >&2
+host_gate_line="$(grep -n -F 'Enforce no new Android host regression failures' "$HOST_WORKFLOW" | cut -d: -f1)"
+host_publish_line="$(grep -n -F 'Upload patched Media3 UI AAR' "$HOST_WORKFLOW" | cut -d: -f1)"
+[ -n "$host_gate_line" ] && [ -n "$host_publish_line" ] &&
+  [ "$host_gate_line" -lt "$host_publish_line" ] || {
+  echo "FAIL: public AAR publication must follow the fresh host gate." >&2
   exit 1
 }
 
@@ -382,6 +389,7 @@ for required in \
   'df -hT' \
   'memory.events' \
   'ps -eo pid,ppid,rss,%cpu,etime,comm' \
+  'bash scripts/record-runner-cpu.sh || true' \
   'benchmark-diagnostics/runner-resources/' \
   'benchmark-diagnostics/gradle-logs/' \
   'benchmark-diagnostics/gradle-profiles/' \
@@ -391,6 +399,9 @@ for required in \
     exit 1
   }
 done
+# Numeric CPU diagnostics are best-effort, with explicit fixture checks against
+# leaking arbitrary process names or cgroup paths.
+bash "$ROOT_DIR/scripts/tests/test-record-runner-cpu.sh"
 grep -Fq 'run_gradle_group "$BUILD_GROUP"' "$WORKFLOW" || {
   echo "FAIL: each matrix leg must invoke the isolated Gradle task group." >&2
   exit 1
@@ -430,6 +441,51 @@ printf '%s\n%s\n' "$minimum_gradle_version" "$wrapper_version" | sort -V -C || {
   echo "FAIL: Gradle wrapper $wrapper_version is below workflow minimum $minimum_gradle_version." >&2
   exit 1
 }
+
+# Exercise the exact transport scripts without Android, uploading or a real mapping.
+python3 - "$WORKFLOW" <<'PYTHON'
+import os, pathlib, shutil, subprocess, sys, tempfile, textwrap
+
+source = pathlib.Path(sys.argv[1]).read_text()
+compress = source.split("      - name: Compress large R8 mappings for transfer", 1)[1]
+assert "if: endsWith(matrix.id, '-r8-benchmark')" in compress.split("run: |", 1)[0]
+assert "            ${{ steps.mapping.outputs.exclude }}" in compress
+compress = textwrap.dedent(compress.split("run: |\n", 1)[1].split("\n\n", 1)[0])
+check = source[source.index('                mapping_file="'):source.index('              native_abis=')]
+check = check.rsplit('              fi', 1)[0]
+if shutil.which("zstd"):
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        path = pathlib.Path("androidApp/build/outputs/mapping/fullBenchmarkRelease/mapping.txt")
+        raw, packed = root / path, root / (str(path) + ".zst")
+        raw.parent.mkdir(parents=True)
+        output = root / "step-output"
+        output.touch()
+        def run(script, success=True):
+            result = subprocess.run(["bash", "-ec", "set -euo pipefail\n" + script],
+                                    cwd=root, capture_output=True,
+                                    env=dict(os.environ, GITHUB_OUTPUT=str(output), FLAVOR="full", flavor="full"))
+            if (result.returncode == 0) != success:
+                raise SystemExit(f"FAIL: R8 mapping transport: {result}")
+        run(check, False)
+        raw.write_bytes(b"small mapping")
+        run(compress)
+        assert not packed.exists() and not output.read_bytes()
+        run(check)
+        with raw.open("ab") as mapping:
+            mapping.truncate(33 * 1024 * 1024)
+        run(compress)
+        assert output.read_text().strip() == f"exclude=!{path}"
+        assert raw.is_file() and packed.is_file()
+        run(check, False)  # Reject ambiguous raw + compressed inputs.
+        original = raw.read_bytes()
+        raw.unlink()
+        run(check)
+        assert raw.read_bytes() == original
+        raw.unlink()
+        packed.write_bytes(packed.read_bytes()[:-2])
+        run(check, False)
+PYTHON
 
 # Run the actual workflow fan-out and join with a failing child in every
 # position. No failure may reach provenance generation, even if the last

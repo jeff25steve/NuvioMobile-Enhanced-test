@@ -19,7 +19,8 @@ import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
-import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -46,126 +47,165 @@ object CatalogRepository {
     private val _uiState = MutableStateFlow(CatalogUiState())
     val uiState: StateFlow<CatalogUiState> = _uiState.asStateFlow()
 
-    private val activeJob = atomic<Job?>(null)
-    private val activeRequest = atomic<CatalogRequest?>(null)
-    private val scrollPositions = linkedMapOf<CatalogRequest, CatalogScrollPosition>()
+    private val admissionLock = SynchronizedObject()
+    private var activeJob: Job? = null
+    private var activeRequest: CatalogRequest? = null
+    private var nextPublicationGeneration = 0L
+    private var loadEpoch = 0L
+    private val scrollPositions = linkedMapOf<CatalogStateOwner, CatalogScrollPosition>()
 
     fun load(
         target: CatalogTarget,
         force: Boolean = false,
     ) {
+        // Settings can initialize outside the admission lock. A newer load or clear
+        // occurring during that read must win over the older load.
+        val epoch = synchronized(admissionLock) { ++loadEpoch }
         val request = catalogRequest(target)
-        if (!force && activeRequest.value == request && (_uiState.value.items.isNotEmpty() || _uiState.value.isLoading)) {
-            return
+        val admission = synchronized(admissionLock) {
+            if (epoch != loadEpoch) return@synchronized null
+            val current = _uiState.value
+            if (!force && activeRequest == request && current.owner == request.owner &&
+                (current.items.isNotEmpty() || current.isLoading)
+            ) {
+                return@synchronized null
+            }
+            activeRequest = request
+            if (target is CatalogTarget.Library) {
+                prepareLibraryLocked(request)
+            } else {
+                preparePageLocked(request, reset = true, forceRefresh = force)
+            }
         }
-        activeRequest.value = request
-        if (target is CatalogTarget.Library) {
-            observeInternalLibrary(request)
-            return
-        }
-        fetchPage(
-            request = request,
-            reset = true,
-            forceRefresh = force,
-        )
+        admission?.start()
     }
 
-    fun loadMore() {
-        val request = activeRequest.value ?: return
-        val current = _uiState.value
-        if (current.isLoading || current.nextSkip == null) return
-        fetchPage(
-            request = request,
-            reset = false,
-            forceRefresh = false,
-        )
+    fun loadMore(owner: CatalogStateOwner, generation: Long) {
+        val admission = synchronized(admissionLock) {
+            val request = activeRequest ?: return@synchronized null
+            val current = _uiState.value
+            if (request.owner != owner || !current.acceptsPublication(owner, generation) ||
+                current.isLoading || current.nextSkip == null
+            ) return@synchronized null
+            preparePageLocked(request, reset = false, forceRefresh = false)
+        }
+        admission?.start()
     }
 
     fun clear() {
-        val previousJob = activeJob.getAndSet(null)
+        val previousJob = synchronized(admissionLock) {
+            loadEpoch++
+            val previous = activeJob
+            activeJob = null
+            activeRequest = null
+            scrollPositions.clear()
+            _uiState.value = CatalogUiState()
+            previous
+        }
         previousJob?.cancel()
-        activeRequest.value = null
-        scrollPositions.clear()
-        _uiState.value = CatalogUiState()
     }
 
-    fun scrollPosition(
-        target: CatalogTarget,
-    ): CatalogScrollPosition =
-        scrollPositions[catalogRequest(target)]
-            ?: CatalogScrollPosition()
+    fun scrollPosition(owner: CatalogStateOwner): CatalogScrollPosition =
+        synchronized(admissionLock) { scrollPositions[owner] ?: CatalogScrollPosition() }
 
     fun saveScrollPosition(
-        target: CatalogTarget,
+        owner: CatalogStateOwner,
+        generation: Long,
         firstVisibleItemIndex: Int,
         firstVisibleItemScrollOffset: Int,
     ) {
-        val request = catalogRequest(target)
-        scrollPositions[request] = CatalogScrollPosition(
-            firstVisibleItemIndex = firstVisibleItemIndex,
-            firstVisibleItemScrollOffset = firstVisibleItemScrollOffset,
-        )
+        synchronized(admissionLock) {
+            if (activeRequest?.owner != owner || !_uiState.value.acceptsPublication(owner, generation)) {
+                return@synchronized
+            }
+            scrollPositions[owner] = CatalogScrollPosition(
+                firstVisibleItemIndex = firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = firstVisibleItemScrollOffset,
+            )
+        }
     }
 
-    private fun observeInternalLibrary(request: CatalogRequest) {
-        val previousJob = activeJob.getAndSet(null)
-        previousJob?.cancel()
-        _uiState.value = _uiState.value.copy(
+    /** Cancellation and coroutine start must occur outside the bounded admission section. */
+    private class Admission(private val previousJob: Job?, private val nextJob: Job) {
+        fun start() {
+            previousJob?.cancel()
+            nextJob.start()
+        }
+    }
+
+    private fun isCurrentRequest(request: CatalogRequest, requestJob: Job): Boolean =
+        synchronized(admissionLock) {
+            isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)
+        }
+
+    // Called only while admissionLock is held. Lazy jobs do not execute here.
+    private fun prepareLibraryLocked(request: CatalogRequest): Admission {
+        val previousJob = activeJob
+        val generation = ++nextPublicationGeneration
+        val loading = _uiState.value.forOwner(request.owner).copy(
             isLoading = true,
+            nextSkip = null,
+            consecutiveDuplicatePages = 0,
             errorMessage = null,
+            publicationGeneration = generation,
         )
 
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val requestJob = currentCoroutineContext()[Job] ?: return@launch
+            if (!isCurrentRequest(request, requestJob)) return@launch
             try {
                 val target = request.target as CatalogTarget.Library
                 LibraryRepository.ensureLoaded()
-                if (!isCurrentCatalogRequest(activeRequest.value, request, activeJob.value, requestJob)) return@launch
+                if (!isCurrentRequest(request, requestJob)) return@launch
                 LibraryRepository.uiState.libraryCatalogStates(
                     target, LibraryRepository.uiState.libraryCatalogOrders(target),
                 ).collect { state ->
-                    if (!isCurrentCatalogRequest(activeRequest.value, request, activeJob.value, requestJob)) return@collect
+                    if (!isCurrentRequest(request, requestJob)) return@collect
                     CustomPosterUrlRepository.ensureLoaded()
-                    if (!isCurrentCatalogRequest(activeRequest.value, request, activeJob.value, requestJob)) return@collect
+                    if (!isCurrentRequest(request, requestJob)) return@collect
                     val posterPattern = CustomPosterUrlRepository.patternForScreen(
                         com.nuvio.app.core.poster.CustomPosterScreen.LIBRARY
                     )
-                    _uiState.value = state.copy(
-                        items = state.items.withCustomPosterUrls(posterPattern)
-                    )
+                    publishIfCurrent(request, requestJob, generation, state.copy(
+                        items = state.items.withCustomPosterUrls(posterPattern),
+                    ))
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (!isCurrentCatalogRequest(activeRequest.value, request, activeJob.value, requestJob)) return@launch
-                _uiState.value = CatalogUiState(
+                if (!isCurrentRequest(request, requestJob)) return@launch
+                publishIfCurrent(request, requestJob, generation, CatalogUiState(
                     errorMessage = error.serverMessage() ?: error.message ?: getString(Res.string.catalog_load_failed),
-                )
+                ))
             }
         }
-        activeJob.value = job
-        job.start()
+        activeJob = job
+        _uiState.value = loading
+        return Admission(previousJob, job)
     }
 
-    private fun fetchPage(
+    private fun preparePageLocked(
         request: CatalogRequest,
         reset: Boolean,
         forceRefresh: Boolean,
-    ) {
-        val previousJob = activeJob.getAndSet(null)
-        previousJob?.cancel()
-        val current = _uiState.value
-        val requestedSkip = if (reset) 0 else current.nextSkip ?: return
+    ): Admission? {
+        val current = _uiState.value.forOwner(request.owner)
+        val requestedSkip = if (reset) 0 else current.nextSkip ?: return null
+        val previousJob = activeJob
+        val generation = ++nextPublicationGeneration
 
-        _uiState.value = current.copy(
+        val loading = current.copy(
             items = if (reset) emptyList() else current.items,
             isLoading = true,
             nextSkip = if (reset) null else current.nextSkip,
+            consecutiveDuplicatePages = if (reset) 0 else current.consecutiveDuplicatePages,
             errorMessage = null,
+            publicationGeneration = generation,
         )
 
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val requestJob = currentCoroutineContext()[Job] ?: return@launch
+            if (!isCurrentRequest(request, requestJob)) return@launch
             runCatching {
                 when (val target = request.target) {
                     is CatalogTarget.Addon -> fetchCatalogPage(
@@ -193,12 +233,12 @@ object CatalogRepository {
                 }.withUnreleasedFilter(request.hideUnreleasedContent)
             }.fold(
                 onSuccess = { page ->
-                    if (!isCurrentCatalogRequest(activeRequest.value, request, activeJob.value, requestJob)) return@fold
+                    if (!isCurrentRequest(request, requestJob)) return@fold
 
                     val mergedItems = if (reset) {
                         dedupeCatalogItems(page.items)
                     } else {
-                        mergeCatalogItems(_uiState.value.items, page.items)
+                        mergeCatalogItems(current.items, page.items)
                     }
                     val supportsPagination = request.target.supportsPagination || page.rawItemCount >= CATALOG_PAGE_SIZE
                     val loadedNewItems = reset || mergedItems.size > current.items.size
@@ -216,30 +256,47 @@ object CatalogRepository {
                         else -> com.nuvio.app.core.poster.CustomPosterScreen.HOME
                     }
                     val posterPattern = CustomPosterUrlRepository.patternForScreen(posterScreen)
-                    if (!isCurrentCatalogRequest(activeRequest.value, request, activeJob.value, requestJob)) return@fold
-                    _uiState.value = CatalogUiState(
+                    if (!isCurrentRequest(request, requestJob)) return@fold
+                    publishIfCurrent(request, requestJob, generation, CatalogUiState(
                         items = mergedItems.withCustomPosterUrls(posterPattern),
                         isLoading = false,
                         nextSkip = paginationState.nextSkip,
                         consecutiveDuplicatePages = paginationState.consecutiveDuplicatePages,
                         errorMessage = null,
-                    )
+                    ))
                 },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
-                    if (!isCurrentCatalogRequest(activeRequest.value, request, activeJob.value, requestJob)) return@fold
+                    if (!isCurrentRequest(request, requestJob)) return@fold
 
-                    _uiState.value = current.copy(
+                    publishIfCurrent(request, requestJob, generation, current.copy(
                         items = if (reset) emptyList() else current.items,
                         isLoading = false,
                         nextSkip = null,
                         errorMessage = error.serverMessage() ?: error.message ?: getString(Res.string.catalog_load_failed),
-                    )
+                    ))
                 },
             )
         }
-        activeJob.value = job
-        job.start()
+        activeJob = job
+        _uiState.value = loading
+        return Admission(previousJob, job)
+    }
+
+    private fun publishIfCurrent(
+        request: CatalogRequest,
+        requestJob: Job,
+        generation: Long,
+        state: CatalogUiState,
+    ) {
+        val ownedState = state.copy(owner = request.owner, publicationGeneration = generation)
+        synchronized(admissionLock) {
+            if (_uiState.value.acceptsPublication(request.owner, generation) &&
+                isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)
+            ) {
+                _uiState.value = ownedState
+            }
+        }
     }
 
     private fun catalogRequest(target: CatalogTarget): CatalogRequest =
@@ -324,4 +381,6 @@ private suspend fun fetchMoreLikeThisCatalogPage(
 private data class CatalogRequest(
     val target: CatalogTarget,
     val hideUnreleasedContent: Boolean,
-)
+) {
+    val owner = CatalogStateOwner(target, hideUnreleasedContent)
+}

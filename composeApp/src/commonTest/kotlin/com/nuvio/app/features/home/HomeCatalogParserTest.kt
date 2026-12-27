@@ -51,6 +51,45 @@ class HomeCatalogParserTest {
     }
 
     @Test
+    fun `duplicate rich rows cannot invalidate the first accepted entry`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {
+                  "metas": [
+                    { "id": "same", "type": "series", "name": "" },
+                    { "id": "same", "type": "series", "name": "First", "genres": ["Drama", {"ignored": true}] },
+                    { "id": "same", "type": "series", "name": "Duplicate", "genres": [{"bad": true}] },
+                    { "id": "same", "type": "series", "name": "Later valid duplicate", "genres": ["Comedy"] },
+                    { "id": "same", "type": "movie", "name": "Movie" }
+                  ]
+                }
+            """.trimIndent(),
+            maxItems = 2,
+        )
+
+        assertEquals(5, result.rawItemCount)
+        assertEquals(listOf("series:same", "movie:same"), result.items.map { it.stableKey() })
+        assertEquals("First", result.items.first().name)
+        assertEquals(listOf("Drama"), result.items.first().genres)
+    }
+
+    @Test
+    fun `malformed optional genre elements do not discard an otherwise valid catalog`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {"metas": [
+                  {"id": "one", "type": "movie", "name": "One", "genres": ["Drama", {}, ["Nested"], null, 42, true, " "]},
+                  {"id": "two", "type": "movie", "name": "Two", "genres": ["Action"]}
+                ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(2, result.rawItemCount)
+        assertEquals(listOf("Drama", "42", "true"), result.items.first().genres)
+        assertEquals(listOf("Action"), result.items.last().genres)
+    }
+
+    @Test
     fun `parse catalog response keeps raw released date for unreleased filtering`() {
         val result = HomeCatalogParser.parseCatalogResponse(
             payload = """
@@ -101,6 +140,44 @@ class HomeCatalogParserTest {
         assertEquals("https://img/background.jpg", withBackground.banner)
         assertEquals("https://img/landscape-2.jpg", withoutBackground.landscapePoster)
         assertEquals("https://img/landscape-2.jpg", withoutBackground.banner)
+    }
+
+    @Test
+    fun `catalog preview preserves age and language before hero enrichment`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            """
+                {"metas": [
+                  {"id": "tt-first", "type": "movie", "name": "First", "ageRating": " 15 ", "language": " en ",
+                    "app_extras": {"certificationLocal": "18", "certification": "PG"}},
+                  {"id": "tt-local", "type": "movie", "name": "Local", "ageRating": " ",
+                    "app_extras": {"certificationLocal": " 12A ", "certification": "PG"}},
+                  {"id": "tt-generic", "type": "series", "name": "Generic",
+                    "app_extras": {"certificationLocal": "", "certification": " TV-14 "}}
+                ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("15", "12A", "TV-14"), result.items.map { it.ageRating })
+        assertEquals(listOf("en", null, null), result.items.map { it.language })
+    }
+
+    @Test
+    fun `malformed certification and language values do not hide valid fallback or produce badges`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            """
+                {"metas": [
+                  {"id": "tt-fallback", "type": "movie", "name": "Fallback", "ageRating": false, "language": 7,
+                    "app_extras": {"certificationLocal": {}, "certification": " PG "}},
+                  {"id": "tt-invalid", "type": "movie", "name": "Invalid", "ageRating": [], "language": {},
+                    "app_extras": {"certificationLocal": 18, "certification": null}},
+                  {"id": "tt-extras", "type": "movie", "name": "Extras", "language": " ", "app_extras": []}
+                ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(3, result.rawItemCount)
+        assertEquals(listOf("PG", null, null), result.items.map { it.ageRating })
+        assertEquals(listOf(null, null, null), result.items.map { it.language })
     }
 
     @Test
@@ -167,6 +244,44 @@ class HomeCatalogParserTest {
         )
 
         assertEquals(listOf("Valid Alias"), result.items.single().alternateTitles)
+    }
+
+    @Test
+    fun `alias projection preserves first occurrence key precedence and truncation`() {
+        val longAlias = "A".repeat(160)
+        val lowerDuplicate = "a".repeat(160)
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {"metas": [{
+                  "id": "one", "type": "movie", "name": "One",
+                  "aliases": [" Alpha ", "ALPHA", "${longAlias}first", "${lowerDuplicate}duplicate", "B"],
+                  "alternateTitles": "C",
+                  "alternativeTitles": [null, "D", "E"],
+                  "aka": "F",
+                  "originalTitle": "G",
+                  "originalName": "H"
+                }]}
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf("Alpha", longAlias, "B", "C", "D", "E", "F", "G"),
+            result.items.single().alternateTitles,
+        )
+    }
+
+    @Test
+    fun `alias cap only consumes the eight necessary unique candidates`() {
+        var visited = 0
+        val candidates = sequence {
+            repeat(10_000) { index ->
+                visited++
+                yield("alias-$index")
+            }
+        }
+
+        assertEquals((0 until 8).map { "alias-$it" }, boundedAlternateTitles(candidates))
+        assertEquals(8, visited)
     }
 
     @Test

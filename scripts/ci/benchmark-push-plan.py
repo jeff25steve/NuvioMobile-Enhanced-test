@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Route exact preflight-test-only integration pushes without publishing a new APK."""
+"""Route exact test-only integration pushes without publishing a new APK."""
 import argparse
 import datetime
 import json
@@ -23,15 +23,23 @@ TEST_ONLY_PATHS = frozenset({
 })
 
 
+# The reusable fresh host job executes the default Android host source set
+# and consumes the failure-baseline data. Keep Full-only tests, arbitrary
+# resources, scripts, build logic, additions and deletions outside this route.
+HOST_BASELINE_PATH = b"scripts/tests/known-host-test-failures.txt"
+HOST_KOTLIN_PATH = re.compile(rb"composeApp/src/androidHostTest/kotlin/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.kt")
+
 RAW_MODIFICATION = re.compile(rb":(100644|100755) (100644|100755) ([0-9a-f]{40}) ([0-9a-f]{40}) M")
 SHA = re.compile(r"[0-9a-f]{40}")
 MAX_DIFF_BYTES = 1024 * 1024
 MAX_API_BYTES = 4 * 1024 * 1024
 BUNDLE_JOB = "Assemble phone-ready benchmark bundle"
+HOST_JOB = "Run Android host regression suite / Android host regression suite"
+MEDIA3_PRODUCER_JOB = "Prepare patched Media3 UI 1.11.1 for APK matrix"
 REQUIRED_BUNDLE_JOBS = frozenset({
     "Validate scripts and create shared signing key",
-    "Run Android host regression suite / Android host regression suite",
-    "Prepare patched Media3 UI 1.11.1 for APK matrix",
+    HOST_JOB,
+    MEDIA3_PRODUCER_JOB,
     "Build full profile-capture APK pair",
     "Build Play Store profile-capture APK pair",
     "Build full R8 benchmark APK pair",
@@ -50,8 +58,11 @@ def classify_raw_diff(raw):
     seen = set()
     for header, path in zip(fields[::2], fields[1::2]):
         match = RAW_MODIFICATION.fullmatch(header)
-        if (match is None or match[1] != match[2] or match[3] == match[4]
-                or path not in TEST_ONLY_PATHS or path in seen):
+        if match is None or match[1] != match[2] or match[3] == match[4] or path in seen:
+            return False
+        host_only = (match[1] == b"100644" and
+                     (path == HOST_BASELINE_PATH or HOST_KOTLIN_PATH.fullmatch(path) is not None))
+        if path not in TEST_ONLY_PATHS and not host_only:
             return False
         seen.add(path)
     return bool(seen)
@@ -78,13 +89,31 @@ def valid_run_identity(run, before):
 def valid_bundle_run(run, jobs, artifacts, before):
     if not valid_run_identity(run, before) or not isinstance(jobs, list) or not isinstance(artifacts, list):
         return False
-    for name in REQUIRED_BUNDLE_JOBS:
+    # Backward-compatible predecessor proof: old builds had a separate native
+    # producer; newer builds publish the exact public AAR from the fresh host gate.
+    separate_media3 = any(isinstance(job, dict) and job.get("name") == MEDIA3_PRODUCER_JOB for job in jobs)
+    required_jobs = REQUIRED_BUNDLE_JOBS if separate_media3 else REQUIRED_BUNDLE_JOBS - {MEDIA3_PRODUCER_JOB}
+    for name in required_jobs:
         matched = [j for j in jobs if isinstance(j, dict) and j.get("name") == name]
         if len(matched) != 1:
             return False
         j = matched[0]
         if j.get("status") != "completed" or j.get("conclusion") != "success" or j.get("head_sha") != before:
             return False
+        if not separate_media3 and (name == HOST_JOB or name.startswith("Build ")):
+            if name == HOST_JOB:
+                required_steps = ("Enforce no new Android host regression failures",
+                                  "Verify patched Media3 UI AAR for benchmark publication",
+                                  "Upload patched Media3 UI AAR")
+            else:
+                required_steps = ("Verify patched Media3 UI AAR before Gradle resolution",)
+            steps = j.get("steps")
+            if not isinstance(steps, list):
+                return False
+            for step_name in required_steps:
+                matches = [step for step in steps if isinstance(step, dict) and step.get("name") == step_name]
+                if len(matches) != 1 or matches[0].get("conclusion") != "success":
+                    return False
         if name == BUNDLE_JOB:
             steps = j.get("steps")
             if not isinstance(steps, list) or not any(
@@ -191,6 +220,29 @@ class Tests(unittest.TestCase):
         paths = sorted(TEST_ONLY_PATHS)
         self.assertTrue(classify_raw_diff(raw_record(paths[0]) + raw_record(paths[1])))
 
+    def test_existing_default_host_test_and_baseline_content_edits_are_test_only(self):
+        host = raw_record(b"composeApp/src/androidHostTest/kotlin/com/nuvio/app/HomeTest.kt")
+        baseline = raw_record(b"scripts/tests/known-host-test-failures.txt")
+        self.assertTrue(classify_raw_diff(host))
+        self.assertTrue(classify_raw_diff(baseline))
+        self.assertTrue(classify_raw_diff(host + baseline + raw_record(sorted(TEST_ONLY_PATHS)[0])))
+
+    def test_host_scope_exclusions_fail_open(self):
+        host = b"composeApp/src/androidHostTest/kotlin/com/nuvio/app/HomeTest.kt"
+        for raw in (
+            raw_record(host, b"A"), raw_record(host, b"D"), raw_record(host, b"R100"),
+            raw_record(host, old_mode=b"120000", new_mode=b"120000"),
+            raw_record(host, old_mode=b"100755", new_mode=b"100755"),
+            raw_record(b"composeApp/src/androidFullHostTest/kotlin/HomeTest.kt"),
+            raw_record(b"composeApp/src/androidHostTest/resources/file.json"),
+            raw_record(b"composeApp/src/androidHostTest/kotlin/../androidMain/App.kt"),
+            raw_record(b"composeApp/src/androidHostTest/kotlin/HomeTest.kts"),
+            raw_record(host) + raw_record(b"composeApp/build.gradle.kts"),
+            raw_record(host) + raw_record(b"composeApp/src/androidMain/kotlin/App.kt"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertFalse(classify_raw_diff(raw))
+
     def test_unknown_mixed_empty_rename_mode_and_malformed_diffs_fail_open(self):
         known = raw_record(sorted(TEST_ONLY_PATHS)[0])
         for raw in (
@@ -248,6 +300,37 @@ class Tests(unittest.TestCase):
         self.assertIsNone(previous_verified_bundle("https://invalid", before, "synthetic-token", fixture_get))
         self.assertEqual(len(calls), 3)
 
+    def test_host_produced_bundle_requires_exact_producer_and_consumer_steps(self):
+        before = "a" * 40
+        run = {"id": 123, "head_sha": before, "head_branch": "main-build-testing",
+               "event": "push", "status": "completed", "conclusion": "success"}
+        jobs = [{"name": name, "head_sha": before, "status": "completed", "conclusion": "success", "steps": []}
+                for name in REQUIRED_BUNDLE_JOBS - {MEDIA3_PRODUCER_JOB}]
+        host_steps = ("Enforce no new Android host regression failures",
+                      "Verify patched Media3 UI AAR for benchmark publication",
+                      "Upload patched Media3 UI AAR")
+        for job in jobs:
+            names = (host_steps if job["name"] == HOST_JOB else
+                     ("Verify patched Media3 UI AAR before Gradle resolution",) if job["name"].startswith("Build ") else
+                     ("Upload phone-ready benchmark APK bundle",) if job["name"] == BUNDLE_JOB else ())
+            job["steps"] = [{"name": name, "conclusion": "success"} for name in names]
+        expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
+        artifacts = [{"name": f"nuvio-android-startup-profile-{before}", "expired": False,
+                      "size_in_bytes": 100, "expires_at": expiry.isoformat()}]
+        self.assertTrue(valid_bundle_run(run, jobs, artifacts, before))
+        for job in jobs:
+            for step in job["steps"]:
+                with self.subTest(job=job["name"], step=step["name"]):
+                    step["conclusion"] = "skipped"
+                    self.assertFalse(valid_bundle_run(run, jobs, artifacts, before))
+                    step["conclusion"] = "success"
+        for job in jobs:
+            if job["name"] == HOST_JOB:
+                job["steps"].append(job["steps"][0])
+                self.assertFalse(valid_bundle_run(run, jobs, artifacts, before))
+                job["steps"].pop()
+        self.assertFalse(valid_bundle_run(run, [job for job in jobs if job["name"] != HOST_JOB], artifacts, before))
+
     def test_workflow_routes_only_packaging_and_preserves_every_preflight_and_host_gate(self):
         path = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/android-startup-profile-benchmark.yml"
         workflow = path.read_text(encoding="utf-8")
@@ -260,13 +343,21 @@ class Tests(unittest.TestCase):
         for fixture in TEST_ONLY_PATHS:
             self.assertIn(fixture.decode(), preflight)
         self.assertEqual(preflight.count("if: steps.apk-plan.outputs.apk_required != 'false'"), 2)
-        host = workflow.split("\n  host-tests:\n", 1)[1].split("\n  patched-media3-ui:\n", 1)[0]
+        host = workflow.split("\n  host-tests:\n", 1)[1].split("\n  build:\n", 1)[0]
         self.assertIn("uses: ./.github/workflows/android-host-regression.yml", host)
         self.assertNotIn("if:", host)
-        for job in ("patched-media3-ui", "build", "bundle"):
+        self.assertIn("publish_patched_media3_ui: true", host)
+        self.assertNotIn("\n  patched-media3-ui:", workflow)
+        host_workflow = path.with_name("android-host-regression.yml").read_text(encoding="utf-8")
+        self.assertIn("./gradlew :composeApp:testAndroidHostTest", host_workflow)
+        self.assertIn("python3 scripts/tests/check-host-test-baseline.py", host_workflow)
+        checker = (path.parents[2] / "scripts/tests/check-host-test-baseline.py").read_text(encoding="utf-8")
+        self.assertIn("known-host-test-failures.txt", checker)
+        for job in ("build", "bundle"):
             block = workflow.split(f"\n  {job}:\n", 1)[1].split("\n    steps:", 1)[0]
             self.assertIn("if: needs.preflight.outputs.apk_required != 'false'", block)
-        self.assertIn("needs: [preflight, host-tests, patched-media3-ui]", workflow)
+        self.assertIn("needs: [preflight, host-tests]", workflow)
+        self.assertLess(host_workflow.index("Enforce no new Android host regression failures"), host_workflow.index("Upload patched Media3 UI AAR"))
         self.assertIn("needs: [preflight, build]", workflow)
 
     def test_actual_git_diff_and_exact_checkout_identity(self):
@@ -280,12 +371,19 @@ class Tests(unittest.TestCase):
             fixture = repo / sorted(TEST_ONLY_PATHS)[0].decode()
             fixture.parent.mkdir(parents=True)
             fixture.write_text("before")
+            host = repo / "composeApp/src/androidHostTest/kotlin/com/nuvio/HomeTest.kt"
+            host.parent.mkdir(parents=True)
+            host.write_text("before")
+            baseline = repo / HOST_BASELINE_PATH.decode()
+            baseline.write_text("before")
             app = repo / "App.kt"
             app.write_text("before")
             git("add", ".")
             git("commit", "-qm", "base")
             before = git("rev-parse", "HEAD")
             fixture.write_text("after")
+            host.write_text("after")
+            baseline.write_text("after")
             git("add", ".")
             git("commit", "-qm", "test-only")
             head = git("rev-parse", "HEAD")
@@ -303,7 +401,8 @@ class Tests(unittest.TestCase):
             app.write_text("after")
             git("add", ".")
             git("commit", "-qm", "mixed")
-            self.assertTrue(plan_push(repo, before, git("rev-parse", "HEAD"), "push", "refs/heads/main-build-testing", False))
+            self.assertTrue(plan_push(repo, before, git("rev-parse", "HEAD"), "push", "refs/heads/main-build-testing", False,
+                                      prior_bundle=lambda sha: 123 if sha == before else None))
 
 
 if __name__ == "__main__":

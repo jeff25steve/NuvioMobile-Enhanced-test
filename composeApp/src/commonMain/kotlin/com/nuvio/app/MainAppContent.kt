@@ -779,6 +779,7 @@ internal fun MainAppContent(
                 val profileId = activeProfileIndex
                     ?: ProfileRepository.activeProfileId
                 if (authenticatedUserId != null && authenticatedIsAnonymous == false) {
+                    if (ProfileRepository.captureProfileSettingsOwner(profileId) == null) return@LaunchedEffect
                     InAppLogger.info("Sync/Foreground", "network restored: requesting foreground pull profile=$profileId")
                     SyncManager.requestForegroundPull(profileId = profileId)
                     watchSourceReconnectPending = false
@@ -846,10 +847,21 @@ internal fun MainAppContent(
         }
     }
 
+    // A background profile removal/fallback can change the active index without
+    // running the normal selection reload. Use the existing profile gate rather
+    // than syncing the new index with the preceding profile's local settings.
+    LaunchedEffect(authenticatedUserId, authenticatedIsAnonymous, activeProfileIndex, ownsAppRuntime) {
+        val profileId = activeProfileIndex ?: return@LaunchedEffect
+        if (ownsAppRuntime && authenticatedUserId != null && authenticatedIsAnonymous == false &&
+            ProfileRepository.captureProfileSettingsOwner(profileId) == null
+        ) onSwitchProfile()
+    }
+
     LaunchedEffect(authenticatedUserId, authenticatedIsAnonymous, activeProfileIndex) {
         if (!ownsAppRuntime) return@LaunchedEffect
         val syncProfileId = activeProfileIndex?.takeIf {
-            authenticatedUserId != null && authenticatedIsAnonymous == false
+            authenticatedUserId != null && authenticatedIsAnonymous == false &&
+                ProfileRepository.captureProfileSettingsOwner(it) != null
         }
         syncProfileId?.let { profileId ->
             InAppLogger.info("Sync/Foreground", "initial pull profile=$profileId")
@@ -865,7 +877,7 @@ internal fun MainAppContent(
                         DeviceSessionRegistration.registerIfAuthenticated()
                         MemberAccessRepository.refreshIfStale()
                         refreshLibraryReleaseScheduleIfStale()
-                        if (syncProfileId != null) {
+                        if (syncProfileId != null && ProfileRepository.captureProfileSettingsOwner(syncProfileId) != null) {
                             SyncManager.startPeriodicNuvioSyncPull(syncProfileId)
                             InAppLogger.debug("Sync/Foreground", "foreground pull requested profile=$syncProfileId")
                             SyncManager.requestForegroundPull(syncProfileId)
@@ -1010,7 +1022,12 @@ internal fun MainAppContent(
             }
         }
 
-        suspend fun openExternalPlayback(launch: PlayerLaunch): Boolean {
+        suspend fun openExternalPlayback(
+            launch: PlayerLaunch,
+            isCurrent: () -> Boolean = { true },
+            launchIfCurrent: ((() -> Boolean) -> Boolean)? = null,
+        ): Boolean {
+            if (!isCurrent()) return false
             val playerSettings = PlayerSettingsRepository.uiState.value
             lastExternalPlayerLaunch = launch
             lastExternalPlayerContentEndSeconds = null
@@ -1041,6 +1058,15 @@ internal fun MainAppContent(
                 onOverlayMessage = { message -> StreamsRepository.setOverlayVisible(true, message) },
             )
             StreamsRepository.setOverlayVisible(false)
+            // Subtitle/segment preparation can suspend; do not hand an obsolete
+            // Cloud source URL to another app after a profile/credential change.
+            if (!isCurrent()) {
+                if (lastExternalPlayerLaunch === launch) {
+                    lastExternalPlayerLaunch = null
+                    lastExternalPlayerContentEndSeconds = null
+                }
+                return false
+            }
             return when (
                 val intentResult = ExternalPlayerPlatform.buildIntent(
                     request = enrichedRequest,
@@ -1048,8 +1074,13 @@ internal fun MainAppContent(
                 )
             ) {
                 is ExternalPlayerIntentResult.Success -> {
-                    val launched = launchExternalPlayer(intentResult)
+                    val handoff = { launchExternalPlayer(intentResult) }
+                    val launched = launchIfCurrent?.invoke(handoff) ?: handoff()
                     if (!launched) {
+                        if (launchIfCurrent != null && lastExternalPlayerLaunch === launch) {
+                            lastExternalPlayerLaunch = null
+                            lastExternalPlayerContentEndSeconds = null
+                        }
                         NuvioToastController.show(externalPlayerFailedText)
                     }
                     launched
@@ -1132,6 +1163,10 @@ internal fun MainAppContent(
             startFromBeginning: Boolean = false,
         ): Boolean {
             val playerSettings = PlayerSettingsRepository.uiState.value
+            val playbackProfileId = activePlaybackProfileId
+            fun isCloudLaunchCurrent(): Boolean =
+                ProfileRepository.activeProfileId == playbackProfileId &&
+                    CloudLibraryRepository.isPlaybackTargetCurrent(item, file)
             return when (
                 val resolved = CloudLibraryRepository.resolvePlayback(
                     item = item,
@@ -1139,11 +1174,12 @@ internal fun MainAppContent(
                 )
             ) {
                 is CloudLibraryPlaybackResult.Success -> {
+                    if (!isCloudLaunchCurrent()) return false
                     val playbackTitle = resolved.filename
                         ?.takeIf { it.isNotBlank() }
                         ?: file.name.ifBlank { item.name }
                     val playerLaunch = PlayerLaunch(
-                        profileId = activePlaybackProfileId,
+                        profileId = playbackProfileId,
                         title = playbackTitle,
                         sourceUrl = resolved.url,
                         sourceHeaders = resolved.headers,
@@ -1160,12 +1196,15 @@ internal fun MainAppContent(
                         initialProgressFraction = if (startFromBeginning) null else resumeProgressFraction,
                     )
                     if (playerSettings.externalPlayerEnabled) {
-                        openExternalPlayback(playerLaunch)
-                        true
+                        openExternalPlayback(playerLaunch, ::isCloudLaunchCurrent) { handoff ->
+                            CloudLibraryRepository.withPlaybackTargetCurrent(item, file, handoff) == true
+                        }
                     } else {
-                        val launchId = PlayerLaunchStore.put(playerLaunch)
-                        navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title))
-                        true
+                        CloudLibraryRepository.withPlaybackTargetCurrent(item, file) {
+                            val launchId = PlayerLaunchStore.put(playerLaunch)
+                            navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title))
+                            true
+                        } == true
                     }
                 }
 

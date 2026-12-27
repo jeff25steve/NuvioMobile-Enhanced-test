@@ -297,12 +297,17 @@ internal object OmdbEpisodeRatingsService {
             .toMap()
 
         val knownEpisodes = (airedEpisodes + listedEpisodes.keys).sorted()
-        val unrated = knownEpisodes.filter { it !in seasonRatings }
-        val lookups = unrated.take(MaxEpisodeLookupsPerSeason)
+        val lookupPlan = planOmdbEpisodeLookups(
+            knownEpisodes = knownEpisodes,
+            seasonRatings = seasonRatings,
+            previousRatings = cached?.ratings.orEmpty(),
+            previousCursor = cached?.lookupCursor,
+            maxLookups = MaxEpisodeLookupsPerSeason,
+        )
         val lookedUpRatings = lookupEpisodeRatings(
             imdbId = imdbId,
             season = season,
-            episodes = lookups,
+            episodes = lookupPlan.episodes,
             episodeImdbIds = listedEpisodes.mapValues { (_, episode) -> episode.imdbId },
             apiKey = apiKey,
         )
@@ -316,6 +321,7 @@ internal object OmdbEpisodeRatingsService {
                 ratings = merged,
                 missing = missing,
                 fetchedAt = now,
+                lookupCursor = lookupPlan.nextCursor,
             )
             while (seasonCache.size > MaxCachedSeasons) {
                 val oldestKey = seasonCache.keys.firstOrNull() ?: break
@@ -375,6 +381,7 @@ internal data class CachedOmdbSeason(
     val ratings: Map<Int, Double> = emptyMap(),
     val missing: List<Int> = emptyList(),
     @SerialName("fetched_at") val fetchedAt: Long = 0L,
+    @SerialName("lookup_cursor") val lookupCursor: Int? = null,
 )
 
 @Serializable

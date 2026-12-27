@@ -7,6 +7,69 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StreamAutoPlaySelectorTest {
+    @Test
+    fun `first-only selection does not inspect unused stream tail in first or regex mode`() {
+        val direct = stream("Direct", url = "https://example.test/first.mp4", name = "Movie 1080p")
+        val excluded = stream("Other", url = "https://example.test/excluded.mp4", name = "Movie 1080p")
+        for (mode in listOf(StreamAutoPlayMode.FIRST_STREAM, StreamAutoPlayMode.REGEX_MATCH)) {
+            var reads = 0
+            val candidates = object : AbstractList<StreamItem>() {
+                override val size = 1_000
+                override fun get(index: Int): StreamItem {
+                    reads++
+                    return if (index == 0) excluded else direct
+                }
+            }
+            val result = StreamAutoPlaySelector.selectAutoPlayStream(
+                streams = candidates,
+                mode = mode,
+                regexPattern = "1080p",
+                source = StreamAutoPlaySource.INSTALLED_ADDONS_ONLY,
+                installedAddonNames = setOf("Direct", "Other"),
+                selectedAddons = setOf("Direct"),
+                selectedPlugins = emptySet(),
+            )
+            assertEquals(direct, result)
+            assertEquals(2, reads, "Only excluded then first ready stream should be inspected in $mode.")
+        }
+    }
+
+    @Test
+    fun `manual mode avoids scanning unused sources unless binge-only was requested`() {
+        val direct = stream("Direct", url = "https://example.test/first.mp4", bingeGroup = "next")
+        var reads = 0
+        val candidates = object : AbstractList<StreamItem>() {
+            override val size = 1_000
+            override fun get(index: Int): StreamItem { reads++; return direct }
+        }
+        assertNull(StreamAutoPlaySelector.selectAutoPlayStream(
+            candidates, StreamAutoPlayMode.MANUAL, "", StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Direct"), selectedAddons = emptySet(), selectedPlugins = emptySet(),
+        ))
+        assertEquals(0, reads)
+        assertEquals(StreamAutoPlayEvaluation(), StreamAutoPlaySelector.evaluateAutoPlayStream(
+            candidates, StreamAutoPlayMode.MANUAL, "", StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Direct"), selectedAddons = emptySet(), selectedPlugins = emptySet(),
+        ))
+        assertEquals(0, reads)
+        assertEquals(direct, StreamAutoPlaySelector.selectAutoPlayStream(
+            candidates, StreamAutoPlayMode.MANUAL, "", StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Direct"), selectedAddons = emptySet(), selectedPlugins = emptySet(),
+            preferredBingeGroup = "next", preferBingeGroupInSelection = true, bingeGroupOnly = true,
+        ))
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun `first-only regex selection preserves invalid-pattern rejection even with preferred group`() {
+        val preferred = stream("Direct", url = "https://example.test/preferred.mp4", bingeGroup = "next")
+        assertNull(StreamAutoPlaySelector.selectAutoPlayStream(
+            listOf(preferred), StreamAutoPlayMode.REGEX_MATCH, "[", StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Direct"), selectedAddons = emptySet(), selectedPlugins = emptySet(),
+            preferredBingeGroup = "next", preferBingeGroupInSelection = true,
+        ))
+    }
+
 
     @Test
     fun `binge-only evaluation keeps pending matching debrid candidates open`() {
@@ -114,6 +177,41 @@ class StreamAutoPlaySelectorTest {
             ),
             ordered,
         )
+    }
+
+    @Test
+    fun `local downloads stay first when progressive groups are reordered`() {
+        val preferred = group("preferred", "Preferred", streams = listOf(
+            stream("Preferred", url = "https://example.com/network.mkv"),
+        ))
+        val debrid = group("debrid", "Debrid", addonId = "debrid:provider", streams = listOf(
+            stream("Debrid", url = "https://example.com/debrid.mkv"),
+        ))
+        val local = stream("Downloaded", url = "file:///movie.mkv").copy(addonId = DOWNLOADED_ADDON_ID)
+        val localGroup = group("local", "Downloaded", addonId = DOWNLOADED_ADDON_ID, streams = listOf(local))
+        val secondLocal = group("local2", "Downloaded", addonId = DOWNLOADED_ADDON_ID, streams = listOf(
+            stream("Downloaded", url = "file:///other.mkv").copy(addonId = DOWNLOADED_ADDON_ID),
+        ))
+        val plugin = group("plugin", "Plugin", streams = listOf(
+            stream("Plugin", url = "https://example.com/plugin.mkv"),
+        ))
+        val groups = listOf(preferred, debrid, localGroup, plugin, secondLocal)
+        for (installedOrder in listOf(emptyList(), listOf("Preferred", "Preferred"))) {
+            for (preferredIds in listOf(setOf("preferred"), setOf("preferred", DOWNLOADED_ADDON_ID))) {
+                val ordered = StreamAutoPlaySelector.orderAddonStreams(groups, installedOrder, preferredIds)
+                assertEquals(listOf(localGroup, secondLocal, preferred, debrid, plugin), ordered)
+                val evaluation = StreamAutoPlaySelector.evaluateAutoPlayStream(
+                    streams = ordered.flatMap { it.streams },
+                    mode = StreamAutoPlayMode.FIRST_STREAM,
+                    regexPattern = "",
+                    source = StreamAutoPlaySource.ALL_SOURCES,
+                    installedAddonNames = installedOrder.toSet(),
+                    selectedAddons = emptySet(),
+                    selectedPlugins = emptySet(),
+                )
+                assertEquals(local, evaluation.stream)
+            }
+        }
     }
 
     @Test
