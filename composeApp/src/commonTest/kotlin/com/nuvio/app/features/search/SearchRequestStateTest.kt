@@ -394,6 +394,14 @@ class SearchRequestStateTest {
                 "discover:series:genre",
                 "discover:anime:paged",
             ),
+            sources.map { it.legacySelectionKey },
+        )
+        assertEquals(
+            listOf(
+                "addon:75318e92587f791a6631b9577b154663652d86bf968c5f2ee87ed84d5a91a320",
+                "addon:44fc30c0e5de4d503cf1f4be073d8b533587f0a80e1ce040acf4b4f5e0b380f3",
+                "addon:d055a14787b6b1f2ae5a5d747a5968cee43c7610e8a820541409b9bf6210e1c1",
+            ),
             sources.map { it.key },
         )
         assertEquals(listOf("Action", "Drama"), sources[1].genreOptions)
@@ -401,6 +409,68 @@ class SearchRequestStateTest {
         assertTrue(sources[2].supportsPagination)
         assertEquals("Discover addon", sources[0].addonName)
         assertEquals(addon.manifestUrl, sources[0].manifestUrl)
+    }
+
+    @Test
+    fun `configured instances with the same manifest and catalog stay independently selectable`() {
+        val catalog = AddonCatalog(type = "movie", id = "shared", name = "Shared")
+        val first = managedAddon("same-id", "First", listOf(catalog))
+        val secondUrl = "https://same-id.example/synthetic-second-config/manifest.json"
+        val second = first.copy(
+            manifestUrl = secondUrl,
+            manifest = requireNotNull(first.manifest).copy(name = "Second", transportUrl = secondUrl),
+        )
+        val options = SearchRepository.buildDiscoverSources(listOf(first, second))
+        assertEquals(2, options.map { it.key }.distinct().size)
+        assertEquals(listOf("same-id:movie:shared", "same-id:movie:shared"), options.map { it.legacySelectionKey })
+        assertEquals(listOf(first.manifestUrl, secondUrl), options.map { it.manifestUrl })
+        assertTrue(options.all { it.key.matches(Regex("addon:[0-9a-f]{64}")) })
+
+        val selected = DiscoverUiState(catalogOptions = options, selectedCatalogKey = options[1].key).selectedCatalog
+        assertEquals(secondUrl, selected?.manifestUrl)
+        assertEquals(
+            options.map { it.key }.reversed(),
+            SearchRepository.buildDiscoverSources(listOf(second, first)).map { it.key },
+        )
+        assertEquals(options[1], resolveDiscoverCatalog(options.reversed(), options[1].key, options[0].key))
+    }
+
+    @Test
+    fun `delimiter characters in catalog type and id cannot alias another catalog`() {
+        val addon = managedAddon(
+            id = "shared",
+            name = "Configured add-on",
+            catalogs = listOf(
+                AddonCatalog(type = "movie:x", id = "y", name = "First"),
+                AddonCatalog(type = "movie", id = "x:y", name = "Second"),
+            ),
+        ).let { it.copy(manifest = requireNotNull(it.manifest).copy(id = "shared:manifest")) }
+        val options = SearchRepository.buildDiscoverSources(listOf(addon))
+        assertEquals(2, options.map { it.key }.distinct().size)
+        assertEquals(listOf("shared:manifest:movie:x:y", "shared:manifest:movie:x:y"), options.map { it.legacySelectionKey })
+        assertEquals("y", resolveDiscoverCatalog(options, options[0].key, options[1].key)?.catalogId)
+        assertEquals("x:y", resolveDiscoverCatalog(options, options[1].key, options[0].key)?.catalogId)
+        assertEquals(options.first(), resolveDiscoverCatalog(options, options.first().legacySelectionKey, null))
+    }
+
+    @Test
+    fun `legacy discover preference restores the prior first or preserves its current instance across reorder`() {
+        val first = discoverCatalog("addon:first:legacy", "movie").copy(legacySelectionKey = "legacy")
+        val second = discoverCatalog("addon:second:legacy", "movie").copy(legacySelectionKey = "legacy")
+        val unrelated = discoverCatalog("unrelated", "movie")
+        val server = discoverCatalog("server:connection:library", "movie").copy(
+            server = CatalogTarget.Server("connection", "library", "movie"),
+        )
+        val sources = listOf(first, second, unrelated, server)
+        assertEquals(first, resolveDiscoverCatalog(sources, "legacy", null))
+        assertEquals(first, resolveDiscoverCatalog(listOf(second, first, unrelated, server), "legacy", first.key))
+        assertEquals(second, resolveDiscoverCatalog(sources, second.key, first.key))
+        assertEquals(first, resolveDiscoverCatalog(sources, "legacy", unrelated.key))
+        assertEquals(first, resolveDiscoverCatalog(sources, null, "legacy"))
+        assertEquals(server, resolveDiscoverCatalog(sources, server.key, first.key))
+        assertEquals(unrelated, resolveDiscoverCatalog(sources, "removed", unrelated.key))
+        assertEquals(first, resolveDiscoverCatalog(sources, null, null))
+        assertEquals(null, resolveDiscoverCatalog(emptyList(), "legacy", null))
     }
 
     private fun managedAddon(
