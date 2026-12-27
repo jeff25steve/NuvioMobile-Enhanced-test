@@ -4,8 +4,6 @@ import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.simkl.SIMKL_API_BASE_URL
 import com.nuvio.app.features.simkl.SimklConfig
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -33,7 +31,7 @@ internal object SimklIdResolver {
     )
 
     private val idsCache = HashMap<String, ResolvedIds?>()
-    private val episodeCache = HashMap<Long, List<EpisodeMapping>>()
+    private val episodeCache = SimklEpisodeMappingLookup()
     private val animeSeasonCache = HashMap<String, List<AnimeSeasonEntry>>()
 
     private fun commonParams(): String {
@@ -95,26 +93,9 @@ internal object SimklIdResolver {
     }
 
     suspend fun getEpisodeMapping(simklId: Long, type: String = "anime"): List<EpisodeMapping> {
-        episodeCache[simklId]?.let { return it }
         if (SimklConfig.CLIENT_ID.isBlank()) return emptyList()
-
-        return try {
-            val text = httpGetText("$SIMKL_API_BASE_URL/$type/episodes/$simklId?${commonParams()}")
-            val episodes = json.parseToJsonElement(text).jsonArray
-            val mapping = mutableListOf<EpisodeMapping>()
-            for (ep in episodes) {
-                val obj = ep.jsonObject
-                val epNum = obj["episode"]?.jsonPrimitive?.int ?: continue
-                val tvdb = obj["tvdb"]?.jsonObject ?: continue
-                val tvdbSeason = tvdb["season"]?.jsonPrimitive?.int ?: continue
-                val tvdbEpisode = tvdb["episode"]?.jsonPrimitive?.int ?: continue
-                if (epNum > 0 && tvdbSeason > 0 && tvdbEpisode > 0) {
-                    mapping.add(EpisodeMapping(epNum, tvdbSeason, tvdbEpisode))
-                }
-            }
-            mapping.also { episodeCache[simklId] = it }
-        } catch (_: Exception) {
-            emptyList()
+        return episodeCache.get(simklId, type) { id, mediaType ->
+            httpGetText("$SIMKL_API_BASE_URL/$mediaType/episodes/$id?${commonParams()}")
         }
     }
 

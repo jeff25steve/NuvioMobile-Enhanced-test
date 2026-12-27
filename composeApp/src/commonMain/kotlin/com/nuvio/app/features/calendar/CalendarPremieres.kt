@@ -20,34 +20,37 @@ internal fun calendarPremiereCandidates(
     isDropped: (String) -> Boolean,
     currentYear: Int,
     limit: Int = CALENDAR_MAX_PREMIERE_CANDIDATES,
-): List<CalendarTarget> = library.asSequence()
-    .filter { item ->
-        isSeriesLibraryType(item.type) &&
-            item.id.isNotBlank() &&
-            !ServerItemRef.isServerId(item.id) &&
-            item.isFollowedList()
-    }
-    .filter { item -> releaseStartYear(item.releaseInfo)?.let { it >= currentYear - 1 } ?: true }
-    .filterNot { item ->
-        item.id in progressSeriesIds || validCalendarSiblingIds(siblings, item.id).any { id ->
-            id in progressContentIds || id in watchedContentIds
+): List<CalendarTarget> {
+    val droppedInLibrary = calendarPausedOrDroppedIds(library, siblings)
+    return library.asSequence()
+        .filter { item ->
+            isSeriesLibraryType(item.type) &&
+                item.id.isNotBlank() &&
+                !ServerItemRef.isServerId(item.id) &&
+                item.isFollowedList()
         }
-    }
-    .filterNot { item -> isDropped(item.id) || item.isPausedOrDropped() }
-    .distinctBy { it.id }
-    .sortedByDescending { it.savedAtEpochMs }
-    .take(limit)
-    .map { item ->
-        CalendarTarget(
-            contentId = item.id,
-            contentType = item.type,
-            name = item.name,
-            poster = item.poster,
-            background = item.banner,
-            logo = item.logo,
-        )
-    }
-    .toList()
+        .filter { item -> releaseStartYear(item.releaseInfo)?.let { it >= currentYear - 1 } ?: true }
+        .filterNot { item ->
+            item.id in progressSeriesIds || validCalendarSiblingIds(siblings, item.id).any { id ->
+                id in progressContentIds || id in watchedContentIds || id in droppedInLibrary
+            }
+        }
+        .filterNot { item -> isDropped(item.id) }
+        .distinctBy { it.id }
+        .sortedByDescending { it.savedAtEpochMs }
+        .take(limit)
+        .map { item ->
+            CalendarTarget(
+                contentId = item.id,
+                contentType = item.type,
+                name = item.name,
+                poster = item.poster,
+                background = item.banner,
+                logo = item.logo,
+            )
+        }
+        .toList()
+}
 
 internal fun releaseStartYear(releaseInfo: String?): Int? =
     releaseInfo?.let { YEAR_PATTERN.find(it)?.value?.toIntOrNull() }
