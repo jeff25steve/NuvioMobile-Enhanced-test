@@ -431,6 +431,51 @@ printf '%s\n%s\n' "$minimum_gradle_version" "$wrapper_version" | sort -V -C || {
   exit 1
 }
 
+# Exercise the exact transport scripts without Android, uploading or a real mapping.
+python3 - "$WORKFLOW" <<'PYTHON'
+import os, pathlib, shutil, subprocess, sys, tempfile, textwrap
+
+source = pathlib.Path(sys.argv[1]).read_text()
+compress = source.split("      - name: Compress large R8 mappings for transfer", 1)[1]
+assert "if: endsWith(matrix.id, '-r8-benchmark')" in compress.split("run: |", 1)[0]
+assert "            ${{ steps.mapping.outputs.exclude }}" in compress
+compress = textwrap.dedent(compress.split("run: |\n", 1)[1].split("\n\n", 1)[0])
+check = source[source.index('                mapping_file="'):source.index('              native_abis=')]
+check = check.rsplit('              fi', 1)[0]
+if shutil.which("zstd"):
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        path = pathlib.Path("androidApp/build/outputs/mapping/fullBenchmarkRelease/mapping.txt")
+        raw, packed = root / path, root / (str(path) + ".zst")
+        raw.parent.mkdir(parents=True)
+        output = root / "step-output"
+        output.touch()
+        def run(script, success=True):
+            result = subprocess.run(["bash", "-ec", "set -euo pipefail\n" + script],
+                                    cwd=root, capture_output=True,
+                                    env=dict(os.environ, GITHUB_OUTPUT=str(output), FLAVOR="full", flavor="full"))
+            if (result.returncode == 0) != success:
+                raise SystemExit(f"FAIL: R8 mapping transport: {result}")
+        run(check, False)
+        raw.write_bytes(b"small mapping")
+        run(compress)
+        assert not packed.exists() and not output.read_bytes()
+        run(check)
+        with raw.open("ab") as mapping:
+            mapping.truncate(33 * 1024 * 1024)
+        run(compress)
+        assert output.read_text().strip() == f"exclude=!{path}"
+        assert raw.is_file() and packed.is_file()
+        run(check, False)  # Reject ambiguous raw + compressed inputs.
+        original = raw.read_bytes()
+        raw.unlink()
+        run(check)
+        assert raw.read_bytes() == original
+        raw.unlink()
+        packed.write_bytes(packed.read_bytes()[:-2])
+        run(check, False)
+PYTHON
+
 # Run the actual workflow fan-out and join with a failing child in every
 # position. No failure may reach provenance generation, even if the last
 # child succeeds. A missing pair is also a failure of this contract.
