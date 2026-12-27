@@ -102,6 +102,22 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun unrelatedDroppedMovieCannotSuppressSeriesThroughSharedProviderId() {
+        val targets = calendarTargets(
+            library = listOf(
+                library("tmdb:123", type = "movie").copy(status = TrackingListStatus.DROPPED),
+                library("tmdb:123"),
+                library("kitsu:456", type = "anime").copy(status = TrackingListStatus.ON_HOLD),
+                library("tt456"),
+            ),
+            progress = emptyList(),
+            nowMs = now,
+            siblings = mapOf("kitsu:456" to setOf("tt456"), "tt456" to setOf("kitsu:456")),
+        )
+        assertEquals(listOf("tmdb:123"), targets.map { it.contentId })
+    }
+
+    @Test
     fun pausedOrDroppedLibraryAliasesCannotReappearThroughOtherIds() {
         val siblings = mapOf(
             "held" to setOf("held-alias"),

@@ -45,6 +45,27 @@ class CalendarPremieresTest {
     }
 
     @Test
+    fun droppedMovieWithCollidingProviderIdCannotHideSeriesPremiere() {
+        val candidates = calendarPremiereCandidates(
+            library = listOf(
+                library("tmdb:123", type = "movie").copy(status = TrackingListStatus.DROPPED),
+                library("tt123"),
+                library("kitsu:456", type = "anime").copy(status = TrackingListStatus.ON_HOLD),
+                library("tt456"),
+            ),
+            progressContentIds = emptySet(),
+            watchedContentIds = emptySet(),
+            siblings = mapOf(
+                "tmdb:123" to setOf("tt123"), "tt123" to setOf("tmdb:123"),
+                "kitsu:456" to setOf("tt456"), "tt456" to setOf("kitsu:456"),
+            ),
+            isDropped = { false },
+            currentYear = 2026,
+        )
+        assertEquals(listOf("tt123"), candidates.map { it.contentId })
+    }
+
+    @Test
     fun pausedOrDroppedLibraryAliasesCannotReappearAsPremieres() {
         val candidates = calendarPremiereCandidates(
             library = listOf(
