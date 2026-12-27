@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 import importlib.util
+from contextlib import redirect_stdout
+import io
+import json
+import shutil
+import tempfile
 import pathlib
 import unittest
 
@@ -25,6 +30,46 @@ class Tests(unittest.TestCase):
         for key in exact:
             self.assertFalse(proof.package_equal(exact,dict(exact,**{key:'changed'})))
         self.assertFalse(proof.package_equal(exact,{k:v for k,v in exact.items() if k!='mapping'}))
+    def test_fresh_host_gate_reports_only_source_backed_new_failures(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            script=root/'scripts/tests/check-host-test-baseline.py'
+            script.parent.mkdir(parents=True)
+            shutil.copyfile(pathlib.Path(__file__).resolve().parents[2]/'scripts/tests/check-host-test-baseline.py',script)
+            (script.parent/'known-host-test-failures.txt').write_text('# test-count: 3\nKnownTest#known\n')
+            source=root/'composeApp/src/androidHostTest/kotlin/StaticFailureTest.kt'
+            source.parent.mkdir(parents=True)
+            source.write_text('class StaticFailureTest { fun staticFailure() {} fun `descriptive case name`() {} }\n')
+            results=root/'results';results.mkdir()
+            (results/'TEST-synthetic.xml').write_text(
+                '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="raw-secret-needle"/></testcase>'
+                '<testcase classname="sample.StaticFailureTest" name="staticFailure"><failure message="raw-secret-needle"/></testcase>'
+                '<testcase classname="sample.StaticFailureTest" name="descriptive case name"><failure message="raw-secret-needle"/></testcase>'
+                '<testcase classname="sample.DynamicTest" name="raw-secret-needle"><error message="raw-secret-needle"/></testcase></testsuite>')
+            log=root/'host.log'
+            log.write_text(f'> Task {proof.HOST} FAILED\nNUVIO_HOST_TASK_OUTCOME=FAILED\nThere were failing tests.\nBUILD FAILED\n')
+            out=io.StringIO()
+            with redirect_stdout(out):
+                with self.assertRaises(proof.TrialError):
+                    proof.verify_host_baseline(root,results,log,1)
+            evidence=json.loads(out.getvalue().splitlines()[-1])
+            self.assertFalse(evidence['passed'])
+            self.assertEqual(evidence['new_failure_count'],3)
+            self.assertEqual(evidence['source_backed_failures'],['StaticFailureTest#descriptive case name','StaticFailureTest#staticFailure'])
+            self.assertEqual(len(evidence['unidentified_failure_sha256']),1)
+            self.assertNotIn('raw-secret-needle',out.getvalue())
+            self.assertNotIn('DynamicTest',out.getvalue())
+            clean=(results/'TEST-synthetic.xml')
+            clean.write_text('<testsuite><testcase classname="sample.KnownTest" name="known"><failure/></testcase>'
+                '<testcase classname="sample.PassTest" name="ok"/><testcase classname="sample.PassTest" name="alsoOk"/></testsuite>')
+            with redirect_stdout(io.StringIO()):
+                proof.verify_host_baseline(root,results,log,1)
+                # A nonzero Gradle exit must not be accepted unless it is the validated host-only failure.
+                with self.assertRaises(proof.TrialError):
+                    proof.verify_host_baseline(root,results,log,2)
+                log.write_text('NUVIO_HOST_TASK_OUTCOME=FROM-CACHE\nBUILD SUCCESSFUL\n')
+                with self.assertRaises(proof.TrialError):
+                    proof.verify_host_baseline(root,results,log,0)
     def test_fingerprint_order_independent_and_sensitive(self):
         self.assertEqual(proof.fingerprint({'b':'2','a':'1'}),proof.fingerprint({'a':'1','b':'2'}))
         self.assertNotEqual(proof.fingerprint({'a':'1'}),proof.fingerprint({'a':'2'}))

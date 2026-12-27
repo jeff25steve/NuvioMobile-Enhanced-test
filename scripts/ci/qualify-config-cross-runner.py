@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Isolated synthetic config ABI cross-runner app consumer cache qualification."""
 import argparse
+from contextlib import redirect_stdout
+import io
 import hashlib
 import importlib.util
 import json
@@ -110,6 +112,57 @@ def verify_media3(root,path):
     data=path.read_bytes()
     if hashlib.sha256(data).hexdigest()!=expected_sha[0] or hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()!=expected_blob[0]:raise TrialError('Pinned public Media3 identity mismatch')
 
+def source_backed_host_failures(root,failures):
+    # Test display names can contain arbitrary runtime values. Only publish literal
+    # class and method names verified in checked-out test source. Hash everything
+    # else so parameterized/dynamic cases can be correlated without exposing them.
+    named=[];unidentified=[]
+    for identity in sorted(failures):
+        match=re.fullmatch(r'([A-Za-z_][A-Za-z0-9_]{0,127})#([A-Za-z0-9_][A-Za-z0-9_ -]{0,127})',identity)
+        found=False
+        if match:
+            name,method=match.groups()
+            for source in (root/'composeApp/src').glob(f'*Test/kotlin/**/{name}.kt'):
+                if (not source.is_file() or source.is_symlink() or
+                    not source.resolve().is_relative_to(root.resolve()) or source.stat().st_size>1024**2):
+                    continue
+                text=source.read_text(errors='replace')
+                if (re.search(r'\bclass\s+'+re.escape(name)+r'\b',text) and
+                    re.search(r'\bfun\s+(?:'+re.escape(method)+r'|`'+re.escape(method)+r'`)\s*\(',text)):
+                    found=True;break
+        if found:named.append(identity)
+        else:unidentified.append(hashlib.sha256(identity.encode()).hexdigest())
+    return named,unidentified
+
+def verify_host_baseline(root,results,hostlog,exit_code):
+    # Reuse the exact repository gate rather than reimplementing failure
+    # allowances, XML identity/completeness checks or terminal task validation.
+    # Its human-readable report may include raw assertion messages, so capture
+    # and discard it and use the structured returned failure identities instead.
+    script=root/'scripts/tests/check-host-test-baseline.py'
+    spec=importlib.util.spec_from_file_location('host_baseline',script)
+    checker=importlib.util.module_from_spec(spec);spec.loader.exec_module(checker)
+    try:
+        log=hostlog.read_text(errors='replace')
+        with redirect_stdout(io.StringIO()):
+            total,failures,new=checker.compare(results,gradle_log=hostlog)
+        baseline,_=checker.load_baseline()
+        outcomes=re.findall(r'(?m)^NUVIO_HOST_TASK_OUTCOME=(SUCCESS|FAILED)$',log)
+        status_exact=(outcomes==['SUCCESS'] and exit_code==0) or (outcomes==['FAILED'] and exit_code==1)
+        named,unidentified=source_backed_host_failures(root,new)
+    except (RuntimeError,OSError,ValueError):
+        print(json.dumps({'stage':'config_producer_fresh_host_baseline','passed':False,
+            'evidence_valid':False},sort_keys=True),flush=True)
+        raise TrialError('Fresh producer host baseline evidence invalid') from None
+    print(f'Host tests discovered: {total}',flush=True)
+    print(f'Known baseline failures still present: {len(failures & baseline)}',flush=True)
+    print(f'Previously failing tests recovered: {len(baseline-failures)}',flush=True)
+    passed=status_exact and not new
+    print(json.dumps({'stage':'config_producer_fresh_host_baseline','passed':passed,
+        'evidence_valid':status_exact,'new_failure_count':len(new),
+        'source_backed_failures':named,'unidentified_failure_sha256':unidentified},sort_keys=True),flush=True)
+    if not passed:raise TrialError('Fresh producer host baseline gate failed')
+
 def run(root,cache,phase,tmp):
     restore=phase=='restore';clean=phase=='clean';host=phase=='prime'
     tasks=[':composeApp:clean',':runtimeConfig:clean',':androidApp:clean',PACKAGE] if clean else [HOST if host else PACKAGE]
@@ -119,7 +172,10 @@ def run(root,cache,phase,tmp):
         '-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC',
         '-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC',
         '-Dorg.gradle.vfs.watch=false','--stacktrace']
-    if host:cmd.extend(['--init-script','scripts/gradle/host-test-outcome.init.gradle'])
+    if host:
+        results=root/'composeApp/build/test-results/testAndroidHostTest'
+        if results.exists() or results.is_symlink():raise TrialError('Existing host test evidence')
+        cmd.extend(['--init-script','scripts/gradle/host-test-outcome.init.gradle'])
     env=dict(os.environ,NUVIO_CONFIG_RESEARCH_CACHE=str(cache),NUVIO_CONFIG_RESEARCH_RESTORE=str(restore).lower())
     start=time.monotonic()
     with tempfile.TemporaryFile() as out:
@@ -130,12 +186,7 @@ def run(root,cache,phase,tmp):
         'failure_kind':[m for m in ('Unresolved reference','Could not resolve','OutOfMemoryError','EXPECT_ACTUAL_IR_MISMATCH','Configuration cache problems','Missing class','Duplicate class') if m in log]},sort_keys=True),flush=True)
     if host:
         hostlog=tmp/'host.log';hostlog.write_text(log)
-        check=subprocess.run(['python3','scripts/tests/check-host-test-baseline.py',
-            'composeApp/build/test-results/testAndroidHostTest',str(hostlog)],cwd=root,capture_output=True,text=True)
-        for line in check.stdout.splitlines():
-            if re.fullmatch(r'(?:Host tests discovered|Known baseline failures still present|Previously failing tests recovered): [0-9]+',line):print(line,flush=True)
-        print(json.dumps({'stage':'config_producer_fresh_host_baseline','passed':check.returncode==0},sort_keys=True),flush=True)
-        if check.returncode:raise TrialError('Fresh producer host baseline gate failed')
+        verify_host_baseline(root,results,hostlog,r.returncode)
     elif r.returncode:raise TrialError('Actual synthetic minified package failed')
     if not host:
         r8=re.findall(r'(?m)^NUVIO_CONFIG_RESEARCH_OUTCOME='+re.escape(R8)+r':([A-Z-]+)$',log)
