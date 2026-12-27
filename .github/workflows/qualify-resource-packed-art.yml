@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   compile:
-    name: Compile exact original, wide hybrid and indexed-path hybrid synthetic APKs
+    name: Compile exact original, wide hybrid and array-backed Set hybrid synthetic APKs
     if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-qualify-packed-resource-art'
     runs-on: ubuntu-latest
     timeout-minutes: 35

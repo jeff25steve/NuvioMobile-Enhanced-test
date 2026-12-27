@@ -19,8 +19,8 @@ ORACLE=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(ORACLE)
 APP='resourceArtProbe'
 PACKAGE='com.nuvio.resourceart'
 COMPONENT=PACKAGE+'/.ArtProbeInstrumentation'
-VARIANTS=('original','wide','indexed')
-METRICS=('resource_keys','resource_items','first_access_ns','first_access_alloc_bytes','representative_keys','representative_hash','representative_access_ns','representative_access_alloc_bytes','holdout_keys','holdout_hash','holdout_access_ns','holdout_access_alloc_bytes','all_keys_access_ns','all_keys_alloc_bytes','first_access_cpu_ns','representative_access_cpu_ns','holdout_access_cpu_ns','all_keys_access_cpu_ns')
+VARIANTS=('original','wide','arrayset')
+METRICS=('resource_keys','resource_items','first_access_ns','first_access_alloc_bytes','representative_keys','representative_hash','representative_access_ns','representative_access_alloc_bytes','holdout_keys','holdout_hash','holdout_access_ns','holdout_access_alloc_bytes','all_keys_access_ns','all_keys_alloc_bytes','first_access_cpu_ns','representative_access_cpu_ns','holdout_access_cpu_ns','all_keys_access_cpu_ns','selection_copy_ns','selection_copy_cpu_ns','selection_copy_alloc_bytes')
 class TrialError(RuntimeError):pass
 
 # Per-file fixed-width row representation. 64 consecutive ASCII digits 63..126
@@ -141,6 +141,66 @@ def pack_outline(sources,wide=False):
         rewritten[name]=transformed.replace(ORACLE.KOTLIN_DECODER,packed_decoder(bits,wide),1)
     if total_groups<1:raise TrialError('No actual packed groups')
     return rewritten,{'packed_groups':total_groups,'packed_items':total_rows,'per_file_bit_budgets':widths,'encoded_digit_count':old_chars,'packed_digit_count':new_chars,'encoded_source_bytes':sum(len(v.encode()) for v in sources.values()),'packed_source_bytes':sum(len(v.encode()) for v in rewritten.values()),'exact_encoded_source_inverse':True}
+
+# Compose resources 1.13.0 Resource is immutable; its internal resolver calls
+# items.toList() and filters by qualifiers. The generator already proves unique
+# ordered descriptors. Reject even reordered qualifier-set duplicates before
+# exchanging hash insertion for contiguous storage. Never activate in product
+# from a descriptor-only benchmark.
+ARRAY_SET = '''@file:OptIn(org.jetbrains.compose.resources.InternalResourceApi::class)
+package nuvio.composeapp.generated.resources
+
+import org.jetbrains.compose.resources.ResourceItem
+
+internal class NuvioResourceItemSet(private val entries: Array<ResourceItem>) : AbstractSet<ResourceItem>() {
+    override val size: Int get() = entries.size
+    override fun iterator(): Iterator<ResourceItem> = entries.iterator()
+    override fun contains(element: ResourceItem): Boolean = entries.contains(element)
+}
+'''
+
+
+def verify_set_uniqueness(sources):
+    groups=0
+    for name,text in sources.items():
+        matches=list(ORACLE.ITEM.finditer(text))
+        if not matches or len(matches)!=len(re.findall(r'\bResourceItem\s*\(',text)):
+            raise TrialError('Unexpected resource constructor grammar for Set proof')
+        for group in ORACLE.grouped_items(text,matches):
+            # ResourceItem is a data class; its qualifiers are themselves a Set.
+            # Sorting by qualifier token is unnecessary; frozenset matches order-independent equality.
+            rows=[(frozenset(re.findall(ORACLE.QUAL,m['qual'])),m['path'],int(m['offset']),int(m['size'])) for m in group]
+            if len(set(rows))!=len(rows):
+                raise TrialError('Duplicate semantic ResourceItem in generated Set')
+            groups+=1
+    if not groups:raise TrialError('Missing generated Set proof')
+    return groups
+
+
+def array_sets(sources):
+    result={};count=0
+    for name,text in sources.items():
+        marker='private fun nuvioPackedResourceItems('
+        if marker not in text:result[name]=text;continue
+        if text.count(marker)!=1 or 'NuvioResourceItemSet' in text:raise TrialError('Ambiguous packed Set decoder')
+        start=text.index(marker)
+        decoder=text[start:]
+        # Operate only on the exact generated shape, including width and
+        # the known ResourceItem constructor. Leave literal data untouched.
+        opening='    val result = LinkedHashSet<ResourceItem>(count * 4 / 3 + 1)\n    var position = 0\n    repeat(count) {\n'
+        trailing='    }\n    if (position != encoded.length || result.size != count) error("Invalid generated packed descriptor list")\n    return result'
+        insertion='        result.add(ResourceItem(nuvioResourceQualifiers[nuvioResourceQualifierIndices[index]], nuvioResourcePath(index), offset, size))'
+        strides=list(re.finditer(r'(?m)^        position \+= ([1-4])\n',decoder))
+        if len(strides)!=1 or any(decoder.count(x)!=1 for x in (opening,trailing,insertion)):
+            raise TrialError('Unexpected packed Set decoder shape')
+        width=strides[0][1]
+        replacement='    return NuvioResourceItemSet(Array(count) { rowIndex ->\n        val position = rowIndex * '+width+'\n'
+        compact=decoder.replace(opening,replacement,1).replace(strides[0][0],'',1).replace(insertion,'        ResourceItem(nuvioResourceQualifiers[nuvioResourceQualifierIndices[index]], nuvioResourcePath(index), offset, size)',1).replace(trailing,'    })',1)
+        if 'LinkedHashSet<ResourceItem>' in compact or 'result.add(' in compact:raise TrialError('Packed Set rewrite retained hash insertion')
+        result[name]=text[:start]+compact;count+=1
+    if not count:raise TrialError('No packed Set decoders')
+    return result,count
+
 
 def index_paths(sources):
     # The generated when enumerates contiguous literal paths. Replace the
@@ -274,11 +334,26 @@ __HOLDOUT_GETTERS__
     val pathField = field(ResourceItem::class.java, "path")
     val offsetField = field(ResourceItem::class.java, "offset")
     val sizeField = field(ResourceItem::class.java, "size")
+    // Compose 1.13.0's resolver first calls items.toList(). Measure this
+    // operation separately so lower getter cost cannot hide slower selection.
+    val sets = resources.values.map { itemsField.get(it) as Set<*> }
+    val copyAllocStart=allocated()
+    val copyCpuStart=Debug.threadCpuTimeNanos()
+    val copyTimeStart=System.nanoTime()
+    var copiedItems=0
+    for (items in sets) copiedItems+=items.toList().size
+    val copyNs=System.nanoTime()-copyTimeStart
+    val copyCpu=Debug.threadCpuTimeNanos()-copyCpuStart
+    val copyAlloc=allocated()-copyAllocStart
+    check(copiedItems==93637 && copyCpu>0 && copyAlloc>=0)
     var itemCount = 0
     for ((key,resource) in resources.toSortedMap()) {
         add(key); add(idField.get(resource).toString()); add(resource.key)
         val items=itemsField.get(resource) as Set<*>
         add(items.size.toString());itemCount+=items.size
+        val conventional = LinkedHashSet(items)
+        check(items == conventional && conventional == items && items.hashCode() == conventional.hashCode())
+        check(items.toList() == conventional.toList() && items.containsAll(conventional))
         for (item in items) {
             val qualifiers=qualifierField.get(item) as Set<*>
             add(qualifiers.size.toString())
@@ -308,6 +383,9 @@ __HOLDOUT_GETTERS__
         putLong("representative_access_cpu_ns",subsetCpu)
         putLong("holdout_access_cpu_ns",holdoutCpu)
         putLong("all_keys_access_cpu_ns",allCpu)
+        putLong("selection_copy_ns",copyNs)
+        putLong("selection_copy_cpu_ns",copyCpu)
+        putLong("selection_copy_alloc_bytes",copyAlloc)
     }
 }
 '''
@@ -430,15 +508,16 @@ def compile_apks(root,dest):
             raise TrialError('Unexpected selective descriptor inventory')
         print(json.dumps({'stage':'hybrid_static_oracle','direct_keys':len(direct),**hybrid_proof},sort_keys=True),flush=True)
         wide,wide_proof=pack_outline(selective,wide=True)
-        indexed,path_count=index_paths(wide)
-        wide=defer_tables(wide);indexed=defer_tables(indexed)
+        groups=verify_set_uniqueness(strings)
+        arrayset,decoder_count=array_sets(wide)
+        wide=defer_tables(wide);arrayset=defer_tables(arrayset)
         if wide_proof['packed_groups']!=hybrid_proof['packed_groups']:raise TrialError('Wide candidate descriptor inventory differs')
         print(json.dumps({'stage':'wide_hybrid_static_oracle','direct_keys':len(direct),**wide_proof},sort_keys=True),flush=True)
-        print(json.dumps({'stage':'indexed_path_static_oracle','exact_path_inverse':True,'path_entries':path_count},sort_keys=True),flush=True)
-        variants={'original':files,'wide':{**files,**{pathlib.Path(p):v for p,v in wide.items()}},'indexed':{**files,**{pathlib.Path(p):v for p,v in indexed.items()}}}
+        print(json.dumps({'stage':'array_set_static_oracle','semantic_unique_groups':groups,'array_decoders':decoder_count,'hash_insertions_eliminated':wide_proof['packed_items']},sort_keys=True),flush=True)
+        variants={'original':files,'wide':{**files,**{pathlib.Path(p):v for p,v in wide.items()}},'arrayset':{**files,**{pathlib.Path(p):v for p,v in arrayset.items()},pathlib.Path('commonMain/NuvioResourceItemSet.kt'):ARRAY_SET}}
         mod=ORACLE.make_module(root);created.append(mod)
         app=make_app(root);created.append(app)
-        for variant in ('indexed','wide','original'):
+        for variant in ('arrayset','wide','original'):
             ORACLE.write_sources(mod,variants[variant]);probe=mod/'src/androidMain/kotlin/com/nuvio/resourceoracle/ArtProbe.kt';probe.parent.mkdir(parents=True,exist_ok=True);probe.write_text(PROBE.replace('__REPRESENTATIVE_GETTERS__',representative).replace('__HOLDOUT_GETTERS__',holdout))
             profile=ORACLE.run(root,'build_minified_art_'+variant,[f':{ORACLE.MODULE}:clean',f':{APP}:clean',f':{APP}:assembleRelease'])
             apks=list((app/'build/outputs/apk/release').glob('*.apk'))
@@ -489,7 +568,7 @@ def run_apks(dest):
     sdk=adb('shell','getprop','ro.build.version.sdk').strip()
     if sdk!='35':raise TrialError('Unexpected fixed ART SDK')
     measurements={v:[] for v in VARIANTS};fingerprints=set();representative_hashes=set();holdout_hashes=set()
-    orders=(('original','wide','indexed'),('indexed','original','wide'),('wide','indexed','original'),('original','indexed','wide'),('wide','original','indexed'),('indexed','wide','original'))
+    orders=(('original','wide','arrayset'),('arrayset','original','wide'),('wide','arrayset','original'),('original','arrayset','wide'),('wide','original','arrayset'),('arrayset','wide','original'))
     orders=orders+tuple(reversed(orders))
     for index,order in enumerate(orders):
         for variant in order:
@@ -551,6 +630,26 @@ class Tests(unittest.TestCase):
         self.assertIn('private object NuvioPackedResourceTables',defer_tables(changed)['fake.kt'])
         bad=dict(packed);bad['fake.kt']=bad['fake.kt'].replace('    0 ->','    8 ->',1)
         with self.assertRaises(TrialError):index_paths(bad)
+    def test_array_set_requires_semantic_uniqueness_and_replaces_exact_decoder(self):
+        fixture=ORACLE.Tests().fixture()
+        encoded,_,_=ORACLE.outline({'fake.kt':fixture})
+        packed,_=pack_outline(encoded,wide=True)
+        self.assertGreater(verify_set_uniqueness({'fake.kt':fixture}),0)
+        compact,count=array_sets(packed)
+        self.assertEqual(count,1)
+        self.assertIn('return NuvioResourceItemSet(Array(count)',compact['fake.kt'])
+        self.assertNotIn('LinkedHashSet<ResourceItem>',compact['fake.kt'])
+        self.assertIn('internal class NuvioResourceItemSet',ARRAY_SET)
+        match=ORACLE.ITEM.search(fixture)
+        duplicate=fixture[:match.end()]+', '+match.group()+fixture[match.end():]
+        with self.assertRaises(TrialError):verify_set_uniqueness({'fake.kt':duplicate})
+        one=match.group().replace('LanguageQualifier("fr"),','LanguageQualifier("fr"), RegionQualifier("CA"),')
+        reordered=one.replace('LanguageQualifier("fr"), RegionQualifier("CA"),','RegionQualifier("CA"), LanguageQualifier("fr"),')
+        duplicate=fixture[:match.start()]+one+', '+reordered+fixture[match.end():]
+        with self.assertRaises(TrialError):verify_set_uniqueness({'fake.kt':duplicate})
+        changed=dict(packed);changed['fake.kt']=changed['fake.kt'].replace('result.add(', 'result.plus(')
+        with self.assertRaises(TrialError):array_sets(changed)
+
     def test_packed_outline_inverse_and_no_variable_decoder(self):
         source=ORACLE.Tests().fixture()
         encoded,_,_=ORACLE.outline({'fake.kt':source})
