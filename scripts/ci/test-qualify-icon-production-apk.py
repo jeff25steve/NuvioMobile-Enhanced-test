@@ -32,9 +32,13 @@ class Tests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
             self.assertEqual(json.loads(out.read_text()),['example:artifact:1.0'])
     def test_graph_changes_only_extended_component(self):
-        full={'androidx.compose.material:material-icons-extended-android:1.7.6','org.jetbrains.compose.material:material-icons-extended:1.7.3','androidx.compose.material:material-icons-core-android:1.7.6','other:lib:1'}
+        parent='androidx.compose.material:material-icons-extended:1.7.6'
+        full={'androidx.compose.material:material-icons-extended-android:1.7.6','org.jetbrains.compose.material:material-icons-extended:1.7.3',parent,'androidx.compose.material:material-icons-core-android:1.7.6','other:lib:1'}
         selected={x for x in full if 'icons-extended' not in x}
         self.assertTrue(proof.graph_exact(full,selected))
+        self.assertFalse(proof.graph_exact(full-{parent},selected))
+        self.assertFalse(proof.graph_exact(full-{parent}|{parent.replace('1.7.6','1.7.8')},selected))
+        self.assertFalse(proof.graph_exact(full,selected|{parent}))
         self.assertFalse(proof.graph_exact(full,selected-{'other:lib:1'}|{'other:lib:0'}))
         self.assertFalse(proof.graph_exact(full,full))
         self.assertFalse(proof.graph_exact(full,selected|{'extra:lib:1'}))

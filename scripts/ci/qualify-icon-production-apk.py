@@ -15,7 +15,12 @@ ORACLE_COMMIT='200d1714261c2708c03229a88c8e386f341c9af6'
 ORACLE_PATH='scripts/ci/qualify-material-icon-subset.py'
 ORACLE_BLOB='c7449c76cac9bedbedf0ce8462e936151beb74fb'
 BRANCH='refs/heads/dot/ci-material-icon-production-qualification'
-EXTENDED={'androidx.compose.material:material-icons-extended-android','org.jetbrains.compose.material:material-icons-extended'}
+# The Android dependency is a three-node metadata chain, not two nodes.
+# JetBrains 1.7.3 releaseRuntimeElements requires the AndroidX 1.7.6
+# root module whose runtime variant is available-at its exact 1.7.6 Android AAR.
+EXTENDED={'org.jetbrains.compose.material:material-icons-extended:1.7.3',
+          'androidx.compose.material:material-icons-extended:1.7.6',
+          'androidx.compose.material:material-icons-extended-android:1.7.6'}
 GATES=('consumer_classes_exact','consumer_metadata_exact','native_exact','manifest_signer_exact','noncode_exact','dex_exact','icon_references_exact','external_graph_exact','module_reused')
 class TrialError(RuntimeError):pass
 
@@ -25,8 +30,7 @@ def with_mode(command,enabled):
     return [*command,'-Pnuvio.icon.subset='+('on' if enabled else 'off')]
 
 def graph_exact(original,candidate):
-    removed={x for x in original if x.rsplit(':',1)[0] in EXTENDED}
-    return bool(removed) and candidate==original-removed
+    return EXTENDED<=original and candidate==original-EXTENDED
 
 def read_oracle(root,temporary):
     data=subprocess.check_output(['git','show',ORACLE_COMMIT+':'+ORACLE_PATH],cwd=root)
@@ -106,7 +110,9 @@ def execute(root,distribution):
             original_graph=external_graph(root,distribution,False,tmp)
             exact_graph=graph_exact(original_graph,candidate_graph)
             print(json.dumps({'stage':'resolved_graph_identity','original_modules':len(original_graph),'candidate_modules':len(candidate_graph),
-                'external_graph_exact':exact_graph,'unexpected_removed_count':len({x for x in original_graph-candidate_graph if x.rsplit(':',1)[0] not in EXTENDED}),
+                'external_graph_exact':exact_graph,'unexpected_removed_count':len(original_graph-candidate_graph-EXTENDED),
+                'expected_removed_coordinates':sorted((original_graph-candidate_graph)&EXTENDED),
+                'expected_missing_count':len(EXTENDED-(original_graph-candidate_graph)),
                 'unexpected_added_count':len(candidate_graph-original_graph)},sort_keys=True),flush=True)
             if not exact_graph:raise TrialError('External dependency graph changed beyond selected Extended module')
             # Prime only public pinned stable source module; do not prime application.
