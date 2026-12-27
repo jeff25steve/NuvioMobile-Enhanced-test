@@ -523,7 +523,7 @@ object DownloadsRepository {
             episodeNumber = episodeNumber,
         )
 
-        val replacement = replaceExistingDownload(logicalKey)
+        val replacement = replaceExistingDownload(logicalKey, parentMetaType, parentMetaId)
         val replacedExisting = replacement != null
         val currentItems = _uiState.value.items.toMutableList()
         replacement?.let { previous -> currentItems.removeAll { it.id == previous.id } }
@@ -632,8 +632,8 @@ object DownloadsRepository {
         }
     }
 
-    private fun replaceExistingDownload(logicalKey: String): DownloadItem? {
-        val existing = _uiState.value.items.firstOrNull { it.logicalContentKey == logicalKey } ?: return null
+    private fun replaceExistingDownload(logicalKey: String, parentMetaType: String, parentMetaId: String): DownloadItem? {
+        val existing = findDownloadReplacement(_uiState.value.items, logicalKey, parentMetaType, parentMetaId) ?: return null
         dropHandle(existing.id)?.cancel()
         DownloadsPlatformDownloader.removeFile(playableLocalFileUri(existing) ?: existing.localFileUri)
         DownloadsPlatformDownloader.removePartialFile(existing.id, existing.fileName)

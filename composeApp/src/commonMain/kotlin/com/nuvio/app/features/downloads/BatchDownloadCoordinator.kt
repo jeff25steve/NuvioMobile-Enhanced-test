@@ -291,6 +291,8 @@ object BatchDownloadCoordinator {
                 episodes.filter { it.episode != null }.mapTo(mutableSetOf()) {
                     batchEpisodeLogicalKey(current.meta.id, it, season)
                 },
+                parentMetaType = current.meta.type,
+                parentMetaId = current.meta.id,
             )
             for (episode in episodes) {
                 val key = batchEpisodeKey(season, episode.episode ?: continue)
@@ -348,6 +350,8 @@ object BatchDownloadCoordinator {
         val statuses = batchDownloadStatuses(
             currentDownloads,
             episodes.mapTo(mutableSetOf()) { batchEpisodeLogicalKey(plan.meta.id, it, season) },
+            parentMetaType = plan.meta.type,
+            parentMetaId = plan.meta.id,
         )
         return episodes.map { episode ->
             val status = statuses[batchEpisodeLogicalKey(plan.meta.id, episode, season)]
