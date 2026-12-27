@@ -1,12 +1,15 @@
 package com.nuvio.app.features.details
 
 import android.app.Application
+import android.content.Context
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.CustomPosterUrlStorage
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.trakt.MoreLikeThisSourcePreference
@@ -19,6 +22,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -45,8 +49,16 @@ class MetaDetailsPosterNavigationTest {
 
     @BeforeTest
     fun initialize() {
+        val context = RuntimeEnvironment.getApplication()
+        // The metadata fingerprint reads private-viewing settings, which also
+        // migrate subtitle preferences on first load. This fixture must own
+        // its storage rather than relying on an earlier player test's setup.
+        context.getSharedPreferences("nuvio_player_settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("nuvio_subtitle_device_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+        PlayerSettingsStorage.initialize(context)
+        PlayerSettingsRepository.clearLocalState()
         MetaDetailsRepository.clear()
-        CustomPosterUrlStorage.initialize(RuntimeEnvironment.getApplication())
+        CustomPosterUrlStorage.initialize(context)
         CustomPosterUrlStorage.savePattern("https://posters.example/{imdb_id}.jpg")
         CustomPosterUrlStorage.saveEnabledScreens(null)
         CustomPosterUrlRepository.onProfileChanged()
@@ -65,6 +77,45 @@ class MetaDetailsPosterNavigationTest {
         TrackingSettingsRepository.clearLocalState()
         MdbListSettingsRepository.onProfileChanged()
         HomeCatalogSettingsRepository.onProfileChanged()
+        PlayerSettingsRepository.clearLocalState()
+    }
+
+    @Test
+    fun explicitMetadataClearsAdvanceRevisionButMemoryTrimDoesNot() {
+        val revision = MetaDetailsRepository.metadataRevision.value
+        MetaDetailsRepository.trimCachedMetadata()
+        assertEquals(revision, MetaDetailsRepository.metadataRevision.value)
+
+        MetaDetailsRepository.clearCachedMetadata()
+        assertEquals(revision + 1L, MetaDetailsRepository.metadataRevision.value)
+
+        MetaDetailsRepository.clear()
+        assertEquals(revision + 2L, MetaDetailsRepository.metadataRevision.value)
+    }
+
+    @Test
+    fun heroCacheCannotResurrectActiveDetailsAcrossAnExplicitClear() {
+        val old = parent.copy(id = "tt98765432101")
+        cache(old, enriched = true)
+        MetaDetailsRepository.load(old.type, old.id)
+        val oldRevision = MetaDetailsRepository.metadataRevision.value
+        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertEquals(old.name, MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision)?.name)
+
+        MetaDetailsRepository.clearCachedMetadata()
+        val newRevision = MetaDetailsRepository.metadataRevision.value
+        assertEquals(oldRevision + 1L, newRevision)
+        // The visible detail screen (and its existing general lookup) stays intact.
+        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertEquals(old.name, MetaDetailsRepository.peek(old.type, old.id)?.name)
+        assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision))
+        assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, newRevision))
+
+        val fresh = old.copy(name = "Fresh metadata")
+        cache(fresh, enriched = true)
+        assertEquals(old.name, MetaDetailsRepository.uiState.value.meta?.name)
+        assertNull(MetaDetailsRepository.peekForHomeHero(old.type, old.id, oldRevision))
+        assertEquals(fresh.name, MetaDetailsRepository.peekForHomeHero(old.type, old.id, newRevision)?.name)
     }
 
     @Test

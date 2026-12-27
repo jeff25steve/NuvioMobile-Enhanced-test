@@ -12,7 +12,7 @@ object StreamAutoPlaySelector {
         preferredGroupIds: Set<String> = emptySet(),
     ): List<AddonStreamGroup> {
         if (groups.isEmpty()) return groups
-        val (downloadedEntries, nonDownloadedGroups) = groups.partition { it.isLocalDownload }
+        val result = ArrayList<AddonStreamGroup>(groups.size)
 
         val addonRankByName: Map<String, Int> = if (installedOrder.isEmpty()) {
             emptyMap()
@@ -30,6 +30,11 @@ object StreamAutoPlaySelector {
         val pluginEntries = if (installedOrder.isEmpty()) null else ArrayList<AddonStreamGroup>()
 
         for (group in groups) {
+            // Local files must stay ahead of remote providers after every progressive update.
+            if (group.isLocalDownload) {
+                result.add(group)
+                continue
+            }
             if (preferredGroupIds.isNotEmpty() && group.addonId in preferredGroupIds) {
                 preferredEntries?.add(group)
                 continue
@@ -45,7 +50,6 @@ object StreamAutoPlaySelector {
             }
         }
 
-        val result = ArrayList<AddonStreamGroup>(groups.size)
         if (preferredEntries != null) result.addAll(preferredEntries)
         result.addAll(directDebridEntries)
         if (unorderedEntries != null) {

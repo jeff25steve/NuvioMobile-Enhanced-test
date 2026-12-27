@@ -93,6 +93,16 @@ internal fun PlaybackInterfaceSettings(
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setShowSkipButtons,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_show_end_time),
+                    description = stringResource(Res.string.settings_playback_show_end_time_description),
+                    checked = settings.showEndTime,
+                    searchAnchorKey = "playback-interface-end-time",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setShowEndTime,
+                )
                 if (!settings.useLegacyPlayerLayout) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
