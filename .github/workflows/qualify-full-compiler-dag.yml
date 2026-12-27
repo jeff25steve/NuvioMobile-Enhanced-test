@@ -1,0 +1,111 @@
+name: Qualify cold Full compiler overlap without pre-host publication
+
+# Isolated research only. No APK, signing, production runtime properties,
+# writable Gradle action state or remote Gradle cache. No production activation.
+on:
+  push:
+    branches: [dot/ci-full-compiler-dag]
+    paths:
+      - '.github/workflows/qualify-full-compiler-dag.yml'
+      - '.github/workflows/android-host-regression.yml'
+      - '.github/actions/full-compiler-dag-setup/action.yml'
+      - 'scripts/ci/qualify-full-compiler-dag.py'
+      - 'scripts/ci/test-qualify-full-compiler-dag.py'
+      - 'scripts/gradle/qualify-full-compiler-dag.init.gradle'
+permissions:
+  contents: read
+concurrency:
+  group: qualify-full-compiler-dag-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host-tests:
+    name: Run Android host regression suite
+    uses: ./.github/workflows/android-host-regression.yml
+    with:
+      research-read-only: true
+
+  producer:
+    name: Cold Full synthetic compiler producer, then complete host gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-full-compiler-dag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      identity: ${{ steps.prime.outputs.identity }}
+      gate: ${{ steps.gate.outputs.gate }}
+      artifact_id: ${{ steps.release.outputs.artifact-id }}
+    steps:
+      - name: Checkout exact synthetic qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Fetch immutable previously qualified synthetic ABI oracle
+        run: git fetch --no-tags --depth=1 origin 8a42d89c099209f77a4c599691a266b110693938 1cdf39ff8bb32a35b8de12aab65bf69ac7d73246 6f5797dbfb991b6cc0d5c5cca4b0d9daf65c444e
+      - name: Test full DAG exact handoff contract
+        run: python3 scripts/ci/test-qualify-full-compiler-dag.py
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Prepare read-only Full synthetic compiler environment
+        uses: ./.github/actions/full-compiler-dag-setup
+        with:
+          media3-cache-file: ${{ runner.temp }}/media3-ui.aar
+      - name: Compile real Full source change with synthetic configuration and audit exact local entry
+        id: prime
+        run: python3 scripts/ci/qualify-full-compiler-dag.py prime
+      - name: Require exact completed host job and fresh baseline gate before any transfer
+        id: gate
+        env:
+          MILESTONE_READ_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/qualify-full-compiler-dag.py gate
+      - name: Release only audited synthetic compiler entry and pinned public AAR
+        id: release
+        if: steps.gate.outputs.host_verified == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-synthetic-compiler-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/full-dag-transfer/compiler-entry.bin
+            ${{ runner.temp }}/full-dag-transfer/media3-ui.aar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  consumer:
+    name: Fresh Full compiler consumer and independent clean oracle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-full-compiler-dag'
+    needs: [host-tests, producer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout exact synthetic qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Fetch immutable previously qualified synthetic ABI oracle
+        run: git fetch --no-tags --depth=1 origin 8a42d89c099209f77a4c599691a266b110693938 1cdf39ff8bb32a35b8de12aab65bf69ac7d73246 6f5797dbfb991b6cc0d5c5cca4b0d9daf65c444e
+      - name: Download exact post-host synthetic transfer
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.producer.outputs.artifact_id }}
+          path: ${{ runner.temp }}/full-dag-transfer
+          digest-mismatch: error
+      - name: Verify exact downloaded synthetic entry and public AAR before tooling
+        env:
+          EXPECTED_FULL_DAG_TRANSFER: ${{ needs.producer.outputs.identity }}
+        run: python3 scripts/ci/qualify-full-compiler-dag.py verify-transfer
+      - name: Prepare read-only Full synthetic compiler environment
+        uses: ./.github/actions/full-compiler-dag-setup
+        with:
+          media3-cache-file: ${{ runner.temp }}/full-dag-transfer/media3-ui.aar
+      - name: Rotate synthetic configuration, replay exact Full consumer and compare fresh clean compilation
+        env:
+          EXPECTED_FULL_DAG_TRANSFER: ${{ needs.producer.outputs.identity }}
+          EXPECTED_FULL_DAG_GATE: ${{ needs.producer.outputs.gate }}
+        run: python3 scripts/ci/qualify-full-compiler-dag.py restore

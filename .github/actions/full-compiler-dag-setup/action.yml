@@ -1,0 +1,41 @@
+name: Full synthetic compiler qualification setup
+description: Prepare read-only dependencies and a verified public Media3 input without packaging or credentials.
+inputs:
+  media3-cache-file:
+    description: Optional pinned public Media3 candidate to verify and use.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v4
+    - name: Install Android SDK 36 only
+      shell: bash
+      run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+    - name: Set up Java 21 for patched Media3 UI
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '21'
+    - name: Read-only Gradle dependency environment
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        validate-wrappers: true
+        cache-read-only: true
+    - name: Route Maven Central through existing trusted mirror
+      shell: bash
+      run: |
+        set -euo pipefail
+        init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        mkdir -p "$init_dir"
+        install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/00-maven-central-mirror.init.gradle"
+    - name: Prepare and independently verify pinned public Media3 input
+      shell: bash
+      env:
+        MEDIA3_UI_CACHE_FILE: ${{ inputs.media3-cache-file }}
+      run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+    - name: Set up Java 27 for actual application compiler
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '27'
