@@ -1,6 +1,8 @@
 package com.nuvio.app.features.details
 
 import com.nuvio.app.features.tmdb.TmdbSettings
+import com.nuvio.app.features.home.MetaPreview
+import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class PublicCreditsTest {
@@ -38,7 +40,10 @@ class PublicCreditsTest {
         val show = MetaDetails("tt5753856", "series", "Dark", cast = listOf(MetaPerson("Same Name")))
         val raw = """{"id":1,"externals":{"imdb":"tt5753856"},"_embedded":{"cast":[
             {"person":{"id":12,"name":"Same Name"}},{"person":{"id":14,"name":"Same Name"}}]}}"""
-        assertEquals(show, show.withMazeDetails(raw, show.id, TmdbSettings()))
+        // Exact show identity remains useful to the independent gallery even when
+        // conflicting same-name cast entries cannot authorize a person identity.
+        assertEquals(show.copy(tvMazeShowId = 1), show.withMazeDetails(raw, show.id, TmdbSettings()))
+        assertEquals(show, show.withMazeDetails(raw, show.id, TmdbSettings(useArtwork = false)))
     }
 
     @Test fun rankedRowsRequireExactMediaAndRealScores() {
@@ -76,5 +81,60 @@ class PublicCreditsTest {
         val show = """{"_links":{"person":{"href":"https://api.tvmaze.com/people/42"}},"_embedded":{"show":{"name":"Dark","externals":{"imdb":"tt5753856"}}}}"""
         assertEquals("tt5753856", mazeCredits("[$show]", 42).single().id)
         assertTrue(mazeCredits("[$show]", 4).isEmpty())
+    }
+
+    @Test fun combinesPartialWikidataWithCastAndCrewCreditsAndPreservesIdentity() = runTest {
+        val movie = MetaPreview("tt0000001", "movie", "Confirmed movie")
+        val series = MetaPreview("tt0000002", "series", "Localized wiki title", releaseInfo = "2001")
+        val cast = MetaPreview("tt0000003", "series", "Additional cast series")
+        val crew = MetaPreview("tt0000004", "series", "Additional crew series")
+        val calls = mutableListOf<MazeCreditKind>()
+        val data = collectPublicCredits(
+            personId = 42,
+            fromWiki = { PublicCredits(listOf(movie, series), description = "Known biography") },
+            fromMaze = { id, kind ->
+                assertEquals(42, id)
+                calls.add(kind)
+                when (kind) {
+                    MazeCreditKind.CAST -> listOf(series.copy(name = "Other name", rawReleaseDate = "2001-02-03"), cast)
+                    MazeCreditKind.CREW -> listOf(cast, crew, movie.copy(type = "series"))
+                }
+            },
+        )
+        assertEquals(setOf(MazeCreditKind.CAST, MazeCreditKind.CREW), calls.toSet())
+        assertEquals(2, calls.size)
+        assertEquals(listOf(movie.id, series.id, cast.id, crew.id), data.titles.map { it.id })
+        assertEquals(movie, data.titles.first())
+        assertEquals(series.copy(rawReleaseDate = "2001-02-03"), data.titles[1])
+        assertEquals("Known biography", data.description)
+        assertEquals(42, data.mazePersonId)
+        assertEquals(42, data.person(CreditSource(), "Person").mazePersonId)
+    }
+
+    @Test fun unknownPersonOrNoContributionDoesNotAttachTvmazeAttribution() = runTest {
+        val movie = MetaPreview("tt0000001", "movie", "Confirmed movie")
+        val series = MetaPreview("tt0000002", "series", "Wiki series", releaseInfo = "2001")
+        val base = PublicCredits(listOf(movie, series))
+        val unknown = collectPublicCredits(null, { base }) { _, _ -> error("No person identity") }
+        assertEquals(base, unknown)
+        val invalid = collectPublicCredits(42, { base }) { _, _ ->
+            listOf(movie.copy(type = "series"),
+                series.copy(rawReleaseDate = "2002-03-04"),
+                MetaPreview("not-an-imdb-id", "series", "Invalid"))
+        }
+        assertEquals(base, invalid)
+        assertNull(invalid.mazePersonId)
+    }
+
+    @Test fun tvmazeCrewAndCastMayIndependentlySupplyKnownShowCredits() = runTest {
+        val body = """[{"_links":{"show":{"href":"https://api.tvmaze.com/shows/123"}},"type":"Director",
+            "_embedded":{"show":{"name":"Crew show","externals":{"imdb":"tt0000004"},"premiered":"2002-03-04"}}}]"""
+        val crew = mazeCredits(body, 42).single()
+        val data = collectPublicCredits(42, { PublicCredits() }) { _, kind ->
+            if (kind == MazeCreditKind.CREW) listOf(crew) else emptyList()
+        }
+        assertEquals(listOf(crew), data.titles)
+        assertEquals("2002-03-04", crew.rawReleaseDate)
+        assertEquals(42, data.mazePersonId)
     }
 }

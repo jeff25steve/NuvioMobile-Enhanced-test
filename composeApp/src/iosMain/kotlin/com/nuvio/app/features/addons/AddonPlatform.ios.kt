@@ -249,11 +249,12 @@ actual suspend fun httpRequestRaw(
     followRedirects: Boolean,
     maxResponseBodyBytes: Int,
     bodyBytes: ByteArray?,
+    admitBeforeExecute: (() -> Boolean)?,
 ): RawHttpResponse {
     val client = if (followRedirects) addonHttpClient else addonHttpClientWithoutRedirects
     val requestMethod = method.uppercase()
 
-    return client.prepareRequest {
+    val request = client.prepareRequest {
         url(url)
         this.method = HttpMethod.parse(requestMethod)
         headers.forEach { (key, value) ->
@@ -262,7 +263,9 @@ actual suspend fun httpRequestRaw(
         if (addonRequestMethodAllowsBody(requestMethod)) {
             setBody(bodyBytes ?: body)
         }
-    }.execute { response ->
+    }
+    check(admitBeforeExecute?.invoke() != false) { "Addon request owner changed" }
+    return request.execute { response ->
         val limitedBody = readAddonResponseBodyAtMost(
             channel = response.bodyAsChannel(),
             maxBytes = maxResponseBodyBytes,

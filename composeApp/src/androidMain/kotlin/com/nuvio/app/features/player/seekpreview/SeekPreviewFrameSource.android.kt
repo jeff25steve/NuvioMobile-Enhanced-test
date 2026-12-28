@@ -16,7 +16,6 @@ import com.nuvio.app.features.player.aiostreams.Thumbnails
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Effect
 import androidx.media3.common.Format
-import androidx.media3.common.GlObjectsProvider
 import androidx.media3.common.GlTextureInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -31,7 +30,6 @@ import com.nuvio.app.core.network.SharedOkHttpClient
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import androidx.media3.effect.MatrixTransformation
-import androidx.media3.effect.PassthroughShaderProgram
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -86,6 +84,23 @@ internal inline fun <T> decodeSeekPreviewThumbnailWhileOpen(
 internal fun cancelPendingSeekPreviewFrame(pending: AtomicReference<CompletableFuture<Bitmap>?>) {
     pending.getAndSet(null)?.cancel(true)
 }
+
+internal fun <T> installSeekPreviewFrameRequest(
+    pending: AtomicReference<CompletableFuture<T>?>,
+    request: CompletableFuture<T>,
+    isReleased: () -> Boolean,
+): Boolean {
+    if (request.isDone || isReleased() || !pending.compareAndSet(null, request)) return false
+    if (!request.isDone && !isReleased()) return true
+    pending.compareAndSet(request, null)
+    return false
+}
+
+internal fun <T> completeSeekPreviewFrameIfCurrent(
+    pending: AtomicReference<CompletableFuture<T>?>,
+    request: CompletableFuture<T>,
+    value: T,
+): Boolean = pending.compareAndSet(request, null) && request.complete(value)
 
 internal fun shouldReadSeekPreviewFrame(hasActiveRequest: Boolean, isReleased: Boolean): Boolean =
     hasActiveRequest && !isReleased
@@ -295,9 +310,10 @@ private class ExoFrameGrabber(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pending = AtomicReference<CompletableFuture<Bitmap>?>(null)
+    private val queued = AtomicReference<CompletableFuture<Bitmap>?>(null)
     private val frameNeedsRendering = AtomicBoolean(false)
+    private val framePublicationLock = Any()
 
-    @Volatile
     private var lastFrame: Bitmap? = null
     private val firstFrame = CompletableFuture<Bitmap>()
     private val released = AtomicBoolean(false)
@@ -341,26 +357,39 @@ private class ExoFrameGrabber(
 
     fun frameAt(positionMs: Long): Bitmap {
         val request = CompletableFuture<Bitmap>()
+        check(!released.get() && queued.compareAndSet(null, request)) { "frame request unavailable" }
         mainHandler.post {
-            val error = player.playerError
-            when {
-                error != null -> request.completeExceptionally(error)
-                !pending.compareAndSet(null, request) ->
-                    request.completeExceptionally(IllegalStateException("frame request already pending"))
-                else -> {
-                    frameNeedsRendering.set(false)
-                    player.seekTo(positionMs)
+            try {
+                if (queued.get() !== request || request.isDone || released.get()) {
+                    request.cancel(true)
+                    return@post
                 }
+                val error = player.playerError
+                when {
+                    error != null -> request.completeExceptionally(error)
+                    !installSeekPreviewFrameRequest(pending, request, released::get) ->
+                        request.completeExceptionally(IllegalStateException("frame request unavailable"))
+                    !request.isDone -> {
+                        frameNeedsRendering.set(false)
+                        player.seekTo(positionMs)
+                    }
+                }
+            } finally {
+                queued.compareAndSet(request, null)
             }
         }
         return try {
             await(request)
         } finally {
+            // A timed-out caller must revoke its main-thread handoff before another request.
+            if (!request.isDone) request.cancel(true)
+            queued.compareAndSet(request, null)
             pending.compareAndSet(request, null)
         }
     }
 
     fun cancelPendingFrame() {
+        cancelPendingSeekPreviewFrame(queued)
         cancelPendingSeekPreviewFrame(pending)
     }
 
@@ -376,11 +405,6 @@ private class ExoFrameGrabber(
         throw error.cause ?: error
     }
 
-    private fun deliver(bitmap: Bitmap) {
-        lastFrame = bitmap
-        pending.getAndSet(null)?.complete(bitmap)
-    }
-
     private inner class Listener : AnalyticsListener {
         override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
             pending.getAndSet(null)?.completeExceptionally(error)
@@ -388,49 +412,54 @@ private class ExoFrameGrabber(
 
         override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
             if (state == Player.STATE_READY && !frameNeedsRendering.get()) {
-                val repeat = lastFrame
-                val request = pending.getAndSet(null) ?: return
-                if (repeat != null) request.complete(repeat)
-                else request.completeExceptionally(IllegalStateException("no frame rendered"))
+                synchronized(framePublicationLock) {
+                    val repeat = lastFrame
+                    val request = pending.getAndSet(null) ?: return
+                    if (repeat != null) request.complete(repeat)
+                    else request.completeExceptionally(IllegalStateException("no frame rendered"))
+                }
             }
         }
     }
 
     private inner class FrameReader : GlEffect {
         override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-            FrameReadingShaderProgram()
+            SeekPreviewFrameShaderProgram(
+                shouldCapture = { shouldReadSeekPreviewFrame(pending.get()?.isDone == false, released.get()) },
+                captureFrame = { texture, _, buffer -> captureFrame(texture, buffer) },
+                // The capture handles failures against its exact request. Shader-level errors
+                // still flow through Media3's existing player-error callback.
+                onCaptureFailure = { error -> InAppLogger.warn("Player/SeekPreview", "frame capture failed: ${error::class.simpleName}") },
+            )
     }
 
-    private inner class FrameReadingShaderProgram : PassthroughShaderProgram() {
-        private var buffer: ByteBuffer = ByteBuffer.allocateDirect(0)
-
-        override fun queueInputFrame(
-            glObjectsProvider: GlObjectsProvider,
-            inputTexture: GlTextureInfo,
-            presentationTimeUs: Long,
-        ) {
-            if (!shouldReadSeekPreviewFrame(pending.get()?.isDone == false, released.get())) {
-                inputListener.onInputFrameProcessed(inputTexture)
-                return
-            }
+    private fun captureFrame(inputTexture: GlTextureInfo, buffer: ByteBuffer) {
+        val request = pending.get() ?: return
+        if (!shouldReadSeekPreviewFrame(!request.isDone, released.get())) return
+        var bitmap: Bitmap? = null
+        var published = false
+        try {
             val width = inputTexture.width
             val height = inputTexture.height
-            val size = width * height * 4
-            if (buffer.capacity() != size) buffer = ByteBuffer.allocateDirect(size)
-            buffer.clear()
-            try {
-                GlUtil.focusFramebufferUsingCurrentContext(inputTexture.fboId, width, height)
-                GlUtil.checkGlError()
-                GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer)
-                GlUtil.checkGlError()
-            } catch (error: GlUtil.GlException) {
-                onError(error)
-                return
+            GlUtil.focusFramebufferUsingCurrentContext(inputTexture.fboId, width, height)
+            GlUtil.checkGlError()
+            GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer)
+            GlUtil.checkGlError()
+            val captured = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap = captured
+            buffer.rewind()
+            captured.copyPixelsFromBuffer(buffer)
+            // A READY repeat observes the same successfully completed frame, even if the
+            // waiting decode worker wakes and queues its next seek during publication.
+            synchronized(framePublicationLock) {
+                published = completeSeekPreviewFrameIfCurrent(pending, request, captured)
+                if (published) lastFrame = captured
             }
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            bitmap.copyPixelsFromBuffer(buffer)
-            deliver(bitmap)
-            inputListener.onInputFrameProcessed(inputTexture)
+        } catch (error: Exception) {
+            if (pending.compareAndSet(request, null)) request.completeExceptionally(error)
+            throw error
+        } finally {
+            if (!published) bitmap?.recycle()
         }
     }
 

@@ -70,6 +70,9 @@ object TmdbSettingsRepository {
 
     fun effectiveApiKey(): String = effectiveApiCredential().value
 
+    /** Presence only: presentation code never needs the credential value. */
+    internal fun hasEffectiveApiCredential(): Boolean = effectiveApiCredential().value.isNotBlank()
+
     fun setEnabled(value: Boolean) {
         ensureLoaded()
         if (enabled == value) return

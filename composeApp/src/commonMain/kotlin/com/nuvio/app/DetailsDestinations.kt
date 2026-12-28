@@ -11,6 +11,8 @@ import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsScreen
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.creditSource
+import com.nuvio.app.features.details.companyCreditOrigin
+import com.nuvio.app.features.details.personCreditOrigin
 import com.nuvio.app.features.details.PersonDetailScreen
 import com.nuvio.app.features.details.TmdbEntityBrowseScreen
 import com.nuvio.app.features.home.MetaPreview
@@ -111,8 +113,8 @@ internal fun DetailsDestination(
         },
         onCastClick = { person, avatarTransitionKey ->
             val tmdbId = person.tmdbId?.takeIf { it > 0 } ?: 0
-            val source = MetaDetailsRepository.currentUiState().meta?.takeIf { it.cast.contains(person) }
-            if (tmdbId > 0 || source != null || person.wikiId != null) {
+            val source = MetaDetailsRepository.currentUiState().meta.personCreditOrigin(route.type, route.id, person)
+            if (tmdbId > 0 || source != null || person.wikiId != null || person.mazeId?.let { it > 0 } == true) {
                 navController.navigate(
                     PersonDetailRoute(
                         personId = tmdbId,
@@ -134,7 +136,9 @@ internal fun DetailsDestination(
         },
         onCompanyClick = { company, entityKind ->
             val tmdbId = company.tmdbId?.takeIf { it > 0 } ?: 0
-            val source = MetaDetailsRepository.currentUiState().meta?.takeIf { company in it.productionCompanies || company in it.networks }
+            val source = MetaDetailsRepository.currentUiState().meta.companyCreditOrigin(
+                route.type, route.id, company, TmdbEntityKind.fromRouteValue(entityKind),
+            )
             if (tmdbId > 0 || source != null || company.wikiId != null) {
                 navController.navigate(
                     EntityBrowseRoute(

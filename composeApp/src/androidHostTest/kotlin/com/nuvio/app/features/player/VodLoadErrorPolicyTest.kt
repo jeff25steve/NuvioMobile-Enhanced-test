@@ -99,6 +99,47 @@ class VodLoadErrorPolicyTest {
     }
 
     @Test
+    fun honorsHeadersRetainedByFailedHttpOpenWhenLoadEventHasNone() {
+        assertEquals(10_000L, policy.getRetryDelayMsFor(loadInfo(
+            429, 1, exceptionHeaders = mapOf("Retry-After" to listOf("10")),
+        )))
+        assertEquals(20_000L, policy.getRetryDelayMsFor(loadInfo(
+            503, 1, exceptionHeaders = mapOf("retry-after" to listOf("20")),
+        )))
+        assertEquals(10_000L, policy.getRetryDelayMsFor(loadInfo(
+            413, 1, exceptionHeaders = mapOf("Retry-After" to listOf("10")),
+        )))
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(
+            429, 1, exceptionHeaders = mapOf("Retry-After" to listOf("31")),
+        )))
+    }
+
+    @Test
+    fun failedResponseHeadersTakePrecedenceOverEventHeaders() {
+        val actualHeaders = mapOf("Retry-After" to listOf("31"))
+        val overriddenHeaders = mergePlaybackResponseHeaders(actualHeaders, mapOf("retry-after" to "2"))
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(
+            503, 1,
+            responseHeaders = overriddenHeaders,
+            exceptionHeaders = actualHeaders,
+        )))
+        assertEquals(10_000L, policy.getRetryDelayMsFor(loadInfo(
+            429, 1,
+            responseHeaders = mapOf("Retry-After" to listOf("31")),
+            exceptionHeaders = mapOf("Retry-After" to listOf("10")),
+        )))
+    }
+
+    @Test
+    fun unusableFailedResponseHeaderRetainsEventHeaderFallback() {
+        assertEquals(10_000L, policy.getRetryDelayMsFor(loadInfo(
+            429, 1,
+            responseHeaders = mapOf("Retry-After" to listOf("10")),
+            exceptionHeaders = mapOf("Retry-After" to listOf("invalid")),
+        )))
+    }
+
+    @Test
     fun rangeErrorsKeepMedia3DefaultRecoveryBehavior() {
         assertEquals(0L, policy.getRetryDelayMsFor(loadInfo(416, 1)))
     }
@@ -127,13 +168,14 @@ class VodLoadErrorPolicyTest {
         status: Int,
         errorCount: Int,
         responseHeaders: Map<String, List<String>> = emptyMap(),
+        exceptionHeaders: Map<String, List<String>> = emptyMap(),
     ): LoadErrorHandlingPolicy.LoadErrorInfo {
         val uri = Uri.parse("https://cdn.example/video.m3u8")
         val exception = HttpDataSource.InvalidResponseCodeException(
             status,
             "HTTP $status",
             null,
-            emptyMap(),
+            exceptionHeaders,
             DataSpec(uri),
             ByteArray(0),
         )

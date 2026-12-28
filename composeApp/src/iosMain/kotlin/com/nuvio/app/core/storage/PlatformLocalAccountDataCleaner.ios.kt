@@ -286,6 +286,8 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_resume_prompt_last_player_video_id",
     )
 
+    actual fun wipePlaybackDiskCache() = Unit // Media3 disk cache is Android-only.
+
     actual fun wipe() {
         val defaults = NSUserDefaults.standardUserDefaults
 

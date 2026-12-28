@@ -341,6 +341,7 @@ actual suspend fun httpRequestRaw(
     followRedirects: Boolean,
     maxResponseBodyBytes: Int,
     bodyBytes: ByteArray?,
+    admitBeforeExecute: (() -> Boolean)?,
 ): RawHttpResponse =
     withContext(Dispatchers.IO) {
         val normalizedMethod = method.uppercase()
@@ -376,6 +377,7 @@ actual suspend fun httpRequestRaw(
             }
         }
         try {
+            check(admitBeforeExecute?.invoke() != false) { "Addon request owner changed" }
             call.execute().use { response ->
                 val contentType = response.body?.contentType()
                 val readResult = response.body?.byteStream()?.use { stream ->

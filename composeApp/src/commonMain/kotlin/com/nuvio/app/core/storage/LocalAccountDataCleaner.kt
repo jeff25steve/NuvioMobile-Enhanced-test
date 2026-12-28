@@ -278,6 +278,7 @@ internal object LocalAccountDataCleaner {
                 val cleared = withContext(Dispatchers.IO) { LiveTvCacheStore.clear() }
                 check(cleared) { "Live TV cache data could not be cleared" }
             },
+            { withContext(Dispatchers.IO) { PlatformLocalAccountDataCleaner.wipePlaybackDiskCache() } },
             {
                 LibraryRepository.runAccountStorageWipe {
                     wipePlatformStorage()
@@ -364,5 +365,6 @@ internal object LocalAccountDataCleaner {
 }
 
 internal expect object PlatformLocalAccountDataCleaner {
+    fun wipePlaybackDiskCache()
     fun wipe()
 }

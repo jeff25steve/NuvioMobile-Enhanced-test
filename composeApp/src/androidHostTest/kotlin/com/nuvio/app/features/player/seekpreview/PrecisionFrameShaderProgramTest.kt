@@ -13,7 +13,7 @@ class PrecisionFrameShaderProgramTest {
     fun forwardsCapturedFrameAndRetainsInputUntilDownstreamReleasesOutput() {
         val events = mutableListOf<String>()
         val texture = GlTextureInfo(7, 8, 9, 2, 2)
-        val shader = PrecisionFrameShaderProgram(
+        val shader = SeekPreviewFrameShaderProgram(
             captureFrame = { _, _, _ -> events += "capture" },
             onCaptureFailure = { throw AssertionError(it) },
         )
@@ -47,7 +47,7 @@ class PrecisionFrameShaderProgramTest {
     fun stillForwardsFrameWhenPrecisionCaptureFails() {
         val events = mutableListOf<String>()
         val texture = GlTextureInfo(7, 8, 9, 2, 2)
-        val shader = PrecisionFrameShaderProgram(
+        val shader = SeekPreviewFrameShaderProgram(
             captureFrame = { _, _, _ -> throw IllegalStateException("readback failed") },
             onCaptureFailure = { events += "capture-failed" },
         )
@@ -72,6 +72,34 @@ class PrecisionFrameShaderProgramTest {
         assertEquals(listOf("capture-failed", "output"), events)
         shader.releaseOutputFrame(texture)
         assertEquals(listOf("capture-failed", "output", "input-released", "ready"), events)
+    }
+
+    @Test
+    fun skippedCaptureStillForwardsAndRearmsForFollowingFrames() {
+        val events = mutableListOf<String>()
+        val texture = GlTextureInfo(7, 8, 9, 2, 2)
+        var captureEnabled = false
+        val shader = SeekPreviewFrameShaderProgram(
+            captureFrame = { _, _, _ -> events += "capture" },
+            onCaptureFailure = { throw AssertionError(it) },
+            shouldCapture = { captureEnabled },
+        )
+        shader.setInputListener(object : GlShaderProgram.InputListener {
+            override fun onReadyToAcceptInputFrame() { events += "ready" }
+            override fun onInputFrameProcessed(inputTexture: GlTextureInfo) { events += "released" }
+        })
+        shader.setOutputListener(object : GlShaderProgram.OutputListener {
+            override fun onOutputFrameAvailable(outputTexture: GlTextureInfo, presentationTimeUs: Long) {
+                events += "output"
+            }
+        })
+        events.clear()
+        shader.queueInputFrame(testGlObjectsProvider(), texture, 1L)
+        shader.releaseOutputFrame(texture)
+        captureEnabled = true
+        shader.queueInputFrame(testGlObjectsProvider(), texture, 2L)
+        shader.releaseOutputFrame(texture)
+        assertEquals(listOf("output", "released", "ready", "capture", "output", "released", "ready"), events)
     }
 
     private fun testGlObjectsProvider(): GlObjectsProvider =

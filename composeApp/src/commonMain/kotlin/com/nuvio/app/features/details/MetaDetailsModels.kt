@@ -45,6 +45,9 @@ data class MetaDetails(
     val videos: List<MetaVideo> = emptyList(),
     val tvMazeShowId: Int? = null,
     val imageCredits: List<DetailImageCredit> = emptyList(),
+    // Validated ratings supplied by the already selected addon; never
+    // attribute these to the optional MDBList integration.
+    val addonRatings: List<MetaExternalRating> = emptyList(),
 )
 
 enum class MoreLikeThisSource {
@@ -137,3 +140,4 @@ data class DetailImageCredit(
     val license: String,
     val licenseUrl: String?,
 )
+

@@ -11,11 +11,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSink
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheEvictor
+import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -27,7 +29,9 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.TreeSet
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
@@ -210,18 +214,64 @@ internal fun DataSource.Factory.withPlaybackBuffering(
     context: Context,
     settings: PlayerSettingsUiState,
     bufferedUrls: Set<String>,
+    diskCacheOwner: PlayerDiskCacheOwner? = null,
+    sourceRequestHeaders: Map<String, String> = emptyMap(),
+    sourceResponseHeaders: Map<String, String> = emptyMap(),
 ): DataSource.Factory {
-    if (bufferedUrls.isEmpty() || (!settings.vodDiskCacheEnabled && !settings.exoNativeMemoryEnabled)) return this
+    if (bufferedUrls.isEmpty() ||
+        ((!settings.vodDiskCacheEnabled || diskCacheOwner == null) && !settings.exoNativeMemoryEnabled)
+    ) return this
     val plainFactory = this
     val cacheDirectory = context.cacheDir
     var bufferedFactory: DataSource.Factory = plainFactory
-    if (settings.vodDiskCacheEnabled) {
+    if (settings.vodDiskCacheEnabled && diskCacheOwner != null) {
+        val ownerComponents = listOf(
+            diskCacheOwner.backendUrl, diskCacheOwner.accountId, diskCacheOwner.profileId.toString(),
+        ) + playbackCacheProfileComponent(diskCacheOwner.profileRecordId, diskCacheOwner.selectionRevision)
+        val requestHeaders = sourceRequestHeaders.toMap()
+        val responseHeaders = sourceResponseHeaders.toMap()
+        val diskFactory = DataSource.Factory {
+            val handle = PlaybackDiskCache.get(context, settings, diskCacheOwner)
+            if (handle == null) {
+                plainFactory.createDataSource()
+            } else {
+                CacheDataSource.Factory()
+                    .setCache(handle.cache)
+                    .setCacheWriteDataSinkFactory(DataSink.Factory { handle.cache.createDataSink() })
+                    .setCacheKeyFactory(CacheKeyFactory { spec ->
+                        playbackCacheResourceKey(
+                            namespace = handle.namespace,
+                            ownerComponents = ownerComponents,
+                            url = spec.uri.toString(),
+                            explicitKey = spec.key,
+                            httpMethod = spec.httpMethod,
+                            httpBody = spec.httpBody,
+                            sourceRequestHeaders = requestHeaders,
+                            sourceResponseHeaders = responseHeaders,
+                            dataSpecHeaders = spec.httpRequestHeaders,
+                        )
+                    })
+                    .setUpstreamDataSourceFactory(plainFactory)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    .createDataSource()
+            }
+        }
         bufferedFactory = DataSource.Factory {
-            CacheDataSource.Factory()
-                .setCache(PlaybackDiskCache.get(context, settings))
-                .setUpstreamDataSourceFactory(plainFactory)
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                .createDataSource()
+            SelectiveBufferedDataSource(
+                plainFactory = plainFactory,
+                bufferedFactory = diskFactory,
+                bufferedUrls = bufferedUrls,
+                canBuffer = { spec ->
+                    // A reused DataSource is opened again for seeks; recheck ownership every
+                    // time, and don't persist requests with an explicit transport range/body.
+                    diskCacheOwner.isCurrent() &&
+                        spec.httpMethod == DataSpec.HTTP_METHOD_GET && spec.httpBody == null &&
+                        spec.httpRequestHeaders.keys.none { it.trim().equals("Range", ignoreCase = true) } &&
+                        canPersistPlaybackDiskRequest(
+                            spec.uri.toString(), requestHeaders, responseHeaders, spec.httpRequestHeaders,
+                        )
+                },
+            )
         }
     }
     val readAheadBytes = settings.nativeReadAheadBytes()
@@ -246,34 +296,148 @@ internal fun DataSource.Factory.withPlaybackBuffering(
     }
 }
 
-private object PlaybackDiskCache {
+internal data class PlaybackDiskCacheHandle(val cache: RevocablePlaybackDiskCache, val namespace: String)
+
+internal object PlaybackDiskCache {
+    private const val GENERATION_PREFERENCES = "nuvio_vod_disk_cache_generation"
+    private const val GENERATION_KEY = "namespace"
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var cache: SimpleCache? = null
     private var evictor: AdjustableLruCacheEvictor? = null
+    private var namespace: String? = null
+    private var writeFence: PlaybackCacheWriteFence? = null
+    private var namespacePersisted = true
     private var settingsObserverStarted = false
 
+    /** Owner checks never run while holding the cache monitor (auth → profile lock order). */
+    fun get(
+        context: Context,
+        settings: PlayerSettingsUiState,
+        owner: PlayerDiskCacheOwner,
+    ): PlaybackDiskCacheHandle? {
+        if (!owner.isCurrent()) return null
+        val handle = try {
+            acquire(context, settings)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            InAppLogger.warn("Player/DiskCache", "Playback disk cache unavailable; using upstream")
+            null
+        } ?: return null
+        return handle.takeIf { owner.isCurrent() }
+    }
+
     @Synchronized
-    fun get(context: Context, settings: PlayerSettingsUiState): SimpleCache {
-        val directory = File(context.cacheDir, "vod_playback_cache").apply { mkdirs() }
+    private fun acquire(context: Context, settings: PlayerSettingsUiState): PlaybackDiskCacheHandle? {
+        val preferences = context.getSharedPreferences(GENERATION_PREFERENCES, Context.MODE_PRIVATE)
+        val directory = File(context.cacheDir, "vod_playback_cache")
         val activeCache = cache
         if (activeCache != null) {
-            // The settings argument is a player-composition snapshot and may be stale.
-            // Once created, the live repository flow is the only authority for policy changes.
-            // It also performs eviction on Dispatchers.IO rather than on the playback setup path.
+            val activeNamespace = checkNotNull(namespace)
+            if (!namespacePersisted) {
+                namespacePersisted = preferences.edit().putString(GENERATION_KEY, activeNamespace).commit()
+                if (!namespacePersisted) return null
+            }
+            // The live repository is the authority for settings, not an old composition snapshot.
             observeSettings(directory, activeCache, checkNotNull(evictor))
-            return activeCache
+            return PlaybackDiskCacheHandle(
+                RevocablePlaybackDiskCache(activeCache, activeNamespace, checkNotNull(writeFence)),
+                activeNamespace,
+            )
         }
 
-        val activeEvictor = AdjustableLruCacheEvictor(maxBytes(directory, settings))
-        val createdCache = SimpleCache(
-            directory,
-            activeEvictor,
-            StandaloneDatabaseProvider(context.applicationContext),
-        )
-        cache = createdCache
-        evictor = activeEvictor
-        observeSettings(directory, createdCache, activeEvictor)
-        return createdCache
+        val database = StandaloneDatabaseProvider(context.applicationContext)
+        var adopted = false
+        try {
+            val saved = preferences.getString(GENERATION_KEY, null)?.takeIf {
+                runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
+            }
+            // Old URL-keyed files cannot be safely adopted by any profile. This is only
+            // performed on an opted-in cache's first use, before opening a SimpleCache.
+            if (saved == null && directory.exists()) {
+                SimpleCache.delete(directory, database)
+                if (directory.exists()) return null
+            }
+            val activeNamespace = saved ?: UUID.randomUUID().toString()
+            if (saved == null && !preferences.edit().putString(GENERATION_KEY, activeNamespace).commit()) return null
+
+            var activeEvictor = AdjustableLruCacheEvictor(maxBytes(directory.apply { mkdirs() }, settings))
+            var createdCache = SimpleCache(directory, activeEvictor, database)
+            // Recover from interruption between namespace rotation and old-directory cleanup.
+            // On this first initialization no DataSource owns the cache yet, so legacy raw
+            // keys/metadata can be discarded using Media3's supported delete operation.
+            try {
+                if (createdCache.keys.any { !isOwnedPlaybackCacheKey(it) }) {
+                    createdCache.release()
+                    SimpleCache.delete(directory, database)
+                    if (directory.exists()) return null
+                    activeEvictor = AdjustableLruCacheEvictor(maxBytes(directory.apply { mkdirs() }, settings))
+                    createdCache = SimpleCache(directory, activeEvictor, database)
+                }
+                createdCache.keys.filterNot { it.startsWith(playbackCacheNamespacePrefix(activeNamespace)) }
+                    .forEach(createdCache::removeResource)
+            } catch (error: Exception) {
+                try {
+                    createdCache.release()
+                } catch (cleanup: Exception) {
+                    if (cleanup !== error) error.addSuppressed(cleanup)
+                }
+                throw error
+            }
+            val fence = PlaybackCacheWriteFence(activeNamespace)
+            cache = createdCache
+            evictor = activeEvictor
+            namespace = activeNamespace
+            writeFence = fence
+            namespacePersisted = true
+            adopted = true
+            observeSettings(directory, createdCache, activeEvictor)
+            return PlaybackDiskCacheHandle(
+                RevocablePlaybackDiskCache(createdCache, activeNamespace, fence), activeNamespace,
+            )
+        } finally {
+            if (!adopted) database.close()
+        }
+    }
+
+    /** Account cleanup rotates the persisted namespace before removing old spans. */
+    @Synchronized
+    fun clearForAccountWipe(context: Context) {
+        val preferences = context.getSharedPreferences(GENERATION_PREFERENCES, Context.MODE_PRIVATE)
+        val directory = File(context.cacheDir, "vod_playback_cache")
+        val active = cache
+        if (active == null && !directory.exists() && !preferences.contains(GENERATION_KEY)) return
+        val next = UUID.randomUUID().toString()
+        var persistenceError: Exception? = null
+        val persisted = try {
+            preferences.edit().putString(GENERATION_KEY, next).commit()
+        } catch (error: Exception) {
+            persistenceError = error
+            false
+        }
+        // Even a failed preference write must revoke this process's old writers and
+        // attempt physical cleanup. The caller still receives incomplete cleanup.
+        try {
+            if (active == null) {
+                val database = StandaloneDatabaseProvider(context.applicationContext)
+                try {
+                    SimpleCache.delete(directory, database)
+                    check(!directory.exists()) { "Playback disk cache could not be cleared" }
+                } finally {
+                    database.close()
+                }
+            } else {
+                namespace = next
+                namespacePersisted = persisted
+                checkNotNull(writeFence).rotate(next) {
+                    clearPlaybackCacheSpans(active)
+                }
+            }
+        } catch (error: Exception) {
+            persistenceError?.takeIf { it !== error }?.let(error::addSuppressed)
+            throw error
+        }
+        if (!persisted) throw IllegalStateException("Playback disk cache namespace could not be cleared", persistenceError)
     }
 
     private fun observeSettings(
@@ -391,6 +555,7 @@ internal class SelectiveBufferedDataSource(
     private val plainFactory: DataSource.Factory,
     private val bufferedFactory: DataSource.Factory,
     private val bufferedUrls: Set<String>,
+    private val canBuffer: (DataSpec) -> Boolean = { true },
 ) : DataSource {
     private val transferListeners = ArrayList<TransferListener>()
     private var plain: DataSource? = null
@@ -404,7 +569,7 @@ internal class SelectiveBufferedDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val useBufferedSource = dataSpec.uri.toString() in bufferedUrls
+        val useBufferedSource = dataSpec.uri.toString() in bufferedUrls && canBuffer(dataSpec)
         val selected = if (useBufferedSource) {
             buffered ?: bufferedFactory.createDataSource().also { created ->
                 transferListeners.forEach(created::addTransferListener)

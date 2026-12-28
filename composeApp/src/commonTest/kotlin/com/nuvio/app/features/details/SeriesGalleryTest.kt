@@ -38,4 +38,53 @@ class SeriesGalleryTest {
         assertNull(source.galleryId(settings.copy(useArtwork = false)))
         assertEquals(17861, source.copy(poster = "p", background = "p").galleryId(settings))
     }
+    private val artworkOnly = TmdbSettings(
+        useBasicInfo = false, useDetails = false, useCredits = false, useProductions = false,
+        useNetworks = false, useEpisodes = false, useEpisodeRatings = false,
+        useSeasonPosters = false, useMoreLikeThis = false, useCollections = false,
+    )
+
+    @Test fun missingLandscapeAloneAdmitsVerifiedShowAndRecoversGallery() {
+        val existing = source.copy(tvMazeShowId = null, poster = "provider-poster")
+        assertEquals("", OpenMetadata.mazeQuery(existing, artworkOnly))
+        val response = """{"id":17861,"externals":{"imdb":"tt5753856"}}"""
+        val verified = existing.withMazeDetails(response, "tt5753856", artworkOnly, 17861)
+        assertEquals(17861, verified.galleryId(artworkOnly))
+        assertEquals("provider-poster", verified.poster)
+        assertEquals(verified.copy(background = host + "landscape.jpg"),
+            verified.withSeriesGallery("[${image("background", "landscape", 1920, 1080)}]", artworkOnly))
+    }
+
+    @Test fun aPosterReusedAsLandscapeIsAnArtworkGapEvenWhenNotBlank() {
+        val existing = source.copy(tvMazeShowId = null, poster = "provider-poster", background = "provider-poster")
+        assertEquals("", OpenMetadata.mazeQuery(existing, artworkOnly))
+        val response = """{"id":17861,"externals":{"imdb":"tt5753856"}}"""
+        val verified = existing.withMazeDetails(response, "tt5753856", artworkOnly, 17861)
+        assertEquals(17861, verified.galleryId(artworkOnly))
+        assertEquals("provider-poster", verified.background)
+        assertNull(OpenMetadata.mazeQuery(verified, artworkOnly))
+    }
+
+    @Test fun completeDisabledAndMismatchedShowNeverAcquireArtworkRoute() {
+        val complete = source.copy(tvMazeShowId = null, poster = "provider-poster", background = "provider-landscape")
+        assertNull(OpenMetadata.mazeQuery(complete, artworkOnly))
+        val response = """{"id":17861,"externals":{"imdb":"tt5753856"}}"""
+        assertEquals(complete, complete.withMazeDetails(response, "tt5753856", artworkOnly, 17861))
+        val missing = complete.copy(background = null)
+        assertNull(OpenMetadata.mazeQuery(missing, artworkOnly.copy(useArtwork = false)))
+        assertNull(missing.withMazeDetails(response, "tt0000000", artworkOnly, 17861).galleryId(artworkOnly))
+        assertNull(missing.withMazeDetails(response, "tt5753856", artworkOnly, 1).galleryId(artworkOnly))
+        assertNull(missing.withMazeDetails(response, "tt5753856", artworkOnly.copy(enabled = false), 17861).galleryId(artworkOnly))
+    }
+
+    @Test fun artworklessVerifiedShowStillRetainsItsGalleryIdentity() {
+        val existing = source.copy(tvMazeShowId = null, poster = null, background = null)
+        assertEquals("", OpenMetadata.mazeQuery(existing, artworkOnly))
+        val response = """{"id":17861,"externals":{"imdb":"tt5753856"}}"""
+        val verified = existing.withMazeDetails(response, "tt5753856", artworkOnly, 17861)
+        assertEquals(17861, verified.galleryId(artworkOnly))
+        assertNull(verified.poster)
+        assertNull(verified.background)
+    }
+
 }

@@ -866,6 +866,9 @@ fun MetaDetailsScreen(
                 val hasTrailersSection = remember(meta) {
                     meta.trailers.isNotEmpty()
                 }
+                val allowAddonRatings = meta.addonRatings.isNotEmpty() && tmdbSettingsUiState.useBasicInfo &&
+                    !playerSettingsUiState.privateViewingEnabled && OpenMetadata.enabled(tmdbSettingsUiState)
+                val enabledMdbRatingSources = mdbListSettings.enabledProvidersInPriorityOrder().toSet()
                 val uriHandler = LocalUriHandler.current
                 val inAppTrailerPlaybackEnabled = AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP
                 val trailerScope = rememberCoroutineScope()
@@ -1446,6 +1449,8 @@ fun MetaDetailsScreen(
                                                 showOverallRatings = metaScreenSettingsUiState.showOverallRatings,
                                                 isMdbListActive = mdbListSettings.isActive,
                                                 ratingOrder = mdbListSettings.ratingOrder,
+                                                allowAddonRatings = allowAddonRatings,
+                                                enabledMdbRatingSources = enabledMdbRatingSources,
                                                 horizontalPadding = contentHorizontalPadding,
                                                 viewportHeight = tabletViewportHeight,
                                                 heroTrailerSourceUrl = heroTrailerSourceUrl,
@@ -1516,6 +1521,8 @@ fun MetaDetailsScreen(
                                         },
                                         isMdbListActive = mdbListSettings.isActive,
                                         ratingOrder = mdbListSettings.ratingOrder,
+                                        allowAddonRatings = allowAddonRatings,
+                                        enabledMdbRatingSources = enabledMdbRatingSources,
                                         meta = meta,
                                         isTablet = isTablet,
                                         contentHorizontalPadding = contentHorizontalPadding,
@@ -2392,6 +2399,8 @@ private fun LazyListScope.configuredMetaSectionItems(
     settings: MetaScreenSettingsUiState,
     isMdbListActive: Boolean,
     ratingOrder: List<String>,
+    allowAddonRatings: Boolean,
+    enabledMdbRatingSources: Set<String>,
     meta: MetaDetails,
     isTablet: Boolean,
     contentHorizontalPadding: Dp,
@@ -2490,6 +2499,8 @@ private fun LazyListScope.configuredMetaSectionItems(
                     ),
                     isMdbListActive = isMdbListActive,
                     ratingOrder = ratingOrder,
+                    allowAddonRatings = allowAddonRatings,
+                    enabledMdbRatingSources = enabledMdbRatingSources,
                     meta = meta,
                     episodeDownloadFor = episodeDownloadFor,
                     isTablet = isTablet,
@@ -2682,6 +2693,8 @@ private fun ConfiguredMetaSections(
     settings: MetaScreenSettingsUiState,
     isMdbListActive: Boolean,
     ratingOrder: List<String>,
+    allowAddonRatings: Boolean,
+    enabledMdbRatingSources: Set<String>,
     meta: MetaDetails,
     episodeDownloadFor: (MetaVideo) -> DownloadItem?,
     isTablet: Boolean,
@@ -2787,6 +2800,8 @@ private fun ConfiguredMetaSections(
                     showOverallRatings = settings.showOverallRatings,
                     isMdbListActive = isMdbListActive,
                     ratingOrder = ratingOrder,
+                    allowAddonRatings = allowAddonRatings,
+                    enabledMdbRatingSources = enabledMdbRatingSources,
                     horizontalScrollPadding = horizontalScrollPadding,
                 )
             }
