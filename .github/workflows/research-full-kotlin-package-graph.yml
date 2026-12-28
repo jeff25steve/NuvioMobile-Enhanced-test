@@ -1,0 +1,53 @@
+name: Research Full Kotlin package dependency graph
+
+# Read-only source geometry. No Gradle, Kotlin compiler, R8, host tests, APK,
+# app secrets, cache changes, dependency downloads, or artifact publication.
+on:
+  push:
+    branches:
+      - dot/research-full-kotlin-package-graph-20261228
+    paths:
+      - '.github/workflows/research-full-kotlin-package-graph.yml'
+      - 'tools/research/kotlin-full-package-graph/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-full-kotlin-package-graph
+  cancel-in-progress: true
+
+jobs:
+  source-graph:
+    name: Audit tracked Full Kotlin package dependency geometry
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-full-kotlin-package-graph-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require exact base and research-only changed paths
+        shell: bash
+        env:
+          SOURCE_BASE: 8eaf7a41cbe68ab23ddd400ae600a162d522f9f5
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_BASE"
+          expected="$(printf '%s\n' \
+            .github/workflows/research-full-kotlin-package-graph.yml \
+            tools/research/kotlin-full-package-graph/README.md \
+            tools/research/kotlin-full-package-graph/audit.py \
+            tools/research/kotlin-full-package-graph/test_audit.py | LC_ALL=C sort)"
+          actual="$(git diff --name-only "$SOURCE_BASE" HEAD | LC_ALL=C sort)"
+          test "$actual" = "$expected"
+      - name: Test lexical graph contract with synthetic fixtures
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -B tools/research/kotlin-full-package-graph/test_audit.py
+      - name: Report bounded aggregate source graph (no source or artifact output)
+        shell: bash
+        env:
+          SOURCE_BASE: 8eaf7a41cbe68ab23ddd400ae600a162d522f9f5
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -B tools/research/kotlin-full-package-graph/audit.py --root "$PWD" --base "$SOURCE_BASE"
