@@ -46,6 +46,7 @@ internal suspend fun mergeCompletedPresentationGaps(
 
 private val exactImdbPresentationId = Regex("tt[0-9]{7,10}")
 private val exactTvdbPresentationId = Regex("[1-9][0-9]{0,9}")
+private val exactTmdbPresentationRoute = Regex("tmdb:[1-9][0-9]{0,9}")
 
 private fun String?.canonicalPresentationImdbId(): String? =
     this?.trim()?.lowercase()?.removePrefix("imdb:")?.takeIf(exactImdbPresentationId::matches)
@@ -71,7 +72,23 @@ private fun MetaDetails.isExactPresentationAlternative(other: MetaDetails): Bool
     val tvdbRoute = id.takeIf { it.startsWith("tvdb:", ignoreCase = true) }
     val knownTvdbIds = listOf(tvdbRoute, tvdbId, other.tvdbId)
         .mapNotNull { it.canonicalPresentationTvdbId() }.distinct()
-    return knownImdbIds.size <= 1 && knownTvdbIds.size <= 1
+    if (knownImdbIds.size > 1 || knownTvdbIds.size > 1) return false
+
+    val series = type.equals("series", ignoreCase = true)
+    val movieOrSeries = series || type.equals("movie", ignoreCase = true)
+    // The same opaque/numeric addon-specific ID can identify unrelated titles
+    // in different manifests. Require a global namespace or matching explicit
+    // canonical external identities from both exact-type provider records.
+    val publicRoute = id.canonicalPresentationImdbId() != null ||
+        (movieOrSeries && exactTmdbPresentationRoute.matches(id.lowercase())) ||
+        (series && tvdbRoute.canonicalPresentationTvdbId() != null)
+    val commonImdb = imdbId.canonicalPresentationImdbId()?.let {
+        it == other.imdbId.canonicalPresentationImdbId()
+    } == true
+    val commonTvdb = series && tvdbId.canonicalPresentationTvdbId()?.let {
+        it == other.tvdbId.canonicalPresentationTvdbId()
+    } == true
+    return publicRoute || commonImdb || commonTvdb
 }
 
 private fun String?.safeAlternativeArtwork(): String? =
@@ -140,7 +157,7 @@ private fun MetaDetails.fillPresentationGaps(other: MetaDetails, s: TmdbSettings
             other.trailers.asSequence().mapNotNull { it.safeAlternativeTrailer() }.take(20).toList()
         } else trailers,
     )
-    // Deliberately do not borrow IDs, episodes/streams, release availability,
+    // Deliberately do not borrow title IDs, episodes/streams, release availability,
     // links, recommendation/collection routes or provider attribution.
     return if (updated == this) this else updated
 }

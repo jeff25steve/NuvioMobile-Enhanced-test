@@ -1129,6 +1129,10 @@ object MetaDetailsRepository {
             }
         }
         var selectedPresentation: MetaDetails? = null
+        var presentationSettings: TmdbSettings? = null
+        fun stillKeylessAllowed(settings: TmdbSettings): Boolean = isCurrent() && runCatchingUnlessCancelled {
+            TmdbSettingsRepository.snapshot() == settings && OpenMetadata.enabled(settings)
+        }.getOrDefault(false)
         val resolved = try {
             resolveMetaFromManifests(
                 requestedType = type,
@@ -1142,9 +1146,14 @@ object MetaDetailsRepository {
                     }
                     val display = if (readyAlternative && isCurrent()) {
                         val settings = TmdbSettingsRepository.snapshot()
-                        val keylessAllowed = runCatchingUnlessCancelled { OpenMetadata.enabled(settings) }.getOrDefault(false)
-                        if (keylessAllowed && isCurrent()) {
-                            mergeCompletedPresentationGaps(selected.meta, attempts, settings, isCurrent)
+                        if (stillKeylessAllowed(settings)) {
+                            val merged = mergeCompletedPresentationGaps(selected.meta, attempts, settings) {
+                                stillKeylessAllowed(settings)
+                            }
+                            if (merged !== selected.meta && stillKeylessAllowed(settings)) {
+                                presentationSettings = settings
+                                merged
+                            } else selected.meta
                         } else selected.meta
                     } else selected.meta
                     selectedPresentation = display
@@ -1161,9 +1170,12 @@ object MetaDetailsRepository {
             return@coroutineScope null
         }
         val manifest = manifests[selected.manifest].manifest
+        val currentPresentation = selectedPresentation?.takeIf {
+            presentationSettings?.let(::stillKeylessAllowed) != false
+        } ?: selected.meta
         val enriched = enrichFetchedMeta(
             manifest,
-            selectedPresentation ?: selected.meta,
+            currentPresentation,
             enrichmentItemId,
             includeMdbList = false,
             tmdbWarmup = tmdbWarmup,
@@ -1171,7 +1183,9 @@ object MetaDetailsRepository {
         )
         tmdbWarmup.cancel()
         FetchedMetaDetails(
-            meta = enriched,
+            meta = if (currentPresentation !== selected.meta &&
+                presentationSettings?.let(::stillKeylessAllowed) != true
+            ) selected.meta else enriched,
             source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
         )
     }

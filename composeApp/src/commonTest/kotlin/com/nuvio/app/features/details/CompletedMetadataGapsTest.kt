@@ -135,4 +135,21 @@ class CompletedMetadataGapsTest {
         assertEquals(existing.trailers,mergeCompletedPresentationGaps(existing,ready,settings).trailers)
     }
 
+    @Test fun opaqueSameRouteRequiresCommonCanonicalExternalIdentity() = runTest {
+        val opaque=preferred.copy(id="addon:123",imdbId=null,tvdbId=null)
+        val unproven=rich.copy(id=opaque.id,imdbId=null,tvdbId=null)
+        assertSame(opaque,mergeCompletedPresentationGaps(opaque,listOf(CompletableDeferred(unproven)),settings))
+        val oneHint=unproven.copy(imdbId="tt0133093")
+        assertSame(opaque,mergeCompletedPresentationGaps(opaque,listOf(CompletableDeferred(oneHint)),settings))
+        val both=opaque.copy(imdbId="imdb:tt0133093")
+        assertEquals(rich.poster,mergeCompletedPresentationGaps(both,listOf(CompletableDeferred(oneHint)),settings).poster)
+        val native=opaque.copy(id="tmdb:603")
+        assertEquals(rich.poster,mergeCompletedPresentationGaps(native,listOf(CompletableDeferred(unproven.copy(id=native.id))),settings).poster)
+        val numeric=opaque.copy(id="603")
+        assertSame(numeric,mergeCompletedPresentationGaps(numeric,listOf(CompletableDeferred(unproven.copy(id=numeric.id))),settings))
+        val series=opaque.copy(type="series",tvdbId="81189")
+        val verifiedSeries=unproven.copy(type="series",tvdbId="tvdb:81189")
+        assertEquals(rich.poster,mergeCompletedPresentationGaps(series,listOf(CompletableDeferred(verifiedSeries)),settings).poster)
+    }
+
 }
