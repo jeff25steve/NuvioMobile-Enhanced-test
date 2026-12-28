@@ -15,8 +15,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v33-applied"
-OLDER_V32_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"
 OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"
 LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"
 OLDER_V29_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"
@@ -162,21 +161,11 @@ EXOPLAYER_LOADING_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/an
 IMAGE_PLAYBACK_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java"
 BIDI_UTILS_TARGET="$SOURCE_ROOT/libraries/ui/src/main/java/androidx/media3/ui/BidiUtils.java"
 BIDI_UTILS_TEST_TARGET="$SOURCE_ROOT/libraries/ui/src/test/java/androidx/media3/ui/BidiUtilsTest.java"
-PROGRESSIVE_PERIOD_SOURCE="$SOURCE_ROOT/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java"
-PROGRESSIVE_PERIOD_TEST="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriodTest.java"
 PRECACHE_HELPER_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java"
 TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java"
 TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
 verify_patched_tree() {
-    grep -Fq 'boolean inputInitialized = false;' "$PROGRESSIVE_PERIOD_SOURCE" \
-        || fail "Progressive load retry is missing per-attempt input initialization."
-    grep -Fq 'else if (inputInitialized' "$PROGRESSIVE_PERIOD_SOURCE" \
-        || fail "Progressive retry must not reuse stale extractor position before init."
-    grep -Fq 'seekToUs_outsideBufferAndFirstOpenFails_retriesLoadFromSeekPosition' "$PROGRESSIVE_PERIOD_TEST" \
-        || fail "Progressive seek failed-open retry regression test is missing."
-    grep -Fq 'continueLoading_openFailsAfterExtractorRequestedSeek_retriesLoadFromRequestedPosition' "$PROGRESSIVE_PERIOD_TEST" \
-        || fail "Progressive extractor-requested reopen retry regression test is missing."
     grep -Fq 'BidiFormatter.getInstance(/* rtlContext= */ false)' "$BIDI_UTILS_TARGET" \
         || fail "Media3 BidiUtils must use an LTR formatter context independent of the system locale."
     grep -Fq 'TextDirectionHeuristics.FIRSTSTRONG_LTR' "$BIDI_UTILS_TARGET" \
@@ -499,8 +488,8 @@ verify_patched_tree() {
         || fail "Repeated same-range pre-cache regression test does not wait for onPreCacheCompleted."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V32_STATE_FILE" ] || [ -f "$OLDER_V31_STATE_FILE" ] || [ -f "$OLDER_V29_STATE_FILE" ] || [ -f "$OLDER_V28_STATE_FILE" ] || [ -f "$OLDER_V25_STATE_FILE" ] || [ -f "$OLDER_V24_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v33."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V31_STATE_FILE" ] || [ -f "$OLDER_V29_STATE_FILE" ] || [ -f "$OLDER_V28_STATE_FILE" ] || [ -f "$OLDER_V25_STATE_FILE" ] || [ -f "$OLDER_V24_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v31."
 fi
 
 if [ -f "$STATE_FILE" ]; then
@@ -543,7 +532,6 @@ DUPLICATE_TRACKS_PATCH="$PATCH_DIR/0027-matroska-skip-duplicate-tracks-after-rep
 PRECACHE_COMPLETION_PATCH="$PATCH_DIR/0028-precache-helper-completion-wait.patch"
 IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH="$PATCH_DIR/0029-image-playback-not-ending-timeout.patch"
 BIDI_UTILS_PATCH="$PATCH_DIR/0030-media3-bidi-utils-rtl-locale-span-preservation.patch"
-PROGRESSIVE_RETRY_PATCH="$PATCH_DIR/0031-exoplayer-progressive-retry-position.patch"
 
 # Preflight the complete ordered patch series in a temporary Git index. Later
 # patches intentionally depend on earlier ones (for example 0019 follows the
@@ -555,7 +543,7 @@ rm -f "$PREFLIGHT_INDEX"
 GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
     || fail "Could not initialise the temporary Media3 patch preflight index."
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH" "$PROGRESSIVE_RETRY_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     if [ "$patch_file" = "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" ]; then
         indexed_line="$(GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" show ":libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java" | sed -n '81p')"
@@ -570,7 +558,7 @@ for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTE
 done
 
 # Only mutate the clean source checkout after the entire ordered series passed.
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH" "$PROGRESSIVE_RETRY_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH"; do
     if [ "$patch_file" = "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" ]; then
         actual_line="$(sed -n '81p' "$IMAGE_PLAYBACK_TEST_TARGET")"
         [ "$actual_line" = '            .setStuckPlayingDetectionTimeoutMs(Integer.MAX_VALUE)' ] \
@@ -619,4 +607,4 @@ git -C "$SOURCE_ROOT" diff --check \
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: 30 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
+printf 'PASS: 29 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'

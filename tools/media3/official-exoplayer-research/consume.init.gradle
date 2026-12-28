@@ -1,0 +1,78 @@
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
+
+// Explicit, temporary research injection only. The standard app settings and
+// all other Media3/provider repositories stay unchanged.
+def repoArgument = System.getProperty("nuvioResearchOfficialExoplayerRepo")
+def expected = System.getProperty("nuvioResearchOfficialExoplayerSha256")
+if (!repoArgument || !expected || !(expected ==~ /[0-9a-f]{64}/)) {
+    throw new GradleException("The exact local research repo and SHA-256 are required")
+}
+def candidateRepo = new File(repoArgument).canonicalFile
+def candidateAar = new File(candidateRepo,
+        "androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar")
+def sha256 = { File f ->
+    MessageDigest digest = MessageDigest.getInstance("SHA-256")
+    f.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        for (int n = input.read(buffer); n >= 0; n = input.read(buffer)) {
+            if (n > 0) digest.update(buffer, 0, n)
+        }
+    }
+    digest.digest().encodeHex().toString()
+}
+if (!candidateRepo.isDirectory() || !candidateAar.isFile() || sha256(candidateAar) != expected) {
+    throw new GradleException("Research ExoPlayer AAR fingerprint mismatch")
+}
+
+gradle.settingsEvaluated { settings ->
+    def repositories = settings.dependencyResolutionManagement.repositories
+    repositories.exclusiveContent {
+        forRepository {
+            repositories.maven {
+                name = "nuvioResearchOfficialExoplayer"
+                url = candidateRepo.toURI()
+            }
+        }
+        filter { includeModule("androidx.media3", "media3-exoplayer") }
+    }
+}
+
+gradle.projectsEvaluated {
+    if (!gradle.startParameter.taskNames.any { it.endsWith("verifyResearchExoplayerDependency") }) { return }
+    def app = gradle.rootProject.findProject(":androidApp")
+    if (app == null) throw new GradleException("Android app project missing")
+    app.tasks.register("verifyResearchExoplayerDependency") {
+        doLast {
+            def distribution = app.providers.gradleProperty("nuvio.android.distribution").orNull
+            if (!(distribution in ["full", "playstore"])) {
+                throw new GradleException("An exact Android distribution is required")
+            }
+            def configuration = app.configurations.getByName(
+                    distribution == "full" ? "fullDebugRuntimeClasspath" : "playstoreDebugRuntimeClasspath")
+            def artifacts = configuration.incoming.artifactView {
+                componentFilter { component ->
+                    component instanceof ModuleComponentIdentifier &&
+                        component.group == "androidx.media3" &&
+                        component.module == "media3-exoplayer"
+                }
+                attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+            }.artifacts.artifacts
+            if (artifacts.size() != 1) {
+                throw new GradleException("Expected one ExoPlayer AAR in the actual Android runtime graph")
+            }
+            def artifact = artifacts.iterator().next()
+            def component = artifact.id.componentIdentifier
+            def actual = sha256(artifact.file)
+            if (component.version != "1.11.1" || actual != expected) {
+                throw new GradleException("Android runtime did not select the exact qualified research AAR")
+            }
+            def proof = new File(gradle.rootProject.projectDir,
+                    "build/official-exoplayer-research/${distribution}.txt")
+            proof.parentFile.mkdirs()
+            proof.text = "component=${component.displayName}\nsha256=${actual}\n"
+            logger.lifecycle("PASS: verified the actual ${distribution} runtime ExoPlayer artifact SHA-256")
+        }
+    }
+}

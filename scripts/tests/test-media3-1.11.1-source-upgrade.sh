@@ -21,15 +21,6 @@ grep -Fq 'BidiFormatter.getInstance(/* rtlContext= */ false)' "$PATCH_DIR/0030-m
 grep -Fq 'wrapText_rtlDefaultLocaleAndExplicitDirectionalControls_forcesLtrContextAndPreservesSpans' "$PATCH_DIR/0030-media3-bidi-utils-rtl-locale-span-preservation.patch" \
     || { printf 'FAIL: the RTL locale/span regression coverage is missing.\n' >&2; exit 1; }
 
-grep -Fq '0031-exoplayer-progressive-retry-position.patch' "$REPO_ROOT/tools/media3/apply-patches.sh" \
-    || { printf 'FAIL: progressive retry fix missing from ordered patches.\n' >&2; exit 1; }
-grep -Fq 'else if (inputInitialized' "$PATCH_DIR/0031-exoplayer-progressive-retry-position.patch" \
-    || { printf 'FAIL: progressive retry must require current load initialization.\n' >&2; exit 1; }
-grep -Fq 'seekToUs_outsideBufferAndFirstOpenFails_retriesLoadFromSeekPosition' "$PATCH_DIR/0031-exoplayer-progressive-retry-position.patch" \
-    || { printf 'FAIL: progressive seek retry test missing.\n' >&2; exit 1; }
-grep -Fq 'continueLoading_openFailsAfterExtractorRequestedSeek_retriesLoadFromRequestedPosition' "$PATCH_DIR/0031-exoplayer-progressive-retry-position.patch" \
-    || { printf 'FAIL: progressive reopen retry test missing.\n' >&2; exit 1; }
-
 printf 'PASS: all Media3 1.11.1 patch files parse as valid unified diffs.\n'
 
 sh "$SCRIPT_DIR/test-media3-aar-provenance.sh"

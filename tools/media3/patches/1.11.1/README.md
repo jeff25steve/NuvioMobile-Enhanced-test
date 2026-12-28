@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 30 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 29 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, run the separately authorized seven-AAR qualification build against the same pinned checkout. The orchestrator uses the pinned FFmpeg 9.1 native builder, rebuilds all seven AARs together, verifies their provenance and retains the output outside the application source tree:
 
@@ -247,9 +247,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## Deferred HLS candidate (not in the 30-patch build)
+## Deferred HLS candidate (not in the 29-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 30-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 29-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
@@ -323,10 +323,3 @@ The helper checks the pinned source commit, applies the patch series, builds `:l
 The current FFmpeg 9.1 JNI port retains the reviewed native hardening: it allocates codec extradata with `av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE)`, checks JNI copy exceptions and channel-layout copy failures, cleans partially copied channel-layout allocations on failure, checks string-allocation failures, and uses a stack buffer for FFmpeg error formatting. The active native pins are dav1d 1.5.5 (commit `6c7bee685677fd997a431302be4fea8ea4017606`) and FFmpeg 9.1 (commit `6a99270c64693cc15df80e2fc8ce6b1628a954b5`). They are built as part of the seven-AAR qualification pipeline; the rebuilt artifacts must still pass native, AAR, APK and physical-device playback validation before distribution.
 
 The 1.12.0-rc01 offload-position fix for [issue #3546](https://github.com/androidx/media/issues/3546) was reviewed but not ported: the exact pinned 1.11.1 PlaybackInfo.getEstimatedPositionUs() does not contain the 1.5-second extrapolation cap removed by that fix. The async MediaCodec-error wake-up change and encrypted supplemental-data / FLAG_OMIT_SAMPLE_DATA contract change also remain unported because they require broader codec/stream implementation review and regression tests. The HLS #3540 fix remains deferred because the shipped app consumes the Maven HLS module, not an HLS AAR from this family.
-
-
-## 0031 — Retry progressive seek loads at the requested byte position
-
-Exact upstream functional backport [AndroidX 9cd61d99](https://github.com/androidx/media/commit/9cd61d9914c16657bde0396a60b285b16e0ca67f), [issue #3440](https://github.com/androidx/media/issues/3440). The custom 1.11.1 load attempt previously reused the extractor's previous input offset if opening the new DataSource failed before initialization. Reset the per-attempt initialization guard before each open, and accept the current extractor offset only after its successful initialization. Retry after a read failure continues from the valid current input; extractor-requested repositioning remains unchanged.
-
-The upstream interface documentation is exact. The two upstream tests are adapted to the pinned ProgressiveMediaPeriodTest helper APIs and still assert exact requested byte offsets after a failed open, for a real sample seek and an extractor-requested reopen. No native codec, API, version or quality change. This patch is not present in the previously qualified 29-patch binary family. The normal application resolves ExoPlayer core from the official Maven module; only media3-ui is overridden by the local repository. A successful custom seven-AAR source-family build alone cannot activate this fix in the normal app. Qualify actual source tests, then prove an official-source patched ExoPlayer artifact or coherent upgraded Maven family is selected by both app variants and preserves APK quality before any production integration.

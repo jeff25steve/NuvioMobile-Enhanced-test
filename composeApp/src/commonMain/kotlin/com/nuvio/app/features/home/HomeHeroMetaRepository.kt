@@ -193,10 +193,11 @@ private fun isExplicitZeroHeroRuntime(raw: String): Boolean =
 
 // Match the supported IMDb scale and the hero's existing positive-score display rule.
 // Provider sentinel strings must not hide an already available catalogue score.
+internal fun String?.heroImdbScoreValue(): Double? =
+    this?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }
+
 private fun String?.validHeroImdbScore(): String? =
-    this?.takeIf { raw ->
-        raw.trim().toDoubleOrNull()?.let { it > 0.0 && it <= 10.0 } == true
-    }
+    this?.takeIf { it.heroImdbScoreValue() != null }
 
 /** Match the bounded Home carousel and keep its first item highest priority. */
 internal fun homeHeroMetadataItems(items: List<MetaPreview>): List<MetaPreview> =

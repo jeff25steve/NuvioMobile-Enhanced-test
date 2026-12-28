@@ -1,0 +1,193 @@
+name: Qualify official ExoPlayer progressive retry candidate
+
+# Isolated research only. No release, no secret runtime configuration, no
+# remote artifact publication, and no change to the default Maven graph.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-official-exoplayer-retry.yml'
+      - 'tools/media3/official-exoplayer-research/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-exoplayer-retry-research-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify-official-source:
+    name: Prove official ExoPlayer tests, Maven metadata and public JVM API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: androidx/media
+          ref: 8c6678b657ede1e7883fc164ef73ed483c7796c3
+          path: official-media3-source
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install source-test Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+      - name: Install reviewed public Maven mirror
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          cp .github/gradle/maven-central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
+      - name: RED with the exact upstream tests, GREEN with official source correction
+        run: bash tools/media3/official-exoplayer-research/qualify.sh official-media3-source "$RUNNER_TEMP/official-exoplayer-research"
+      - name: Upload source test and artifact proof
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-source-evidence
+          path: |
+            ${{ runner.temp }}/official-exoplayer-research/old-tests/
+            ${{ runner.temp }}/official-exoplayer-research/final-tests/
+            ${{ runner.temp }}/official-exoplayer-research/qualification.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload exact local Maven candidate
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-qualified-maven
+          path: |
+            ${{ runner.temp }}/official-exoplayer-research/repository/
+            ${{ runner.temp }}/official-exoplayer-research/qualification.json
+          if-no-files-found: error
+          retention-days: 7
+
+  qualify-actual-app:
+    name: Prove both Android APKs consume the exact official-source candidate
+    needs: qualify-official-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ANDROID_APP_NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: official-exoplayer-qualified-maven
+          path: ${{ runner.temp }}/official-exoplayer-research
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install existing Android app toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' "ndk;$ANDROID_APP_NDK_VERSION"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_APP_NDK_VERSION"
+          test -s "$ndk/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+      - name: Install reviewed public Maven mirror
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          cp .github/gradle/maven-central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
+      - name: Restore existing qualified UI AAR
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Preserve existing Media3 UI backport
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+      - uses: ./.github/actions/android-java27
+      - uses: ./.github/actions/android-rust
+      - name: Host regression against the exact candidate (synthetic config only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/official-exoplayer-research"
+          sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["candidate_aar_sha256"])' "$root/qualification.json")"
+          python3 tools/media3/official-exoplayer-research/verify.py downloaded "$root"
+          test "$(sha256sum "$root/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar" | awk '{print $1}')" = "$sha"
+          mkdir -p benchmark-diagnostics/host-tests
+          # No live backend keys or signing credentials in research.
+          printf 'NUVIO_SUPABASE_URL=https://example.invalid\nNUVIO_SUPABASE_ANON_KEY=synthetic-research-only\nNUVIO_SUPABASE_FALLBACK_URL=\n' > local.properties
+          set +e
+          ./gradlew :composeApp:testAndroidHostTest \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            --init-script tools/media3/official-exoplayer-research/consume.init.gradle \
+            --init-script scripts/gradle/host-test-outcome.init.gradle \
+            "-DnuvioResearchOfficialExoplayerRepo=$root/repository" \
+            "-DnuvioResearchOfficialExoplayerSha256=$sha" \
+            --no-configuration-cache --configure-on-demand --no-build-cache \
+            '-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            '-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --max-workers=2 --stacktrace --console=plain 2>&1 | tee benchmark-diagnostics/host-tests/gradle.log
+          status=${PIPESTATUS[0]}
+          set -e
+          python3 scripts/tests/check-host-test-baseline.py composeApp/build/test-results/testAndroidHostTest benchmark-diagnostics/host-tests/gradle.log
+          test "$status" = 0
+      - name: Verify actual dependency selection and compile both debug APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/official-exoplayer-research"
+          sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["candidate_aar_sha256"])' "$root/qualification.json")"
+          python3 tools/media3/official-exoplayer-research/verify.py downloaded "$root"
+          for dist in full playstore; do
+            case "$dist" in
+              full) task=assembleFullDebug ;;
+              playstore) task=assemblePlaystoreDebug ;;
+            esac
+            ./gradlew :androidApp:verifyResearchExoplayerDependency ":androidApp:$task" \
+              "-Pnuvio.android.distribution=$dist" -Pnuvio.ios.distribution=appstore \
+              --init-script tools/media3/official-exoplayer-research/consume.init.gradle \
+              "-DnuvioResearchOfficialExoplayerRepo=$root/repository" \
+              "-DnuvioResearchOfficialExoplayerSha256=$sha" \
+              --no-configuration-cache --no-build-cache \
+              '-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+              '-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+              --max-workers=2 --stacktrace
+            grep -Fx "sha256=$sha" "build/official-exoplayer-research/$dist.txt"
+            apk="androidApp/build/outputs/apk/$dist/debug/androidApp-$dist-debug.apk"
+            test -s "$apk"
+            apksigner verify "$apk"
+            python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+            sh tools/media3/verify-apk-16k.sh "$apk"
+            sha256sum "$apk" >> build/official-exoplayer-research/apk-sha256.txt
+          done
+          cp "$root/qualification.json" build/official-exoplayer-research/
+          git rev-parse HEAD > build/official-exoplayer-research/application-head.txt
+      - name: Upload actual application dependency and APK proof
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-app-evidence
+          path: |
+            build/official-exoplayer-research/
+            benchmark-diagnostics/host-tests/gradle.log
+            composeApp/build/test-results/testAndroidHostTest/
+            androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+            androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          if-no-files-found: warn
+          retention-days: 7

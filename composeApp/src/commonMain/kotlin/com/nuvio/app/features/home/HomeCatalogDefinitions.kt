@@ -53,7 +53,10 @@ suspend fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCa
             if (!seenKeys.add(key)) continue
             if (prefix == null) {
                 prefix = CatalogDescriptorSignature().apply {
-                    addAddon(addon)
+                    // Refresh/error presentation is not catalogue identity. Canonicalizing
+                    // these two fields to their settled values preserves existing successful
+                    // snapshot keys while an unchanged manifest is being refreshed.
+                    addAddon(addon, includeRefreshStatus = false)
                     addManifest(manifest)
                 }
             }
@@ -99,11 +102,11 @@ private class CatalogDescriptorSignature(private var hash: Long = -3750763034362
         mix(value ?: Int.MIN_VALUE)
     }
 
-    fun addAddon(addon: ManagedAddon) {
+    fun addAddon(addon: ManagedAddon, includeRefreshStatus: Boolean = true) {
         add(addon.userSetName)
         add(addon.enabled)
-        add(addon.isRefreshing)
-        add(addon.errorMessage)
+        add(includeRefreshStatus && addon.isRefreshing)
+        add(if (includeRefreshStatus) addon.errorMessage else null)
         add(addon.manifestUrl)
     }
 

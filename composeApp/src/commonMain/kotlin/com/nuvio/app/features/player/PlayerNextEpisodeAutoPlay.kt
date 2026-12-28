@@ -28,6 +28,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+private fun PlayerScreenRuntime.nextEpisodeTimingPlan() = nextEpisodeTimingCache.plan(
+    durationMs = playbackSnapshot.durationMs,
+    intervals = skipIntervals,
+    mode = playerSettingsUiState.nextEpisodeThresholdMode,
+    percent = playerSettingsUiState.nextEpisodeThresholdPercent,
+    minutes = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
+)
+
 internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     // The episode picker owns the interactive stream search while it is open.
     // Do not let a threshold-triggered preload or auto-advance replace its selection.
@@ -40,34 +48,21 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     if (playerSettingsUiState.preloadNextEpisodeSources && !nextEpisodePreloadTriggered && nextEpisodeInfo != null && !isNetworkOffline()) {
         val preloadLeadMs = maxOf(playerSettingsUiState.streamAutoPlayTimeoutSeconds.toLong() * 1_000L, 10_000L)
             .coerceAtMost(30_000L)
-        val shouldPreloadByCard = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
-            positionMs = PlayerNextEpisodeRules.preloadPositionMs(playbackSnapshot.positionMs, preloadLeadMs),
-            durationMs = playbackSnapshot.durationMs,
-            skipIntervals = skipIntervals,
-            thresholdMode = playerSettingsUiState.nextEpisodeThresholdMode,
-            thresholdPercent = playerSettingsUiState.nextEpisodeThresholdPercent,
-            thresholdMinutesBeforeEnd = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
+        val timing = nextEpisodeTimingPlan()
+        val shouldPreloadByCard = timing.shouldShowCard(
+            PlayerNextEpisodeRules.preloadPositionMs(playbackSnapshot.positionMs, preloadLeadMs),
         )
         val shouldPreloadByEnd = playbackSnapshot.durationMs > 0L &&
             (playbackSnapshot.durationMs - playbackSnapshot.positionMs) <= preloadLeadMs
-        val postCreditsSkipStartMs = PlayerNextEpisodeRules.postCreditsSkipStartMs(
-            skipIntervals = skipIntervals,
-            durationMs = playbackSnapshot.durationMs,
-        )
+        val postCreditsSkipStartMs = timing.postCreditsStartMs
         val shouldPreloadByPostCreditsSkip = postCreditsSkipStartMs != null &&
             PlayerNextEpisodeRules.preloadPositionMs(playbackSnapshot.positionMs, preloadLeadMs) >= postCreditsSkipStartMs
         if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
             preloadNextEpisodeSources()
         }
     }
-    return playbackSnapshot.isEnded || PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
-        positionMs = playbackSnapshot.positionMs,
-        durationMs = playbackSnapshot.durationMs,
-        skipIntervals = skipIntervals,
-        thresholdMode = playerSettingsUiState.nextEpisodeThresholdMode,
-        thresholdPercent = playerSettingsUiState.nextEpisodeThresholdPercent,
-        thresholdMinutesBeforeEnd = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
-    )
+    return playbackSnapshot.isEnded ||
+        nextEpisodeTimingPlan().shouldShowCard(playbackSnapshot.positionMs)
 }
 
 internal fun PlayerScreenRuntime.cancelNextEpisodeAutoPlay() {

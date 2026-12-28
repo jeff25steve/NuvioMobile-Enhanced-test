@@ -38,6 +38,9 @@ internal object AppDeepLinkRepository {
         }
     }
 
+    fun tryMarkConsumed(deepLink: AppDeepLink): Boolean =
+        _pendingDeepLink.compareAndSet(deepLink, null)
+
     fun markConsumed(deepLink: AppDeepLink) {
         if (_pendingDeepLink.value == deepLink) {
             _pendingDeepLink.value = null

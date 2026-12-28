@@ -25,7 +25,7 @@ internal fun reconcileLibrarySnapshot(
 ): LibrarySnapshotReconciliation {
     val serverItemsByKey = serverItems.associateTo(mutableMapOf()) { item ->
         val key = libraryItemKey(item.id, item.type)
-        key to item.withPreservedLocalStatus(localItemsByKey[key])
+        key to item.withPreservedLocalFields(localItemsByKey[key])
     }
     val pendingUpserts = pendingUpsertKeysByKey.toMutableMap()
     val pendingDeletes = pendingDeleteKeysByKey.toMutableMap()
@@ -65,7 +65,7 @@ internal fun reconcileLibraryDelta(
         val key = libraryItemKey(event.item.id, event.item.type)
         if (key !in pendingUpsertKeysByKey && key !in pendingDeleteKeysByKey) {
             when (operation) {
-                "upsert" -> items[key] = event.item.withPreservedLocalStatus(items[key])
+                "upsert" -> items[key] = event.item.withPreservedLocalFields(items[key])
                 "delete" -> items.remove(key)
             }
         }
@@ -82,12 +82,14 @@ internal fun reconcileLibraryDelta(
     )
 }
 
-private fun LibraryItem.withPreservedLocalStatus(localItem: LibraryItem?): LibraryItem =
-    if (status == null && localItem?.status != null) {
-        copy(status = localItem.status, statusUpdatedAt = localItem.statusUpdatedAt)
+private fun LibraryItem.withPreservedLocalFields(localItem: LibraryItem?): LibraryItem {
+    val item = withPreservedLocalProviderKeys(localItem)
+    return if (status == null && localItem?.status != null) {
+        item.copy(status = localItem.status, statusUpdatedAt = localItem.statusUpdatedAt)
     } else {
-        this
+        item
     }
+}
 
 private fun LibraryItem.withNewerStatusFrom(remoteItem: LibraryItem?): LibraryItem {
     val remoteStatus = remoteItem?.status ?: return this
