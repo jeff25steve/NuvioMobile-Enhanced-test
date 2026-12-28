@@ -174,7 +174,7 @@ internal fun MetaDetails.withMazeDetails(
     val external = show.obj("externals") ?: return this
     if (tvdbSeries.matches(expected)) {
         if (external.text("thetvdb") != expected.substringAfter(':') || publicTvdbTitle(expected) != expected) return this
-    } else if (!publicId.matches(expected) || external.text("imdb") != expected) return this
+    } else if (!publicId.matches(expected) || external.text("imdb") != expected || publicTitleId(expected) != expected) return this
     val data = show.obj("_embedded") ?: JsonObject(emptyMap())
     val people = if (!s.useCredits) emptyList() else data.rows("cast").take(40).mapNotNull { credit ->
         val person = credit.obj("person") ?: return@mapNotNull null
@@ -199,16 +199,25 @@ internal fun MetaDetails.withMazeDetails(
             data.rows("episodes").filter { it.number("season") != null && it.number("number") != null }.distinct(),
         )
     }
+    fun String?.fillMissing(value: String?, enabled: Boolean): String? =
+        if (enabled && isNullOrBlank()) value?.takeIf(String::isNotBlank) ?: this else this
+    val typicalRuntime = show.number("averageRuntime")?.takeIf { it <= 1440 }
+        ?: show.number("runtime")?.takeIf { it <= 1440 }
+    val premiereYear = show.text("premiered")?.takeIf { it.length == 10 }
+        ?.let { runCatching { LocalDate.parse(it).year }.getOrNull() }
+        ?.takeIf { it in 1000..9999 }?.toString()
     val updated = copy(
-        description = description ?: if (s.useBasicInfo) show.summary() else null,
+        description = description.fillMissing(show.summary(), s.useBasicInfo),
         poster = if (s.useArtwork && poster.isNullOrBlank()) show.image() ?: poster else poster,
-        status = status ?: show.text("status").takeIf { s.useDetails },
-        language = language ?: show.text("language").takeIf { s.useDetails },
-        runtime = runtime ?: show.number("averageRuntime")?.let { "$it min" }.takeIf { s.useBasicInfo },
+        status = status.fillMissing(show.text("status"), s.useDetails),
+        language = language.fillMissing(show.text("language"), s.useDetails),
+        runtime = runtime.fillMissing(typicalRuntime?.let { "$it min" }, s.useBasicInfo || s.useDetails),
+        releaseInfo = releaseInfo.fillMissing(premiereYear, s.useBasicInfo),
         genres = genres.ifEmpty {
             if (s.useBasicInfo) (show["genres"] as? JsonArray).orEmpty().mapNotNull {
-                (it as? JsonPrimitive)?.contentOrNull
-            } else emptyList()
+                (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull
+                    ?.trim()?.takeIf { name -> name.isNotEmpty() && name.length <= 512 }
+            }.distinctBy { it.lowercase() }.take(20) else emptyList()
         },
         cast = cast.fillCast(people),
         networks = networks.ifEmpty {
@@ -374,8 +383,8 @@ internal fun MetaDetails.withWikiDetails(
         },
         productionCompanies = companies(productionCompanies, "studio", s.useProductions),
         networks = companies(networks, "network", s.useNetworks),
-        language = language ?: names("language").joinToString().takeIf { s.useDetails && it.isNotEmpty() },
-        country = country ?: names("country").joinToString().takeIf { s.useDetails && it.isNotEmpty() },
+        language = if (s.useDetails && language.isNullOrBlank()) names("language").joinToString().takeIf(String::isNotEmpty) ?: language else language,
+        country = if (s.useDetails && country.isNullOrBlank()) names("country").joinToString().takeIf(String::isNotEmpty) ?: country else country,
         collectionName = series?.first ?: collectionName,
         collectionItems = series?.second ?: collectionItems,
     )

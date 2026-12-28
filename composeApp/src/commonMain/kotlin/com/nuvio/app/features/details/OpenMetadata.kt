@@ -82,8 +82,9 @@ internal object OpenMetadata {
         if (embeds.isNotEmpty()) return embeds.joinToString("&", prefix = "?") { "embed[]=$it" }
         val needsShow = (s.useNetworks && meta.networks.isEmpty()) ||
             (s.useArtwork && (meta.poster.isNullOrBlank() || (meta.needsSeriesGallery(s) && meta.galleryId(s) == null))) ||
-            (s.useDetails && (meta.status == null || meta.language == null)) ||
-            (s.useBasicInfo && (meta.description == null || meta.runtime == null || meta.genres.isEmpty()))
+            (s.useDetails && (meta.status.isNullOrBlank() || meta.language.isNullOrBlank() || meta.runtime.isNullOrBlank())) ||
+            (s.useBasicInfo && (meta.description.isNullOrBlank() || meta.runtime.isNullOrBlank() ||
+                meta.releaseInfo.isNullOrBlank() || meta.genres.isEmpty()))
         return if (needsShow) "" else null
     }
 
