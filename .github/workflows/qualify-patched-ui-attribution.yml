@@ -1,0 +1,143 @@
+name: Qualify patched UI attribution only
+
+on:
+  push:
+    branches: ['dot/research-patched-ui-attribution-20261228']
+    paths:
+      - '.github/workflows/qualify-patched-ui-attribution.yml'
+      - 'scripts/ci/qualify-patched-ui-attribution.py'
+      - 'docs/research/media3-ui-attribution/**'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/dot/research-patched-ui-attribution-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify exact research parent and file inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 8eaf7a41cbe68ab23ddd400ae600a162d522f9f5
+          expected="$(printf '%s\n' .github/workflows/qualify-patched-ui-attribution.yml scripts/ci/qualify-patched-ui-attribution.py docs/research/media3-ui-attribution/LICENSE-AndroidX.txt docs/research/media3-ui-attribution/LICENSE-Roboto-2.txt docs/research/media3-ui-attribution/NOTICE.md | sort)"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$expected"
+          test "$(git rev-parse HEAD:tools/media3/patches/1.11.1)" = 95b4ffd391e33412230607f5169beb8af324d5d9
+          test "$(git rev-parse HEAD:tools/media3/manifest)" = fdc2dd52ae6ddd9a18a89eef473ddd98684867ff
+          test "$(git hash-object tools/media3/patches/1.11.1/0030-media3-bidi-utils-rtl-locale-span-preservation.patch)" = 5094f842b60dada9a3b359048f29aaf44153124c
+          test "$(git hash-object tools/media3/apply-patches.sh)" = 2f90ad2d9bb243ab437ed63453ea16fda5b7189e
+          test "$(git hash-object .github/gradle/maven-central-mirror.init.gradle)" = 5f5f22f1191d773de23e2de590e0bd68c1b674a8
+          python3 scripts/ci/qualify-patched-ui-attribution.py --self-test
+
+      - name: Verify prior exact qualified UI artifact records
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/qualify-patched-ui-attribution.py --verify-metadata
+
+      - name: Download exact prior public UI ZIP
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '18026195489'
+          run-id: '52233601142'
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-ui-aar
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Verify raw public artifact bytes before compilation
+        run: python3 scripts/ci/qualify-patched-ui-attribution.py --baseline "$RUNNER_TEMP/exact-ui-aar" "$RUNNER_TEMP/old-ui.aar"
+
+      - name: Download exact prior public UI source-test ZIP
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '17930442408'
+          run-id: '51993670236'
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-ui-junit
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Verify exact prior complete UI testcase inventory before compilation
+        run: python3 scripts/ci/qualify-patched-ui-attribution.py --verify-prior-tests "$RUNNER_TEMP/exact-ui-junit"
+
+      - uses: android-actions/setup-android@v4
+      - name: Install pinned Media3 Android SDK
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Fresh source checkout and notice-only edit
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/ui-source"
+          git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git "$source"
+          git -C "$source" fetch --depth 1 origin 7286492527b8db7116f56abe836cba62002e3029
+          git -C "$source" checkout --detach 7286492527b8db7116f56abe836cba62002e3029
+          test "$(git -C "$source" rev-parse HEAD)" = 7286492527b8db7116f56abe836cba62002e3029
+          test "$(git -C "$source" hash-object gradle/wrapper/gradle-wrapper.jar)" = 41d9927a4d4fb3f96a785543079b8df6723c946b
+          grep -Eq '^releaseVersion = "1\.11\.1"$' "$source/gradle/libs.versions.toml"
+          sh tools/media3/apply-patches.sh "$source"
+          grep -Fxq 'distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83' "$source/gradle/wrapper/gradle-wrapper.properties"
+          python3 scripts/ci/qualify-patched-ui-attribution.py --prepare "$source" docs/research/media3-ui-attribution/LICENSE-AndroidX.txt docs/research/media3-ui-attribution/LICENSE-Roboto-2.txt
+          test "$(git -C "$source" hash-object libraries/ui/src/main/java/androidx/media3/ui/BidiUtils.java)" = 51e48eed5d98f85eceaec50f83056fb8eeb642b0
+          test "$(git -C "$source" hash-object libraries/ui/src/test/java/androidx/media3/ui/BidiUtilsTest.java)" = a9c1d428e725c3e9dc0c9ce9e0352244f4f6d696
+          git -C "$source" diff --check
+
+      - name: Cold patched UI release AAR and source tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/ui-source"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/ui-gradle-home"
+          test ! -e "$GRADLE_USER_HOME"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$GRADLE_USER_HOME/init.d/00-maven-central-mirror.init.gradle"
+          cd "$source"
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache --stacktrace --max-workers=2 :lib-ui:test :lib-ui:bundleReleaseAar
+
+      - name: Verify actual UI test XML and whole exact runtime AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/ui-source"
+          python3 scripts/ci/qualify-patched-ui-attribution.py --tests "$source/libraries/ui/buildout/test-results/testDebugUnitTest" "$RUNNER_TEMP/exact-ui-junit"
+          aar_dir="$(sh tools/media3/resolve-aar-output-dir.sh "$source" ui)"
+          mapfile -t aars < <(find "$aar_dir" -maxdepth 1 -type f -name '*-release.aar' -print)
+          test "${#aars[@]}" = 1
+          python3 scripts/ci/qualify-patched-ui-attribution.py --compare "$RUNNER_TEMP/old-ui.aar" "${aars[0]}"
+          cmp "$RUNNER_TEMP/old-ui.aar" "${aars[0]}"
+          mkdir "$RUNNER_TEMP/ui-qualified"
+          cp "${aars[0]}" "$RUNNER_TEMP/ui-qualified/media3-ui-1.11.1.aar"
+          cp docs/research/media3-ui-attribution/LICENSE-AndroidX.txt docs/research/media3-ui-attribution/LICENSE-Roboto-2.txt docs/research/media3-ui-attribution/NOTICE.md "$RUNNER_TEMP/ui-qualified/"
+          (cd "$RUNNER_TEMP/ui-qualified" && sha256sum media3-ui-1.11.1.aar LICENSE-AndroidX.txt LICENSE-Roboto-2.txt NOTICE.md > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
+
+      - name: Retain actual public UI JUnit diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: research-patched-ui-junit
+          path: ${{ runner.temp }}/ui-source/libraries/ui/buildout/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload bounded research artifact only after exact qualification
+        uses: actions/upload-artifact@v7
+        with:
+          name: research-patched-ui-attribution
+          path: ${{ runner.temp }}/ui-qualified/
+          if-no-files-found: error
+          retention-days: 7
