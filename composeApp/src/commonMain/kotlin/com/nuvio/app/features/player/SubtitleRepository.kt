@@ -37,9 +37,9 @@ object SubtitleRepository {
         extras: SubtitleRequestExtras?,
         sourceUrl: String,
         sourceHeaders: Map<String, String>,
-        onExtrasUpdated: (SubtitleRequestExtras) -> Unit,
+        prepareExtrasUpdate: () -> suspend (SubtitleRequestExtras, () -> Boolean) -> Unit,
     ) = coordinator.fetchAddonSubtitlesWithHashComputation(
-        type, videoId, extras, sourceUrl, sourceHeaders, onExtrasUpdated,
+        type, videoId, extras, sourceUrl, sourceHeaders, prepareExtrasUpdate = prepareExtrasUpdate,
     )
 
     /** A caller-owned external launch, detached from the in-app result stream. */
@@ -112,9 +112,18 @@ internal class SubtitleFetchCoordinator(
         extras: SubtitleRequestExtras?,
         sourceUrl: String,
         sourceHeaders: Map<String, String>,
-        onExtrasUpdated: (SubtitleRequestExtras) -> Unit,
+        onExtrasUpdated: (SubtitleRequestExtras) -> Unit = {},
+        prepareExtrasUpdate: (() -> suspend (SubtitleRequestExtras, () -> Boolean) -> Unit)? = null,
     ) = startFetch { request ->
         val enrichedExtras = try {
+            val publishExtras: suspend (SubtitleRequestExtras, () -> Boolean) -> Unit = try {
+                prepareExtrasUpdate?.invoke() ?: { enriched, _ -> onExtrasUpdated(enriched) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Optional cache capture must never prevent subtitle lookup.
+                { _, _ -> }
+            }
             val hashResult = hashFor(sourceUrl, sourceHeaders)
             currentCoroutineContext().ensureActive()
             if (hashResult != null) {
@@ -124,7 +133,15 @@ internal class SubtitleFetchCoordinator(
                     videoSize = extras?.videoSize ?: fileSize,
                 )
                 // The caller also checks playback identity before updating its own state.
-                if (isCurrent(request)) onExtrasUpdated(updated)
+                if (isCurrent(request)) {
+                    try {
+                        publishExtras(updated) { isCurrent(request) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // A failed optional state/cache publication must not discard the computed hash.
+                    }
+                }
                 updated
             } else extras
         } catch (e: CancellationException) {

@@ -151,4 +151,65 @@ class SubtitleFetchOwnershipTest {
         assertEquals(2, coordinator.loadingProgress.value?.completed)
     }
 
+    @Test
+    fun `prepared hash callback keeps original generation through suspension`() = runTest {
+        lateinit var resumePublication: Continuation<Unit>
+        val calls = mutableListOf<String>()
+        val coordinator = SubtitleFetchCoordinator(
+            scope = this,
+            requestsFor = ::requests,
+            load = { requests, _ -> listOf(subtitle(requests.single().addonId)) },
+            hashFor = { _, _ -> calls += "hash"; "hash" to 123L },
+            noSubtitlesMessage = { "No subtitles" },
+        )
+        coordinator.fetchAddonSubtitlesWithHashComputation(
+            "series", "old", null, "https://example.test/old", emptyMap(),
+            prepareExtrasUpdate = {
+                calls += "prepare"
+                val publish: suspend (SubtitleRequestExtras, () -> Boolean) -> Unit = { _, isCurrent ->
+                    suspendCoroutine<Unit> { resumePublication = it }
+                    if (isCurrent()) calls += "publish"
+                }
+                publish
+            },
+        )
+        runCurrent()
+        assertEquals(listOf("prepare", "hash"), calls)
+        coordinator.fetchAddonSubtitles("series", "new")
+        runCurrent()
+        resumePublication.resume(Unit)
+        runCurrent()
+        assertEquals(listOf("prepare", "hash"), calls)
+        assertEquals(listOf("new"), coordinator.addonSubtitles.value.map { it.id })
+    }
+
+    @Test
+    fun `optional hash cache failures do not discard subtitle lookup hash`() = runTest {
+        for (captureFails in listOf(true, false)) {
+            var usedHash: String? = null
+            val coordinator = SubtitleFetchCoordinator(
+                scope = this,
+                requestsFor = { type, id, extras ->
+                    usedHash = extras?.videoHash
+                    requests(type, id, extras)
+                },
+                load = { requests, _ -> listOf(subtitle(requests.single().addonId)) },
+                hashFor = { _, _ -> "real-hash" to 123L },
+                noSubtitlesMessage = { "No subtitles" },
+            )
+            coordinator.fetchAddonSubtitlesWithHashComputation(
+                "series", "video", null, "https://example.test/video", emptyMap(),
+                prepareExtrasUpdate = {
+                    if (captureFails) error("capture failed")
+                    val publish: suspend (SubtitleRequestExtras, () -> Boolean) -> Unit = { _, _ ->
+                        error("cache write failed")
+                    }
+                    publish
+                },
+            )
+            runCurrent()
+            assertEquals("real-hash", usedHash)
+            assertEquals(listOf("video"), coordinator.addonSubtitles.value.map { it.id })
+        }
+    }
 }
