@@ -33,6 +33,31 @@ internal data class CatalogGridPosterPrefetchTarget(
     val size: DpSize,
 )
 
+/**
+ * An immutable catalogue snapshot's speculative projection. The effect only asks
+ * for its bounded prefetch window, not every loaded poster on each page append.
+ */
+internal class CatalogGridPosterPrefetchSource(
+    val itemCount: Int,
+    private val targetAt: (Int) -> CatalogGridPosterPrefetchTarget?,
+) {
+    fun targetsFor(
+        range: IntRange?,
+        previousSource: CatalogGridPosterPrefetchSource? = null,
+        reuse: (Int) -> CatalogGridPosterPrefetchTarget? = { null },
+    ): Map<Int, CatalogGridPosterPrefetchTarget> {
+        if (range == null) return emptyMap()
+        return buildMap {
+            for (index in range) {
+                if (index !in 0 until itemCount) continue
+                val retained = if (this@CatalogGridPosterPrefetchSource === previousSource) reuse(index) else null
+                val target = retained ?: targetAt(index) ?: continue
+                put(index, target)
+            }
+        }
+    }
+}
+
 private data class CatalogGridVisibleWindow(
     val firstVisibleIndex: Int,
     val lastVisibleIndex: Int,
@@ -168,28 +193,29 @@ internal fun catalogPosterImageRequest(
 @Composable
 internal fun CatalogGridImagePrefetchEffect(
     state: LazyGridState,
-    targets: List<CatalogGridPosterPrefetchTarget?>,
+    source: CatalogGridPosterPrefetchSource,
     columnCount: Int,
 ) {
-    if (targets.isEmpty() || columnCount <= 0) return
+    if (source.itemCount <= 0 || columnCount <= 0) return
 
     val platformContext = LocalPlatformContext.current
     val density = LocalDensity.current
-    val latestTargets = rememberUpdatedState(targets)
+    val latestSource = rememberUpdatedState(source)
 
     LaunchedEffect(state, platformContext, density, columnCount) {
         val imageLoader = SingletonImageLoader.get(platformContext)
         val activeRequests = mutableMapOf<Int, ActiveCatalogGridPrefetch>()
+        var previousSource: CatalogGridPosterPrefetchSource? = null
 
         try {
             snapshotFlow {
-                val currentTargets = latestTargets.value
+                val currentSource = latestSource.value
                 var firstVisible: Int? = null
                 var lastVisible: Int? = null
                 state.layoutInfo.visibleItemsInfo.forEach { item ->
                     // LazyGrid may also expose the loading footer. Only poster indexes
                     // participate in the prefetch window.
-                    if (item.index in currentTargets.indices) {
+                    if (item.index in 0 until currentSource.itemCount) {
                         firstVisible = firstVisible?.let { minOf(it, item.index) } ?: item.index
                         lastVisible = lastVisible?.let { maxOf(it, item.index) } ?: item.index
                     }
@@ -203,32 +229,36 @@ internal fun CatalogGridImagePrefetchEffect(
                 } else {
                     null
                 }
-                window to currentTargets
+                window to currentSource
             }
                 .distinctUntilChanged()
-                .collect { (window, currentTargets) ->
+                .collect { (window, currentSource) ->
                     val requiredRange = window?.let {
                         catalogGridPosterPrefetchRange(
                             firstVisibleIndex = it.firstVisibleIndex,
                             lastVisibleIndex = it.lastVisibleIndex,
-                            itemCount = currentTargets.size,
+                            itemCount = currentSource.itemCount,
                             columnCount = columnCount,
                             scrollingBackward = it.scrollingBackward,
                         )
                     }
 
+                    // Reproject only the requested window on a new catalogue snapshot.
+                    // Within one immutable snapshot, active overlapping targets stay exact.
+                    val requiredTargets = currentSource.targetsFor(requiredRange, previousSource) { index ->
+                        activeRequests[index]?.target
+                    }
+                    previousSource = currentSource
                     val iterator = activeRequests.entries.iterator()
                     while (iterator.hasNext()) {
                         val entry = iterator.next()
-                        val targetStillMatches = currentTargets.getOrNull(entry.key) == entry.value.target
-                        if (requiredRange == null || entry.key !in requiredRange || !targetStillMatches) {
+                        if (requiredTargets[entry.key] != entry.value.target) {
                             iterator.remove()
                             entry.value.disposable.dispose()
                         }
                     }
 
-                    requiredRange?.forEach { index ->
-                        val target = currentTargets.getOrNull(index) ?: return@forEach
+                    requiredTargets.forEach { (index, target) ->
                         val existing = activeRequests[index]
                         if (existing?.target == target) return@forEach
                         if (existing != null) {
