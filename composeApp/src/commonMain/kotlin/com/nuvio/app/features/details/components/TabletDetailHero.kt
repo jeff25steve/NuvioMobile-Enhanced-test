@@ -67,6 +67,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.featherArtwork
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.details.detailInitialArtworkAlpha
 import com.nuvio.app.features.details.detailHeroSource
 import com.nuvio.app.features.details.formatRuntimeForDisplay
@@ -329,7 +330,16 @@ fun TabletDetailHero(
     onHeightChanged: (Int) -> Unit,
     actions: (@Composable () -> Unit)?,
     contentRevealed: Boolean = true,
+    allowAddonRatings: Boolean = false,
+    enabledMdbRatingSources: Set<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER.toSet(),
 ) {
+    val overallRatings = remember(meta.imdbRating, meta.addonRatings, meta.externalRatings, showOverallRatings,
+        allowAddonRatings, isMdbListActive, enabledMdbRatingSources, ratingOrder) {
+        resolveDetailOverallRatings(
+            meta.imdbRating, meta.addonRatings, meta.externalRatings, showOverallRatings, allowAddonRatings,
+            isMdbListActive, enabledMdbRatingSources, ratingOrder,
+        )
+    }
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
     val reduceMotion = systemReduceMotionEnabled
@@ -398,16 +408,16 @@ fun TabletDetailHero(
                     delayMillis = 55,
                 ) {
                     Spacer(modifier = Modifier.height(space.s20))
-                    TabletHeroMetaRow(meta = meta, showImdbRating = showOverallRatings && !isMdbListActive)
+                    TabletHeroMetaRow(meta = meta, validImdbRating = overallRatings.nativeImdb)
                     AnimatedVisibility(
-                        visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
+                        visible = overallRatings.ratings.isNotEmpty(),
                         enter = fadeIn() + expandVertically(),
                         exit = fadeOut() + shrinkVertically(),
                     ) {
                         Column {
                             Spacer(modifier = Modifier.height(space.s12))
                             DetailRatingsRow(
-                                ratings = meta.externalRatings,
+                                ratings = overallRatings.ratings,
                                 modifier = Modifier.widthIn(max = 520.dp),
                             )
                         }
@@ -435,19 +445,20 @@ fun TabletDetailHero(
                 }
             }
             if (showOverview) {
-                val credit = when {
-                    meta.director.isNotEmpty() -> stringResource(Res.string.details_director) to meta.director
-                    meta.writer.isNotEmpty() -> stringResource(Res.string.details_writer) to meta.writer
-                    else -> null
+                val credits = remember(meta.director, meta.writer) {
+                    buildList {
+                        if (meta.director.isNotEmpty()) add(Res.string.details_director to meta.director)
+                        if (meta.writer.isNotEmpty()) add(Res.string.details_writer to meta.writer)
+                    }
                 }
-                credit?.let { (label, names) ->
+                credits.forEach { (label, names) ->
                     DetailHeroContentReveal(
                         visible = contentRevealed,
                         reduceMotion = reduceMotion,
                         delayMillis = 125,
                     ) {
                         Spacer(modifier = Modifier.height(space.s8))
-                        MetaLabelValueRow(label = label, value = names.joinToString(", "))
+                        MetaLabelValueRow(label = stringResource(label), value = names.joinToString(", "))
                     }
                 }
             }
@@ -519,7 +530,7 @@ fun TabletDetailHero(
 }
 
 @Composable
-private fun TabletHeroMetaRow(meta: MetaDetails, showImdbRating: Boolean) {
+private fun TabletHeroMetaRow(meta: MetaDetails, validImdbRating: String?) {
     val colorScheme = MaterialTheme.colorScheme
     val seasonCount = remember(meta.videos) {
         meta.videos.mapNotNull { it.season }.filter { it > 0 }.toSet().size
@@ -529,11 +540,6 @@ private fun TabletHeroMetaRow(meta: MetaDetails, showImdbRating: Boolean) {
         if (seasonCount > 0) add(pluralStringResource(Res.plurals.details_season_count, seasonCount, seasonCount))
         formatRuntimeForDisplay(meta.runtime)?.let(::add)
     }
-    val validImdbRating = meta.imdbRating
-        ?.takeIf { showImdbRating }
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
-        ?.let(::formatOneDecimal)
     val itemStyle = MaterialTheme.typography.titleSmall.copy(
         fontSize = NuvioTokens.Type.bodyLg,
         fontWeight = FontWeight.Bold,

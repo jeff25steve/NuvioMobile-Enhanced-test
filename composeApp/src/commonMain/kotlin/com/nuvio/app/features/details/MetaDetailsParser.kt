@@ -28,6 +28,7 @@ internal object MetaDetailsParser {
             ?: error("Response did not contain a valid meta object")
         val links = meta.links()
         val videos = meta.videos()
+        val studioRefs = meta.typedStudioRefs()
 
         return MetaDetails(
             id = meta.requiredString("id"),
@@ -51,9 +52,10 @@ internal object MetaDetailsParser {
             director = meta.directors(links),
             writer = meta.writers(links),
             cast = meta.cast(links),
-            productionCompanies = meta.companies("productionCompanies", "production_companies"),
-            networks = meta.companies("networks"),
-            country = meta.string("country"),
+            productionCompanies = meta.productionCompanies().withTypedStudioRefs("tmdb-company", studioRefs),
+            networks = meta.companies("networks").withTypedStudioRefs("tmdb-network", studioRefs),
+            country = meta.string("country")?.takeIf(String::isNotBlank)
+                ?: meta.distinctNames("countries").takeIf(List<String>::isNotEmpty)?.joinToString(", "),
             awards = meta.string("awards"),
             language = meta.string("language"),
             website = meta.string("website"),
@@ -67,6 +69,7 @@ internal object MetaDetailsParser {
                 }
             },
             videos = videos,
+            addonRatings = meta.addonCriticRatings(),
         )
     }
 
@@ -179,6 +182,47 @@ internal object MetaDetailsParser {
         }
         return companies.values.toList()
     }
+
+    /** A documented name-only addon alias; opaque provider identifiers are never inferred as TMDB IDs. */
+    private fun JsonObject.productionCompanies(): List<MetaCompany> {
+        val explicit = companies("productionCompanies", "production_companies")
+        val names = explicit.mapTo(mutableSetOf()) { it.name.lowercase() }
+        val fallback = distinctNames("studios").filter { names.add(it.lowercase()) }.map { MetaCompany(name = it) }
+        return explicit + fallback
+    }
+
+    // AIOMetadata explicitly distinguishes TMDB company and network refs.
+    // These are person-independent, typed entity identifiers, not generic
+    // addon IDs. Never infer identity from an unlisted ref or another source.
+    private fun JsonObject.typedStudioRefs(): Map<Pair<String, String>, Int> {
+        val rows = this["_studioRefs"] as? JsonArray ?: return emptyMap()
+        if (rows.size > 128) return emptyMap()
+        return rows.filterIsInstance<JsonObject>().mapNotNull { row ->
+            val source = row.string("source")?.takeIf { it == "tmdb-company" || it == "tmdb-network" }
+                ?: return@mapNotNull null
+            val name = row.string("name")?.trim()?.takeIf(String::isNotBlank)?.lowercase()
+                ?: return@mapNotNull null
+            val id = (row["id"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it > 0 }
+            (source to name) to id
+        }.groupBy({ it.first }, { it.second }).mapNotNull { (key, ids) ->
+            // Invalid or competing observations do not silently disappear.
+            ids.distinct().singleOrNull()?.let { key to it }
+        }.toMap()
+    }
+
+    private fun List<MetaCompany>.withTypedStudioRefs(
+        source: String,
+        refs: Map<Pair<String, String>, Int>,
+    ): List<MetaCompany> {
+        if (refs.isEmpty()) return this
+        return map { company ->
+            if (company.tmdbId != null) company
+            else refs[source to company.name.trim().lowercase()]?.let { company.copy(tmdbId = it) } ?: company
+        }
+    }
+
+    private fun JsonObject.distinctNames(key: String): List<String> =
+        stringList(key).map(String::trim).filter(String::isNotBlank).distinctBy(String::lowercase)
 
     private fun JsonObject.links(): List<MetaLink> =
         array("links").mapNotNull { element ->
