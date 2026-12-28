@@ -234,7 +234,11 @@ internal fun MetaDetails.withMazeDetails(
             )
         },
     )
-    return if (updated == this) this else updated.copy(tvMazeShowId = showId)
+    // The artwork route may be the only useful result from a verified show.
+    // Keep that identity even when all other requested fields were already filled.
+    return if (updated != this || (updated.needsSeriesGallery(s) && tvMazeShowId != showId)) {
+        updated.copy(tvMazeShowId = showId)
+    } else this
 }
 
 private fun JsonObject.value(key: String) = obj(key)?.text("value")

@@ -46,10 +46,10 @@ internal object OpenMetadata {
 
     fun supports(meta: MetaDetails, requestId: String, s: TmdbSettings): Boolean =
         (meta.type == "movie" || meta.type == "series") &&
-            ((meta.publicTvdbTitle(requestId) != null && mazeQuery(meta, s) != null) ||
+            ((meta.publicTvdbTitle(requestId) != null && (mazeQuery(meta, s) != null || meta.galleryId(s) != null)) ||
                 meta.publicTitleId(requestId) != null ||
                 (meta.id == requestId && meta.imdbId.isNullOrBlank() && publicTmdbProperty(meta.type, requestId) != null)) &&
-            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null ||
+            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null || meta.galleryId(s) != null ||
                 (meta.publicTitleId(requestId) != null && meta.hasCatalogGaps(s)))
 
     suspend fun resolveTitle(type: String, id: String): String? {
@@ -80,7 +80,7 @@ internal object OpenMetadata {
         }
         if (embeds.isNotEmpty()) return embeds.joinToString("&", prefix = "?") { "embed[]=$it" }
         val needsShow = (s.useNetworks && meta.networks.isEmpty()) ||
-            (s.useArtwork && meta.poster.isNullOrBlank()) ||
+            (s.useArtwork && (meta.poster.isNullOrBlank() || (meta.needsSeriesGallery(s) && meta.galleryId(s) == null))) ||
             (s.useDetails && (meta.status == null || meta.language == null)) ||
             (s.useBasicInfo && (meta.description == null || meta.runtime == null || meta.genres.isEmpty()))
         return if (needsShow) "" else null
