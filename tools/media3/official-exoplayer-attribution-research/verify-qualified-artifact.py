@@ -18,7 +18,7 @@ FILES = {
     GAV_PATH + "aar": "da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5",
     GAV_PATH + "pom": "f540fd426f3ed2cf58792fad094052876817d764f88b2a072e530105dfe9d797",
     GAV_PATH + "module": "627f98ceeb16c89ecc520944e95f5edd8ac380d5665dcf239de9aa4335486a7d",
-    GAV_PATH + "sources.jar": "f32a371fa15ed7f22436af7c8d934d680567b571492b09e834c44ad7e680a4de",
+    GAV_PATH.removesuffix(".") + "-sources.jar": "f32a371fa15ed7f22436af7c8d934d680567b571492b09e834c44ad7e680a4de",
     "qualification.json": "1be935c297a6c2a587515d0cad77772d9c5fe31faf40ce46dd51f0c2372c94bc",
 }
 
