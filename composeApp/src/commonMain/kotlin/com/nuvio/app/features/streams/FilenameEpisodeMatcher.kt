@@ -108,12 +108,13 @@ internal fun List<AddonStreamGroup>.preferredEpisodeStream(
     bingeGroup: String,
     expectedFilename: String?,
     infoHash: String?,
+    canSelect: (StreamItem) -> Boolean = { true },
 ): StreamItem? {
     if (expectedFilename == null && infoHash == null) return null
     var firstHashMatch: StreamItem? = null
     for (group in this) {
         for (stream in group.streams) {
-            if (stream.behaviorHints.bingeGroup != bingeGroup) continue
+            if (stream.behaviorHints.bingeGroup != bingeGroup || !canSelect(stream)) continue
             if (expectedFilename != null &&
                 FilenameEpisodeMatcher.matches(stream.behaviorHints.filename, expectedFilename)
             ) return stream

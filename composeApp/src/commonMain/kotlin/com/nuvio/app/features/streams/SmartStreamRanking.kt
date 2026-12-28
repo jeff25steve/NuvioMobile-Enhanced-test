@@ -388,6 +388,7 @@ internal object SmartStreamRanking {
         runtimeMinutes: Int? = null,
         bestOnly: Boolean = false,
         target: SmartTarget = SmartStreamRanking.target(device, settings),
+        sourcePolicy: SmartAutoPlaySourcePolicy? = null,
     ): SmartAutoPlayRanking {
         val bingeGroup = preferredBingeGroup?.trim()?.takeIf { it.isNotEmpty() }
         val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
@@ -396,7 +397,9 @@ internal object SmartStreamRanking {
         var selectableCount = 0
         var hasInstantOrUnknown = false
         for (stream in streams) {
-            if (!stream.isSelectableForPlayback(debridEnabled)) continue
+            val executable = sourcePolicy?.canPrepare(stream, debridEnabled)
+                ?: stream.isSelectableForPlayback(debridEnabled)
+            if (!executable) continue
             val index = selectableCount++
             val info = SmartStreamQuality.cached(stream)
             if (!matches(info, filters)) continue
