@@ -680,6 +680,7 @@ internal fun AppGate(
                                     ready && gateScreen == AppGateScreen.Main.name && !profileSelectionLoading,
                                 )
                             },
+                            canConsumeMetaDeepLinks = { gateScreen == AppGateScreen.Main.name },
                             onSwitchProfile = {
                                 autoSkipProfileSelection = false
                                 profileSelectionLoading = false

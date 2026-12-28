@@ -2,9 +2,27 @@ package com.nuvio.app.core.deeplink
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class AppUrlBridgeTest {
+
+    @Test
+    fun staleReceiptCannotConsumeNewerPendingLink() {
+        val old = AppDeepLink.Meta("movie", "tt1001")
+        val next = AppDeepLink.Meta("movie", "tt1002")
+        AppDeepLinkRepository.handleUrl("nuvio://movie/tt1001")
+        AppDeepLinkRepository.handleUrl("nuvio://movie/tt1002")
+        try {
+            assertFalse(AppDeepLinkRepository.tryMarkConsumed(old))
+            assertEquals(next, AppDeepLinkRepository.pendingDeepLink.value)
+            assertTrue(AppDeepLinkRepository.tryMarkConsumed(next))
+            assertNull(AppDeepLinkRepository.pendingDeepLink.value)
+        } finally {
+            AppDeepLinkRepository.pendingDeepLink.value?.let(AppDeepLinkRepository::markConsumed)
+        }
+    }
 
     @Test
     fun `parses party invites from the app and the website`() {
