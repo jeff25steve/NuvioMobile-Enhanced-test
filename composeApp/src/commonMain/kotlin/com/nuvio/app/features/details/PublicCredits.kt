@@ -8,6 +8,8 @@ import com.nuvio.app.features.tmdb.TmdbEntityKind
 import com.nuvio.app.features.tmdb.TmdbEntityMediaType
 import com.nuvio.app.features.tmdb.TmdbEntityRail
 import com.nuvio.app.features.tmdb.TmdbEntityRailType
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
@@ -23,10 +25,16 @@ data class CreditSource(
     val titleType: String? = null,
     val titleName: String? = null,
     val titlePoster: String? = null,
+    /** Verified public lookup alias; never replaces the original addon card's route ID. */
+    val verifiedOriginImdbId: String? = null,
 )
 
 internal fun MetaDetails?.creditSource(wiki: String?, maze: Int?, image: String?, role: String? = null) =
-    CreditSource(wiki, maze, image, role, this?.id, this?.type, this?.name, this?.poster)
+    CreditSource(
+        wikiId = wiki, mazeId = maze, artwork = image, role = role,
+        titleId = this?.id, titleType = this?.type, titleName = this?.name, titlePoster = this?.poster,
+        verifiedOriginImdbId = this?.let { it.publicTitleId(it.id) },
+    )
 
 internal enum class CreditKind(val relation: String) {
     PERSON("(wdt:P161|wdt:P57|wdt:P58)"), COMPANY("wdt:P272"), NETWORK("wdt:P449")
@@ -38,7 +46,52 @@ internal data class PublicCredits(
     val born: String? = null,
     val died: String? = null,
     val place: String? = null,
+    val mazePersonId: Int? = null,
 )
+
+internal enum class MazeCreditKind(val path: String) {
+    CAST("castcredits"), CREW("crewcredits"),
+}
+
+/** These are independent, bounded public sources; one partial list must not suppress another. */
+internal suspend fun collectPublicCredits(
+    personId: Int?,
+    fromWiki: suspend () -> PublicCredits,
+    fromMaze: suspend (Int, MazeCreditKind) -> List<MetaPreview>,
+): PublicCredits = coroutineScope {
+    val wiki = async { fromWiki() }
+    val person = personId?.takeIf { it > 0 }
+    val cast = person?.let { async { fromMaze(it, MazeCreditKind.CAST) } }
+    val crew = person?.let { async { fromMaze(it, MazeCreditKind.CREW) } }
+    val base = wiki.await()
+    if (person == null) base else base.withMazeCredits(person, cast?.await().orEmpty() + crew?.await().orEmpty())
+}
+
+/** Only supplement exact, typed IMDb works; keep Wiki's known values and localized title. */
+private fun PublicCredits.withMazeCredits(personId: Int, shows: List<MetaPreview>): PublicCredits {
+    if (shows.isEmpty()) return this
+    val merged = titles.toMutableList()
+    val positions = titles.mapIndexed { index, item -> item.id to index }.toMap().toMutableMap()
+    var contributed = false
+    for (show in shows) {
+        if (show.type != "series" || !imdb.matches(show.id)) continue
+        val index = positions[show.id]
+        if (index == null) {
+            positions[show.id] = merged.size
+            merged.add(show)
+            contributed = true
+            continue
+        }
+        val existing = merged[index]
+        if (existing.type != "series" || existing.rawReleaseDate != null) continue
+        val date = show.rawReleaseDate?.takeIf {
+            existing.releaseInfo == null || existing.releaseInfo == it.take(4)
+        } ?: continue
+        merged[index] = existing.copy(rawReleaseDate = date, releaseInfo = existing.releaseInfo ?: date.take(4))
+        contributed = true
+    }
+    return if (contributed) copy(titles = merged, mazePersonId = personId) else this
+}
 
 private val qid = Regex("Q[1-9][0-9]{0,11}")
 private val imdb = Regex("tt[0-9]{7,10}")
@@ -166,7 +219,7 @@ private fun PublicCredits.items(source: CreditSource): List<MetaPreview> {
 internal fun PublicCredits.person(source: CreditSource, name: String): PersonDetail {
     val works = items(source)
     return PersonDetail(0, name, description, born, died, place, source.artwork, source.role,
-        works.filter { it.type == "movie" }, works.filter { it.type == "series" })
+        works.filter { it.type == "movie" }, works.filter { it.type == "series" }, mazePersonId)
 }
 
 internal fun PublicCredits.company(source: CreditSource, name: String, kind: TmdbEntityKind): TmdbEntityBrowseData {

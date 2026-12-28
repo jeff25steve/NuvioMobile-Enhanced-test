@@ -51,4 +51,6 @@ expect suspend fun httpRequestRaw(
     maxResponseBodyBytes: Int = DefaultRawHttpResponseMaxBytes,
     /** When present, sends these bytes verbatim instead of UTF-8 encoding [body]. */
     bodyBytes: ByteArray? = null,
+    /** Optional request-owner admission, checked at the platform transport execution boundary. */
+    admitBeforeExecute: (() -> Boolean)? = null,
 ): RawHttpResponse

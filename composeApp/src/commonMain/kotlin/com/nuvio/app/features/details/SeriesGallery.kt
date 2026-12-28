@@ -4,11 +4,12 @@ import com.nuvio.app.features.tmdb.TmdbSettings
 import kotlinx.serialization.json.*
 import kotlin.math.abs
 
+internal fun MetaDetails.needsSeriesGallery(settings: TmdbSettings): Boolean =
+    type == "series" && settings.enabled && settings.useArtwork &&
+        (poster.isNullOrBlank() || background.isNullOrBlank() || background == poster)
+
 internal fun MetaDetails.galleryId(settings: TmdbSettings): Int? =
-    tvMazeShowId?.takeIf {
-        it > 0 && type == "series" && settings.enabled && settings.useArtwork &&
-            (poster.isNullOrBlank() || background.isNullOrBlank() || background == poster)
-    }
+    tvMazeShowId?.takeIf { it > 0 && needsSeriesGallery(settings) }
 
 private val galleryUrl = Regex("""https://static\.tvmaze\.com/uploads/images/[A-Za-z0-9_-]+/(?:[0-9]+/)?[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)""")
 private data class GalleryImage(val url: String, val width: Int, val shapeError: Double, val primary: Boolean)
