@@ -52,3 +52,33 @@ internal fun shouldBlurLibraryCalendarArtwork(
         !event.episodeThumbnailUrl.isNullOrBlank() &&
         (useEpisodeThumbnails || event.seriesArtworkUrl() == null) &&
         !isWatched
+
+/**
+ * Artwork is the only consumer of episode watched state in the calendar display.
+ * Do not materialize completion history or consult the anime fallback unless
+ * the selected image can actually be blurred.
+ */
+internal fun projectLibraryCalendarDisplayEvents(
+    events: List<LibraryCalendarEvent>,
+    useEpisodeThumbnails: Boolean,
+    blurUnwatchedEpisodes: Boolean,
+    watchedKeys: Set<String>,
+    completedEpisodeKeys: Lazy<Set<String>>,
+    animeWatched: (String, Int) -> Boolean = SimklAnimeWatchedFallback::isWatched,
+): List<LibraryCalendarEvent> = events.map { event ->
+    val blurArtwork = shouldBlurLibraryCalendarArtwork(
+        event = event,
+        blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+        useEpisodeThumbnails = useEpisodeThumbnails,
+        isWatched = false,
+    ) && !isLibraryCalendarEpisodeWatched(
+        event = event,
+        watchedKeys = watchedKeys,
+        completedEpisodeKeys = completedEpisodeKeys.value,
+        animeWatched = animeWatched,
+    )
+    event.copy(
+        imageUrl = libraryCalendarArtworkUrl(event, useEpisodeThumbnails),
+        blurArtwork = blurArtwork,
+    )
+}
