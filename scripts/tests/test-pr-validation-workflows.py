@@ -457,9 +457,20 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("native/target", action)
         self.assertIn("hashFiles('native/Cargo.lock')", action)
         producer = read(".github/workflows/android-startup-profile-benchmark.yml")
-        self.assertIn("- id: full-profile-capture", producer)
+        import runpy
+        selector = runpy.run_path(str(ROOT / "scripts/ci/benchmark-variant-scope.py"))
+        ref = "refs/heads/main-build-testing"
+        routine = selector["build_matrix"](selector["selected_flavors"]("push", ref, ""))["include"]
+        store = selector["build_matrix"](selector["selected_flavors"]("workflow_dispatch", ref, "playstore"))["include"]
+        both = selector["build_matrix"](selector["selected_flavors"]("workflow_dispatch", ref, "both"))["include"]
+        self.assertEqual({row["id"] for row in routine}, {"full-profile-capture", "full-r8-benchmark"})
+        self.assertEqual({row["id"] for row in store}, {"playstore-profile-capture", "playstore-r8-benchmark"})
+        self.assertEqual({row["id"] for row in both}, {row["id"] for row in routine + store})
+        self.assertIn("matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}", producer)
+        capture_ids = [row["id"] for row in routine if row["distribution"] == "full" and row["id"].endswith("-profile-capture")]
+        self.assertEqual(capture_ids, ["full-profile-capture"])
         for key in re.findall(r"^ +key: (.+)$", action, re.MULTILINE):
-            self.assertIn("key: " + key, producer.replace("${{ matrix.id }}", "full-profile-capture"))
+            self.assertIn("key: " + key, producer.replace("${{ matrix.id }}", capture_ids[0]))
         self.assertIn("rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android", action)
         self.assertIn("bash scripts/ci/ensure-cargo-ndk.sh", action)
 
