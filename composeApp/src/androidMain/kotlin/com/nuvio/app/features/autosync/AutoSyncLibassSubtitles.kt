@@ -12,6 +12,9 @@ import com.nuvio.tv.libass.media.parser.AssFullSubtitleParser
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -57,7 +60,9 @@ internal object AutoSyncLibassSubtitles {
             .setSampleMimeType(MimeTypes.TEXT_SSA)
             .build()
         withContext(autoSyncCpuDispatcher) {
-            if (assHandler.hasExternalTrack()) assHandler.setExternalTrack(bytes) else assHandler.replaceTrack(format, bytes)
+            mutateLibassTrackIfActive(assHandler, currentCoroutineContext()) {
+                if (assHandler.hasExternalTrack()) assHandler.setExternalTrack(bytes) else assHandler.replaceTrack(format, bytes)
+            }
         }
     }
 
@@ -90,6 +95,22 @@ internal object AutoSyncLibassSubtitles {
 
     internal fun retimedBody(assHandler: AssHandler, trackId: String): ByteArray? =
         synchronized(retimedByHandler) { retimedByHandler[assHandler]?.get(trackId) }
+}
+
+/**
+ * Native libass track mutations already synchronize on the handler. Recheck cancellation
+ * after acquiring that same monitor: waiting for a Java monitor does not suspend or cancel
+ * a coroutine, and a retired subtitle operation must not mutate a later player's track.
+ */
+internal fun mutateLibassTrackIfActive(
+    monitor: Any,
+    context: CoroutineContext,
+    mutate: () -> Unit,
+) {
+    synchronized(monitor) {
+        context.ensureActive()
+        mutate()
+    }
 }
 
 /** Feeds libass the synced copy of a subtitle when Media3 loads it after AutoSync applied it. */
