@@ -51,9 +51,10 @@ internal object MetaDetailsParser {
             director = meta.directors(links),
             writer = meta.writers(links),
             cast = meta.cast(links),
-            productionCompanies = meta.companies("productionCompanies", "production_companies"),
+            productionCompanies = meta.productionCompanies(),
             networks = meta.companies("networks"),
-            country = meta.string("country"),
+            country = meta.string("country")?.takeIf(String::isNotBlank)
+                ?: meta.distinctNames("countries").takeIf(List<String>::isNotEmpty)?.joinToString(", "),
             awards = meta.string("awards"),
             language = meta.string("language"),
             website = meta.string("website"),
@@ -180,6 +181,17 @@ internal object MetaDetailsParser {
         }
         return companies.values.toList()
     }
+
+    /** A documented name-only addon alias; opaque provider identifiers are never inferred as TMDB IDs. */
+    private fun JsonObject.productionCompanies(): List<MetaCompany> {
+        val explicit = companies("productionCompanies", "production_companies")
+        val names = explicit.mapTo(mutableSetOf()) { it.name.lowercase() }
+        val fallback = distinctNames("studios").filter { names.add(it.lowercase()) }.map { MetaCompany(name = it) }
+        return explicit + fallback
+    }
+
+    private fun JsonObject.distinctNames(key: String): List<String> =
+        stringList(key).map(String::trim).filter(String::isNotBlank).distinctBy(String::lowercase)
 
     private fun JsonObject.links(): List<MetaLink> =
         array("links").mapNotNull { element ->
