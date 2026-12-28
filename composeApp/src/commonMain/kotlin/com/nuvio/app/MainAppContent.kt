@@ -113,6 +113,8 @@ import com.nuvio.app.features.cloud.providerPosterUrl
 import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.collection.CollectionSyncService
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSubtitles
@@ -219,11 +221,14 @@ import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.features.servers.ServerRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlin.coroutines.cancellation.CancellationException
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -246,8 +251,10 @@ internal fun MainAppContent(
     onTabTitles: ((home: String, search: String, library: String, profile: String, switchProfile: String, addProfile: String) -> Unit)? = null,
     appGateController: AppGateController? = null,
     onRootContentReady: ((Boolean) -> Unit)? = null,
+    canConsumeMetaDeepLinks: () -> Boolean = { true },
     onSwitchProfile: () -> Unit = {},
 ) {
+        val currentMetaDeepLinkGate by rememberUpdatedState(canConsumeMetaDeepLinks)
         val navBackStack = rememberNavBackStack(navigationSavedStateConfiguration, initialRoute)
         val posterNavigation = remember { PosterNavigationState() }
         val posterTransitionEnabled by remember {
@@ -952,35 +959,63 @@ internal fun MainAppContent(
                 when (deepLink) {
                     is AppDeepLink.Meta -> {
                         InAppLogger.info("App/DeepLink", "meta type=${deepLink.type} id=${deepLink.id}")
-                        activateTab(AppScreenTab.Home)
-                        val routeTitle = openMetaDeepLink(
-                            // The native iOS navigation title still needs metadata before push.
-                            // Android renders the title of the loaded detail itself.
-                            requiresNativeRouteTitle = isIos,
-                            fallbackTitle = detailsFallbackTitle,
-                            fetchTitle = { MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name },
-                            navigate = { title ->
-                                val previousRoute = navController.currentRoute
-                                navController.navigate(
-                                    DetailRoute(
-                                        type = deepLink.type,
-                                        id = deepLink.id,
-                                        title = title,
-                                    )
-                                ) {
-                                    launchSingleTop = true
-                                }
-                                navController.currentRoute != previousRoute
-                            },
-                            // Poster navigation already starts the same owner-fenced load.
-                            // Without it, start after the route is pushed rather than wait
-                            // behind a different detail's existing loading state.
-                            startStandaloneDetailsLoad = if (!isIos && !posterNavigationEnabled) {
-                                { MetaDetailsRepository.load(deepLink.type, deepLink.id) }
-                            } else null,
-                        )
-                        InAppLogger.info("App/DeepLink", "meta consumed type=${deepLink.type} id=${deepLink.id} title=$routeTitle")
-                        AppDeepLinkRepository.markConsumed(deepLink)
+                        suspend fun openRoute(): String {
+                            activateTab(AppScreenTab.Home)
+                            return openMetaDeepLink(
+                                // Native iOS still needs the metadata title before push.
+                                requiresNativeRouteTitle = isIos,
+                                fallbackTitle = detailsFallbackTitle,
+                                fetchTitle = { MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name },
+                                navigate = { title ->
+                                    val previousRoute = navController.currentRoute
+                                    navController.navigate(
+                                        DetailRoute(
+                                            type = deepLink.type,
+                                            id = deepLink.id,
+                                            title = title,
+                                        )
+                                    ) {
+                                        launchSingleTop = true
+                                    }
+                                    navController.currentRoute != previousRoute
+                                },
+                                // Poster navigation already starts the same owner-fenced
+                                // load. Otherwise start once after a successful route push.
+                                startStandaloneDetailsLoad = if (!isIos && !posterNavigationEnabled) {
+                                    { MetaDetailsRepository.load(deepLink.type, deepLink.id) }
+                                } else null,
+                            )
+                        }
+
+                        if (isIos) {
+                            val routeTitle = openRoute()
+                            InAppLogger.info("App/DeepLink", "meta consumed type=${deepLink.type} id=${deepLink.id} title=$routeTitle")
+                            AppDeepLinkRepository.markConsumed(deepLink)
+                        } else {
+                            consumeMetaDeepLinkWhenReady(
+                                readinessChanges = combine(
+                                    metadataOwnershipChanges(),
+                                    snapshotFlow { currentMetaDeepLinkGate() },
+                                ) { _, _ -> Unit },
+                                captureOwner = {
+                                    if (currentMetaDeepLinkGate()) captureMetadataAccessOwner() else null
+                                },
+                                isCurrent = { owner -> currentMetaDeepLinkGate() && owner.isCurrent() },
+                                isPending = { AppDeepLinkRepository.pendingDeepLink.value == deepLink },
+                                open = { openRoute() },
+                                consumeIfCurrent = { owner ->
+                                    // Only the pending-slot CAS is inside the owner fence;
+                                    // navigation and metadata loading stay outside its locks.
+                                    val consumed = owner.readIfCurrent {
+                                        currentMetaDeepLinkGate() && AppDeepLinkRepository.tryMarkConsumed(deepLink)
+                                    } == true
+                                    if (consumed) {
+                                        InAppLogger.info("App/DeepLink", "meta consumed type=${deepLink.type} id=${deepLink.id}")
+                                    }
+                                    consumed
+                                },
+                            )
+                        }
                     }
 
                     is AppDeepLink.AddonInstall -> {
@@ -2687,6 +2722,28 @@ internal suspend fun openMetaDeepLink(
         startStandaloneDetailsLoad?.invoke()
     }
     return routeTitle
+}
+
+/** Keep an Android metadata link pending until a visible Main route has a ready local owner. */
+internal suspend fun <Owner : Any> consumeMetaDeepLinkWhenReady(
+    readinessChanges: kotlinx.coroutines.flow.Flow<Unit>,
+    captureOwner: () -> Owner?,
+    isCurrent: (Owner) -> Boolean,
+    isPending: () -> Boolean,
+    open: suspend () -> Unit,
+    consumeIfCurrent: (Owner) -> Boolean,
+) {
+    while (isPending()) {
+        val owner = captureOwner() ?: readinessChanges.mapNotNull { captureOwner() }.first()
+        if (!isPending()) return
+        if (isCurrent(owner)) {
+            open()
+            if (consumeIfCurrent(owner)) return
+        }
+        // Let pending-link cancellation and ownership notifications progress.
+        // If no owner is ready on the next pass, suspend on the change flow.
+        yield()
+    }
 }
 
 @Composable
