@@ -35,8 +35,10 @@ internal object ServerPlayback {
         }
         val orphans = synchronized(lock) {
             val unstarted = active.filterValues { !it.started }.keys.toList()
+            // Remove the old entries before registering a same-URL replacement.
+            val removed = unstarted.mapNotNull(active::remove)
             active[playback.url] = ActivePlayback(provider, session, playback)
-            unstarted.mapNotNull(active::remove)
+            removed
         }
         orphans.forEach { it.stop() }
         return stream.copy(

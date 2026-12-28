@@ -28,6 +28,7 @@ internal class FakeServerProvider(
     val titleQueries = mutableListOf<ServerTitleQuery>()
     val episodes = mutableMapOf<Pair<Int, Int>, ServerEpisode>()
     val reported = mutableListOf<ServerPlaybackEventType>()
+    private val playbackReports = mutableListOf<Pair<ServerPlaybackSession, ServerPlaybackEventType>>()
     val playbackRequests = mutableListOf<ServerPlaybackRequest>()
     val searches = mutableListOf<Pair<ServerMediaKind, List<String>>>()
     val playedChanges = mutableListOf<Pair<String, Boolean>>()
@@ -137,7 +138,14 @@ internal class FakeServerProvider(
     }
 
     override suspend fun report(session: ServerSession, playback: ServerPlaybackSession, event: ServerPlaybackEvent) {
-        reported += event.type
+        synchronized(lock) {
+            reported += event.type
+            playbackReports += playback to event.type
+        }
+    }
+
+    fun reportsFor(playback: ServerPlaybackSession): List<ServerPlaybackEventType> = synchronized(lock) {
+        playbackReports.filter { it.first === playback }.map { it.second }
     }
 
     override suspend fun externalIdIndex(
