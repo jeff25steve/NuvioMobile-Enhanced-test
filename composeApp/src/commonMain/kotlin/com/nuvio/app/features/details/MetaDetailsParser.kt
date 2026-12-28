@@ -67,6 +67,7 @@ internal object MetaDetailsParser {
                 }
             },
             videos = videos,
+            addonRatings = meta.addonCriticRatings(),
         )
     }
 
