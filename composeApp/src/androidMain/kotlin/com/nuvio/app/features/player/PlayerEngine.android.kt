@@ -1751,9 +1751,10 @@ private fun ExoPlayerSurface(
             private fun handleSourceError(error: PlaybackException, isSourceError: Boolean) {
                 if (isSourceError && !stallSession.probeAttempted) {
                     stallSession.markMimeProbe()
+                    val failedMime = resolvedMediaItem.localConfiguration?.mimeType
                     coroutineScope.launch {
                         val probedMime = withContext(Dispatchers.IO) {
-                            probeMimeType(sourceUrl, sanitizedSourceHeaders)
+                            probeMimeType(sourceUrl, sanitizedSourceHeaders, failedMime)
                         }
                         if (!ownsErrorSession()) return@launch
                         if (probedMime != null && probedMime != resolvedMediaItem.localConfiguration?.mimeType) {
