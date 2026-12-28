@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -118,6 +119,43 @@ class ServerPlaybackTest {
         }
         assertEquals(expected, provider.reported.toList())
         assertFalse(ServerPlayback.isServerSource(url))
+    }
+
+    @Test
+    fun preparingSameUrlRetiresOnlyOldUnstartedSession() = runTest {
+        val provider = FakeServerProvider()
+        val connection = installFakeServer(provider)
+        val stream = ServerStreams.candidates(ServerItemRef(connection.id, "same-url")).single()
+        val url = assertNotNull(ServerPlayback.prepare(stream).playableDirectUrl)
+        val old = assertNotNull(ServerPlayback.session(url))
+
+        try {
+            assertEquals(url, ServerPlayback.prepare(stream).playableDirectUrl)
+            val replacement = assertNotNull(ServerPlayback.session(url))
+            assertNotSame(old, replacement)
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000L) { while (provider.reportsFor(old).isEmpty()) delay(10) }
+            }
+            assertEquals(listOf(ServerPlaybackEventType.STOP), provider.reportsFor(old))
+            assertTrue(provider.reportsFor(replacement).isEmpty())
+            assertTrue(ServerPlayback.isServerSource(url))
+
+            ServerPlayback.onPlaybackSnapshot(url, 0L, isPlaying = true, isLoading = false, isEnded = false)
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000L) { while (provider.reportsFor(replacement).isEmpty()) delay(10) }
+            }
+            assertEquals(listOf(ServerPlaybackEventType.START), provider.reportsFor(replacement))
+            ServerPlayback.stop(url)
+            ServerPlayback.stop(url)
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000L) { while (provider.reportsFor(replacement).size < 2) delay(10) }
+            }
+            assertEquals(listOf(ServerPlaybackEventType.START, ServerPlaybackEventType.STOP), provider.reportsFor(replacement))
+            assertEquals(listOf(ServerPlaybackEventType.STOP), provider.reportsFor(old))
+            assertFalse(ServerPlayback.isServerSource(url))
+        } finally {
+            ServerPlayback.stop(url)
+        }
     }
 
     @Test
