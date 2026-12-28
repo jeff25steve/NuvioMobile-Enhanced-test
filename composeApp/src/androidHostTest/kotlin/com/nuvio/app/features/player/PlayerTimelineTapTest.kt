@@ -1,10 +1,16 @@
 package com.nuvio.app.features.player
 
 import android.app.Application
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp")
@@ -62,6 +69,48 @@ class PlayerTimelineTapTest {
         compose.waitForIdle()
         timeline.performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(listOf(50_000L), seeks) }
+    }
+
+    @Test
+    fun synchronousChildMainPassDeliverySuppressesParentFallbackBeforeRecomposition() {
+        val seeks = mutableListOf<Long>()
+        compose.setContent {
+            val delivery = remember { TimelineSliderSeekDelivery() }
+            Box(Modifier.size(200.dp, 48.dp).testTag("timeline")
+                .tapToSeekOnTimeline(100_000L, { 0L }, { seeks += it }, delivery)) {
+                Box(Modifier.fillMaxSize().pointerInput(delivery) {
+                    detectTapGestures {
+                        delivery.record()
+                        seeks += 50_000L
+                    }
+                })
+            }
+        }
+        compose.onNodeWithTag("timeline").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(listOf(50_000L), seeks) }
+    }
+
+    @Test
+    fun realSeekBarTapCommitsOnceBeforePlaybackFrameRecomposes() {
+        val finished = mutableListOf<Long>()
+        compose.setContent {
+            MaterialTheme {
+                PlayerSeekBar(
+                    durationMs = 100_000L,
+                    displayedPositionMs = 0L,
+                    metrics = PlayerLayoutMetrics.fromWidth(390.dp),
+                    onScrubChange = {},
+                    onScrubFinished = { finished += it },
+                    modifier = Modifier.width(300.dp).testTag("real-seekbar"),
+                    showTimeRow = false,
+                )
+            }
+        }
+        compose.onNodeWithTag("real-seekbar").performTouchInput { click(center) }
+        compose.runOnIdle {
+            assertEquals(1, finished.size)
+            assertTrue(finished.single() in 45_000L..55_000L, "seek target: $finished")
+        }
     }
 
     @Test
