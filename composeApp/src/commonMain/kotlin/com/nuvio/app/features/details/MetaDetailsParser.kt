@@ -33,8 +33,7 @@ internal object MetaDetailsParser {
             id = meta.requiredString("id"),
             type = meta.requiredString("type"),
             name = meta.requiredString("name"),
-            imdbId = meta.string("imdb_id")
-                ?: meta.string("imdbId")?.trim()?.takeIf(IMDB_ID::matches),
+            imdbId = meta.titleImdbId(),
             tvdbId = listOf("_tvdbId", "tvdb_id").firstNotNullOfOrNull { key ->
                 (meta[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
             },
@@ -42,7 +41,7 @@ internal object MetaDetailsParser {
             background = meta.artworkUrl("background") ?: meta.artworkUrl("landscapePoster"),
             logo = meta.artworkUrl("logo"),
             description = meta.string("description"),
-            releaseInfo = meta.string("releaseInfo"),
+            releaseInfo = meta.titleReleaseInfo(),
             lastAirDate = meta.string("lastAirDate"),
             status = meta.string("status"),
             imdbRating = meta.string("imdbRating") ?: meta.numericRating("imdbRating")?.toString(),
@@ -78,6 +77,37 @@ internal object MetaDetailsParser {
         (this[name] as? JsonPrimitive)
             ?.takeIf(JsonPrimitive::isString)
             ?.contentOrNull
+
+    // AIOMetadata exposes a canonical _imdbId alias independently of the
+    // addon resource ID. Preserve explicit existing IDs and accept the new
+    // alias only when no nonblank explicit field or direct IMDb ID conflicts.
+    private fun JsonObject.titleImdbId(): String? {
+        val primary = string("imdb_id")
+        if (!primary.isNullOrBlank()) return primary
+        val camel = string("imdbId")
+        camel?.trim()?.takeIf(IMDB_ID::matches)?.let { return it }
+        if (!camel.isNullOrBlank()) return primary
+        val alias = string("_imdbId")?.trim()?.takeIf(EXACT_TITLE_IMDB_ID::matches) ?: return primary
+        val direct = string("id")?.trim()?.lowercase()?.removePrefix("imdb:")?.takeIf(EXACT_TITLE_IMDB_ID::matches)
+        return alias.takeIf { direct == null || direct == it } ?: primary
+    }
+
+    private fun JsonObject.titleReleaseInfo(): String? {
+        val primary = this["releaseInfo"] as? JsonPrimitive
+        if (primary != null && primary.isString && !primary.contentOrNull.isNullOrBlank()) {
+            return primary.contentOrNull
+        }
+        // Some authorized addon payloads supply the year as a JSON number.
+        // Never synthesize a day or replace a meaningful provider range.
+        if (primary != null && !primary.isString && primary != JsonNull) {
+            return primary.contentOrNull?.takeIf(::isExactReleaseYear)
+        }
+        return (this["year"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(::isExactReleaseYear)
+            ?: string("releaseInfo")
+    }
+
+    private fun isExactReleaseYear(value: String): Boolean =
+        value.length == 4 && value.all { it in '0'..'9' } && value.toIntOrNull() in 1000..9999
 
     /** A blank preferred episode field must not mask a meaningful existing alias. */
     private fun JsonObject.episodeText(primary: String, alias: String): String? {
@@ -341,6 +371,7 @@ internal object MetaDetailsParser {
         }
 
     private val IMDB_ID = Regex("tt\\d+")
+    private val EXACT_TITLE_IMDB_ID = Regex("tt[0-9]{7,10}")
 
     /** A whole number sent as a number or as text; null for anything else. */
     private fun JsonObject.wholeNumber(name: String): Int? {
@@ -558,3 +589,4 @@ internal object MetaDetailsParser {
 }
 
 private fun JsonElement?.asJsonObjectOrNull(): JsonObject? = this as? JsonObject
+
