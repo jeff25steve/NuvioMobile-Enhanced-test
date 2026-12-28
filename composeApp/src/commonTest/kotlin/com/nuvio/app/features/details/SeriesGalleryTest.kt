@@ -77,4 +77,14 @@ class SeriesGalleryTest {
         assertNull(missing.withMazeDetails(response, "tt5753856", artworkOnly.copy(enabled = false), 17861).galleryId(artworkOnly))
     }
 
+    @Test fun artworklessVerifiedShowStillRetainsItsGalleryIdentity() {
+        val existing = source.copy(tvMazeShowId = null, poster = null, background = null)
+        assertEquals("", OpenMetadata.mazeQuery(existing, artworkOnly))
+        val response = """{"id":17861,"externals":{"imdb":"tt5753856"}}"""
+        val verified = existing.withMazeDetails(response, "tt5753856", artworkOnly, 17861)
+        assertEquals(17861, verified.galleryId(artworkOnly))
+        assertNull(verified.poster)
+        assertNull(verified.background)
+    }
+
 }
