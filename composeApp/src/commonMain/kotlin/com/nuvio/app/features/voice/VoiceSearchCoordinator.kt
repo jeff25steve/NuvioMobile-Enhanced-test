@@ -346,7 +346,9 @@ object VoiceSearchCoordinator {
             contextualPhraseWarmupJob?.cancel()
             contextualPhraseWarmupJob = null
         }
-        val warmup = reuseVoiceSearchWarmup(indexWarmupJob) {
+        // Recognition may start before profile settings are ready, but do not
+        // read persisted titles or let a later owner adopt that unowned result.
+        val warmup = if (hintOwner == null) null else reuseVoiceSearchWarmup(indexWarmupJob) {
             scope.async(Dispatchers.Default) {
                 val started = TimeSource.Monotonic.markNow()
                 val candidates = LocalVoiceTitleIndex.readCandidates()
@@ -377,7 +379,7 @@ object VoiceSearchCoordinator {
             if (allowCurrentSessionWork(id)) PlatformVoiceSearch.start(sessionId = id, contextualPhrases = phrases)
         }
 
-        if (hintOwner != null && contextualPhraseWarmupJob?.isActive != true &&
+        if (hintOwner != null && warmup != null && contextualPhraseWarmupJob?.isActive != true &&
             !contextualHints.isCachedFor(hintOwner)
         ) {
             contextualPhraseWarmupJob = scope.launch {
@@ -458,7 +460,7 @@ object VoiceSearchCoordinator {
     }
 
     fun receivePlatformLevel(sessionId: Long, level: Float) {
-        if (isCurrent(sessionId) && voiceSearchAcceptsAudioLevel(_uiState.value.phase)) {
+        if (allowCurrentSessionWork(sessionId) && voiceSearchAcceptsAudioLevel(_uiState.value.phase)) {
             _audioLevel.value = level.coerceIn(0f, 1f)
         }
     }
@@ -535,6 +537,18 @@ object VoiceSearchCoordinator {
         _audioLevel.value = 0f
         if (transcript.isBlank()) {
             receivePlatformError(sessionId, VoiceSearchPlatformError.NoSpeech)
+            return
+        }
+        // An utterance begun without an exact ready associated owner cannot
+        // access title data or connected providers, even if a profile later
+        // becomes ready at the same numeric slot/revision. Offer normal retry.
+        if (sessionSettingsOwner == null || sessionAssociation == null) {
+            _uiState.value = VoiceSearchUiState(
+                phase = VoiceSearchPhase.Error,
+                statusMessage = VoiceSearchStatusMessage.LocalCatalogueReadFailed,
+                transcript = transcript,
+            )
+            finishSession(sessionId, preserveUiState = true)
             return
         }
 
