@@ -58,6 +58,7 @@ jobs:
           name: official-exoplayer-source-evidence
           path: |
             ${{ runner.temp }}/official-exoplayer-research/old-tests/
+            ${{ runner.temp }}/official-exoplayer-research/baseline-image-tests/
             ${{ runner.temp }}/official-exoplayer-research/final-tests/
             ${{ runner.temp }}/official-exoplayer-research/qualification.json
           if-no-files-found: warn

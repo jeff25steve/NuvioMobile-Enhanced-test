@@ -16,7 +16,7 @@ extractor_path=libraries/exoplayer/src/main/java/androidx/media3/exoplayer/sourc
 [[ "$(git -C "$source_root" rev-parse HEAD)" == "$expected_source" ]]
 [[ -z "$(git -C "$source_root" status --porcelain)" ]]
 [[ ! -e "$out_root" ]]
-mkdir -p "$out_root/old-tests" "$out_root/final-tests" "$out_root/reference"
+mkdir -p "$out_root/old-tests" "$out_root/baseline-image-tests" "$out_root/final-tests" "$out_root/reference"
 [[ "$(git -C "$source_root" hash-object "$test_path")" == 85cd7772ec7f063cceb3b5b785a5ef8020cd678c ]]
 [[ "$(git -C "$source_root" hash-object "$period_path")" == a30c98dbee034f46c60161597cc0be5af1f8c726 ]]
 [[ "$(git -C "$source_root" hash-object "$extractor_path")" == 3ea7c402f9d8a871ad1016c611bacb8853186c71 ]]
@@ -43,14 +43,45 @@ test -s "$red_xml"
 cp "$red_xml" "$out_root/old-tests/"
 python3 "$repo_root/tools/media3/official-exoplayer-research/verify.py" tests red "$out_root/old-tests"
 
+# Diagnose the one observed unrelated-looking image-playback failure on the
+# exact unpatched production source. This is diagnostic only; it does not
+# excuse any candidate failure or change the full-suite gate.
+set +e
+(cd "$source_root" && ./gradlew :lib-exoplayer:testDebugUnitTest \
+    --tests '*ParameterizedImagePlaybackTest*' \
+    --no-daemon --no-configuration-cache --max-workers=2 --stacktrace) \
+    >"$out_root/baseline-image-tests/gradle.log" 2>&1
+baseline_status=$?
+set -e
+printf '%s\n' "$baseline_status" >"$out_root/baseline-image-tests/exit-status.txt"
+find "$source_root/libraries/exoplayer/buildout/test-results/testDebugUnitTest" \
+    -maxdepth 1 -name 'TEST-*ParameterizedImagePlaybackTest*.xml' -type f -exec cp {} "$out_root/baseline-image-tests/" \;
+
 git -C "$source_root" apply --include="$period_path" --include="$extractor_path" "$patch"
 git -C "$source_root" diff --check
-(cd "$source_root" && ./gradlew :lib-exoplayer:testDebugUnitTest :lib-exoplayer:publishReleasePublicationToMavenRepository \
-    "-PmavenRepo=$out_root/repository" --no-daemon --no-configuration-cache --max-workers=2 --stacktrace) \
-    | tee "$out_root/final-tests/gradle.log"
-find "$source_root/libraries/exoplayer/buildout/test-results/testDebugUnitTest" \
-    -maxdepth 1 -name 'TEST-*.xml' -type f -exec cp {} "$out_root/final-tests/" \;
+# Exclude stale baseline XML even if the full test task fails before execution.
+# This directory is generated test output in the disposable official checkout.
+rm -rf "$source_root/libraries/exoplayer/buildout/test-results/testDebugUnitTest"
+# Always preserve raw full-suite evidence, including a failed qualification.
+set +e
+(cd "$source_root" && ./gradlew :lib-exoplayer:testDebugUnitTest \
+    --no-daemon --no-configuration-cache --max-workers=2 --stacktrace) \
+    2>&1 | tee "$out_root/final-tests/gradle.log"
+statuses=("${PIPESTATUS[@]}")
+green_status=${statuses[0]}
+tee_status=${statuses[1]}
+set -e
+printf 'gradle=%s\ntee=%s\n' "$green_status" "$tee_status" >"$out_root/final-tests/exit-status.txt"
+if [[ -d "$source_root/libraries/exoplayer/buildout/test-results/testDebugUnitTest" ]]; then
+    find "$source_root/libraries/exoplayer/buildout/test-results/testDebugUnitTest" \
+        -maxdepth 1 -name 'TEST-*.xml' -type f -exec cp {} "$out_root/final-tests/" \;
+fi
 python3 "$repo_root/tools/media3/official-exoplayer-research/verify.py" tests green "$out_root/final-tests"
+[[ "$green_status" == 0 && "$tee_status" == 0 ]]
+# No Maven candidate is produced until the complete actual test suite passes.
+(cd "$source_root" && ./gradlew :lib-exoplayer:publishReleasePublicationToMavenRepository \
+    "-PmavenRepo=$out_root/repository" --no-daemon --no-configuration-cache --max-workers=2 --stacktrace) \
+    2>&1 | tee "$out_root/final-tests/publish.log"
 
 # Public reference artifact and metadata only. No account data, signed app or
 # user-specific credentials are needed to compare the replacement.
