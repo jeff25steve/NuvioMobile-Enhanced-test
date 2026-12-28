@@ -385,7 +385,7 @@ private class ExoSeekPreviewPrecisionGrabber(
 
     private inner class PrecisionFrameReader : GlEffect {
         override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-            PrecisionFrameShaderProgram(
+            SeekPreviewFrameShaderProgram(
                 captureFrame = ::capturePrecisionFrame,
                 onCaptureFailure = { error ->
                     failActiveRequest(
@@ -468,9 +468,10 @@ private class ExoSeekPreviewPrecisionGrabber(
 // A capture effect must remain a valid pass-through effect: downstream owns the output
 // texture and returns it through releaseOutputFrame(). That release is what returns the
 // input texture and re-arms this program for another frame.
-internal class PrecisionFrameShaderProgram(
+internal class SeekPreviewFrameShaderProgram(
     private val captureFrame: (GlTextureInfo, Long, ByteBuffer) -> Unit,
     private val onCaptureFailure: (Exception) -> Unit,
+    private val shouldCapture: () -> Boolean = { true },
 ) : PassthroughShaderProgram() {
     private var buffer: ByteBuffer = ByteBuffer.allocateDirect(0)
 
@@ -480,17 +481,19 @@ internal class PrecisionFrameShaderProgram(
         presentationTimeUs: Long,
     ) {
         try {
-            val width = inputTexture.width
-            val height = inputTexture.height
-            val byteCount = width.toLong() * height.toLong() * 4L
-            if (width <= 0 || height <= 0 || byteCount <= 0L || byteCount > Int.MAX_VALUE) {
-                throw IllegalStateException("invalid precision frame dimensions: ${width}x${height}")
+            if (shouldCapture()) {
+                val width = inputTexture.width
+                val height = inputTexture.height
+                val byteCount = width.toLong() * height.toLong() * 4L
+                if (width <= 0 || height <= 0 || byteCount <= 0L || byteCount > Int.MAX_VALUE) {
+                    throw IllegalStateException("invalid seek preview frame dimensions: ${width}x${height}")
+                }
+                if (buffer.capacity() != byteCount.toInt()) {
+                    buffer = ByteBuffer.allocateDirect(byteCount.toInt())
+                }
+                buffer.clear()
+                captureFrame(inputTexture, presentationTimeUs, buffer)
             }
-            if (buffer.capacity() != byteCount.toInt()) {
-                buffer = ByteBuffer.allocateDirect(byteCount.toInt())
-            }
-            buffer.clear()
-            captureFrame(inputTexture, presentationTimeUs, buffer)
         } catch (error: Exception) {
             onCaptureFailure(error)
             if (error is GlUtil.GlException) onError(error)
