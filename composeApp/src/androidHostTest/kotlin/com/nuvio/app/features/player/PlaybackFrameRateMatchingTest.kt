@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class PlaybackFrameRateMatchingTest {
@@ -39,6 +40,26 @@ class PlaybackFrameRateMatchingTest {
             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS,
             videoFrameRateStrategyForSystemPreference(DisplayManager.MATCH_CONTENT_FRAMERATE_UNKNOWN),
         )
+    }
+
+    @Test
+    fun releasedSurfaceFailureDoesNotEscapeAndLaterHintCanSucceed() {
+        assertFalse(tryApplyPlaybackSurfaceFrameRate {
+            throw IllegalStateException("surface released")
+        })
+        var applied = false
+        assertTrue(tryApplyPlaybackSurfaceFrameRate { applied = true })
+        assertTrue(applied)
+    }
+
+    @Test
+    fun invalidFrameRateArgumentsAndFatalErrorsAreNotSwallowed() {
+        assertFailsWith<IllegalArgumentException> {
+            tryApplyPlaybackSurfaceFrameRate { throw IllegalArgumentException("invalid frame rate") }
+        }
+        assertFailsWith<AssertionError> {
+            tryApplyPlaybackSurfaceFrameRate { throw AssertionError("unexpected failure") }
+        }
     }
 
     @Test

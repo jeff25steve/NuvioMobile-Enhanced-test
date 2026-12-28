@@ -66,6 +66,14 @@ internal fun ExoPlayer.applySystemVideoFrameRatePreference(context: Context) {
     setVideoChangeFrameRateStrategy(context.videoFrameRateStrategyForCurrentUserPreference())
 }
 
+/** A Surface can be released after isValid is checked; the optional display hint must not fail playback. */
+internal inline fun tryApplyPlaybackSurfaceFrameRate(apply: () -> Unit): Boolean = try {
+    apply()
+    true
+} catch (_: IllegalStateException) {
+    false
+}
+
 /**
  * Applies Android's explicit non-seamless "Always" preference to the displayed SurfaceView.
  *
@@ -118,11 +126,13 @@ internal class AlwaysVideoFrameRateController(
         surfaceView.holder.removeCallback(this)
         activeSurface?.let { surface ->
             if (surface.isValid) {
-                surface.setFrameRate(
-                    0f,
-                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                    Surface.CHANGE_FRAME_RATE_ALWAYS,
-                )
+                tryApplyPlaybackSurfaceFrameRate {
+                    surface.setFrameRate(
+                        0f,
+                        Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                        Surface.CHANGE_FRAME_RATE_ALWAYS,
+                    )
+                }
             }
         }
         activeSurface = null
@@ -158,12 +168,14 @@ internal class AlwaysVideoFrameRateController(
             0f
         }
         if (lastAppliedFrameRate == targetFrameRate) return
-        surface.setFrameRate(
-            targetFrameRate,
-            Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-            Surface.CHANGE_FRAME_RATE_ALWAYS,
-        )
-        lastAppliedFrameRate = targetFrameRate
+        val applied = tryApplyPlaybackSurfaceFrameRate {
+            surface.setFrameRate(
+                targetFrameRate,
+                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                Surface.CHANGE_FRAME_RATE_ALWAYS,
+            )
+        }
+        lastAppliedFrameRate = if (applied) targetFrameRate else null
     }
 
 }
