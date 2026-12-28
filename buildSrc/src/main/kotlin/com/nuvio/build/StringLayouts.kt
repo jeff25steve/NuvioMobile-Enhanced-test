@@ -82,20 +82,116 @@ private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String
 
 private val singleLanguage = Regex("""setOf\(LanguageQualifier\("[A-Za-z0-9-]+"\), \)""")
 
-private fun StringBuilder.appendPage(page: Page) {
+private val contentHash = Regex("""@delegate:ResourceContentHash\(-?[0-9_]+\)""")
+private val collector = Regex(
+    """internal fun _collectCommonMainString[0-9]+Resources\(map: MutableMap<String, StringResource>\) \{""",
+)
+
+private data class Slots(val byLine: Map<Int, Int>, val index: String, val keys: String)
+
+private fun StringBuilder.writeTriple(value: Int) {
+    append((FIRST + value / (RADIX * RADIX)).toChar())
+    writePair(value % (RADIX * RADIX))
+}
+
+// A single array can serve both the delegates and the collector only when
+// the collector visits every property exactly once, in declaration order.
+private fun compactCollector(
+    page: Page,
+    layouts: Map<List<String>, List<Call>>,
+    lines: MutableList<String>,
+    omitted: BooleanArray,
+): Slots? {
+    val calls = layouts.values.flatten().sortedBy { it.start }
+    if (calls.size !in 1..100 || calls.size != page.addresses.size) return null
+    val first = lines.indexOfFirst(contentHash::matches)
+    if (first < 0 || lines.take(first).any { "pageEntries" in it }) return null
+    var cursor = first
+    fun consume(line: String): Boolean = lines.getOrNull(cursor++) == line
+
+    val slots = mutableMapOf<Int, Int>()
+    val index = StringBuilder()
+    val keys = StringBuilder()
+    for ((slot, call) in calls.withIndex()) {
+        if (!contentHash.matches(lines.getOrNull(cursor++) ?: return null)) return null
+        val property = "internal val Res.string.${call.key}:"
+        when (lines.getOrNull(cursor++)) {
+            "$property StringResource by lazy {" -> Unit
+            "$property StringResource by" -> if (!consume("    lazy {")) return null
+            "$property StringResource" -> if (!consume("    by lazy {")) return null
+            property -> if (!consume("    StringResource by lazy {")) return null
+            else -> return null
+        }
+        if (cursor != call.start) return null
+        // The parser already checked the constructor, rows and both closing lines.
+        cursor += call.ranges.size / 2 + 3
+        if (!consume("")) return null
+
+        // Two digits for a key boundary, then three each for the order and
+        // row offsets in the <= 65,535 byte page. The next slot ends this key.
+        if (call.key.length >= RADIX * RADIX - keys.length) return null
+        val address = page.addresses.getValue(call.start)
+        slots[call.start] = slot
+        index.writePair(keys.length)
+        index.writeTriple(address.order)
+        index.writeTriple(address.start)
+        keys.append(call.key)
+    }
+    index.writePair(keys.length)
+    if (!consume("@InternalResourceApi") || !collector.matches(lines.getOrNull(cursor++) ?: return null)) return null
+    val body = cursor
+    for (call in calls) {
+        if (!consume("  map.put(\"${call.key}\", Res.string.${call.key})")) return null
+    }
+    if (!consume("}") || cursor != lines.lastIndex) return null
+
+    lines[first] = "private val pageEntries = Array(${calls.size}) { pageString(it) }\n\n" + lines[first]
+    lines[body] = """  for (entry in pageEntries) {
+    val resource = entry.value
+    map.put(resource.key, resource)
+  }"""
+    omitted.fill(true, body + 1, body + calls.size)
+    return Slots(slots, index.toString(), keys.toString())
+}
+
+private fun StringBuilder.appendInitializer(slots: Slots?) {
+    if (slots == null) {
+        appendLine("private fun pageString(key: String, order: Int, start: Int): Lazy<StringResource> = lazy {")
+        return
+    }
+    val pairBias = FIRST * (RADIX + 1)
+    val tripleBias = pairBias * RADIX + FIRST
+    val literal = "\"\"\"${slots.index}\"\"\""
+    appendLine("""private fun pageString(slot: Int): Lazy<StringResource> = lazy {
+    val index = $literal
+    val keys = "${slots.keys}"
+    val i = 8 * slot
+    val key = keys.substring(index[i].code * $RADIX + index[i + 1].code - $pairBias, index[i + 8].code * $RADIX + index[i + 9].code - $pairBias)
+    val order = (index[i + 2].code * $RADIX + index[i + 3].code) * $RADIX + index[i + 4].code - $tripleBias
+    val start = (index[i + 5].code * $RADIX + index[i + 6].code) * $RADIX + index[i + 7].code - $tripleBias""")
+}
+
+private fun StringBuilder.appendPage(page: Page, slots: Slots?) {
     // The pinned item grammar ends in a quoted asset path containing no commas.
     val cases = linkedMapOf<String, MutableList<Int>>()
     val locales = linkedMapOf<String, String>()
+    val groups = linkedMapOf<String, String>()
     for ((prefix, column) in page.columns) {
         val qualifiers = prefix.substringBeforeLast(", ")
-        // Kotlin/JVM setOf(value) is Collections.singleton. Multi-qualifier
-        // sets can have a mutable backing collection and must stay per item.
-        val expression = if (singleLanguage.matches(qualifiers)) {
-            locales.getOrPut(qualifiers) { "locale${locales.size}" }
-        } else qualifiers
+        // Share only immutable values. For compound qualifiers reuse the
+        // vararg inputs but still construct a distinct ordered set per item.
+        val expression = when {
+            singleLanguage.matches(qualifiers) -> locales.getOrPut(qualifiers) { "locale${locales.size}" }
+            slots != null && qualifiers.count { it == ',' } > 1 ->
+                groups.getOrPut(qualifiers) { "qualifiers${groups.size}" } + ".toSet()"
+            else -> qualifiers
+        }
         cases.getOrPut(expression) { mutableListOf() }.add(column.index)
     }
     for ((source, name) in locales) appendLine().appendLine("private val $name = $source")
+    for ((source, name) in groups) {
+        appendLine().appendLine("private val $name = arrayOf${source.removePrefix("setOf")}")
+    }
     // Decode the range before the two switches to keep their results out of
     // the arithmetic's live registers. Remove all four character biases at once.
     val bias = FIRST * (RADIX * RADIX * RADIX + RADIX * RADIX + RADIX + 1)
@@ -119,9 +215,9 @@ private fun pageItem(data: String, tag: Int, pos: Int): ResourceItem {
     }
     return ResourceItem(qualifiers, path, (pageOffsets[index] + range / $SIZES).toLong(), (range % $SIZES).toLong())
 }
-
-private fun pageString(key: String, order: Int, start: Int): Lazy<StringResource> = lazy {
-    val data = $literal
+""")
+    appendInitializer(slots)
+    appendLine("""    val data = $literal
     val count = data[order].code - $FIRST
     val items = if (count == 1) setOf(pageItem(data, order + 1, start)) else {
         val result = LinkedHashSet<ResourceItem>(count * 4 / 3 + 1)
@@ -135,7 +231,7 @@ private fun pageString(key: String, order: Int, start: Int): Lazy<StringResource
 /**
  * Each getter retains its own lazy delegate and fresh, ordered resources.
  * The layout key includes every path, qualifier and position in source order.
- * Indexed mode compiles one lazy initializer per file and shares only immutable language sets.
+ * Indexed mode shares one lazy initializer per file and retains per-item compound sets.
  */
 internal fun outlineStringLayouts(source: String, indexed: Boolean = false): String {
     if (!source.endsWith('\n') || '\r' in source) return source
@@ -164,7 +260,8 @@ internal fun outlineStringLayouts(source: String, indexed: Boolean = false): Str
     val helpers = StringBuilder()
     var helperCount = 0
     val page = if (indexed) indexPage(layouts, lines) else null
-    if (page != null) helpers.appendPage(page)
+    val slots = page?.let { compactCollector(it, layouts, lines, omitted) }
+    if (page != null) helpers.appendPage(page, slots)
     for ((layout, calls) in layouts) {
         val inPage = page != null && calls.first().start in page.addresses
         if (!inPage && (calls.size < 3 || layout.size < 3)) continue
@@ -182,8 +279,12 @@ internal fun outlineStringLayouts(source: String, indexed: Boolean = false): Str
             val start = call.start
             val address = page?.addresses?.get(start)
             if (address != null) {
-                val args = "\"${call.key}\", ${address.order}, ${address.start}"
-                lines[start - 1] = lines[start - 1].removeSuffix("lazy {") + "pageString($args)"
+                val delegate = if (slots == null) {
+                    "pageString(\"${call.key}\", ${address.order}, ${address.start})"
+                } else {
+                    "pageEntries[${slots.byLine.getValue(start)}]"
+                }
+                lines[start - 1] = lines[start - 1].removeSuffix("lazy {") + delegate
                 omitted[start] = true
                 omitted[start + layout.size + 2] = true
             } else {
