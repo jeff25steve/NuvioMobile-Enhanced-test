@@ -85,9 +85,21 @@ object CatalogRepository {
             val request = activeRequest ?: return@synchronized null
             val current = _uiState.value
             if (request.owner != owner || !current.acceptsPublication(owner, generation) ||
-                current.isLoading || current.nextSkip == null
+                current.isLoading || !current.canLoadMore
             ) return@synchronized null
             preparePageLocked(request, reset = false, forceRefresh = false)
+        }
+        admission?.start()
+    }
+
+    fun retryPage(owner: CatalogStateOwner, generation: Long, skip: Int?) {
+        val admission = synchronized(admissionLock) {
+            val request = activeRequest ?: return@synchronized null
+            val current = _uiState.value
+            if (request.owner != owner || !current.canRetryPage(owner, generation, skip)) {
+                return@synchronized null
+            }
+            preparePageLocked(request, reset = false, forceRefresh = true)
         }
         admission?.start()
     }
@@ -269,11 +281,19 @@ object CatalogRepository {
                     if (error is CancellationException) throw error
                     if (!isCurrentRequest(request, requestJob)) return@fold
 
+                    // A continuation did not consume this page. Keep the exact cursor
+                    // and loaded rows, but expose a safe localized retry message: provider
+                    // error strings can carry configured URLs or request details.
+                    val message = if (reset) {
+                        error.serverMessage() ?: error.message ?: getString(Res.string.catalog_load_failed)
+                    } else {
+                        getString(Res.string.catalog_load_failed)
+                    }
                     publishIfCurrent(request, requestJob, generation, current.copy(
                         items = if (reset) emptyList() else current.items,
                         isLoading = false,
-                        nextSkip = null,
-                        errorMessage = error.serverMessage() ?: error.message ?: getString(Res.string.catalog_load_failed),
+                        nextSkip = if (reset) null else requestedSkip,
+                        errorMessage = message,
                     ))
                 },
             )
