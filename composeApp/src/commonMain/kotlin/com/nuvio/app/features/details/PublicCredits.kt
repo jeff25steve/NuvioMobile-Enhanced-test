@@ -25,10 +25,16 @@ data class CreditSource(
     val titleType: String? = null,
     val titleName: String? = null,
     val titlePoster: String? = null,
+    /** Verified public lookup alias; never replaces the original addon card's route ID. */
+    val verifiedOriginImdbId: String? = null,
 )
 
 internal fun MetaDetails?.creditSource(wiki: String?, maze: Int?, image: String?, role: String? = null) =
-    CreditSource(wiki, maze, image, role, this?.id, this?.type, this?.name, this?.poster)
+    CreditSource(
+        wikiId = wiki, mazeId = maze, artwork = image, role = role,
+        titleId = this?.id, titleType = this?.type, titleName = this?.name, titlePoster = this?.poster,
+        verifiedOriginImdbId = this?.let { it.publicTitleId(it.id) },
+    )
 
 internal enum class CreditKind(val relation: String) {
     PERSON("(wdt:P161|wdt:P57|wdt:P58)"), COMPANY("wdt:P272"), NETWORK("wdt:P449")

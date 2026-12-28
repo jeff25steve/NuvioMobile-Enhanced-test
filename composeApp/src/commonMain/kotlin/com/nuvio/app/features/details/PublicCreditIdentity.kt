@@ -93,9 +93,17 @@ private fun creditIdentityFromTitle(
     language: String,
 ): PublicCreditIdentityRequest? {
     val name = clickedName?.trim()?.takeIf { it.isNotBlank() && it.length <= 512 } ?: return null
-    val title = source.titleId?.trim() ?: return null
+    val rawTitle = source.titleId?.trim().orEmpty()
     if (source.titleType != "movie" && source.titleType != "series") return null
-    val imdbTitle = title.removePrefix("imdb:").takeIf { it.matches(Regex("tt[0-9]{7,10}")) }
+    val namespace = rawTitle.substringBefore(':').lowercase()
+    val recognizedNamespace = namespace in setOf("imdb", "tmdb", "tvdb")
+    val title = if (recognizedNamespace) "$namespace:${rawTitle.substringAfter(':')}" else rawTitle
+    val recognizedTitle = recognizedNamespace || rawTitle.startsWith("tt", ignoreCase = true)
+    val imdbPattern = Regex("tt[0-9]{7,10}")
+    val imdbTitle = title.removePrefix("imdb:").takeIf(imdbPattern::matches)
+    val alias = source.verifiedOriginImdbId?.takeIf(imdbPattern::matches)
+    if (source.verifiedOriginImdbId != null && alias == null) return null
+    if (imdbTitle != null && alias != null && imdbTitle != alias) return null
     val (property, identifier) = when {
         imdbTitle != null -> "P345" to imdbTitle
         title.matches(Regex("tvdb:[1-9][0-9]{0,9}")) && source.titleType == "series" ->
@@ -105,6 +113,10 @@ private fun creditIdentityFromTitle(
             "series" -> "P4983"
             else -> return null
         } to title.substringAfter(':')
+        // Never reinterpret a malformed known namespace or episode route as an opaque addon ID.
+        recognizedTitle -> return null
+        // Only custom/non-public routing IDs need the separately verified IMDb alias.
+        alias != null -> "P345" to alias
         else -> return null
     }
     val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"

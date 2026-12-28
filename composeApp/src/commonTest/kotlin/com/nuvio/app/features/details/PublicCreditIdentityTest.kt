@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details
 
 import com.nuvio.app.features.tmdb.TmdbEntityKind
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -215,6 +216,58 @@ class PublicCreditIdentityTest {
             assertFalse(it.contains(company.name))
             result(titleRow("Q100", "Q201", "Studio"))
         })
+    }
+
+    @Test
+    fun customAddonRouteUsesVerifiedPublicAliasWithoutChangingCardIdentity() = runTest {
+        val company = MetaCompany("Studio")
+        val meta = MetaDetails(
+            "addon:custom-title", "series", "Title", imdbId = "tt1234567",
+            productionCompanies = listOf(company),
+        )
+        val clicked = assertNotNull(meta.companyCreditOrigin("series", "addon:custom-title", company, TmdbEntityKind.COMPANY))
+            .creditSource(company.wikiId, null, company.logo)
+        assertEquals("addon:custom-title", clicked.titleId)
+        assertEquals("tt1234567", clicked.verifiedOriginImdbId)
+        val resolved = resolveCreditIdentity(clicked, CreditKind.COMPANY, null, company.name) { query ->
+            assertTrue(query.contains("wdt:P345"))
+            assertTrue(query.contains("tt1234567"))
+            assertFalse(query.contains("addon:custom-title"))
+            assertFalse(query.contains(company.name))
+            result(titleRow("Q100", "Q200", "Studio"))
+        }
+        assertEquals(clicked.copy(wikiId = "Q200"), resolved)
+        assertEquals("addon:custom-title", resolved.titleId)
+    }
+
+    @Test
+    fun contradictoryOrMalformedAliasCannotOverrideCanonicalOrigin() {
+        assertNull(creditIdentityRequest(source.copy(verifiedOriginImdbId = "tt7654321"), CreditKind.PERSON, null, "Actor"))
+        assertNull(creditIdentityRequest(source.copy(titleId = "addon:a", verifiedOriginImdbId = "tt1234567:1"), CreditKind.PERSON, null, "Actor"))
+        for (malformed in listOf("imdb:tt1234567:1", "tmdb:77:1:2", "tvdb:7:1:2", "tt1234567:1:2", "IMDB:tt7654321", "tmdb")) {
+            assertNull(creditIdentityRequest(source.copy(titleId = malformed, verifiedOriginImdbId = "tt1234567"), CreditKind.PERSON, null, "Actor"))
+        }
+        assertNull(creditIdentityRequest(
+            source.copy(titleId = "tvdb:7", titleType = "movie", verifiedOriginImdbId = "tt1234567"), CreditKind.PERSON, null, "Actor",
+        ))
+        val uppercaseNamespace = assertNotNull(creditIdentityRequest(
+            source.copy(titleId = "IMDB:tt1234567", verifiedOriginImdbId = "tt1234567"), CreditKind.PERSON, null, "Actor",
+        ))
+        assertEquals("tt1234567", uppercaseNamespace.expectedLookup)
+        val native = assertNotNull(creditIdentityRequest(
+            source.copy(titleId = "tmdb:77", verifiedOriginImdbId = "tt1234567"), CreditKind.NETWORK, null, "Channel",
+        ))
+        assertTrue(native.query.contains("wdt:P4983"))
+        assertFalse(native.query.contains("tt1234567"))
+        val conflicting = MetaDetails("tt1234567", "series", "Title", imdbId = "tt7654321")
+        assertNull(conflicting.creditSource(null, null, null).verifiedOriginImdbId)
+    }
+
+    @Test
+    fun legacySerializedCreditSourceRetainsOriginalRouteWithAbsentAlias() {
+        val old = Json.decodeFromString<CreditSource>("""{"titleId":"addon:legacy","titleType":"series"}""")
+        assertEquals("addon:legacy", old.titleId)
+        assertNull(old.verifiedOriginImdbId)
     }
 
     private fun titleRow(
