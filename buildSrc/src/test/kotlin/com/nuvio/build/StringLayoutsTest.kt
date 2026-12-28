@@ -72,13 +72,68 @@ class StringLayoutsTest {
         )) assertEquals(text, outlineStringLayouts(text))
     }
 
-    private fun unpack(output: String) = output.lines().single { it.startsWith("    val data = ") }
-        .substringAfter('"').substringBefore('"').map { it.code - 0x4e00 }
+    private fun indexed(source: String) = outlineStringLayouts(source, indexed = true)
+
+    private fun unpack(output: String): List<Int> {
+        val data = output.substringAfter("\"\"\"").substringBefore("\"\"\"")
+        var cursor = 0
+        fun read(width: Int): Int {
+            var value = 0
+            repeat(width) { value = value * 90 + (data[cursor++] - '%') }
+            return value
+        }
+        val addresses = Regex("""pageString\("[^"]+", (\d+), (\d+)\)""")
+            .findAll(output).map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+            .groupBy { it.first }
+        return buildList {
+            for ((order, rows) in addresses.toSortedMap()) {
+                assertEquals(order, cursor)
+                val width = read(1)
+                add(width)
+                repeat(width) { add(read(2)) }
+                for ((_, start) in rows) {
+                    assertEquals(start, cursor)
+                    repeat(width) {
+                        val range = read(4)
+                        add(range / 2700)
+                        add(range % 2700)
+                    }
+                }
+            }
+            assertEquals(data.length, cursor)
+        }
+    }
+
+    @Test
+    fun unqualifiedOnlyPageNeedsNoInferredQualifierType() {
+        val single = entry(1, languages.take(1))
+        assertEquals(single, indexed(single))
+    }
+
+    @Test
+    fun pageDataIsPrintableAndCannotOpenAStringTemplate() {
+        val source = entry(1) + entry(2) + entry(3)
+        val output = indexed(source)
+        val literal = output.substringAfter("\"\"\"").substringBefore("\"\"\"")
+        assertTrue(literal.isNotEmpty() && literal.all { it in '%'..'~' })
+        // A noncanonical ID cannot be reconstructed from the key.
+        val alias = source.replace("string:key1", "string:alias")
+        assertEquals(outlineStringLayouts(alias), indexed(alias))
+    }
+
+    @Test
+    fun rejectLengthCarryBeforeItChangesTheOffset() {
+        val source = entry(1) + entry(2) + entry(3)
+        val valid = source.replace("300, 30", "300, 2699")
+        assertEquals(listOf(200, 2699), unpack(indexed(valid)).takeLast(6).take(2))
+        val overflow = source.replace("300, 30", "300, 2700")
+        assertEquals(outlineStringLayouts(overflow), indexed(overflow))
+    }
 
     @Test
     fun onePageReusesPathsButPreservesDifferentOrdersAndShortLayouts() {
         val source = entry(1) + entry(2, languages.reversed()) + entry(3, languages.take(1))
-        val output = outlineStringLayouts(source, indexed = true)
+        val output = indexed(source)
         assertEquals(
             listOf(
                 3, 0, 1, 2, 0, 10, 0, 11, 0, 12,
@@ -87,8 +142,8 @@ class StringLayoutsTest {
             ),
             unpack(output),
         )
-        assertTrue("""pageString("string:key2", "key2", 10, 14)""" in output)
-        assertTrue("""pageString("string:key3", "key3", 20, 22)""" in output)
+        assertTrue("""pageString("key2", 19, 26)""" in output)
+        assertTrue("""pageString("key3", 38, 41)""" in output)
         assertTrue("count == 1" in output)
         assertTrue("LinkedHashSet<ResourceItem>" in output)
     }
@@ -96,7 +151,7 @@ class StringLayoutsTest {
     @Test
     fun indexedLayoutSharesInitializerButKeepsOriginalIdHashAndOrderedRanges() {
         val source = entry(3) + entry(1) + entry(2)
-        val output = outlineStringLayouts(source, indexed = true)
+        val output = indexed(source)
         val expected = buildList {
             addAll(listOf(3, 0, 1, 2)) // Width followed by ordered path indices.
             for (n in listOf(3, 1, 2)) {
@@ -107,15 +162,15 @@ class StringLayoutsTest {
             }
         }
         assertEquals(expected, unpack(output))
-        assertTrue("""pageString("string:key3", "key3", 0, 4)""" in output)
-        assertTrue("""pageString("string:key1", "key1", 0, 10)""" in output)
-        assertTrue("""pageString("string:key2", "key2", 0, 16)""" in output)
+        assertTrue("""pageString("key3", 0, 7)""" in output)
+        assertTrue("""pageString("key1", 0, 19)""" in output)
+        assertTrue("""pageString("key2", 0, 31)""" in output)
         assertEquals(1, output.lines().count { it.contains("= lazy {") })
         assertEquals(3, output.lines().count { it.startsWith("@delegate:ResourceContentHash") })
         languages.forEach { prefix ->
             assertTrue(output.lines().count { it.contains(prefix.substringAfterLast(", ")) } == 1)
         }
-        assertEquals(output, outlineStringLayouts(output, indexed = true))
+        assertEquals(output, indexed(output))
     }
 
     @Test
@@ -123,17 +178,18 @@ class StringLayoutsTest {
         val source = entry(1) + entry(2) + entry(3)
         val direct = outlineStringLayouts(source)
         for (text in listOf(
-            source.replace("300, 30", "21092, 30"),
-            source.replace("300, 30", "300, 20992"),
+            source.replace("300, 30", "24400, 30"),
             source.replace("300, 30", "2147483648, 30"),
             source.replace("300, 30", "9223372036854775807, 30"),
         )) {
-            assertEquals(outlineStringLayouts(text), outlineStringLayouts(text, indexed = true))
+            assertEquals(outlineStringLayouts(text), indexed(text))
         }
-        val boundary = source.replace("300, 30", "21091, 20991")
-        assertTrue('\u9fff' in outlineStringLayouts(boundary, indexed = true))
+        val boundary = source.replace("300, 30", "24399, 2699")
+        val output = indexed(boundary)
+        assertTrue("~~~~" in output)
+        assertEquals(listOf(24299, 2699), unpack(output).takeLast(6).take(2))
         val unknown = source.replace("by lazy {", "by lazy(customLock) {")
-        assertEquals(direct.replace("by lazy {", "by lazy(customLock) {"), outlineStringLayouts(unknown, indexed = true))
+        assertEquals(direct.replace("by lazy {", "by lazy(customLock) {"), indexed(unknown))
     }
 
     @Test
@@ -142,8 +198,8 @@ class StringLayoutsTest {
         val alternate = languages.reversed()
         val outlier = entry(4, alternate).replace("400, 40", "2147483648, 40")
         val source = wrapped + outlier + entry(5, alternate) + entry(6, alternate)
-        val output = outlineStringLayouts(source, indexed = true)
-        assertTrue("by\n    pageString(\"string:key2\", \"key2\", 0, 10)" in output)
+        val output = indexed(source)
+        assertTrue("by\n    pageString(\"key2\", 0, 19)" in output)
         assertTrue("layout0(2147483648, 40, 401, 41, 402, 42)" in output)
         assertEquals(1, output.lines().count { it.startsWith("private fun pageItem(") })
         assertEquals(3, output.lines().count { it.endsWith("by lazy {") })
@@ -151,19 +207,19 @@ class StringLayoutsTest {
 
     @Test
     fun oversizedStringConstantsFallBackWithoutSplittingOrTruncatingRows() {
-        // 228 x 48 pairs of three-byte code units exceeds the JVM constant limit.
+        // 342 x 48 four-byte ranges exceeds the JVM constant limit.
         val wide = List(48) { languages.first() }
-        val source = (1..228).joinToString("") { entry(it % 100, wide) }
+        val source = (1..342).joinToString("") { entry(it % 100, wide) }
         val direct = outlineStringLayouts(source)
         assertTrue("private fun layout0(" in direct)
-        assertEquals(direct, outlineStringLayouts(source, indexed = true))
+        assertEquals(direct, indexed(source))
     }
 
     @Test
     fun onlySingleLanguageSetsCanBeSharedAcrossFilesInAPage() {
         val alternate = languages.map { it.replace("strings.commonMain", "extras.commonMain") }
         val source = entry(1) + entry(2, alternate) + entry(3)
-        val output = outlineStringLayouts(source, indexed = true)
+        val output = indexed(source)
         val fields = output.lines().filter { it.startsWith("private val locale") }
         assertEquals(listOf("""private val locale0 = setOf(LanguageQualifier("fr"), )"""), fields)
         assertTrue("1, 4 -> locale0" in output)
@@ -177,8 +233,8 @@ class StringLayoutsTest {
         val manyPaths = (1..43).joinToString("") {
             entry(it).replace("strings.commonMain", "file$it.commonMain")
         }
-        assertEquals(manyPaths, outlineStringLayouts(manyPaths, indexed = true))
-        val far = entry(1) + entry(2, languages.reversed()).replace("202, 22", "21100, 22")
-        assertEquals(far, outlineStringLayouts(far, indexed = true))
+        assertEquals(manyPaths, indexed(manyPaths))
+        val far = entry(1) + entry(2, languages.reversed()).replace("202, 22", "24400, 22")
+        assertEquals(far, indexed(far))
     }
 }

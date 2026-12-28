@@ -1,17 +1,25 @@
 package com.nuvio.build
 
-private val constructor = Regex("""      StringResource\(("string:[A-Za-z0-9_]+", "[A-Za-z0-9_]+"), setOf\(""")
+private val constructor = Regex("""      StringResource\("string:([A-Za-z0-9_]+)", "([A-Za-z0-9_]+)", setOf\(""")
 private val item = Regex(
     """        ResourceItem\((setOf\((?:(?:Language|Script|Region)Qualifier\("[A-Za-z0-9-]+"\), )*\), """ +
         """"\$\{MD\}values[A-Za-z0-9+-]*/[A-Za-z0-9_-]+\.commonMain\.cvr"), ([0-9]+), ([0-9]+)\),""",
 )
 
-private data class Call(val start: Int, val ids: String, val ranges: List<String>)
+private data class Call(val start: Int, val id: String, val key: String, val ranges: List<String>)
 
-// A contiguous BMP interval without quotes, escapes, interpolation, controls
-// or surrogate pairs. Each code unit occupies exactly three modified UTF-8 bytes.
-private const val FIRST = 0x4e00
-private const val LIMIT = 0x9fff - FIRST
+// Printable ASCII from '%' to '~' is safe inside a raw Kotlin string. Each
+// digit takes one modified UTF-8 byte in both class files and DEX. Four digits
+// hold 24,300 possible offset deltas times 2,700 possible lengths.
+private const val FIRST = 37
+private const val RADIX = 90
+private const val SIZES = 2700
+private const val DELTAS = RADIX * RADIX * RADIX * RADIX / SIZES
+
+private fun StringBuilder.writePair(value: Int) {
+    append((FIRST + value / RADIX).toChar()).append((FIRST + value % RADIX).toChar())
+}
+
 private data class Column(val index: Int, var minimum: Int)
 private data class Address(val order: Int, val start: Int)
 private data class Page(val columns: Map<String, Column>, val data: String, val addresses: Map<Int, Address>)
@@ -25,6 +33,8 @@ private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String
     for ((layout, calls) in layouts) {
         val width = layout.size
         val parsed = calls.mapNotNull { call ->
+            // The initializer can derive only canonical IDs from a key.
+            if (call.id != call.key) return@mapNotNull null
             val before = lines.getOrNull(call.start - 1) ?: return@mapNotNull null
             if (!before.endsWith("by lazy {") && before != "    lazy {") return@mapNotNull null
             if (lines.getOrNull(call.start + width + 2) != "    }") return@mapNotNull null
@@ -32,8 +42,8 @@ private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String
         }
         if (parsed.size != calls.size) continue
         // Every order and each (offset, length) pair must fit one JVM string.
-        units += 1 + width + 2 * width * calls.size
-        if (units > 65535 / 3) return null
+        units += 1 + 2 * width + 4 * width * calls.size
+        if (units > 65535) return null
         rows[layout] = parsed
         layout.forEachIndexed { index, prefix ->
             val min = parsed.minOf { it.second[2 * index] }
@@ -43,6 +53,8 @@ private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String
     }
     // Bound the generated dispatcher even if the generator changes page size.
     if (columns.size !in 1..128) return null
+    // An empty set alone cannot infer a qualifier type outside ResourceItem.
+    if (columns.keys.all { it.startsWith("setOf(), ") }) return null
 
     // Store each order once. A getter points straight to its order and its
     // numeric row, without scanning or reconstructing any preceding keys.
@@ -52,14 +64,16 @@ private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String
         val order = data.length
         val paths = layout.map { columns.getValue(it) }
         data.append((FIRST + paths.size).toChar())
-        for (path in paths) data.append((FIRST + path.index).toChar())
+        for (path in paths) data.writePair(path.index)
         for ((call, ranges) in calls) {
             addresses[call.start] = Address(order, data.length)
             for ((i, path) in paths.withIndex()) {
                 val delta = ranges[2 * i] - path.minimum
                 val length = ranges[2 * i + 1]
-                if (delta > LIMIT || length > LIMIT) return null
-                data.append((FIRST + delta).toChar()).append((FIRST + length).toChar())
+                if (delta >= DELTAS || length >= SIZES) return null
+                val range = delta * SIZES + length
+                data.writePair(range / (RADIX * RADIX))
+                data.writePair(range % (RADIX * RADIX))
             }
         }
     }
@@ -82,12 +96,16 @@ private fun StringBuilder.appendPage(page: Page) {
         cases.getOrPut(expression) { mutableListOf() }.add(column.index)
     }
     for ((source, name) in locales) appendLine().appendLine("private val $name = $source")
-    // Fold removal of the Unicode bias into the column base at build time.
-    val offsets = page.columns.values.joinToString { (it.minimum - FIRST).toString() }
+    // Decode the range before the two switches to keep their results out of
+    // the arithmetic's live registers. Remove all four character biases at once.
+    val bias = FIRST * (RADIX * RADIX * RADIX + RADIX * RADIX + RADIX + 1)
+    val literal = "\"\"\"${page.data}\"\"\""
+    val offsets = page.columns.values.joinToString { it.minimum.toString() }
     appendLine().appendLine("private val pageOffsets = intArrayOf($offsets)")
     appendLine("""
 private fun pageItem(data: String, tag: Int, pos: Int): ResourceItem {
-    val index = data[tag].code - $FIRST
+    val range = ((data[pos].code * $RADIX + data[pos + 1].code) * $RADIX + data[pos + 2].code) * $RADIX + data[pos + 3].code - $bias
+    val index = data[tag].code * $RADIX + data[tag + 1].code - ${FIRST * (RADIX + 1)}
     val qualifiers = when (index) {""")
     for ((source, indices) in cases) appendLine("        ${indices.joinToString()} -> $source")
     // A String array forces a large filled-new-array/range at class initialization.
@@ -99,18 +117,18 @@ private fun pageItem(data: String, tag: Int, pos: Int): ResourceItem {
     }
     appendLine("""        else -> error("Invalid resource path")
     }
-    return ResourceItem(qualifiers, path, (pageOffsets[index] + data[pos].code).toLong(), data[pos + 1].code - ${FIRST}L)
+    return ResourceItem(qualifiers, path, (pageOffsets[index] + range / $SIZES).toLong(), (range % $SIZES).toLong())
 }
 
-private fun pageString(id: String, key: String, order: Int, start: Int): Lazy<StringResource> = lazy {
-    val data = "${page.data}"
+private fun pageString(key: String, order: Int, start: Int): Lazy<StringResource> = lazy {
+    val data = $literal
     val count = data[order].code - $FIRST
     val items = if (count == 1) setOf(pageItem(data, order + 1, start)) else {
         val result = LinkedHashSet<ResourceItem>(count * 4 / 3 + 1)
-        for (i in 0 until count) result.add(pageItem(data, order + 1 + i, start + 2 * i))
+        for (i in 0 until count) result.add(pageItem(data, order + 1 + 2 * i, start + 4 * i))
         result
     }
-    StringResource(id, key, items)
+    StringResource("string:${'$'}key", key, items)
 }""")
 }
 
@@ -138,7 +156,7 @@ internal fun outlineStringLayouts(source: String, indexed: Boolean = false): Str
         }
         // Two longs use four JVM parameter slots per row in the direct fallback.
         if (layout.size in 1..48 && lines.getOrNull(cursor) == "      ))") {
-            layouts.getOrPut(layout) { mutableListOf() }.add(Call(start, header.groupValues[1], ranges))
+            layouts.getOrPut(layout) { mutableListOf() }.add(Call(start, header.groupValues[1], header.groupValues[2], ranges))
         }
     }
 
@@ -164,7 +182,7 @@ internal fun outlineStringLayouts(source: String, indexed: Boolean = false): Str
             val start = call.start
             val address = page?.addresses?.get(start)
             if (address != null) {
-                val args = "${call.ids}, ${address.order}, ${address.start}"
+                val args = "\"${call.key}\", ${address.order}, ${address.start}"
                 lines[start - 1] = lines[start - 1].removeSuffix("lazy {") + "pageString($args)"
                 omitted[start] = true
                 omitted[start + layout.size + 2] = true
