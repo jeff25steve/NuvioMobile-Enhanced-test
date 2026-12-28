@@ -1,43 +1,56 @@
 package com.nuvio.app.features.player.seekpreview
 
 /**
- * Trims an insertion-ordered seek-preview cache by both entry count and estimated retained bytes.
- *
- * Entries are removed from the eldest end, so callers can maintain LRU order by moving hits to
- * the end before calling this function. An individual frame larger than the whole budget is
- * evicted rather than allowing one oversized image to exceed the memory ceiling.
- *
- * @return the estimated bytes retained by the cache after trimming.
+ * Controller-confined cache. A frame's dimensions stay fixed, so measure it once
+ * and keep the total in sync with replacements, evictions and feed resets.
  */
-internal fun <T> trimSeekPreviewCache(
-    cache: LinkedHashMap<Long, T>,
+internal class SeekPreviewFrameCache<T : Any>(
     maxEntries: Int,
     maxBytes: Long,
-    sizeInBytes: (T) -> Long,
-): Long {
-    val entryLimit = maxEntries.coerceAtLeast(0)
-    val byteLimit = maxBytes.coerceAtLeast(0L)
+    private val sizeInBytes: (T) -> Long,
+) {
+    private class Entry<T>(val value: T, val bytes: Long)
+
+    private val entries = LinkedHashMap<Long, Entry<T>>()
+    private val entryLimit = maxEntries.coerceAtLeast(0)
+    private val byteLimit = maxBytes.coerceAtLeast(0L)
+    val keys: Set<Long> get() = entries.keys
     var retainedBytes = 0L
+        private set
 
-    cache.values.forEach { value ->
-        val size = sizeInBytes(value).coerceAtLeast(0L)
-        retainedBytes = if (Long.MAX_VALUE - retainedBytes < size) Long.MAX_VALUE else retainedBytes + size
+    operator fun get(position: Long): T? = entries[position]?.value
+
+    /** Only explicit fallback hits change recency. Preview lookups leave it alone. */
+    fun promote(position: Long): T? {
+        val entry = entries.remove(position) ?: return null
+        entries[position] = entry
+        return entry.value
     }
 
-    val iterator = cache.entries.iterator()
-    while ((cache.size > entryLimit || retainedBytes > byteLimit) && iterator.hasNext()) {
-        val removedBytes = sizeInBytes(iterator.next().value).coerceAtLeast(0L)
-        iterator.remove()
-        retainedBytes = if (retainedBytes == Long.MAX_VALUE) {
-            cache.values.fold(0L) { total, value ->
-                val size = sizeInBytes(value).coerceAtLeast(0L)
-                if (Long.MAX_VALUE - total < size) Long.MAX_VALUE else total + size
-            }
-        } else {
-            (retainedBytes - removedBytes).coerceAtLeast(0L)
+    operator fun set(position: Long, value: T) {
+        val bytes = sizeInBytes(value).coerceAtLeast(0L)
+        if (entryLimit == 0 || bytes > byteLimit) {
+            // Oldest-first trimming would evict everything including this frame.
+            clear()
+            return
         }
+        entries.remove(position)?.let { retainedBytes -= it.bytes }
+        // Make room before adding so even a Long.MAX_VALUE budget cannot overflow.
+        if (entries.size >= entryLimit || retainedBytes > byteLimit - bytes) {
+            val oldest = entries.values.iterator()
+            while (entries.size >= entryLimit || retainedBytes > byteLimit - bytes) {
+                retainedBytes -= oldest.next().bytes
+                oldest.remove()
+            }
+        }
+        entries[position] = Entry(value, bytes)
+        retainedBytes += bytes
     }
-    return retainedBytes
+
+    fun clear() {
+        entries.clear()
+        retainedBytes = 0L
+    }
 }
 
 internal fun isSeekPreviewFrameWithinDistance(
@@ -78,11 +91,9 @@ internal fun isSeekPreviewPrefetchResultForTarget(
     requestedPositionMs: Long,
     availableKeyframePositions: Iterable<Long>,
 ): Boolean = isSeekPreviewKeyframeAtOrBeforeTarget(framePositionMs, requestedPositionMs) &&
-    nearestSeekPreviewCachePositionAtOrBeforeTarget(
-        availableKeyframePositions,
-        requestedPositionMs,
-        Long.MAX_VALUE,
-    ) == framePositionMs
+    // The arriving frame participates even if blank. Check before inserting it
+    // because eviction could hide a newer preceding keyframe.
+    availableKeyframePositions.none { it > framePositionMs && it <= requestedPositionMs }
 
 /**
  * Finds the closest cached frame that is still representative of the requested timeline position.
