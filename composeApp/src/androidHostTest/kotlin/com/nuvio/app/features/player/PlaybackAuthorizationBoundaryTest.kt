@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -66,7 +67,12 @@ class PlaybackAuthorizationBoundaryTest {
             val spec = DataSpec.Builder().setUri(url).setHttpRequestHeaders(requestHeaders).build()
             assertEquals(2L, source.open(spec))
             val bytes = ByteArray(2)
-            assertEquals(2, source.read(bytes, 0, bytes.size))
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = source.read(bytes, offset, bytes.size - offset)
+                assertTrue(count > 0, "body ended before expected bytes")
+                offset += count
+            }
             assertEquals("ok", bytes.decodeToString())
         } finally {
             source.close()
