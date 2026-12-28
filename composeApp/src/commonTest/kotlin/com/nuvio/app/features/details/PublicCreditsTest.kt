@@ -40,7 +40,10 @@ class PublicCreditsTest {
         val show = MetaDetails("tt5753856", "series", "Dark", cast = listOf(MetaPerson("Same Name")))
         val raw = """{"id":1,"externals":{"imdb":"tt5753856"},"_embedded":{"cast":[
             {"person":{"id":12,"name":"Same Name"}},{"person":{"id":14,"name":"Same Name"}}]}}"""
-        assertEquals(show, show.withMazeDetails(raw, show.id, TmdbSettings()))
+        // Exact show identity remains useful to the independent gallery even when
+        // conflicting same-name cast entries cannot authorize a person identity.
+        assertEquals(show.copy(tvMazeShowId = 1), show.withMazeDetails(raw, show.id, TmdbSettings()))
+        assertEquals(show, show.withMazeDetails(raw, show.id, TmdbSettings(useArtwork = false)))
     }
 
     @Test fun rankedRowsRequireExactMediaAndRealScores() {
