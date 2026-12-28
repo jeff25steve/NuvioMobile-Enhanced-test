@@ -19,9 +19,18 @@ TEST_NAMES = {
     "seekToUs_outsideBufferAndFirstOpenFails_retriesLoadFromSeekPosition",
     "continueLoading_openFailsAfterExtractorRequestedSeek_retriesLoadFromRequestedPosition",
 }
-EXPECTED_RED_LINES = {
-    "seekToUs_outsideBufferAndFirstOpenFails_retriesLoadFromSeekPosition": 392,
-    "continueLoading_openFailsAfterExtractorRequestedSeek_retriesLoadFromRequestedPosition": 470,
+# Exact unpatched hosted failures, not just any exception/assertion. Truth's
+# iterable comparison may report ComparisonFailureWithFacts at the first
+# chained assertion (389), and AssertionErrorWithFacts for the second.
+EXPECTED_RED = {
+    "seekToUs_outsideBufferAndFirstOpenFails_retriesLoadFromSeekPosition": (
+        389, "com.google.common.truth.ComparisonFailureWithFacts",
+        ("expected    : 3", "but was     : 4", "iterable was: [0, 2269, 101674, 2269]"),
+    ),
+    "continueLoading_openFailsAfterExtractorRequestedSeek_retriesLoadFromRequestedPosition": (
+        470, "com.google.common.truth.AssertionErrorWithFacts",
+        ("expected      : [0, 5000, 5000]", "but was       : [0, 5000, 100]"),
+    ),
 }
 TARGET_CLASS = "androidx/media3/exoplayer/source/ProgressiveMediaPeriod$ExtractingLoadable.class"
 
@@ -47,13 +56,16 @@ def test_results(directory, phase):
     failed = [c for c in cases if c.find("failure") is not None or c.find("error") is not None]
     if phase == "red":
         require(len(cases) == 2 and len(failed) == 2, "baseline failed for a different reason")
-        require(all(c.find("failure") is not None and c.find("error") is None
-                    and "Assertion" in (c.find("failure").get("type") or "")
-                    for c in focus), "baseline was not an actual assertion failure")
         for case in focus:
-            line = EXPECTED_RED_LINES[case.get("name")]
-            require(f"ProgressiveMediaPeriodTest.java:{line}" in (case.find("failure").text or ""),
-                    "baseline failed outside the exact byte-position assertion")
+            line, assertion_type, fragments = EXPECTED_RED[case.get("name")]
+            failure = case.find("failure")
+            require(failure is not None and case.find("error") is None
+                    and failure.get("type") == assertion_type,
+                    "baseline was not the expected Truth assertion failure")
+            detail = failure.text or ""
+            require(f"ProgressiveMediaPeriodTest.java:{line}" in detail
+                    and all(fragment in detail for fragment in fragments),
+                    "baseline did not reproduce the exact stale byte positions")
     else:
         require(not failed and all(c.find("skipped") is None for c in focus),
                 "candidate did not pass the full Exo host test suite and both target tests")
