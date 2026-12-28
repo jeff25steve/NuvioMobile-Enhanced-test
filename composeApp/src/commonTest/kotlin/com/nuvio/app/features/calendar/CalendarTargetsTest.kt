@@ -13,6 +13,47 @@ class CalendarTargetsTest {
     private val day = CALENDAR_DAY_MS
 
     @Test
+    fun repeatedEpisodesCheckDroppedStatusOncePerHistoryIdAndKeepWinningRowOrder() {
+        val checked = mutableListOf<String>()
+        val targets = calendarTargets(
+            library = emptyList(),
+            progress = listOf(
+                progress("b", now - day),
+                progress("a", now).copy(title = "Progress A"),
+                progress("b", now).copy(title = "New B"),
+                progress("c", now - day),
+            ),
+            watched = listOf(
+                watched("a", now).copy(name = "Watched A"),
+                watched("c", now).copy(name = "New C"),
+            ) + List(100) { watched("dropped", now - it).copy(episode = it + 1) },
+            nowMs = now,
+            isDropped = { id -> checked += id; id == "dropped" },
+        )
+
+        assertEquals(listOf("Progress A", "New B", "New C"), targets.map { it.name })
+        assertEquals(listOf("a", "b", "c", "dropped"), checked.sorted())
+    }
+
+    @Test
+    fun exactCutoffAndAliasesPreserveHistoryAndLibraryPriority() {
+        val cutoff = now - CALENDAR_RECENT_PROGRESS_MS
+        val targets = calendarTargets(
+            library = listOf(library("active"), library("old-alias")),
+            progress = listOf(
+                progress("old", cutoff - 1),
+                progress("recent", cutoff),
+                progress("stale", Long.MIN_VALUE),
+            ),
+            watched = listOf(watched("recent-alias", cutoff), watched("old", cutoff - 2)),
+            siblings = mapOf("recent-alias" to setOf("recent"), "old" to setOf("old-alias")),
+            nowMs = now,
+        )
+
+        assertEquals(listOf("recent", "active", "old-alias", "stale"), targets.map { it.contentId })
+    }
+
+    @Test
     fun recentProgressComesFirstThenLibraryByDateAdded() {
         val targets = calendarTargets(
             library = listOf(

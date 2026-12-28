@@ -39,10 +39,12 @@ internal fun calendarTargets(
     fun isLeftOut(contentId: String) = isDropped(contentId) ||
         (droppedInLibrary.isNotEmpty() &&
             validCalendarSiblingIds(siblings, contentId).any { it in droppedInLibrary })
-    val progressHistory = progress.asSequence()
-        .filter { isSeriesLibraryType(it.parentMetaType) && it.parentMetaId.isTrackable() }
-        .map { entry ->
-            entry.lastUpdatedEpochMs to CalendarTarget(
+    // Only the newest row for an exact ID can win. Resolve aliases later in
+    // priority order, since sibling mappings need not be symmetric.
+    val latest = HashMap<String, HistoryEntry>()
+    progress.forEachIndexed { index, entry ->
+        latest.record(entry.parentMetaId, entry.parentMetaType, entry.lastUpdatedEpochMs, index) {
+            CalendarTarget(
                 contentId = entry.parentMetaId,
                 contentType = entry.parentMetaType,
                 name = entry.title,
@@ -51,10 +53,10 @@ internal fun calendarTargets(
                 logo = entry.logo,
             )
         }
-    val watchHistory = watched.asSequence()
-        .filter { isSeriesLibraryType(it.type) && it.id.isTrackable() }
-        .map { item ->
-            item.markedAtEpochMs to CalendarTarget(
+    }
+    watched.forEachIndexed { index, item ->
+        latest.record(item.id, item.type, item.markedAtEpochMs, progress.size + index) {
+            CalendarTarget(
                 contentId = item.id,
                 contentType = item.type,
                 name = item.name,
@@ -63,25 +65,42 @@ internal fun calendarTargets(
                 logo = null,
             )
         }
-    val history = (progressHistory + watchHistory)
-        .filterNot { (_, target) -> isLeftOut(target.contentId) }
-        .sortedByDescending { (watchedAt, _) -> watchedAt }
-        .toList()
-    history.asSequence()
-        .filter { (watchedAt, _) -> watchedAt >= recentCutoff }
-        .forEach { (_, target) -> follow(target) }
+    }
+    val history = latest.values.filterNot { isLeftOut(it.target.contentId) }
+        .sortedWith(compareByDescending<HistoryEntry> { it.watchedAt }.thenBy { it.index })
+    var next = 0
+    while (next < history.size && history[next].watchedAt >= recentCutoff) {
+        follow(history[next++].target)
+    }
     val (completedLibrary, activeLibrary) = library.asSequence()
         .filter { isSeriesLibraryType(it.type) && it.id.isTrackable() && it.isFollowedList() }
         .filterNot { isLeftOut(it.id) }
         .sortedWith(compareBy<LibraryItem> { it.followRank() }.thenByDescending { it.savedAtEpochMs })
         .partition { it.simklStatus() == SimklListStatus.COMPLETED }
     activeLibrary.forEach { follow(it.toCalendarTarget()) }
-    history.forEach { (_, target) -> follow(target) }
+    while (next < history.size) follow(history[next++].target)
     completedLibrary.forEach { follow(it.toCalendarTarget()) }
     val upcomingPastLimit = targets.drop(limit).filter { target ->
         validCalendarSiblingIds(siblings, target.contentId).any { it in upcomingIds }
     }
     return targets.take(limit) + upcomingPastLimit
+}
+
+private class HistoryEntry(val watchedAt: Long, val index: Int, val target: CalendarTarget)
+
+private inline fun MutableMap<String, HistoryEntry>.record(
+    id: String,
+    type: String,
+    watchedAt: Long,
+    index: Int,
+    target: () -> CalendarTarget,
+) {
+    if (!isSeriesLibraryType(type) || !id.isTrackable()) return
+    // Ties retain the first row in progress-then-watched encounter order.
+    val previous = this[id]
+    if (previous == null || watchedAt > previous.watchedAt) {
+        this[id] = HistoryEntry(watchedAt, index, target())
+    }
 }
 
 private fun LibraryItem.toCalendarTarget(): CalendarTarget = CalendarTarget(
