@@ -26,11 +26,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 
 private const val SIDECAR_TAG = "NuvioSidecar"
 private val sidecarParserFactory = DefaultSubtitleParserFactory()
 private val mainHandler = Handler(Looper.getMainLooper())
 private const val SIDECAR_RENDER_INTERVAL_MS = 100L
+private const val SIDECAR_MIN_BOUNDARY_INTERVAL_MS = 10L
 private const val EMPTY_CUE_SIGNATURE = 0x4E5556494FL // "NUVIO"
 
 internal class SidecarSubtitleController(
@@ -218,8 +220,7 @@ internal class SidecarSubtitleController(
                 )
 
                 while (isActive && isCurrent()) {
-                    renderSidecarCuesAtCurrentPosition()
-                    delay(SIDECAR_RENDER_INTERVAL_MS)
+                    delay(renderSidecarCues(scheduleNext = true))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -244,25 +245,47 @@ internal class SidecarSubtitleController(
     }
 
     fun renderSidecarCuesAtCurrentPosition() {
-        val binding = subtitleViewBinding.current() ?: return
+        renderSidecarCues(scheduleNext = false)
+    }
+
+    private fun renderSidecarCues(scheduleNext: Boolean): Long {
+        val binding = subtitleViewBinding.current() ?: return SIDECAR_RENDER_INTERVAL_MS
         val cues = sidecarTimedCues
-        if (cues.isEmpty()) return
-        val currentKey = activeSidecarSubtitleKey ?: return
-        val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
-        val player = getPlayer() ?: return
+        if (cues.isEmpty()) return SIDECAR_RENDER_INTERVAL_MS
+        val currentKey = activeSidecarSubtitleKey ?: return SIDECAR_RENDER_INTERVAL_MS
+        val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return SIDECAR_RENDER_INTERVAL_MS
+        val player = getPlayer() ?: return SIDECAR_RENDER_INTERVAL_MS
         val delayUs = getSubtitleDelayMs().toLong() * 1_000L
         val positionUs = (player.currentPosition.coerceAtLeast(0L) * 1_000L + getAudioDelayUs() - delayUs)
             .coerceAtLeast(0L)
         // Null means "the active cue set did not change": nothing to allocate, nothing to post.
-        val active = activeSidecarCuesOrNull(cues, positionUs, binding, currentGeneration) ?: return
-        postToSubtitleView(binding) { view ->
-            if (
-                activeSidecarSubtitleKey == currentKey &&
-                activeSidecarGeneration == currentGeneration &&
-                view.getTag(R.id.player_view_sidecar_generation_tag) == currentGeneration
-            ) {
-                view.setCues(presentCues(active))
+        val active = activeSidecarCuesOrNull(cues, positionUs, binding, currentGeneration)
+        if (active != null) {
+            postToSubtitleView(binding) { view ->
+                if (
+                    activeSidecarSubtitleKey == currentKey &&
+                    activeSidecarGeneration == currentGeneration &&
+                    view.getTag(R.id.player_view_sidecar_generation_tag) == currentGeneration
+                ) {
+                    view.setCues(presentCues(active))
+                }
             }
+        }
+        if (!scheduleNext || !player.isPlaying) return SIDECAR_RENDER_INTERVAL_MS
+        val speed = player.playbackParameters.speed
+        return synchronized(sidecarCursorLock) {
+            val cursorCurrent = subtitleViewBinding.isCurrent(binding) &&
+                activeSidecarGeneration == currentGeneration &&
+                sidecarTimedCues === cues && sidecarCursorCues === cues &&
+                sidecarCursorSorted && sidecarCursorPositionUs == positionUs
+            sidecarCuePollDelayMs(
+                positionUs = positionUs,
+                playbackSpeed = speed,
+                isPlaying = true,
+                cursorCurrent = cursorCurrent,
+                nextCueStartUs = if (cursorCurrent) cues.getOrNull(sidecarCursorNextIndex)?.startTimeUs else null,
+                activeCueEndUs = if (cursorCurrent) sidecarCursorActive.minOfOrNull(::sidecarEntryEndUs) else null,
+            )
         }
     }
 
@@ -381,8 +404,7 @@ internal class SidecarSubtitleController(
                     activeSidecarSubtitleKey == newUrl &&
                     activeSidecarGeneration == committedGeneration
                 ) {
-                    renderSidecarCuesAtCurrentPosition()
-                    delay(SIDECAR_RENDER_INTERVAL_MS)
+                    delay(renderSidecarCues(scheduleNext = true))
                 }
             }
         }
@@ -518,6 +540,34 @@ internal fun legacyActiveSidecarEntries(
     }
     active.sortBy { it.startTimeUs }
     return active
+}
+
+/**
+ * Keep the existing 100 ms maximum poll gap (including pauses, seeks and uncertain state).
+ * While playback advances, an imminent known cue boundary can shorten the next wall-clock
+ * wait, so a short cue at a higher playback speed is less likely to fall between polls.
+ */
+internal fun sidecarCuePollDelayMs(
+    positionUs: Long,
+    playbackSpeed: Float,
+    isPlaying: Boolean,
+    cursorCurrent: Boolean,
+    nextCueStartUs: Long?,
+    activeCueEndUs: Long?,
+): Long {
+    if (!isPlaying || !cursorCurrent || positionUs < 0L ||
+        !playbackSpeed.isFinite() || playbackSpeed <= 0f
+    ) return SIDECAR_RENDER_INTERVAL_MS
+
+    val start = nextCueStartUs?.takeIf { it > positionUs } ?: Long.MAX_VALUE
+    val end = activeCueEndUs?.takeIf { it > positionUs } ?: Long.MAX_VALUE
+    val boundary = minOf(start, end)
+    if (boundary == Long.MAX_VALUE) return SIDECAR_RENDER_INTERVAL_MS
+    val wallDelayMs = ceil((boundary - positionUs).toDouble() / (playbackSpeed.toDouble() * 1_000.0))
+    return wallDelayMs.coerceIn(
+        SIDECAR_MIN_BOUNDARY_INTERVAL_MS.toDouble(),
+        SIDECAR_RENDER_INTERVAL_MS.toDouble(),
+    ).toLong()
 }
 
 /**
