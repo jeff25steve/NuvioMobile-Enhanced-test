@@ -1,0 +1,272 @@
+name: Qualify Full host outcome parity
+
+on:
+  push:
+    branches: ['research/qualify-full-host-parity-*']
+    paths:
+      - '.github/workflows/qualify-full-host-parity.yml'
+      - 'scripts/ci/qualify-full-host-parity.py'
+      - 'scripts/tests/test-qualify-full-host-parity.py'
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MIN_GRADLE_VERSION: '9.9.4'
+  GRADLE_MAX_WORKERS: '2'
+  # Warm one compatible daemon after the independent cache-miss fixture JVM.
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+
+jobs:
+  host-tests:
+    name: Synthetic Full host parity feasibility
+    if: startsWith(github.ref, 'refs/heads/research/qualify-full-host-parity-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify exact source and research harness
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "8eaf7a41cbe68ab23ddd400ae600a162d522f9f5"
+          expected="$(printf '%s\n' .github/workflows/qualify-full-host-parity.yml scripts/ci/qualify-full-host-parity.py scripts/tests/test-qualify-full-host-parity.py | sort)"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$expected"
+          python3 scripts/tests/test-qualify-full-host-parity.py
+
+      - name: Verify prior exact Store host and public AAR records
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/qualify-full-host-parity.py --verify-metadata
+
+      - name: Download exact prior Store host ZIP
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '18025623659'
+          run-id: '52236489307'
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-store-host
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Verify raw Store archive and inventory before compilation
+        run: python3 scripts/ci/qualify-full-host-parity.py --verify-store "$RUNNER_TEMP/exact-store-host"
+
+      - name: Download exact verified public UI ZIP
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '18026826275'
+          run-id: '52236489307'
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-ui-aar
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Verify raw public AAR bytes
+        run: python3 scripts/ci/qualify-full-host-parity.py --install-ui "$RUNNER_TEMP/exact-ui-aar" "$RUNNER_TEMP/media3-ui.aar"
+
+      - name: Validate Home, Library and Details lazy layouts
+        run: bash scripts/tests/test-home-library-details-lazy-content-types.sh
+
+      - name: Validate Android host regression diagnostics contract
+        run: sh scripts/tests/test-android-host-regression-diagnostics.sh
+
+      - name: Validate Android host JUnit summary contract
+        run: bash scripts/tests/test-android-host-junit-summary.sh
+
+      - name: Self-test the known host regression baseline checker
+        run: python3 scripts/tests/check-host-test-baseline.py --self-test
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI source build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-disabled: true
+
+      - name: Route Maven Central through the existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for the Nuvio application build
+        uses: ./.github/actions/android-java27
+
+      - name: Verify host outcome instrumentation on configuration-cache miss and hit
+        run: bash scripts/tests/test-host-task-outcome-init.sh
+
+      - name: Verify Java and Gradle toolchains
+        run: |
+          set -euo pipefail
+          java_properties="$(java -XshowSettings:properties -version 2>&1)"
+          printf '%s\n' "$java_properties"
+          grep -Fq 'java.specification.version = 27' <<< "$java_properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
+
+          gradle_output="$(./gradlew --version)"
+          printf '%s\n' "$gradle_output"
+          actual_gradle="$(awk '/^Gradle [0-9]/ { print $2; exit }' <<< "$gradle_output")"
+          [[ -n "$actual_gradle" ]] || { echo 'Could not read the Gradle version.' >&2; exit 1; }
+          printf '%s\n%s\n' "$MIN_GRADLE_VERSION" "$actual_gradle" | sort -V -C || {
+            echo "Gradle $actual_gradle is older than minimum $MIN_GRADLE_VERSION." >&2
+            exit 1
+          }
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$gradle_output"
+          echo "Temurin 27 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
+
+      - name: Prepare nonsecret host runtime properties
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/prepare-host-runtime-properties.py
+          python3 -c 'from pathlib import Path; p=Path("local.properties"); s=p.read_text(); assert s.count("NUVIO_ANDROID_DISTRIBUTION=playstore\n")==1; p.write_text(s.replace("NUVIO_ANDROID_DISTRIBUTION=playstore\n", "NUVIO_ANDROID_DISTRIBUTION=full\n", 1))'
+
+      - name: Test Gradle build logic
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-diagnostics/buildSrc
+          set +e
+          ./gradlew -p buildSrc test \
+            --no-build-cache \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" \
+            -Dorg.gradle.vfs.watch=false \
+            --max-workers="$GRADLE_MAX_WORKERS" \
+            --stacktrace --console=plain \
+            2>&1 | tee benchmark-diagnostics/buildSrc/gradle.log
+          status=${PIPESTATUS[0]}
+          set -e
+          exit "$status"
+
+      - name: Run Android host regression tests
+        id: host-tests
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-diagnostics/host-tests
+          set +e
+          # The baseline gate requires a real test execution, not restored test outputs.
+          # Only the APK project uses CMake and the application NDK. Leave that
+          # project unconfigured for this fully qualified JVM test task.
+          ./gradlew :composeApp:testAndroidHostTest \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            --configuration-cache --no-build-cache \
+            --init-script scripts/gradle/host-test-outcome.init.gradle \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" \
+            -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --max-workers="$GRADLE_MAX_WORKERS" \
+            --configure-on-demand --stacktrace --profile --console=plain \
+            2>&1 | tee benchmark-diagnostics/host-tests/gradle.log
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'Android host test exit status: %s\n' "$status"
+          exit "$status"
+
+      - name: Collect Android host test reports
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-diagnostics/host-tests
+          if [[ -d composeApp/build/test-results ]]; then
+            cp -R composeApp/build/test-results benchmark-diagnostics/host-tests/
+          else
+            printf 'Not generated: composeApp/build/test-results\n' >> benchmark-diagnostics/report-status.txt
+          fi
+          if [[ -d composeApp/build/reports/tests ]]; then
+            cp -R composeApp/build/reports/tests benchmark-diagnostics/host-tests/
+          else
+            printf 'Not generated: composeApp/build/reports/tests\n' >> benchmark-diagnostics/report-status.txt
+          fi
+          if [[ -d buildSrc/build/test-results ]]; then
+            cp -R buildSrc/build/test-results benchmark-diagnostics/host-tests/buildSrc-test-results
+          else
+            printf 'Not generated: buildSrc/build/test-results\n' >> benchmark-diagnostics/report-status.txt
+          fi
+          if [[ -d buildSrc/build/reports/tests ]]; then
+            cp -R buildSrc/build/reports/tests benchmark-diagnostics/host-tests/buildSrc-reports
+          else
+            printf 'Not generated: buildSrc/build/reports/tests\n' >> benchmark-diagnostics/report-status.txt
+          fi
+          if [[ -d build/reports/profile ]]; then
+            cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
+          fi
+          # Kotlin's raw file report contains Gradle properties and compiler details.
+          # Retain only the fixed allowlist of timing/rebuild metrics.
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            > benchmark-diagnostics/host-tests/kotlin-compile-metrics.json
+          find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
+
+      - name: Summarize Android host test failures
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/summarize-android-host-test-results.py \
+            --reports-dir benchmark-diagnostics/host-tests \
+            --gradle-log benchmark-diagnostics/host-tests/gradle.log \
+            --output benchmark-diagnostics/host-tests/junit-summary.md \
+            >> "$GITHUB_STEP_SUMMARY"
+          cat benchmark-diagnostics/host-tests/junit-summary.md
+
+      - name: Enforce no new Android host regression failures
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/tests/check-host-test-baseline.py \
+            composeApp/build/test-results/testAndroidHostTest \
+            benchmark-diagnostics/host-tests/gradle.log
+
+      - name: Compare exact Store host outcomes to actual Full host outcomes
+        if: success()
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/qualify-full-host-parity.py --compare "$RUNNER_TEMP/exact-store-host" composeApp/build/test-results/testAndroidHostTest | tee benchmark-diagnostics/full-store-parity.json
+
+      - name: Create Android host diagnostic checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          find benchmark-diagnostics -type f ! -name SHA256SUMS -print0 | sort -z | \
+            xargs -0 -r sha256sum > benchmark-diagnostics/SHA256SUMS
+          sha256sum --check --strict benchmark-diagnostics/SHA256SUMS
+
+      - name: Upload Android host regression diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: research-full-host-parity-${{ github.sha }}-${{ github.run_attempt }}
+          path: benchmark-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
