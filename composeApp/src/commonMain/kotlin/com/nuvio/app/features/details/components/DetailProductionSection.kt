@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,14 +17,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +82,21 @@ internal fun detailProductionGroups(meta: MetaDetails): List<DetailProductionGro
     }
 }
 
+internal data class DetailProductionChipProjection(
+    val primary: List<MetaCompany>,
+    val overflow: List<MetaCompany>,
+)
+
+internal fun detailProductionChipProjection(type: String, items: List<MetaCompany>): DetailProductionChipProjection {
+    // Match the existing compact movie logo priority, but retain every remaining entity.
+    val ordered = if (type == "movie") items.sortedBy { it.logo.isNullOrBlank() } else items
+    val primaryCount = minOf(6, ordered.size)
+    return DetailProductionChipProjection(
+        primary = ordered.subList(0, primaryCount),
+        overflow = ordered.subList(primaryCount, ordered.size),
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailProductionSection(
@@ -92,16 +115,16 @@ fun DetailProductionSection(
         groups.forEach { group ->
             val isNetworkGroup = group.kind == DetailProductionKind.NETWORKS
             val entityKind = if (isNetworkGroup) "network" else "company"
-            val displayItems = if (meta.type == "movie") {
-                group.items.sortedBy { it.logo.isNullOrBlank() }.take(6)
-            } else group.items.take(6)
-            if (displayItems.isNotEmpty()) {
+            val projection = remember(meta.type, group.items) { detailProductionChipProjection(meta.type, group.items) }
+            var expanded by remember(meta.type, meta.id, group.kind) { mutableStateOf(false) }
+            if (projection.primary.isNotEmpty()) {
+                val sectionTitle = if (isNetworkGroup) {
+                    stringResource(Res.string.details_networks)
+                } else {
+                    stringResource(Res.string.meta_section_production_title)
+                }
                 DetailSection(
-                    title = if (isNetworkGroup) {
-                        stringResource(Res.string.details_networks)
-                    } else {
-                        stringResource(Res.string.meta_section_production_title)
-                    },
+                    title = sectionTitle,
                     showHeader = showHeader,
                 ) {
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -121,20 +144,58 @@ fun DetailProductionSection(
                             else -> 22.dp
                         }
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            displayItems.forEach { item ->
-                                ProductionChip(
-                                    item = item,
-                                    chipHeight = chipHeight,
-                                    logoWidth = logoWidth,
-                                    logoHeight = logoHeight,
-                                    onClick = if (onCompanyClick != null && item.name.isNotBlank()) {
-                                        { onCompanyClick(item, entityKind) }
-                                    } else null,
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                projection.primary.forEach { item ->
+                                    ProductionChip(
+                                        item = item,
+                                        chipHeight = chipHeight,
+                                        logoWidth = logoWidth,
+                                        logoHeight = logoHeight,
+                                        onClick = if (onCompanyClick != null && item.name.isNotBlank()) {
+                                            { onCompanyClick(item, entityKind) }
+                                        } else null,
+                                    )
+                                }
+                            }
+                            if (projection.overflow.isNotEmpty()) {
+                                if (expanded) {
+                                    // Additional companies are lazy, even for long metadata-provider lists.
+                                    LazyRow(
+                                        modifier = Modifier.fillMaxWidth().testTag("production-overflow-$entityKind"),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        itemsIndexed(
+                                            items = projection.overflow,
+                                            key = { index, item -> "${item.tmdbId}:${item.wikiId}:${item.name}:$index" },
+                                        ) { _, item ->
+                                            ProductionChip(
+                                                item = item,
+                                                chipHeight = chipHeight,
+                                                logoWidth = logoWidth,
+                                                logoHeight = logoHeight,
+                                                onClick = if (onCompanyClick != null && item.name.isNotBlank()) {
+                                                    { onCompanyClick(item, entityKind) }
+                                                } else null,
+                                            )
+                                        }
+                                    }
+                                }
+                                val actionLabel = stringResource(
+                                    if (expanded) Res.string.details_show_less else Res.string.details_show_more,
                                 )
+                                TextButton(
+                                    onClick = { expanded = !expanded },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("production-more-$entityKind")
+                                        .semantics { contentDescription = "$sectionTitle, $actionLabel" },
+                                ) {
+                                    Text(actionLabel)
+                                }
                             }
                         }
                     }
