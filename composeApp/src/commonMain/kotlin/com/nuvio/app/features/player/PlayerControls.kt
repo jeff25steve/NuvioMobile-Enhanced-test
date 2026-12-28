@@ -67,6 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1217,13 +1218,17 @@ private val PlayerTimelineThumbInset = 2.dp
 
 private const val PlayerTimelineTapDedupePx = 12f
 
-private fun Modifier.tapToSeekOnTimeline(
+@Composable
+internal fun Modifier.tapToSeekOnTimeline(
     durationMs: Long,
     currentPositionMs: () -> Long,
     onSeek: (Long) -> Unit,
 ): Modifier {
     if (durationMs <= 0L) return this
 
+    // The pointer coroutine survives frame updates; do not capture its first position/callback.
+    val latestPosition = rememberUpdatedState(currentPositionMs)
+    val latestOnSeek = rememberUpdatedState(onSeek)
     return pointerInput(durationMs) {
         val thumbInsetPx = PlayerTimelineThumbInset.toPx()
         awaitEachGesture {
@@ -1251,9 +1256,9 @@ private fun Modifier.tapToSeekOnTimeline(
             val targetPositionMs = (durationMs * targetFraction).roundToLong().coerceIn(0L, durationMs)
 
             val toleranceMs = (durationMs * (PlayerTimelineTapDedupePx / trackWidth)).roundToLong()
-            if (abs(targetPositionMs - currentPositionMs()) <= toleranceMs) return@awaitEachGesture
+            if (abs(targetPositionMs - latestPosition.value()) <= toleranceMs) return@awaitEachGesture
 
-            onSeek(targetPositionMs)
+            latestOnSeek.value(targetPositionMs)
         }
     }
 }
