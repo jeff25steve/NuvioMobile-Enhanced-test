@@ -664,27 +664,55 @@ internal data class IndexedSearchResult(
 internal class SearchProgressAccumulator(resultCount: Int) {
     private val results = arrayOfNulls<IndexedSearchResult>(resultCount)
 
+    // Each bit denotes one non-empty provider slot. Provider order is the bit
+    // order regardless of arrival order. Only the collecting coroutine writes.
+    private val visible = LongArray((resultCount + Long.SIZE_BITS - 1) / Long.SIZE_BITS)
+    private var visibleCount = 0
+    private var published: List<HomeCatalogSection>? = emptyList()
+
     fun record(result: IndexedSearchResult): List<HomeCatalogSection>? {
         results[result.index] = result
-        if (result.section?.items.isNullOrEmpty()) return null
-        return orderedSections()
+        val word = result.index / Long.SIZE_BITS
+        val bit = 1L shl (result.index % Long.SIZE_BITS)
+        val wasVisible = (visible[word] and bit) != 0L
+        val isVisible = !result.section?.items.isNullOrEmpty()
+        if (!wasVisible && !isVisible) return null
+
+        if (wasVisible != isVisible) {
+            visible[word] = visible[word] xor bit
+            visibleCount += if (isVisible) 1 else -1
+        }
+        published = null
+        return if (isVisible) orderedSections() else null
     }
 
     fun completedResults(): List<IndexedSearchResult> = results.filterNotNull()
 
-    fun orderedSections(): List<HomeCatalogSection> =
-        results.mapNotNull { result -> result?.section?.takeIf { it.items.isNotEmpty() } }
+    fun orderedSections(): List<HomeCatalogSection> {
+        published?.let { return it }
+        val sections = buildList<HomeCatalogSection>(visibleCount) {
+            for (word in visible.indices) {
+                var remaining = visible[word]
+                while (remaining != 0L) {
+                    val offset = remaining.countTrailingZeroBits()
+                    add(checkNotNull(results[word * Long.SIZE_BITS + offset]?.section))
+                    remaining = remaining xor (1L shl offset)
+                }
+            }
+        }
+        published = sections
+        return sections
+    }
 
     suspend fun completedState(hasPendingAddonManifests: Boolean): SearchUiState {
-        val completedResults = completedResults()
         val sections = orderedSections()
         // An empty successful catalog is not an error. When no results can be shown,
         // however, a real provider failure still needs to offer a retry rather than
         // claim the search completed exhaustively.
         val showFailure = sections.isEmpty() && !hasPendingAddonManifests &&
-            completedResults.any { it.error != null }
-        val firstFailure = if (showFailure) completedResults.firstNotNullOfOrNull { result ->
-            result.error?.let { it.serverMessage() ?: it.message }
+            results.any { it?.error != null }
+        val firstFailure = if (showFailure) results.firstNotNullOfOrNull { result ->
+            result?.error?.let { it.serverMessage() ?: it.message }
         } else null
         return SearchUiState(
             isLoading = sections.isEmpty() && hasPendingAddonManifests,
