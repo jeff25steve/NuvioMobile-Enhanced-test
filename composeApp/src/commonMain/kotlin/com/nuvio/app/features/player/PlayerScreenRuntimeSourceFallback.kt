@@ -231,6 +231,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                         failedAddonId = failedAddonId,
                         failedInfoHash = failedInfoHash,
                         isEpisode = season != null,
+                        canSelect = { it.canProduceRuntimeReplacement(failedUrl) },
                     )
                 } ?: break
                 remainingSearchWaitMs = (remainingSearchWaitMs - waitResult.waitedMs).coerceAtLeast(0L)
@@ -278,12 +279,14 @@ internal fun nextSourceFallbackCandidate(
     debridEnabled: Boolean = DebridSettingsRepository.snapshot().canResolvePlayableLinks,
     activeResolverProviderId: String? = DebridSettingsRepository.snapshot().activeResolverProviderId,
     isEpisode: Boolean = false,
+    canSelect: (StreamItem) -> Boolean = { true },
 ): StreamItem? {
     val untried = streams.filterNot { stream ->
         val key = stream.playerSourceIdentityKey()
         (key != null && key in triedKeys) ||
             (failedInfoHash != null && stream.addonId == failedAddonId &&
-                stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true))
+                stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true)) ||
+            !canSelect(stream)
     }
     val smartSettings = SmartStreamSettingsRepository.state.value
     if (smartSettings.autoPlay) {
@@ -307,4 +310,18 @@ internal fun nextSourceFallbackCandidate(
         debridEnabled = debridEnabled,
         activeResolverProviderId = activeResolverProviderId,
     ).readyStreams.firstOrNull()
+}
+
+/**
+ * Playback-error recovery only runs the direct/debrid resolver. Do not spend one
+ * of its limited attempts on a source requiring another preparation path, or
+ * an already-direct URL that we know the player has just rejected. Next-episode
+ * selection has a broader preparation path and deliberately does not use this.
+ */
+internal fun StreamItem.canProduceRuntimeReplacement(
+    failedUrl: String,
+    canResolve: (StreamItem) -> Boolean = DirectDebridPlaybackResolver::shouldResolveToPlayableStream,
+): Boolean {
+    val directUrl = playableDirectUrl
+    return if (directUrl != null) directUrl != failedUrl else isAddonDebridCandidate && canResolve(this)
 }
