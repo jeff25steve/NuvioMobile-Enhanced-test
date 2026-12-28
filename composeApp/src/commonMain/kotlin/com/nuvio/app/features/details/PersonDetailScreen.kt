@@ -484,7 +484,7 @@ private fun PersonIdentitySidebar(
         Modifier
     }
     val credits = remember(person.movieCredits, person.tvCredits) {
-        (person.movieCredits + person.tvCredits).distinctBy { it.id }
+        personFilmographyCredits(person.movieCredits, person.tvCredits)
     }
     val creditSummary = remember(credits) {
         buildCreditSummary(credits)
