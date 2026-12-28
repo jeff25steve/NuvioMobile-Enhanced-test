@@ -169,18 +169,21 @@ internal object OpenMetadata {
             }
             if (!allowed || !enabled(settings)) return@withContext PublicCredits()
             val query = source.wikiId?.let { creditQuery(it, kind, settings.language) }
-            val result = if (query == null) null else {
-                wiki.fetch("https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter())
-                    ?.let { runCatching { parseCredits(it, source.wikiId) }.getOrNull() }
-            }
-            val data = result ?: PublicCredits()
-            val person = source.mazeId
-            val merged = if (kind == CreditKind.PERSON && person != null && person > 0 &&
-                data.titles.none { it.type == "series" }) {
-                val shows = maze.fetch("$MazeHost/people/$person/castcredits?embed=show")
-                    ?.let { runCatching { mazeCredits(it, person) }.getOrNull() }.orEmpty()
-                data.copy(titles = (data.titles + shows).distinctBy { it.id })
-            } else data
+            val person = source.mazeId?.takeIf { kind == CreditKind.PERSON && it > 0 }
+            val merged = collectPublicCredits(
+                personId = person,
+                fromWiki = {
+                    if (query == null) PublicCredits() else {
+                        wiki.fetch("https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter())
+                            ?.let { runCatching { parseCredits(it, source.wikiId) }.getOrNull() }
+                            ?: PublicCredits()
+                    }
+                },
+                fromMaze = { id, creditKind ->
+                    maze.fetch("$MazeHost/people/$id/${creditKind.path}?embed=show")
+                        ?.let { runCatching { mazeCredits(it, id) }.getOrNull() }.orEmpty()
+                },
+            )
             merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
         }
 
