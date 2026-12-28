@@ -48,6 +48,10 @@ data class MetaDetails(
     // Validated ratings supplied by the already selected addon; never
     // attribute these to the optional MDBList integration.
     val addonRatings: List<MetaExternalRating> = emptyList(),
+    // Structured crew identities from the selected addon. Existing display
+    // names remain authoritative even when no unambiguous identity is known.
+    val directorCredits: List<MetaPerson> = emptyList(),
+    val writerCredits: List<MetaPerson> = emptyList(),
 )
 
 enum class MoreLikeThisSource {
