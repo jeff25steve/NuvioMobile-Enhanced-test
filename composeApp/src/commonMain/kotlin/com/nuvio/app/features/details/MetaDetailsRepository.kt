@@ -1131,31 +1131,31 @@ object MetaDetailsRepository {
             type = type,
             id = id,
         )
+        val diagnosticType = addonMetaDiagnosticType(type)
 
         return try {
-            log.d { "Fetching meta from: $url" }
-            InAppLogger.info("Metadata/AddonFetch", "Fetching meta type=$type id=$id url=${InAppLogger.redactUrl(url)}")
+            val requestMessage = "Fetching addon meta type=$diagnosticType"
+            log.d { requestMessage }
+            InAppLogger.info("Metadata/AddonFetch", requestMessage)
             val payload = fetchAddonResponseText(url)
-            log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
-            InAppLogger.debug("Metadata/AddonFetch", "Meta payload length=${payload.length} type=$type id=$id")
+            val responseMessage = "Addon meta response type=$diagnosticType length=${payload.length}"
+            log.d { responseMessage }
+            InAppLogger.debug("Metadata/AddonFetch", responseMessage)
             val parsedMeta = withContext(Dispatchers.Default) { MetaDetailsParser.parse(payload) }
             if (!isMetaForRequestedItem(parsedMeta, type, id)) {
-                log.w {
-                    "Ignoring mismatched meta from ${manifest.name}: requested $type/$id, " +
-                        "received ${parsedMeta.type}/${parsedMeta.id}"
-                }
-                InAppLogger.warn(
-                    "Metadata/AddonFetch",
-                    "Rejected mismatched meta source=${manifest.name} requested=$type/$id received=${parsedMeta.type}/${parsedMeta.id}",
-                )
+                val mismatchMessage = "Rejected mismatched addon meta type=$diagnosticType " +
+                    "received=${addonMetaDiagnosticType(parsedMeta.type)}"
+                log.w { mismatchMessage }
+                InAppLogger.warn("Metadata/AddonFetch", mismatchMessage)
                 null
             } else {
                 parsedMeta
             }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            log.e(e) { "Failed to fetch/parse meta from $url (manifest=${manifest.transportUrl})" }
-            InAppLogger.warn("Metadata/AddonFetch", "Failed meta source=${manifest.name} url=${InAppLogger.redactUrl(url)} error=${InAppLogger.throwableSummary(e)}")
+            val errorMessage = "Addon meta request failed type=$diagnosticType category=${addonMetaDiagnosticError(e)}"
+            log.e { errorMessage }
+            InAppLogger.warn("Metadata/AddonFetch", errorMessage)
             null
         }
     }
