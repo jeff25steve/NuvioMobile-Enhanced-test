@@ -1,6 +1,7 @@
 package com.nuvio.app.features.home
 
 import com.nuvio.app.features.addons.ManagedAddon
+import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaExternalRating
 
@@ -98,21 +99,17 @@ internal data class CatalogRequest(
     val supportsPagination: Boolean,
 )
 
-internal fun uniqueProviderKeysByItem(entries: Sequence<Pair<String, String>>): Map<String, String> {
-    val uniqueProviders = LinkedHashMap<String, String>()
-    val ambiguousKeys = HashSet<String>()
+/** Resolve only the tapped hero. Two different providers make the fallback ambiguous. */
+internal fun List<HomeCatalogSection>.heroDetailsProviderKey(item: MetaPreview): String? {
+    val itemKey = item.stableKey()
+    var providerKey: String? = null
+    for (section in this) {
+        val url = (section.target as? CatalogTarget.Addon)?.manifestUrl ?: continue
+        if (url.isBlank() || section.items.none { it.stableKey() == itemKey }) continue
 
-    for ((itemKey, providerKey) in entries) {
-        if (itemKey in ambiguousKeys) continue
-
-        val existingProvider = uniqueProviders[itemKey]
-        if (existingProvider == null) {
-            uniqueProviders[itemKey] = providerKey
-        } else if (existingProvider != providerKey) {
-            uniqueProviders.remove(itemKey)
-            ambiguousKeys += itemKey
-        }
+        val key = voiceSearchProviderKey(url)
+        if (providerKey != null && providerKey != key) return null
+        providerKey = key
     }
-
-    return uniqueProviders
+    return providerKey
 }

@@ -43,8 +43,6 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.addons.AddonRepository
-import com.nuvio.app.features.addons.voiceSearchProviderKey
-import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.withCatalogDetailsProviderKey
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
@@ -989,24 +987,14 @@ fun HomeScreen(
     val collectionsMap = remember(visibleCollections) {
         visibleCollections.associateBy { "collection_${it.id}" }
     }
-    val sectionsMap = remember(homeUiState.sections) {
-        homeUiState.sections.associateBy(HomeCatalogSection::key)
-    }
-    val heroDetailsProviderKeys = remember(homeUiState.sections) {
-        uniqueProviderKeysByItem(
-            homeUiState.sections.asSequence().flatMap { section ->
-                val providerKey = (section.target as? CatalogTarget.Addon)
-                    ?.manifestUrl
-                    ?.takeIf(String::isNotBlank)
-                    ?.let(::voiceSearchProviderKey)
-                    ?: return@flatMap emptySequence()
-                section.items.asSequence().map { preview -> preview.stableKey() to providerKey }
-            },
-        )
+    val sections = homeUiState.sections
+    val sectionsMap = remember(sections) {
+        sections.associateBy(HomeCatalogSection::key)
     }
     val onHeroPosterClick = onPosterClick?.let { click ->
         { preview: MetaPreview ->
-            click(preview.withCatalogDetailsProviderKey(heroDetailsProviderKeys[preview.stableKey()], overwriteExisting = true))
+            val providerKey = sections.heroDetailsProviderKey(preview)
+            click(preview.withCatalogDetailsProviderKey(providerKey, overwriteExisting = true))
         }
     }
     val enabledHomeItems = remember(homeSettingsUiState.items) {

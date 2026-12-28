@@ -1,5 +1,7 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.features.addons.voiceSearchProviderKey
+import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
@@ -1101,24 +1103,40 @@ class HomeScreenTest {
     }
 
     @Test
-    fun heroProviderIndexRetainsSharedProvidersAndExcludesAmbiguousItems() {
-        val providers = uniqueProviderKeysByItem(
-            sequenceOf(
-                "movie:one" to "provider-a",
-                "movie:two" to "provider-b",
-                "movie:one" to "provider-a",
-                "movie:two" to "provider-c",
-                "movie:two" to "provider-b",
-                "series:three" to "provider-c",
-            ),
+    fun heroProviderLookupRetainsSharedProvidersAndExcludesAmbiguousItems() {
+        val movie = MetaPreview("one", "movie", "One")
+        val series = movie.copy(type = "series")
+        val providerA = "https://a.example/manifest.json"
+        val providerB = "https://b.example/manifest.json"
+        fun section(url: String, items: List<MetaPreview>) = HomeCatalogSection(
+            key = url,
+            title = "Title",
+            subtitle = "",
+            addonName = "Provider",
+            target = CatalogTarget.Addon(url, "movie", "popular"),
+            items = items,
         )
+        val sections = listOf(
+            section(providerA, listOf(movie, movie)),
+            section(providerB, listOf(series)),
+            section(providerA, listOf(movie)),
+            section(" ", listOf(movie)),
+            section(providerB, listOf(movie)).copy(target = CatalogTarget.Library("movie", "all")),
+        )
+        assertEquals(voiceSearchProviderKey(providerA), sections.heroDetailsProviderKey(movie.copy(name = "Updated")))
+        assertEquals(voiceSearchProviderKey(providerB), sections.heroDetailsProviderKey(series))
+        assertNull(sections.heroDetailsProviderKey(movie.copy(id = "absent")))
 
-        assertEquals(
-            mapOf(
-                "movie:one" to "provider-a",
-                "series:three" to "provider-c",
-            ),
-            providers,
-        )
+        var reads = 0
+        val laterItems = object : AbstractList<MetaPreview>() {
+            override val size = 1
+            override fun get(index: Int): MetaPreview {
+                reads++
+                return movie
+            }
+        }
+        val ambiguous = sections + section(providerB, listOf(movie)) + section(providerA, laterItems)
+        assertNull(ambiguous.heroDetailsProviderKey(movie))
+        assertEquals(0, reads, "Later catalogs cannot resolve an ambiguous provider")
     }
 }
