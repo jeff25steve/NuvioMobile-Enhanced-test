@@ -9,6 +9,7 @@ import com.nuvio.app.features.addons.AddonEventDispatcher
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.addons.AddonPlayerEventTarget
 import com.nuvio.app.features.downloads.SmartDownloadsManager
+import com.nuvio.app.features.details.MetadataAccessOwner
 import com.nuvio.app.features.details.captureMetadataAccessOwner
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerItemRef
@@ -218,7 +219,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
             (activeInitialProgressFraction == null || activeInitialProgressFraction!! <= 0f)
         lastProgressPersistEpochMs = 0L
         previousIsPlaying = false
-        pendingSeekScrobbleRestart = false
+        pendingSeekScrobbleRestart = null
         trackPreferenceRestoreApplied = false
         preferredAudioSelectionApplied = false
         appliedAudioPreferences = null
@@ -235,7 +236,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
         lastResetVideoIdentity = videoIdentity
         hasRequestedScrobbleStartForCurrentItem = false
         scrobbleStartRequestGeneration = 0L
-        pendingSeekScrobbleRestart = false
+        pendingSeekScrobbleRestart = null
         hasSentCompletionScrobbleForCurrentItem = false
         currentTrackingMedia = null
     }
@@ -299,8 +300,8 @@ private fun TrackingScrobbleItemInputs.buildMedia(): TrackingMediaReference =
 internal fun PlayerScreenRuntime.currentTrackingMedia(): TrackingMediaReference =
     snapshotTrackingScrobbleItemInputs().buildMedia()
 
-internal fun PlayerScreenRuntime.emitTrackingScrobbleStart() {
-    if (!shouldTrackWatchProgress) return
+internal fun PlayerScreenRuntime.emitTrackingScrobbleStart(pendingRestart: PendingSeekScrobbleRestart? = null) {
+    if (!shouldTrackWatchProgress || (pendingRestart != null && !isCurrentPendingSeekRestart(pendingRestart))) return
     if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return
     if (hasRequestedScrobbleStartForCurrentItem) return
     hasRequestedScrobbleStartForCurrentItem = true
@@ -308,8 +309,16 @@ internal fun PlayerScreenRuntime.emitTrackingScrobbleStart() {
     scrobbleStartRequestGeneration = requestGeneration
 
     scope.launch {
+        if (pendingRestart != null && !isCurrentPendingSeekRestart(pendingRestart)) {
+            // Release only this unchanged playback's queued START reservation, never a new item's.
+            if (requestGeneration == scrobbleStartRequestGeneration &&
+                pendingRestart.matchesPlayback(captureSeekPlaybackOwnership())) {
+                hasRequestedScrobbleStartForCurrentItem = false
+            }
+            return@launch
+        }
         if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return@launch
-        val media = currentTrackingMedia()
+        val media = pendingRestart?.media ?: currentTrackingMedia()
         if (!media.hasResolvableIdentity) {
             hasRequestedScrobbleStartForCurrentItem = false
             return@launch
@@ -319,7 +328,7 @@ internal fun PlayerScreenRuntime.emitTrackingScrobbleStart() {
         }
         currentTrackingMedia = media
         TrackingScrobbleCoordinator.scrobble(
-            profileId = profileId,
+            profileId = pendingRestart?.profileId ?: profileId,
             action = TrackingScrobbleAction.START,
             event = TrackingScrobbleEvent(
                 media = media,
@@ -366,7 +375,7 @@ private fun PlayerScreenRuntime.emitTrackingScrobbleTerminal(
     }
     currentTrackingMedia = null
     hasRequestedScrobbleStartForCurrentItem = false
-    pendingSeekScrobbleRestart = false
+    pendingSeekScrobbleRestart = null
     scrobbleStartRequestGeneration += 1L
 }
 
@@ -397,35 +406,21 @@ internal fun shouldUpdateTrackingScrobbleAfterSeek(
     progressPercent: Float,
 ): Boolean = hasActiveScrobble && progressPercent >= 1f && progressPercent < 80f
 
-internal fun PlayerScreenRuntime.emitTrackingSeekScrobbleStart() {
-    if (!shouldTrackWatchProgress || isShortPlaceholderDuration(playbackSnapshot.durationMs)) return
-    val seekPlayback = captureSeekPlaybackOwnership()
-    val seekProfileId = profileId
-    val seekProfileRevision = ProfileRepository.profileSettingsRevocations.value
-    val trackingOwner = captureMetadataAccessOwner() ?: return
-    val mediaSnapshot = currentTrackingMedia
-    val inputsSnapshot = snapshotTrackingScrobbleItemInputs()
+internal fun PlayerScreenRuntime.emitTrackingSeekScrobbleStart(pendingRestart: PendingSeekScrobbleRestart) {
+    if (!isCurrentPendingSeekRestart(pendingRestart) || isShortPlaceholderDuration(playbackSnapshot.durationMs)) return
     scope.launch {
         runSeekScrobbleStartIfCurrent(
-            isCurrentPlayback = {
-                seekPlayback.matches(captureSeekPlaybackOwnership()) &&
-                    ProfileRepository.profileSettingsRevocations.value == seekProfileRevision &&
-                    ProfileRepository.activeProfileId == seekProfileId &&
-                    trackingOwner.isCurrent() && shouldTrackWatchProgress
-            },
+            isCurrentPlayback = { isCurrentPendingSeekRestart(pendingRestart) },
             isShortDuration = { isShortPlaceholderDuration(playbackSnapshot.durationMs) },
             start = {
-                val media = mediaSnapshot ?: inputsSnapshot.buildMedia()
-                if (media.hasResolvableIdentity) {
-                    TrackingScrobbleCoordinator.scrobbleSeek(
-                        profileId = seekProfileId,
-                        action = TrackingScrobbleAction.START,
-                        event = TrackingScrobbleEvent(
-                            media = media,
-                            progressPercent = currentPlaybackProgressPercent().toDouble(),
-                        ),
-                    )
-                }
+                TrackingScrobbleCoordinator.scrobbleSeek(
+                    profileId = pendingRestart.profileId,
+                    action = TrackingScrobbleAction.START,
+                    event = TrackingScrobbleEvent(
+                        media = pendingRestart.media,
+                        progressPercent = currentPlaybackProgressPercent().toDouble(),
+                    ),
+                )
             },
         )
     }
@@ -544,6 +539,31 @@ internal class SeekPlaybackOwnership(
 private fun PlayerScreenRuntime.captureSeekPlaybackOwnership(): SeekPlaybackOwnership =
     SeekPlaybackOwnership(activePlaybackKey, profileId, parentMetaId, parentMetaType, playerController)
 
+/** Keep the paused restart's original playback, local account and media until consumption. */
+internal class PendingSeekScrobbleRestart(
+    private val playback: SeekPlaybackOwnership,
+    val profileId: Int,
+    private val profileRevision: Long,
+    private val trackingOwner: MetadataAccessOwner,
+    val media: TrackingMediaReference,
+) {
+    fun matchesPlayback(current: SeekPlaybackOwnership): Boolean = playback.matches(current)
+
+    fun isCurrent(
+        current: SeekPlaybackOwnership,
+        currentProfileId: Int,
+        currentProfileRevision: Long,
+    ): Boolean = matchesPlayback(current) && profileId == currentProfileId &&
+        profileRevision == currentProfileRevision && trackingOwner.isCurrent()
+}
+
+internal fun PlayerScreenRuntime.isCurrentPendingSeekRestart(pending: PendingSeekScrobbleRestart): Boolean =
+    shouldTrackWatchProgress && pending.isCurrent(
+        captureSeekPlaybackOwnership(),
+        ProfileRepository.activeProfileId,
+        ProfileRepository.profileSettingsRevocations.value,
+    )
+
 /** A STOP may already have reached a tracker. Finish it, but never restart a revoked playback. */
 internal suspend fun runSeekScrobbleStopAndRestart(
     isCurrentPlayback: () -> Boolean,
@@ -642,7 +662,11 @@ internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
                         ),
                     )
                 },
-                setPendingRestart = { pendingSeekScrobbleRestart = it },
+                setPendingRestart = { restart ->
+                    pendingSeekScrobbleRestart = if (restart) PendingSeekScrobbleRestart(
+                        seekPlayback, seekProfileId, seekProfileRevision, trackingOwner, media,
+                    ) else null
+                },
             )
         }
     }
