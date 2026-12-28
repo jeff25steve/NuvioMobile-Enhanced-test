@@ -548,14 +548,18 @@ internal fun HomeHeroSection(
                     .fillMaxWidth()
                     .heroStretchHeight(layout.heroHeight, stretchPx),
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    userScrollEnabled = false,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 0.01f },
-                ) {
-                    Box(modifier = Modifier.fillMaxSize())
+                // The hidden layout and visible layers belong to this pager mapping.
+                // Recreate only those nodes, not the owner-scoped touch observer.
+                key(pagerState) {
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = 0.01f },
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize())
+                    }
                 }
 
                 Box(
@@ -571,7 +575,7 @@ internal fun HomeHeroSection(
                             val item = items[layer.itemIndex]
                             val artworkUrl = heroArtworkUrl(item, effectiveArtworkSource)
                             val isCurrentLayer = layer.page == currentPage
-                            key(layer.page, effectiveArtworkSource, item.type, item.id, artworkUrl) {
+                            key(pagerState, layer.page, effectiveArtworkSource, item.type, item.id, artworkUrl) {
                                 val backdropFocus = rememberBackdropFocusState(artworkUrl)
                                 AsyncImage(
                                     model = artworkUrl,
@@ -743,7 +747,7 @@ internal fun HomeHeroSection(
                             ) {
                                 visiblePages.forEach { layer ->
                                     val layerItem = items[layer.itemIndex]
-                                    key(layer.page, layerItem.stableKey()) {
+                                    key(pagerState, layer.page, layerItem.stableKey()) {
                                         val active = layer.page == currentPage
                                         Box(
                                             modifier = Modifier

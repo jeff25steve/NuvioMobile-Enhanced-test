@@ -169,6 +169,8 @@ class HomeHeroPagerTest {
         // Same catalogue identities, different local owner: never restore the prior selection.
         compose.runOnIdle { owner.value = "fixture-owner-b" }
         commitPointerFrame()
+        // Distinguish stale selection from a new title that is not placed during layout.
+        compose.onNodeWithText("Hero 1").assertExists()
         compose.onNodeWithText("Hero 1").assertIsDisplayed()
     }
 
