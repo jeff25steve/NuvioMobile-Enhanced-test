@@ -909,8 +909,8 @@ object DownloadsRepository {
                         cancelDownloadOperation(owner, item.id)
                     } else if (!isDownloadNetworkAllowedForCurrentSettings()) {
                         // The preference can change or Wi-Fi can disappear after enqueue.
-                        // Use the existing pause path so each platform preserves resumable bytes.
-                        pauseDownload(item.id)
+                        // Pause the originating operation even when another profile is visible.
+                        pauseDownloadForNetwork(key, generation)
                     } else {
                         updateOwnedDownload(owner, item.id) { current ->
                             if (current.status != DownloadStatus.Downloading) current
@@ -990,10 +990,23 @@ object DownloadsRepository {
             // Restored/background transfers may already be running before this handle attaches.
             // Pause only after the handle is registered so cancellation reaches the platform task.
             if (!isDownloadNetworkAllowedForCurrentSettings()) {
-                pauseDownload(item.id)
+                pauseDownloadForNetwork(key, generation)
             }
         } else {
             handle.cancel()
+        }
+    }
+
+    private fun pauseDownloadForNetwork(key: DownloadOperationKey, generation: Long) {
+        if (!isCurrentOperation(key, generation)) return
+        if (!isProfileOwnerCurrent(key.owner)) {
+            cancelDownloadOperation(key.owner, key.downloadId)
+            return
+        }
+        pauseOwnedDownloadOperation(key, generation, activeOperations, activeHandles) { pausedKey ->
+            updateOwnedDownload(pausedKey.owner, pausedKey.downloadId) { current ->
+                current.markNetworkPaused(DownloadsClock.nowEpochMs())
+            }
         }
     }
 
