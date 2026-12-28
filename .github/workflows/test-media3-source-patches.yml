@@ -355,7 +355,11 @@ jobs:
             testvector02.dec \
             silk-lbrr-mono.mka \
             silk-lbrr-mono.dec; do
+            # A reset during a transfer (curl 56) needs --retry-all-errors.
+            # Keep --output so curl discards partial data before retrying.
             curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors \
+              --connect-timeout 15 --max-time 60 --retry-max-time 90 \
               "https://fate-suite.ffmpeg.org/opus/$sample" \
               --output "$fate_samples/opus/$sample"
             test -s "$fate_samples/opus/$sample"
