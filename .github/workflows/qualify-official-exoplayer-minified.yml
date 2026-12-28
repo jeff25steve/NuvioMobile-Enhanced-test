@@ -1,0 +1,191 @@
+name: Qualify minified Android APKs with exact official ExoPlayer candidate
+
+# Research only. The exact previously qualified artifact is reused; normal
+# Maven settings, signing, production builds and release credentials unchanged.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-official-exoplayer-minified.yml'
+      - 'tools/media3/official-exoplayer-minified-research/**'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: official-exoplayer-minified-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  qualify-minified:
+    name: Prove both minified Android APKs consume the exact official-source candidate
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ANDROID_APP_NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Admit exact previously qualified immutable research Maven artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "jeff25steve/NuvioMobile-Enhanced-test"
+          root="$RUNNER_TEMP/official-exoplayer-minified-input"
+          mkdir -p "$root"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          # The ephemeral token is used only on the GitHub API. Curl does not pass
+          # this authorization to a cross-origin redirect without --location-trusted.
+          curl --fail --silent --show-error --proto '=https' --max-time 60 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/runs/52221380922" -o "$root/run.json"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/artifacts/18019469578" -o "$root/artifact.json"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/artifacts/18019469578/zip" -o "$root/candidate.zip"
+          python3 tools/media3/official-exoplayer-minified-research/verify-qualified-artifact.py \
+            "$root/run.json" "$root/artifact.json" "$root/candidate.zip" "$root/qualified"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install existing Android app toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' "ndk;$ANDROID_APP_NDK_VERSION"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_APP_NDK_VERSION"
+          test -s "$ndk/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+      - name: Install reviewed public Maven mirror
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          cp .github/gradle/maven-central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
+      - name: Restore existing qualified UI AAR
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Preserve existing Media3 UI backport
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+      - uses: ./.github/actions/android-java27
+      - uses: ./.github/actions/android-rust
+      - name: Host regression against the exact candidate (synthetic config only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/official-exoplayer-minified-input/qualified"
+          sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["candidate_aar_sha256"])' "$root/qualification.json")"
+          test "$(sha256sum "$root/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar" | awk '{print $1}')" = "$sha"
+          mkdir -p benchmark-diagnostics/host-tests
+          # No live backend keys or signing credentials in research.
+          printf 'NUVIO_SUPABASE_URL=https://example.invalid\nNUVIO_SUPABASE_ANON_KEY=synthetic-research-only\nNUVIO_SUPABASE_FALLBACK_URL=\n' > local.properties
+          set +e
+          ./gradlew :composeApp:testAndroidHostTest \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            --init-script tools/media3/official-exoplayer-minified-research/consume.init.gradle \
+            --init-script scripts/gradle/host-test-outcome.init.gradle \
+            "-DnuvioResearchOfficialExoplayerRepo=$root/repository" \
+            "-DnuvioResearchOfficialExoplayerSha256=$sha" \
+            --no-configuration-cache --configure-on-demand --no-build-cache \
+            '-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            '-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --max-workers=2 --stacktrace --console=plain 2>&1 | tee benchmark-diagnostics/host-tests/gradle.log
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          python3 scripts/tests/check-host-test-baseline.py composeApp/build/test-results/testAndroidHostTest benchmark-diagnostics/host-tests/gradle.log
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+      - name: Verify exact minified runtime dependency and actual optimized APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/official-exoplayer-minified-input/qualified"
+          sha=da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          proof="build/official-exoplayer-minified-research"
+          mkdir -p "$proof"
+          apkanalyzer_bin="$(command -v apkanalyzer || true)"
+          if [[ -z "$apkanalyzer_bin" ]]; then
+            apkanalyzer_bin="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -perm -u+x -print | sort -V | tail -n 1)"
+          fi
+          test -x "$apkanalyzer_bin"
+          for dist in full playstore; do
+            case "$dist" in
+              full) task=assembleFullBenchmarkRelease ;;
+              playstore) task=assemblePlaystoreBenchmarkRelease ;;
+            esac
+            ./gradlew :androidApp:verifyResearchExoplayerDependency ":androidApp:$task" \
+              "-Pnuvio.android.distribution=$dist" -Pnuvio.ios.distribution=appstore \
+              --init-script tools/media3/official-exoplayer-minified-research/consume.init.gradle \
+              "-DnuvioResearchOfficialExoplayerRepo=$root/repository" \
+              "-DnuvioResearchOfficialExoplayerSha256=$sha" \
+              --no-configuration-cache --no-build-cache \
+              '-Dorg.gradle.jvmargs=-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+              '-Pkotlin.daemon.jvmargs=-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+              --max-workers=2 --stacktrace --console=plain 2>&1 | tee "$proof/$dist-gradle.log"
+            grep -Fx "sha256=$sha" "$proof/$dist.txt"
+            mapping="androidApp/build/outputs/mapping/${dist}BenchmarkRelease/mapping.txt"
+            test -s "$mapping"
+            mapfile -t apks < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$dist/benchmarkRelease/*" -print)
+            test "${#apks[@]}" = 1
+            apk="${apks[0]}"
+            test -s "$apk"
+            apksigner verify "$apk"
+            test "$("$apkanalyzer_bin" manifest application-id "$apk")" = "com.nuvio.media.benchmark"
+            test "$("$apkanalyzer_bin" manifest debuggable "$apk")" = "false"
+            manifest="$("$apkanalyzer_bin" manifest print "$apk")"
+            grep -Fq '<profileable' <<<"$manifest"
+            grep -Fq 'android:shell="true"' <<<"$manifest"
+            printf '%s' "$manifest" | python3 scripts/ci/verify-sentry-environment.py benchmark
+            sh tools/media3/verify-apk-16k.sh "$apk"
+            native_abis="$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 { print $2 }' | sort -u | xargs)"
+            test "$native_abis" = "arm64-v8a"
+            profile_bytes="$(unzip -p "$apk" assets/dexopt/baseline.prof | wc -c | tr -d ' ')"
+            (( profile_bytes > 0 && profile_bytes < 1572864 ))
+            sha256sum "$apk" "$mapping" >> "$proof/apk-and-mapping-sha256.txt"
+            printf '%s baseline.prof bytes=%s\n' "$dist" "$profile_bytes" >> "$proof/profile-status.txt"
+          done
+          cp "$root/qualification.json" "$proof/"
+          git rev-parse HEAD > "$proof/application-head.txt"
+      - name: Upload minified qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-minified-app-evidence
+          path: |
+            build/official-exoplayer-minified-research/
+            benchmark-diagnostics/host-tests/gradle.log
+            composeApp/build/test-results/testAndroidHostTest/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload Full optimized research APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-research-full-minified-apk
+          path: androidApp/build/outputs/apk/full/benchmarkRelease/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Play Store optimized research APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-research-playstore-minified-apk
+          path: androidApp/build/outputs/apk/playstore/benchmarkRelease/*.apk
+          if-no-files-found: error
+          retention-days: 7
