@@ -160,12 +160,11 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
         super.release()
     }
 
-    private fun refreshDisplayHdrTypes() {
-        val updated = readDisplayHdrTypes()
+    internal fun refreshDisplayHdrTypes(updated: Set<Int>? = readDisplayHdrTypes()) {
         if (updated != supportedHdrTypes) {
             supportedHdrTypes = updated
-            // Re-submit the current parameters to trigger a fresh selection after display capability changes.
-            setParameters(getParameters())
+            // Media3 ignores equal Parameters. Invalidate selections without reapplying user preferences.
+            invalidate(null)
         }
     }
 
