@@ -1,5 +1,7 @@
 package com.nuvio.app.features.home
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -28,9 +30,37 @@ internal object HomeCatalogParser {
     fun parseCatalogResponse(
         payload: String,
         maxItems: Int? = null,
-    ): ParsedCatalogResponse {
-        val root = json.parseToJsonElement(payload).jsonObject
-        val metas = root.array("metas")
+    ): ParsedCatalogResponse = project(readMetas(payload), maxItems)
+
+    /**
+     * Exists only for consumers of the same unfinished transport request. A limited
+     * Home row and an unrestricted catalog can share the JSON tree without forcing
+     * either consumer to materialize the other's rich metadata projection.
+     */
+    internal class SharedPayload(payload: String) {
+        private val metas by lazy { readMetas(payload) }
+        private val lock = SynchronizedObject()
+        private val projections = mutableMapOf<Int?, Lazy<ParsedCatalogResponse>>()
+
+        fun project(maxItems: Int?): ParsedCatalogResponse {
+            // Share exact projections. Retain at most two (preview/full), even if
+            // a provider has consumers requesting several different limits.
+            // The costly parse/projection runs outside this admission lock.
+            val projection = synchronized(lock) {
+                projections[maxItems] ?: if (projections.size < 2) {
+                    lazy { project(metas, maxItems) }.also { projections[maxItems] = it }
+                } else {
+                    null
+                }
+            }
+            return projection?.value ?: project(metas, maxItems)
+        }
+    }
+
+    private fun readMetas(payload: String): JsonArray =
+        json.parseToJsonElement(payload).jsonObject.array("metas")
+
+    private fun project(metas: JsonArray, maxItems: Int?): ParsedCatalogResponse {
         val parsedItems = buildList {
             val seenKeys = mutableSetOf<String>()
             for (element in metas) {

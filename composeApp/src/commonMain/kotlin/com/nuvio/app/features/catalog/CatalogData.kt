@@ -26,7 +26,9 @@ data class CatalogPaginationState(
 
 private val inflightRequests = CatalogRequestPool(
     scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    fetch = { url, forceRefresh -> fetchAddonResponseText(url = url, forceRefresh = forceRefresh) },
+    fetch = { url, forceRefresh ->
+        HomeCatalogParser.SharedPayload(fetchAddonResponseText(url = url, forceRefresh = forceRefresh))
+    },
 )
 
 suspend fun fetchCatalogPage(
@@ -50,15 +52,14 @@ suspend fun fetchCatalogPage(
     )
     // Voice-search fallback deliberately opts out of shared requests; a shared request
     // otherwise remains active only while at least one consumer still awaits it.
-    val payload = if (shareInFlightRequest) {
-        inflightRequests.await(url = url, forceRefresh = forceRefresh)
+    val parsed = if (shareInFlightRequest) {
+        inflightRequests.await(url = url, forceRefresh = forceRefresh).project(maxItems)
     } else {
-        fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
+        HomeCatalogParser.parseCatalogResponse(
+            payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh),
+            maxItems = maxItems,
+        )
     }
-    val parsed = HomeCatalogParser.parseCatalogResponse(
-        payload = payload,
-        maxItems = maxItems,
-    )
     val nextSkip = if (parsed.rawItemCount > 0) {
         (skip ?: 0) + parsed.rawItemCount
     } else {
