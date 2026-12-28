@@ -4,11 +4,26 @@ package com.nuvio.app.features.player
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
 import com.nuvio.app.features.streams.StreamSubtitle
+
+/**
+ * A native external ASS overlay remains selected independently of Exo's text track state.
+ * Retire it before choosing a different subtitle renderer, but keep ASS-to-ASS replacement
+ * continuous until the next native script is ready.
+ */
+internal fun useNativeAssAddonSubtitleRoute(
+    mimeType: String,
+    clearNativeExternal: () -> Unit,
+): Boolean {
+    if (mimeType == MimeTypes.TEXT_SSA) return true
+    clearNativeExternal()
+    return false
+}
 
 /** Same marker as NuvioTV: an addon subtitle URL the player must not load like the stream. */
 private const val SUBTITLE_URI_MARKER = "nuvio_type=subtitle"

@@ -2638,7 +2638,11 @@ private fun ExoPlayerSurface(
                     Log.d(TAG, "setSubtitleUri: url=${url.redactedForLogs()}")
                     InAppLogger.info("ExoPlayer/Android", "set external subtitle url=${InAppLogger.redactUrl(url)}")
                     subtitleSelectionJob?.cancel()
-                    if (aiostreamsAss != null && PlayerSubtitleUtils.mimeTypeFromUrl(url) == MimeTypes.TEXT_SSA) {
+                    if (aiostreamsAss != null && useNativeAssAddonSubtitleRoute(
+                            mimeType = PlayerSubtitleUtils.mimeTypeFromUrl(url),
+                            clearNativeExternal = aiostreamsAss::clearExternal,
+                        )
+                    ) {
                         sidecarController.stopSidecarAddonSubtitle(clearView = true)
                         val headers = externalSubtitles.firstOrNull { it.url == url }?.headers.orEmpty()
                         subtitleSelectionJob = coroutineScope.launch {
