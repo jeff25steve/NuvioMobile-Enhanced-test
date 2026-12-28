@@ -1064,7 +1064,11 @@ object TmdbMetadataService {
                         tmdbId = numericId,
                         mediaType = mediaType,
                         language = normalizedLanguage,
-                        seasonCount = { details.await()?.numberOfSeasons },
+                        seasonCount = {
+                            val loaded = details.await()
+                                ?: throw CancellationException("TMDB primary metadata unavailable")
+                            loaded.numberOfSeasons
+                        },
                     )
                 } else {
                     emptyList()
@@ -1091,8 +1095,16 @@ object TmdbMetadataService {
                     credits = credits.await(),
                 )
             }
+            val requiredDetails = details.await()
+            if (requiredDetails == null) {
+                // No full enrichment can be produced without the primary detail response.
+                // Keep parallel success latency, but stop work that cannot affect this result.
+                listOf(credits, images, ageRating, moreLikeThis, trailers, collectionItems, englishFallbackNames)
+                    .forEach { it.cancel() }
+                return@coroutineScope null
+            }
             Quadruple(
-                first = details.await(),
+                first = requiredDetails,
                 second = credits.await(),
                 third = images.await(),
                 fourth = EnrichmentPayload(
@@ -1103,9 +1115,9 @@ object TmdbMetadataService {
                     englishFallbackNames = englishFallbackNames.await(),
                 ),
             )
-        }
+        } ?: return@withContext null
 
-        val details = response.first ?: return@withContext null
+        val details = response.first
         if (!hasMetadataCredential()) return@withContext null
         val credits = response.second
         val images = response.third
