@@ -158,6 +158,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         chapters = emptyList()
         chaptersLoadedForSourceUrl = null
         clearChapterSkipState()
+        recomputeMergedSkipIntervals()
         episodeStreamsPanelState = EpisodeStreamsPanelState()
         PlayerStreamsRepository.clearEpisodeStreams()
         resetAddonSubtitlesIfSourceChanged()
@@ -376,13 +377,18 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         playerController,
         playerControllerSourceUrl,
         activeSourceUrl,
+        activePlaybackKey,
+        playbackSnapshotKey,
         playerSettingsUiState.androidExoChaptersEnabled,
     ) {
         clearChaptersIfDisabled()
         if (!playbackSnapshot.isLoading) loadChaptersIfNeeded()
     }
 
-    LaunchedEffect(playbackSnapshot.chapters, chapters, playerSettingsUiState.androidExoChaptersEnabled) {
+    LaunchedEffect(
+        playbackSnapshot.chapters, chapters, activePlaybackKey, playbackSnapshotKey,
+        playerSettingsUiState.androidExoChaptersEnabled,
+    ) {
         adoptSnapshotChaptersIfNeeded()
     }
 
@@ -703,7 +709,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         skipIntervals = emptyList()
         contentEndIntervals = emptyList()
         apiSkipIntervals = emptyList()
-        clearChapterSkipState()
+        refreshChapterDetectionForMetadata()
         autoSkippedIntervals.clear()
         lastManualSkipSeekPositions = null
         activeSkipInterval = null
