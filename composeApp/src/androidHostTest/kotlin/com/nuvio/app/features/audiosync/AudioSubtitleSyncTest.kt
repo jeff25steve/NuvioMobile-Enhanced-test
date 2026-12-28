@@ -179,6 +179,76 @@ class AudioSubtitleSyncTest {
     }
 
     @Test
+    fun nonFinitePcmLeavesUnknownEvidenceAndRestartsRecognitionWarmup() {
+        val weights = loadWeights()
+        val rate = SileroVad.SAMPLE_RATE
+        val frameUs = SpeechTimeline.FRAME_DURATION_US
+        val good = referenceSignal(SileroVad.CHUNK_SAMPLES)
+        for (invalid in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            val timeline = SpeechTimeline()
+            val analyzer = SpeechAnalyzer(SileroVad(weights), timeline)
+            val heard = mutableListOf<Int>()
+            var resets = 0
+            var invalidPublished = false
+            analyzer.chunkListener = object : SpeechAnalyzer.ChunkListener {
+                override fun onChunk(frame: Int, chunk: FloatArray, probability: Float) {
+                    heard += frame
+                    invalidPublished = invalidPublished || !probability.isFinite() || chunk.any { !it.isFinite() }
+                }
+
+                override fun onReset() {
+                    resets++
+                }
+            }
+            repeat(5) { analyzer.accept(good, good.size, rate, it * frameUs) }
+            assertEquals(listOf(4), heard)
+            val before = timeline.snapshot(4, 5).single()
+            val resetsBefore = resets
+            val broken = good.copyOf().apply { this[100] = invalid }
+            analyzer.accept(broken, broken.size, rate, 5 * frameUs)
+            assertTrue(timeline.snapshot(5, 6).single().isNaN(), "$invalid is unknown, not observed silence")
+            assertEquals(resetsBefore + 1, resets)
+            assertFalse(invalidPublished)
+            repeat(5) { analyzer.accept(good, good.size, rate, (6 + it) * frameUs) }
+            assertEquals(listOf(4, 10), heard)
+            assertTrue(timeline.snapshot(5, 10).all { it.isNaN() }, "corrupt and warmup frames remain unknown")
+            assertEquals(before.toRawBits(), timeline.snapshot(4, 5).single().toRawBits(), "prior evidence preserved")
+
+            val cleanTimeline = SpeechTimeline()
+            val clean = SpeechAnalyzer(SileroVad(weights), cleanTimeline)
+            repeat(5) { clean.accept(good, good.size, rate, (6 + it) * frameUs) }
+            assertEquals(cleanTimeline.snapshot(10, 11).single().toRawBits(),
+                timeline.snapshot(10, 11).single().toRawBits(), "recovered VAD matches a fresh start")
+        }
+    }
+
+    @Test
+    fun resampledCorruptPcmDoesNotBecomeSpeechEvidence() {
+        val timeline = SpeechTimeline()
+        val analyzer = SpeechAnalyzer(SileroVad(loadWeights()), timeline)
+        val rate = 48_000
+        val block = FloatArray(1_536) { (0.1 * sin(2 * PI * 220 * it / rate)).toFloat() }
+        val invalid = block.copyOf().apply { this[700] = Float.NaN }
+        val heard = mutableListOf<Int>()
+        analyzer.chunkListener = object : SpeechAnalyzer.ChunkListener {
+            override fun onChunk(frame: Int, chunk: FloatArray, probability: Float) {
+                assertTrue(chunk.all { it.isFinite() } && probability.isFinite())
+                heard += frame
+            }
+
+            override fun onReset() = Unit
+        }
+        repeat(18) { frame ->
+            val samples = if (frame == 8) invalid else block
+            analyzer.accept(samples, samples.size, rate, frame * SpeechTimeline.FRAME_DURATION_US)
+        }
+        assertTrue(timeline.snapshot(7, 8).single().isFinite())
+        assertTrue(timeline.snapshot(8, 13).all { it.isNaN() }, "resampled corruption and warmup stay unknown")
+        assertTrue(timeline.snapshot(13, 14).single().isFinite())
+        assertTrue(heard.none { it in 8..12 })
+    }
+
+    @Test
     fun soundEffectAndLyricCuesAreIgnored() {
         assertTrue(SubtitleSpeechTrack.isDialogue("Where were you?"))
         assertTrue(SubtitleSpeechTrack.isDialogue("JOHN: Where were you?"))

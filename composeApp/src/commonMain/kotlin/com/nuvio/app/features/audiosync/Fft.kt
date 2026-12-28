@@ -39,6 +39,61 @@ internal class Fft(val size: Int) {
         }
         val sign = if (inverse) 1.0 else -1.0
         var half = 1
+        // Fuse two consecutive radix-2 stages. The four butterfly outputs stay
+        // in local values rather than being written and loaded between stages.
+        // Keep the original operation order and twiddles (no radix-4 algebra).
+        while (re !== im && half <= size / 4) {
+            val step = size / (half * 2)
+            val nextStep = step / 2
+            var start = 0
+            while (start < size) {
+                var k = 0
+                var nextK = 0
+                for (a in start until start + half) {
+                    val b = a + half
+                    val c = b + half
+                    val d = c + half
+                    val wr = cosTable[k]
+                    val wi = sign * sinTable[k]
+
+                    val xb = re[b] * wr - im[b] * wi
+                    val yb = re[b] * wi + im[b] * wr
+                    val ar = re[a] + xb
+                    val ai = im[a] + yb
+                    val br = re[a] - xb
+                    val bi = im[a] - yb
+
+                    val xd = re[d] * wr - im[d] * wi
+                    val yd = re[d] * wi + im[d] * wr
+                    val cr = re[c] + xd
+                    val ci = im[c] + yd
+                    val dr = re[c] - xd
+                    val di = im[c] - yd
+
+                    val wr2 = cosTable[nextK]
+                    val wi2 = sign * sinTable[nextK]
+                    val xc = cr * wr2 - ci * wi2
+                    val yc = cr * wi2 + ci * wr2
+                    re[c] = ar - xc
+                    im[c] = ai - yc
+                    re[a] = ar + xc
+                    im[a] = ai + yc
+
+                    val wr3 = cosTable[nextK + size / 4]
+                    val wi3 = sign * sinTable[nextK + size / 4]
+                    val x2 = dr * wr3 - di * wi3
+                    val y2 = dr * wi3 + di * wr3
+                    re[d] = br - x2
+                    im[d] = bi - y2
+                    re[b] = br + x2
+                    im[b] = bi + y2
+                    k += step
+                    nextK += nextStep
+                }
+                start += half * 4
+            }
+            half *= 4
+        }
         while (half < size) {
             val step = size / (half * 2)
             var start = 0

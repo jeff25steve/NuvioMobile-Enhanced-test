@@ -31,6 +31,7 @@ import com.nuvio.app.features.details.components.formatOneDecimal
 import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.homeHeroReleaseInfo
+import com.nuvio.app.features.home.heroImdbScoreValue
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.details_runtime_hours_minutes
 import nuvio.composeapp.generated.resources.details_runtime_hours_only
@@ -67,10 +68,9 @@ internal fun HomeHeroMetaRows(
     val badges = listOfNotNull(item.ageRating?.trim()?.takeIf { it.isNotBlank() }, status)
     val language = item.language?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
     val ratings = if (showMdbListRatings) item.externalRatings else emptyList()
-    val imdbRating = item.imdbRating?.trim()
-        ?.takeIf { showImdbRating && ratings.isEmpty() }
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
+    val imdbRating = item.imdbRating
+        .takeIf { showImdbRating && ratings.isEmpty() }
+        .heroImdbScoreValue()
         ?.let(::formatOneDecimal)
     // Keep the same reading order as the cinematic hero: title facts first,
     // age/status/language next, then external ratings. A movie's standalone

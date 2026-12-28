@@ -15,17 +15,17 @@ import kotlinx.coroutines.withContext
  * Coalesces only unfinished requests and cancels abandoned work when its last
  * consumer leaves. A cancelled consumer never cancels another live consumer.
  */
-internal class CatalogRequestPool(
+internal class CatalogRequestPool<T>(
     private val scope: CoroutineScope,
-    private val fetch: suspend (url: String, forceRefresh: Boolean) -> String,
+    private val fetch: suspend (url: String, forceRefresh: Boolean) -> T,
 ) {
     private data class Key(val url: String, val forceRefresh: Boolean)
-    private class Entry(val result: Deferred<String>, var waiters: Int = 0)
+    private class Entry<T>(val result: Deferred<T>, var waiters: Int = 0)
 
     private val mutex = Mutex()
-    private val entries = mutableMapOf<Key, Entry>()
+    private val entries = mutableMapOf<Key, Entry<T>>()
 
-    suspend fun await(url: String, forceRefresh: Boolean): String {
+    suspend fun await(url: String, forceRefresh: Boolean): T {
         currentCoroutineContext().ensureActive()
         val key = Key(url, forceRefresh)
         val entry = mutex.withLock {

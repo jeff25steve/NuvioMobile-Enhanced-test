@@ -291,9 +291,12 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
             return
         }
         if (matchedTargetPosition > 0 && !isLoadingAddonSubtitles) {
-            val primaryAddonMatch = addonSubtitles.firstOrNull { subtitle ->
-                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, selectionPlan.targets.first())
-            }
+            val primaryAddonMatch = preferredAddonSubtitleMatchForNormalSelection(
+                addonSubtitles = addonSubtitles,
+                preferredTargets = listOf(selectionPlan.targets.first()),
+                isLoading = isLoadingAddonSubtitles,
+                useForcedSubtitles = subtitleStyle.useForcedSubtitles,
+            )
             if (primaryAddonMatch != null) {
                 preferredSubtitleSelectionApplied = true
                 selectedAddonSubtitleId = primaryAddonMatch.selectionKey
@@ -371,13 +374,11 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
     if (!hasScannedTextTracksOnce) return
     if (playbackSnapshot.isLoading) return
 
-    val addonMatch = preferredAddonSubtitleMatch(
+    val addonMatch = preferredAddonSubtitleMatchForNormalSelection(
         addonSubtitles = addonSubtitles,
         preferredTargets = selectionPlan.targets,
         isLoading = isLoadingAddonSubtitles,
-        isAllowed = { subtitle ->
-            !subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(subtitle)
-        },
+        useForcedSubtitles = subtitleStyle.useForcedSubtitles,
     )
     if (addonMatch != null) {
         preferredSubtitleSelectionApplied = true

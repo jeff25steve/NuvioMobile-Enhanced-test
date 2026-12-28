@@ -3061,9 +3061,11 @@ private fun LibmpvPlayerSurface(
         fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
             coroutineScope.launch(Dispatchers.Main.immediate) { publishSnapshot(updateKeepScreenOn) }
         }
-        // Position events are observations, not command history. A burst while the native
-        // dispatcher is busy needs only the latest trailing observation; keep other events direct.
-        val positionSnapshotPump = MpvPositionSnapshotPump(coroutineScope) { publishSnapshot() }
+        // Position events are observations, not command history. Share one worker with
+        // periodic fallback reads while keeping critical playback events direct.
+        val positionSnapshotPump = MpvPositionSnapshotPump(coroutineScope) {
+            publishSnapshot(updateKeepScreenOn = true)
+        }
         val recentErrorLogs = ArrayDeque<String>()
         val progressWatchdog = MpvPlaybackProgressWatchdog()
         val playbackRestarted = AtomicBoolean(false)
@@ -3281,6 +3283,9 @@ private fun LibmpvPlayerSurface(
         }
         view.addObserver(observer)
         view.addLogObserver(logObserver)
+        val fallbackSnapshotJob = coroutineScope.launch {
+            positionSnapshotPump.runPeriodicFallback(250L)
+        }
         val progressWatchdogJob = coroutineScope.launch {
             while (isActive) {
                 delay(3_000L)
@@ -3318,6 +3323,7 @@ private fun LibmpvPlayerSurface(
             }
         }
         onDispose {
+            fallbackSnapshotJob.cancel()
             positionSnapshotPump.close()
             progressWatchdogJob.cancel()
             view.removeObserver(observer)
@@ -3522,17 +3528,6 @@ private fun LibmpvPlayerSurface(
         }
     }
 
-
-    LaunchedEffect(playerViewRef) {
-        val view = playerViewRef ?: return@LaunchedEffect
-        while (isActive) {
-            val snapshot = view.snapshot()
-            latestOnSnapshot.value(snapshot)
-            nowPlayingController?.syncPlayback(snapshot)
-            view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-            delay(250L)
-        }
-    }
 
     Box(modifier = modifier) {
         AndroidView(
