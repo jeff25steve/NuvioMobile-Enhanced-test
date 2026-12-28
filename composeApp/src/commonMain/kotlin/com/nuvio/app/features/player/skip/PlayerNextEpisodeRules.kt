@@ -49,15 +49,29 @@ object PlayerNextEpisodeRules {
         thresholdMode: NextEpisodeThresholdMode,
         thresholdPercent: Float,
         thresholdMinutesBeforeEnd: Float,
-    ): Boolean {
-        if (isShortPlaceholderDuration(durationMs)) return false
+    ): Boolean = compileCardTiming(
+        durationMs, skipIntervals, thresholdMode, thresholdPercent, thresholdMinutesBeforeEnd,
+    )(positionMs)
+
+    /**
+     * Resolve the static timeline and settings once. The position predicate keeps the exact
+     * arithmetic and boundaries of the direct rule, including percentage division.
+     */
+    internal fun compileCardTiming(
+        durationMs: Long,
+        skipIntervals: List<SkipInterval>,
+        thresholdMode: NextEpisodeThresholdMode,
+        thresholdPercent: Float,
+        thresholdMinutesBeforeEnd: Float,
+    ): (Long) -> Boolean {
+        if (isShortPlaceholderDuration(durationMs)) return { false }
         val outroSegments = skipIntervals.filter {
             it.type in OUTRO_SEGMENT_TYPES &&
                 (durationMs <= 0L || it.startTime * 1_000.0 < durationMs)
         }
 
         if (outroSegments.isNotEmpty()) {
-            if (durationMs <= 0L) return false
+            if (durationMs <= 0L) return { false }
 
             // Use the same post-credits detection as the skip button so the
             // next-episode card never appears over a post-credits scene.
@@ -74,11 +88,13 @@ object PlayerNextEpisodeRules {
                 val sceneDurationMs = sceneEndMs - (postCreditsScene.startTime * 1_000.0).toLong()
                 val userThresholdFromEndMs = durationMs - userTriggerMs
                 return if (isHeuristic && sceneDurationMs < userThresholdFromEndMs) {
-                    false
+                    { false }
                 } else if (isHeuristic) {
-                    positionMs >= userTriggerMs
+                    { positionMs -> positionMs >= userTriggerMs }
                 } else {
-                    positionMs >= maxOf(sceneEndMs, userTriggerMs)
+                    val triggerMs = maxOf(sceneEndMs, userTriggerMs)
+                    val matches: (Long) -> Boolean = { positionMs -> positionMs >= triggerMs }
+                    matches
                 }
             }
 
@@ -97,35 +113,27 @@ object PlayerNextEpisodeRules {
                 }
             }
 
-            return if (postOutroGapMs > userThresholdMs) {
-                when (thresholdMode) {
-                    NextEpisodeThresholdMode.PERCENTAGE -> {
-                        val clampedPercent = thresholdPercent.coerceIn(97f, 100f)
-                        (positionMs.toDouble() / durationMs.toDouble()) >= (clampedPercent / 100.0)
-                    }
-                    NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
-                        val clampedMinutes = thresholdMinutesBeforeEnd.coerceIn(0f, 3.5f)
-                        val remainingMs = durationMs - positionMs
-                        remainingMs <= (clampedMinutes * 60_000f).toLong()
-                    }
-                }
-            } else {
+            if (postOutroGapMs <= userThresholdMs) {
                 // Outro ends close to the file end — fire at earliest outro start.
-                positionMs / 1_000.0 >= outroSegments.minOf { it.startTime }
+                val startTime = outroSegments.minOf { it.startTime }
+                return { positionMs -> positionMs / 1_000.0 >= startTime }
             }
         }
 
-        // Fallback to the settings threshold when no outro data exists.
-        if (durationMs <= 0L) return false
+        // Fallback to the settings threshold when no suitable outro data exists.
+        if (durationMs <= 0L) return { false }
         return when (thresholdMode) {
             NextEpisodeThresholdMode.PERCENTAGE -> {
                 val clampedPercent = thresholdPercent.coerceIn(97f, 100f)
-                (positionMs.toDouble() / durationMs.toDouble()) >= (clampedPercent / 100.0)
+                val threshold = clampedPercent / 100.0
+                val matches: (Long) -> Boolean = { positionMs -> (positionMs.toDouble() / durationMs.toDouble()) >= threshold }
+                matches
             }
             NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
                 val clampedMinutes = thresholdMinutesBeforeEnd.coerceIn(0f, 3.5f)
-                val remainingMs = durationMs - positionMs
-                remainingMs <= (clampedMinutes * 60_000f).toLong()
+                val thresholdMs = (clampedMinutes * 60_000f).toLong()
+                val matches: (Long) -> Boolean = { positionMs -> durationMs - positionMs <= thresholdMs }
+                matches
             }
         }
     }
@@ -218,5 +226,55 @@ object PlayerNextEpisodeRules {
             val clampedMinutes = thresholdMinutesBeforeEnd.coerceIn(0f, 3.5f)
             durationMs - (clampedMinutes * 60_000f).toLong()
         }
+    }
+}
+
+/** A runtime-owned timing plan; preload-specific work is not done until requested. */
+internal class NextEpisodeTimingPlan(
+    private val evaluate: (Long) -> Boolean,
+    postCredits: () -> Long?,
+) {
+    fun shouldShowCard(positionMs: Long): Boolean = evaluate(positionMs)
+
+    val postCreditsStartMs: Long? by lazy(LazyThreadSafetyMode.NONE) { postCredits() }
+}
+
+/**
+ * Main-confined, one-entry cache. The runtime replaces its immutable skip interval lists
+ * when metadata changes; position ticks never change the static inputs.
+ */
+internal class NextEpisodeTimingCache {
+    private class Entry(
+        val durationMs: Long,
+        val intervals: List<SkipInterval>,
+        val mode: NextEpisodeThresholdMode,
+        val percentBits: Int,
+        val minutesBits: Int,
+        val plan: NextEpisodeTimingPlan,
+    )
+
+    private var entry: Entry? = null
+
+    fun plan(
+        durationMs: Long,
+        intervals: List<SkipInterval>,
+        mode: NextEpisodeThresholdMode,
+        percent: Float,
+        minutes: Float,
+    ): NextEpisodeTimingPlan {
+        val percentBits = percent.toRawBits()
+        val minutesBits = minutes.toRawBits()
+        val previous = entry
+        if (previous != null && previous.durationMs == durationMs &&
+            previous.intervals === intervals && previous.mode == mode &&
+            previous.percentBits == percentBits && previous.minutesBits == minutesBits
+        ) return previous.plan
+
+        val plan = NextEpisodeTimingPlan(
+            evaluate = PlayerNextEpisodeRules.compileCardTiming(durationMs, intervals, mode, percent, minutes),
+            postCredits = { PlayerNextEpisodeRules.postCreditsSkipStartMs(intervals, durationMs) },
+        )
+        entry = Entry(durationMs, intervals, mode, percentBits, minutesBits, plan)
+        return plan
     }
 }
