@@ -171,6 +171,10 @@ internal object LocalTitleMatcher {
         // Compile once per recognizer hypothesis, never per catalogue entry or alias.
         val alignment = TitleAlignment.compile(normalized)
         val yearlessAlignment = yearlessTitle?.let(TitleAlignment::compile)
+        val allLongWords = words.all { it.length >= 4 }
+        val distinctiveWordCount = words.count { it !in FUNCTION_WORDS && it.length >= 4 }
+        val allLongYearlessWords = yearlessWords.all { it.length >= 4 }
+        val distinctiveYearlessWordCount = yearlessWords.count { it !in FUNCTION_WORDS && it.length >= 4 }
     }
 
     internal fun prepareQuery(normalized: String, confidence: Float? = null): PreparedQuery {
@@ -264,6 +268,8 @@ internal object LocalTitleMatcher {
             return LocalTitleMatch.NoMatch
         }
 
+        var strongestKnownEvidence = 0
+        val queryFloors = IntArray(queries.size)
         val evidence = candidates.asSequence()
             .filter { candidate ->
                 checkCancellation()
@@ -280,12 +286,15 @@ internal object LocalTitleMatcher {
                 candidate.normalizedSearchTitleVariants.forEachIndexed { variantIndex, normalized ->
                     checkCancellation()
                     val titleWords = candidate.normalizedSearchTitleVariantWords[variantIndex]
-                    queries.forEach { query ->
-                        val titleScore = scorePreparedTitle(
+                    queries.forEachIndexed { index, query ->
+                        val titleScore = scorePreparedTitleWithBaseFloor(
                             query = query,
                             normalizedCandidateTitle = normalized,
                             candidateWords = titleWords,
                             releaseYear = candidate.releaseYear,
+                            // Only evidence strictly within 35 points of the strongest
+                            // title can receive confidence bonus or enter the final chooser.
+                            minimumBaseScore = queryFloors[index],
                         ) ?: Int.MIN_VALUE
                         if (
                             titleScore > bestTitleScore ||
@@ -294,10 +303,17 @@ internal object LocalTitleMatcher {
                         ) {
                             bestTitleScore = titleScore
                             bestConfidence = query.confidence
+                            if (titleScore > strongestKnownEvidence) {
+                                strongestKnownEvidence = titleScore
+                                val floor = (titleScore - 34).coerceAtLeast(0)
+                                queries.forEachIndexed { queryIndex, prepared ->
+                                    queryFloors[queryIndex] = minimumBaseScore(floor, prepared.confidence)
+                                }
+                            }
                         }
                     }
                 }
-                if (bestTitleScore == Int.MIN_VALUE) null
+                if (bestTitleScore == Int.MIN_VALUE || bestTitleScore < strongestKnownEvidence - 34) null
                 else Triple(candidate, bestTitleScore, bestConfidence)
             }
             .toList()
@@ -488,6 +504,27 @@ internal object LocalTitleMatcher {
         candidateWords: List<String>,
         allowPrefixSuggestions: Boolean = false,
         releaseYear: Int? = null,
+        minimumTitleScore: Int = 0,
+    ): Int? = scorePreparedTitleWithBaseFloor(
+        query, normalizedCandidateTitle, candidateWords, allowPrefixSuggestions, releaseYear,
+        minimumBaseScore(minimumTitleScore, query.confidence),
+    )
+
+    private fun minimumBaseScore(minimumTitleScore: Int, confidence: Float?): Int =
+        if (minimumTitleScore <= 820) 0 else if (confidence != null && confidence in 0f..1f) {
+            ((minimumTitleScore - confidence * 1_000f * TRANSCRIPT_CONFIDENCE_WEIGHT) /
+                (1f - TRANSCRIPT_CONFIDENCE_WEIGHT)).toInt() - 1
+        } else {
+            minimumTitleScore
+        }
+
+    private fun scorePreparedTitleWithBaseFloor(
+        query: PreparedQuery,
+        normalizedCandidateTitle: String,
+        candidateWords: List<String>,
+        allowPrefixSuggestions: Boolean = false,
+        releaseYear: Int? = null,
+        minimumBaseScore: Int,
     ): Int? {
         val normalizedQuery = query.normalized
         if (normalizedQuery.length < 2 || normalizedCandidateTitle.isBlank()) return null
@@ -499,11 +536,17 @@ internal object LocalTitleMatcher {
             titleWords.size > queryWords.size &&
             titleWords.take(queryWords.size) == queryWords
         ) 900 else Int.MIN_VALUE
-        val fullTitleScore = maxOf(
-            score(normalizedQuery, queryWords, query.alignment, normalizedCandidateTitle, titleWords) ?: Int.MIN_VALUE,
-            scoreContainedTitleWords(queryWords, titleWords) ?: Int.MIN_VALUE,
-            prefixSuggestionScore,
-        )
+        val alignmentScore = score(
+            normalizedQuery, queryWords, query.alignment, normalizedCandidateTitle, titleWords, minimumBaseScore,
+        ) ?: Int.MIN_VALUE
+        // Ordered containment can never score above 950. Skip it only when no
+        // possible result can change this title's eligible score.
+        val containmentScore = if (minimumBaseScore <= 950 && alignmentScore < 950) {
+            scoreContainedTitleWords(queryWords, titleWords, query.allLongWords, query.distinctiveWordCount) ?: Int.MIN_VALUE
+        } else {
+            Int.MIN_VALUE
+        }
+        val fullTitleScore = maxOf(alignmentScore, containmentScore, prefixSuggestionScore)
 
         // A spoken trailing year is disambiguation evidence only when the catalogue confirms it.
         // It can rescue a strong title match where the year isn't part of the canonical title,
@@ -512,11 +555,16 @@ internal object LocalTitleMatcher {
             val titleQuery = query.yearlessTitle.orEmpty()
             val titleWordsWithoutYear = query.yearlessWords
             if (titleQuery.length >= 3 && titleWordsWithoutYear.isNotEmpty()) {
-                maxOf(
-                    score(titleQuery, titleWordsWithoutYear, query.yearlessAlignment, normalizedCandidateTitle, titleWords)
-                        ?: Int.MIN_VALUE,
-                    scoreContainedTitleWords(titleWordsWithoutYear, titleWords) ?: Int.MIN_VALUE,
-                ).takeIf { it >= 820 }
+                val yearlessAlignmentScore = score(
+                    titleQuery, titleWordsWithoutYear, query.yearlessAlignment, normalizedCandidateTitle,
+                    titleWords, minimumBaseScore - 25,
+                ) ?: Int.MIN_VALUE
+                val yearlessContainmentScore = if (minimumBaseScore - 25 <= 950 && yearlessAlignmentScore < 950) {
+                    scoreContainedTitleWords(titleWordsWithoutYear, titleWords, query.allLongYearlessWords, query.distinctiveYearlessWordCount) ?: Int.MIN_VALUE
+                } else {
+                    Int.MIN_VALUE
+                }
+                maxOf(yearlessAlignmentScore, yearlessContainmentScore).takeIf { it >= 820 }
             } else {
                 null
             }
@@ -546,10 +594,12 @@ internal object LocalTitleMatcher {
     private fun scoreContainedTitleWords(
         queryWords: List<String>,
         titleWords: List<String>,
+        allLongWords: Boolean,
+        distinctiveWords: Int,
     ): Int? {
         if (queryWords.isEmpty() || titleWords.size < 2) return null
         if (
-            queryWords.all { it.length >= 4 } &&
+            allLongWords &&
             areOnlyFunctionWordsOmitted(queryWords, titleWords)
         ) {
             return if (queryWords.size >= 2) 950 else 835
@@ -559,12 +609,11 @@ internal object LocalTitleMatcher {
         // Accept only a complete, distinctive three-or-more-word suffix with at least two
         // meaningful words, and only when at most two leading tokens were omitted.
         val omittedPrefixCount = titleWords.size - queryWords.size
-        val distinctiveWords = queryWords.count { it !in FUNCTION_WORDS && it.length >= 4 }
         if (
             queryWords.size >= 3 &&
             omittedPrefixCount in 1..2 &&
             distinctiveWords >= 2 &&
-            titleWords.takeLast(queryWords.size) == queryWords
+            queryWords.indices.all { queryWords[it] == titleWords[omittedPrefixCount + it] }
         ) return 930
         return null
     }
@@ -590,6 +639,7 @@ internal object LocalTitleMatcher {
         alignment: TitleAlignment?,
         title: String,
         titleWords: List<String>,
+        minimumFuzzyScore: Int = 0,
     ): Int? {
         if (query == title) return 1_000
 
@@ -605,8 +655,16 @@ internal object LocalTitleMatcher {
         if (query.length < 5) return null
         val longest = maxOf(query.length, title.length)
         // A similarity threshold of 0.84 permits at most 16% edit distance.
-        val maximumDistance = longest * 16 / 100
-        if (abs(query.length - title.length) > maximumDistance) return null
+        if (minimumFuzzyScore > 1_000) return null
+        // Fuzzy score is floor(1000 * (longest - distance) / longest). Convert
+        // the required score to a conservative integral edit budget. Equal
+        // strings have returned above, so a zero budget needs no alignment.
+        val defaultDistance = longest * 16 / 100
+        val maximumDistance = if (minimumFuzzyScore <= 840) defaultDistance else {
+            val scoreBudget = longest.toLong() * (1_000 - minimumFuzzyScore).toLong() / 1_000
+            minOf(defaultDistance, scoreBudget.toInt())
+        }
+        if (maximumDistance == 0 || abs(query.length - title.length) > maximumDistance) return null
         val distance = if (alignment != null) {
             alignment.distanceWithin(title, maximumDistance)
         } else {
