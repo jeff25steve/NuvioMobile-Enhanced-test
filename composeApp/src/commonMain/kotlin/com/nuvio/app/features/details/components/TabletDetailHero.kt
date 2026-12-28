@@ -445,19 +445,20 @@ fun TabletDetailHero(
                 }
             }
             if (showOverview) {
-                val credit = when {
-                    meta.director.isNotEmpty() -> stringResource(Res.string.details_director) to meta.director
-                    meta.writer.isNotEmpty() -> stringResource(Res.string.details_writer) to meta.writer
-                    else -> null
+                val credits = remember(meta.director, meta.writer) {
+                    buildList {
+                        if (meta.director.isNotEmpty()) add(Res.string.details_director to meta.director)
+                        if (meta.writer.isNotEmpty()) add(Res.string.details_writer to meta.writer)
+                    }
                 }
-                credit?.let { (label, names) ->
+                credits.forEach { (label, names) ->
                     DetailHeroContentReveal(
                         visible = contentRevealed,
                         reduceMotion = reduceMotion,
                         delayMillis = 125,
                     ) {
                         Spacer(modifier = Modifier.height(space.s8))
-                        MetaLabelValueRow(label = label, value = names.joinToString(", "))
+                        MetaLabelValueRow(label = stringResource(label), value = names.joinToString(", "))
                     }
                 }
             }
