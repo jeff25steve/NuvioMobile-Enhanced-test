@@ -1,20 +1,26 @@
 package com.nuvio.app.features.voice
 
 import com.nuvio.app.features.profiles.ProfileSettingsOwner
+import com.nuvio.app.features.profiles.CachedProfileAssociation
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
+internal data class VoiceSearchHintOwner(
+    val settingsOwner: ProfileSettingsOwner,
+    val association: CachedProfileAssociation,
+)
+
 /**
- * One in-memory hint snapshot, bound to an exact ready profile settings selection.
- * The caller reads and publishes under ProfileRepository.runIfCurrentSettingsOwner;
+ * One in-memory hint snapshot, bound to an exact ready profile settings selection and account row.
+ * The caller reads and publishes under ProfileRepository.runIfCurrentCachedProfileAssociation;
  * the local lock also serializes explicit clearing during account/profile reset.
  */
 internal class VoiceSearchContextualHintCache {
     private val lock = SynchronizedObject()
-    private var owner: ProfileSettingsOwner? = null
+    private var owner: VoiceSearchHintOwner? = null
     private var phrases: List<String> = emptyList()
 
-    fun read(currentOwner: ProfileSettingsOwner): List<String> = synchronized(lock) {
+    fun read(currentOwner: VoiceSearchHintOwner): List<String> = synchronized(lock) {
         if (owner != currentOwner) {
             owner = null
             phrases = emptyList()
@@ -22,11 +28,11 @@ internal class VoiceSearchContextualHintCache {
         phrases
     }
 
-    fun isCachedFor(currentOwner: ProfileSettingsOwner): Boolean = synchronized(lock) {
+    fun isCachedFor(currentOwner: VoiceSearchHintOwner): Boolean = synchronized(lock) {
         owner == currentOwner
     }
 
-    fun publish(currentOwner: ProfileSettingsOwner, newPhrases: List<String>) = synchronized(lock) {
+    fun publish(currentOwner: VoiceSearchHintOwner, newPhrases: List<String>) = synchronized(lock) {
         owner = currentOwner
         phrases = newPhrases
     }

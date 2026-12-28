@@ -320,12 +320,25 @@ object ProfileRepository {
 
     /** Read the already-loaded cache association only under its exact ready profile lease. */
     internal fun captureCachedProfileAssociation(owner: ProfileSettingsOwner): CachedProfileAssociation? =
-        settingsOwnership.runIfCurrent(owner) {
-            val row = _state.value.activeProfile
-            cachedProfileAssociation(
-                loadedCacheForUserId, owner.profileId, row?.profileIndex, row?.userId, row?.id,
-            )
-        }
+        settingsOwnership.runIfCurrent(owner) { cachedProfileAssociationLocked(owner) }
+
+    private fun cachedProfileAssociationLocked(owner: ProfileSettingsOwner): CachedProfileAssociation? {
+        val row = _state.value.activeProfile
+        return cachedProfileAssociation(
+            loadedCacheForUserId, owner.profileId, row?.profileIndex, row?.userId, row?.id,
+        )
+    }
+
+    /** Serialize a local-only operation with the exact ready row association as well as its lease.
+     * The block must not suspend, perform I/O, invoke native services, or acquire auth ownership.
+     */
+    internal fun <T> runIfCurrentCachedProfileAssociation(
+        owner: ProfileSettingsOwner,
+        association: CachedProfileAssociation?,
+        block: () -> T,
+    ): T? = settingsOwnership.runIfCurrent(owner) {
+        if (cachedProfileAssociationLocked(owner) == association) block() else null
+    }
 
     internal fun captureProfileSettingsOwner(profileId: Int): ProfileSettingsOwner? =
         settingsOwnership.capture(profileId)
