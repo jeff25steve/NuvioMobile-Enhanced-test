@@ -141,8 +141,18 @@ internal fun List<StreamItem>.sortedForGroupedDisplay(): List<StreamItem> =
         ),
     )
 
+/** Valid only for this exact transition. No earlier snapshots are retained in the merged list. */
+internal class ScraperInsertion(
+    val before: List<StreamItem>,
+    val after: List<StreamItem>,
+    val start: Int,
+)
+
 /** Each scraper publishes one source at a time into an already sorted plugin group. */
-internal fun List<StreamItem>.mergeScraperStreams(incoming: List<StreamItem>): List<StreamItem> {
+internal fun List<StreamItem>.mergeScraperStreams(
+    incoming: List<StreamItem>,
+    onInsertion: ((ScraperInsertion) -> Unit)? = null,
+): List<StreamItem> {
     if (incoming.isEmpty()) return this
     if (isEmpty()) return incoming.sortedForGroupedDisplay()
     val name = incoming.first().sourceName
@@ -153,11 +163,13 @@ internal fun List<StreamItem>.mergeScraperStreams(incoming: List<StreamItem>): L
     if (match >= 0) return (this + incoming).sortedForGroupedDisplay()
 
     val insertion = -match - 1
-    return buildList(size + incoming.size) {
+    val merged = buildList<StreamItem>(size + incoming.size) {
         addAll(this@mergeScraperStreams.subList(0, insertion))
         addAll(incoming.sortedForGroupedDisplay())
         addAll(this@mergeScraperStreams.subList(insertion, this@mergeScraperStreams.size))
     }
+    onInsertion?.invoke(ScraperInsertion(this, merged, insertion))
+    return merged
 }
 
 private fun String.fallbackRepositoryLabel(): String {

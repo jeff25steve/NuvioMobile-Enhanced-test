@@ -9,6 +9,123 @@ import kotlin.test.assertSame
 
 class SmartStreamRankingTest {
     @Test
+    fun previewReusesOnlyUnchangedRowsUnderTheSameTarget() {
+        val device = SmartDeviceProfile(
+            SmartScreenInfo(1920, 1080, emptySet(), true, false, false, externalDisplay = false, isTablet = false),
+            onWifi = true,
+            memoryMb = 8192,
+        )
+        val settings = SmartStreamSettings()
+        val target = SmartStreamRanking.target(device, settings).copy(languages = listOf("en"))
+        var visits = 0
+        val preview = SmartAutoPlayPreview { rows, current ->
+            visits += rows.size
+            SmartStreamRanking.rankForAutoPlay(
+                rows, settings, device, debridEnabled = true, isEpisode = false, bestOnly = true, target = current,
+            ).ranked.firstOrNull()
+        }
+        val a = AddonStreamGroup("A", "a", listOf(stream("A", "1080p", "https://example.org/a")))
+        val b = AddonStreamGroup("B", "b", listOf(stream("B", "720p", null)))
+        val empty = AddonStreamGroup("C", "c", emptyList(), isLoading = true)
+        val added = b.copy(streams = listOf(stream("B", "720p", "https://example.org/b")))
+        preview.bestInfo(listOf(a, b, empty), target)
+        assertEquals(2, visits)
+        preview.bestInfo(listOf(empty, b, a.copy(isLoading = false)), target.copy())
+        assertEquals(2, visits)
+        preview.bestInfo(listOf(added, a), target)
+        assertEquals(3, visits)
+        preview.bestInfo(listOf(added, a), target.copy(languages = listOf("es")))
+        assertEquals(5, visits)
+    }
+
+    @Test
+    fun progressivePreviewVisitsEachPublishedListOnce() {
+        val target = SmartTarget(1080, null, 4.0, 12.0, saveData = false)
+        var visits = 0
+        val preview = SmartAutoPlayPreview { rows, _ ->
+            visits += rows.size
+            null // An empty selection is reusable too.
+        }
+        val groups = MutableList(32) { AddonStreamGroup("Provider", "id:$it", emptyList(), isLoading = true) }
+        var flatVisits = 0
+        for (index in 0 until groups.lastIndex) {
+            val rows = List(100) { stream("Provider", "1080p", null) }
+            groups[index] = groups[index].copy(streams = rows, isLoading = false)
+            flatVisits += groups.sumOf { it.streams.size }
+            assertNull(preview.bestInfo(groups, target))
+        }
+        assertEquals(49_600, flatVisits)
+        assertEquals(3_100, visits)
+    }
+
+    @Test
+    fun scraperInsertionsScoreOnlyNewRowsAndKeepDisplayTies() {
+        val target = SmartTarget(1080, null, 4.0, 12.0, saveData = false)
+        var visits = 0
+        val preview = SmartAutoPlayPreview { rows, _ ->
+            visits += rows.size
+            rows.firstOrNull()?.let { SmartRankedStream(it, SmartStreamQuality.cached(it), 10.0, 0) }
+        }
+        var rows = emptyList<StreamItem>()
+        var change: ScraperInsertion? = null
+        fun publish(source: String, label: String) {
+            val item = stream("Plugin", label, "https://example.org/$source").copy(sourceName = source)
+            change = null
+            rows = rows.mergeScraperStreams(listOf(item)) { change = it }
+            val group = AddonStreamGroup("Plugin", "plugin", rows)
+            val actual = preview.bestInfo(listOf(group), target, change)
+            assertEquals(SmartStreamQuality.cached(rows.first()), actual)
+        }
+        publish("Bravo", "1080p")
+        publish("Delta", "720p")
+        publish("Charlie", "720p")
+        publish("Alpha", "720p")
+        assertEquals(4, visits)
+        // A retry or unrelated replacement cannot use the old insertion.
+        val replacement = listOf(stream("Plugin", "1080p", "https://example.org/replacement"))
+        val group = AddonStreamGroup("Plugin", "plugin", replacement)
+        assertEquals(SmartStreamQuality.cached(replacement.first()), preview.bestInfo(listOf(group), target, change))
+        assertEquals(5, visits)
+        publish("ALPHA", "720p")
+        assertNull(change)
+        assertEquals(10, visits)
+    }
+
+    @Test
+    fun progressivePreviewAgreesWithFullSettlementAcrossReordersAndReplacements() {
+        val device = SmartDeviceProfile(
+            SmartScreenInfo(1920, 1080, emptySet(), true, false, false, externalDisplay = false, isTablet = false),
+            onWifi = true,
+            memoryMb = 8192,
+        )
+        val settings = SmartStreamSettings()
+        val target = SmartStreamRanking.target(device, settings)
+        fun rank(rows: List<StreamItem>, bestOnly: Boolean, current: SmartTarget) =
+            SmartStreamRanking.rankForAutoPlay(
+                rows, settings, device, debridEnabled = false, isEpisode = true,
+                preferredBingeGroup = "match", bestOnly = bestOnly, target = current,
+            )
+        val preview = SmartAutoPlayPreview { rows, current -> rank(rows, true, current).ranked.firstOrNull() }
+        val random = kotlin.random.Random(5682)
+        var groups = List(8) { AddonStreamGroup("Source", "addon:${it % 7}", emptyList()) }
+        repeat(150) { step ->
+            val replace = random.nextInt(groups.size)
+            val rows = List(random.nextInt(12)) { index ->
+                stream(
+                    "Source",
+                    listOf("1080p", "720p", "4K HEVC", "cam").random(random),
+                    if (index % 5 == 0) null else "https://example.org/$step/$index",
+                    cacheState = listOf(null, StreamDebridCacheState.NOT_CACHED, StreamDebridCacheState.CACHED).random(random),
+                ).copy(behaviorHints = StreamBehaviorHints(bingeGroup = if (index % 4 == 0) "match" else null))
+            }
+            groups = groups.mapIndexed { i, group -> if (i == replace) group.copy(streams = rows) else group }
+            if (step % 4 == 0) groups = groups.shuffled(random)
+            val expected = rank(groups.flatMap { it.streams }, false, target).ranked.firstOrNull()?.info
+            assertEquals(expected, preview.bestInfo(groups, target))
+        }
+    }
+
+    @Test
     fun bestOnlyMatchesFullRankingAcrossFallbacksFiltersAndTies() {
         val device = SmartDeviceProfile(
             SmartScreenInfo(1920, 1080, emptySet(), true, false, false, externalDisplay = false, isTablet = false),

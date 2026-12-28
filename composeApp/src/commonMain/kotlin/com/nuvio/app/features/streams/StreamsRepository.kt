@@ -363,12 +363,14 @@ object StreamsRepository {
             var autoSelectTriggered = false
             var timeoutElapsed = false
             fun smartRanking(
-                groups: List<AddonStreamGroup> = _uiState.value.groups,
+                streams: List<StreamItem> = _uiState.value.groups.flatMap { it.streams },
                 bestOnly: Boolean = false,
+                target: SmartTarget? = null,
             ): SmartAutoPlayRanking? = smartDevice?.let { device ->
                 SmartStreamRanking.rankForAutoPlay(
-                    streams = groups.flatMap { it.streams },
+                    streams = streams,
                     bestOnly = bestOnly,
+                    target = target ?: SmartStreamRanking.target(device, smartSettings),
                     settings = smartSettings,
                     device = device,
                     debridEnabled = debridSettings.canResolvePlayableLinks,
@@ -377,6 +379,10 @@ object StreamsRepository {
                     runtimeMinutes = runtimeMinutes,
                 )
             }
+
+            val preview = if (smartAutoPlay) SmartAutoPlayPreview { rows, target ->
+                smartRanking(rows, bestOnly = true, target = target)?.ranked?.firstOrNull()
+            } else null
 
             fun smartEvaluation(ranking: SmartAutoPlayRanking): StreamAutoPlayEvaluation {
                 val ready = ranking.ranked.map { it.stream }
@@ -422,7 +428,10 @@ object StreamsRepository {
                 }
             }
 
-            fun updateAutoPlayAfterStreamsChanged() {
+            fun updateAutoPlayAfterStreamsChanged(
+                collectorPreview: SmartAutoPlayPreview? = null,
+                insertion: ScraperInsertion? = null,
+            ) {
                 if (!isDirectAutoPlayFlow || autoSelectTriggered) return
 
                 if (persistedBingeGroup != null && !timeoutElapsed) {
@@ -436,22 +445,38 @@ object StreamsRepository {
 
                 if (smartAutoPlay) {
                     val snapshot = _uiState.value.groups
-                    val groups = snapshot.filterNot { it.isLocalDownload }
-                    val loaded = groups.count { !it.isLoading }
-                    val allLoaded = loaded == groups.size
-                    // Interim updates display a summary. Settlement needs every fallback.
+                    var total = 0
+                    var loaded = 0
+                    for (group in snapshot) {
+                        if (group.isLocalDownload) continue
+                        total++
+                        if (!group.isLoading) loaded++
+                    }
+                    val allLoaded = loaded == total
                     val summaryOnly = !allLoaded && !timeoutElapsed
-                    val ranking = smartRanking(snapshot, bestOnly = summaryOnly) ?: return
+                    val ranking: SmartAutoPlayRanking?
+                    val candidate: SmartStreamInfo?
+                    if (summaryOnly && collectorPreview != null) {
+                        val device = smartDevice ?: return
+                        ranking = null
+                        candidate = collectorPreview.bestInfo(
+                            snapshot, SmartStreamRanking.target(device, smartSettings), insertion,
+                        )
+                    } else {
+                        val evaluated = smartRanking(snapshot.flatMap { it.streams }, bestOnly = summaryOnly) ?: return
+                        ranking = evaluated
+                        candidate = evaluated.ranked.firstOrNull()?.info
+                    }
                     _uiState.update { current ->
                         current.copy(
                             smartAutoPlaySearch = SmartAutoPlaySearch(
                                 loadedSources = loaded,
-                                totalSources = groups.size,
-                                candidateSummary = ranking.ranked.firstOrNull()?.info?.summary(instantLabel = null),
+                                totalSources = total,
+                                candidateSummary = candidate?.summary(instantLabel = null),
                             ),
                         )
                     }
-                    if (!summaryOnly && (allLoaded || ranking.ranked.isNotEmpty())) {
+                    if (ranking != null && !summaryOnly && (allLoaded || ranking.ranked.isNotEmpty())) {
                         settleAutoPlay(smartEvaluation(ranking))
                     }
                     return
@@ -505,10 +530,10 @@ object StreamsRepository {
                         emptyStateReason = updated.toEmptyStateReason(anyLoading),
                     )
                 }
-                updateAutoPlayAfterStreamsChanged()
+                updateAutoPlayAfterStreamsChanged(preview)
             }
 
-            updateAutoPlayAfterStreamsChanged()
+            updateAutoPlayAfterStreamsChanged(preview)
 
             val timeoutJob = if (smartAutoPlay) {
                 val timeoutSeconds = playerSettings.streamAutoPlayTimeoutSeconds
@@ -575,6 +600,7 @@ object StreamsRepository {
                     }
 
                     is StreamLoadCompletion.PluginScraper -> {
+                        var insertion: ScraperInsertion? = null
                         val remaining = (pluginRemainingByAddonId[completion.addonId] ?: 1) - 1
                         pluginRemainingByAddonId[completion.addonId] = remaining.coerceAtLeast(0)
                         if (!completion.error.isNullOrBlank() && pluginFirstErrorByAddonId[completion.addonId].isNullOrBlank()) {
@@ -589,6 +615,7 @@ object StreamsRepository {
                                     } else {
                                         val mergedStreams = group.streams.mergeScraperStreams(
                                             StreamBadgePresentation.applyToStreams(completion.streams, streamBadgeRules),
+                                            onInsertion = if (preview == null) null else { change -> insertion = change },
                                         )
                                         val stillLoading = remaining > 0
                                         val finalError = if (mergedStreams.isEmpty() && !stillLoading) {
@@ -613,7 +640,7 @@ object StreamsRepository {
                                 emptyStateReason = updated.toEmptyStateReason(anyLoading),
                             )
                         }
-                        updateAutoPlayAfterStreamsChanged()
+                        updateAutoPlayAfterStreamsChanged(preview, insertion)
                     }
 
                 }
