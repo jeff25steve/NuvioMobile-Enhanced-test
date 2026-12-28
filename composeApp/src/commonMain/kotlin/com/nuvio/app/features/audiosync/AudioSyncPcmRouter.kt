@@ -8,12 +8,17 @@ internal interface PlaybackPcmListener {
     /** Cheap check made per buffer; [mediaTimeUs] is where the buffer starts on the media timeline. */
     fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean
 
+    /** Sink PCM configuration, timestamp offset, flush or explicit discontinuity changed. */
+    fun onPlaybackPcmDiscontinuity() = Unit
+
     /** [mono] is only valid during the call. */
     fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long)
 }
 
 /** A PCM target tied to the exact media source owned by one player session. */
-internal interface AudioSyncPcmTarget : PlaybackPcmListener
+internal interface AudioSyncPcmTarget : PlaybackPcmListener {
+    override fun onPlaybackPcmDiscontinuity()
+}
 
 internal data class AudioSyncPcmRoute(
     val target: AudioSyncPcmTarget,
@@ -36,6 +41,10 @@ internal class AudioSyncPcmRouter(
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
             current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
+
+        override fun onPlaybackPcmDiscontinuity() {
+            current()?.onPlaybackPcmDiscontinuity()
+        }
 
         override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
             current()?.onPlaybackPcm(mono, frames, sampleRate, mediaTimeUs)

@@ -9,8 +9,11 @@ class AudioSyncPcmRouterTest {
     private class FakeTarget : AudioSyncPcmTarget {
         var receivedBuffers = 0
         var playbackPcmActive = true
+        var gaps = 0
 
         override fun isPlaybackPcmActive(): Boolean = playbackPcmActive
+
+        override fun onPlaybackPcmDiscontinuity() { gaps++ }
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean = true
 
@@ -85,6 +88,29 @@ class AudioSyncPcmRouterTest {
         currentSink.onPlaybackPcm(samples, 4, 16_000, 0L)
 
         assertEquals(1, controller.receivedBuffers)
+    }
+
+    @Test
+    fun onlyTheExactActivePlayerMayDeliverPcmGaps() {
+        var route: AudioSyncPcmRoute? = null
+        val router = AudioSyncPcmRouter { route }
+        val firstKey = Any()
+        val secondKey = Any()
+        val old = router.listenerFor(firstKey)
+        val current = router.listenerFor(secondKey)
+        val target = FakeTarget().apply { playbackPcmActive = false }
+        route = AudioSyncPcmRoute(target, firstKey)
+        old.onPlaybackPcmDiscontinuity()
+        current.onPlaybackPcmDiscontinuity()
+        assertEquals(1, target.gaps)
+        route = AudioSyncPcmRoute(target, secondKey)
+        old.onPlaybackPcmDiscontinuity()
+        current.onPlaybackPcmDiscontinuity()
+        assertEquals(2, target.gaps)
+        route = null
+        old.onPlaybackPcmDiscontinuity()
+        current.onPlaybackPcmDiscontinuity()
+        assertEquals(2, target.gaps)
     }
 
     @Test

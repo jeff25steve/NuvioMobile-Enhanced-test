@@ -90,6 +90,51 @@ class AudioSyncDecoderDiscontinuityTest {
         }
     }
 
+    @Test
+    fun liveSinkGapDropsQueuedPcmWithoutResettingCaptureAnalyzer() {
+        val timeline = SpeechTimeline()
+        val capture = SpeechAnalyzer(SileroVad(weights), timeline)
+        val live = SpeechAnalyzer(SileroVad(weights), timeline)
+        val captureResets = AtomicInteger()
+        capture.chunkListener = object : SpeechAnalyzer.ChunkListener {
+            override fun onChunk(frame: Int, chunk: FloatArray, probability: Float) = Unit
+            override fun onReset() { captureResets.incrementAndGet() }
+        }
+        val frames = mutableListOf<Int>()
+        val first = CountDownLatch(1)
+        val unblock = CountDownLatch(1)
+        val last = CountDownLatch(1)
+        live.chunkListener = object : SpeechAnalyzer.ChunkListener {
+            override fun onChunk(frame: Int, chunk: FloatArray, probability: Float) {
+                synchronized(frames) { frames += frame }
+                if (frame == 4) {
+                    first.countDown()
+                    unblock.await(10, TimeUnit.SECONDS)
+                }
+                if (frame == 11) last.countDown()
+            }
+            override fun onReset() = Unit
+        }
+        val decoder = AudioSyncDecoder(capture, live)
+        try {
+            offer(decoder, 0..4)
+            assertTrue(first.await(10, TimeUnit.SECONDS), decoder.diagnostics())
+            // The worker is blocked in the preceding callback, so these two old
+            // PCM buffers are definitely queued when the sink announces its gap.
+            offer(decoder, 5..6)
+            decoder.playbackDiscontinuity()
+            offer(decoder, 7..11)
+            unblock.countDown()
+            assertTrue(last.await(10, TimeUnit.SECONDS), decoder.diagnostics())
+            assertEquals(listOf(4, 11), synchronized(frames) { frames.toList() })
+            assertTrue(timeline.snapshot(5, 11).all { it.isNaN() })
+            assertEquals(0, captureResets.get(), "live gap must not reset encoded capture")
+        } finally {
+            unblock.countDown()
+            decoder.release()
+        }
+    }
+
     private fun offer(decoder: AudioSyncDecoder, frames: IntRange) {
         for (frame in frames) {
             decoder.offerPlaybackPcm(pcm, pcm.size, SileroVad.SAMPLE_RATE, frame * SpeechTimeline.FRAME_DURATION_US)
