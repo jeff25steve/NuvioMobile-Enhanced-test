@@ -7,78 +7,87 @@ import kotlin.test.assertTrue
 
 class SeekPreviewCacheTest {
     @Test
-    fun cacheEvictsOldestEntriesWhenByteBudgetIsExceeded() {
-        val cache = linkedMapOf(1L to 10L, 2L to 20L, 3L to 30L)
+    fun frameSizeIsMeasuredOncePerInsertionEvenWhenTheCacheIsFull() {
+        var measurements = 0
+        val cache = SeekPreviewFrameCache<Long>(100, 24L * 1024 * 1024) {
+            measurements++
+            it
+        }
+        repeat(1_000) { cache[it.toLong()] = 320L * 180 * 4 }
+        assertEquals(900L, cache.keys.first())
+        assertEquals(23_040_000L, cache.retainedBytes)
+        assertEquals(1_000, measurements)
+    }
 
-        val retained = trimSeekPreviewCache(
-            cache = cache,
-            maxEntries = 100,
-            maxBytes = 40L,
-            sizeInBytes = { it },
-        )
+    @Test
+    fun lookupPromotionReplacementAndClearPreserveEvictionAndByteAccounting() {
+        val cache = SeekPreviewFrameCache<Long>(3, 10L) { it }
+        cache[1L] = 4L
+        cache[2L] = 3L
+        cache[3L] = 3L
+        assertEquals(4L, cache[1L])
+        assertEquals(listOf(1L, 2L, 3L), cache.keys.toList())
+        assertEquals(4L, cache.promote(1L))
+        cache[3L] = 6L
+        assertEquals(listOf(1L, 3L), cache.keys.toList())
+        assertEquals(10L, cache.retainedBytes)
+        cache[3L] = 1L
+        assertEquals(5L, cache.retainedBytes)
+        cache.clear()
+        cache[4L] = 10L
+        assertEquals(listOf(4L), cache.keys.toList())
+        assertEquals(10L, cache.retainedBytes)
+    }
+
+    @Test
+    fun cacheEvictsOldestEntriesWhenByteBudgetIsExceeded() {
+        val cache = SeekPreviewFrameCache<Long>(100, 40L) { it }
+        cache[1L] = 10L
+        cache[2L] = 20L
+        cache[3L] = 30L
 
         assertEquals(listOf(3L), cache.keys.toList())
-        assertEquals(30L, retained)
+        assertEquals(30L, cache.retainedBytes)
     }
 
     @Test
     fun cacheEvictsOldestEntriesWhenEntryLimitIsExceeded() {
-        val cache = linkedMapOf(1L to 8L, 2L to 8L, 3L to 8L)
-
-        val retained = trimSeekPreviewCache(
-            cache = cache,
-            maxEntries = 2,
-            maxBytes = 1_000L,
-            sizeInBytes = { it },
-        )
+        val cache = SeekPreviewFrameCache<Long>(2, 1_000L) { it }
+        cache[1L] = 8L
+        cache[2L] = 8L
+        cache[3L] = 8L
 
         assertEquals(listOf(2L, 3L), cache.keys.toList())
-        assertEquals(16L, retained)
+        assertEquals(16L, cache.retainedBytes)
     }
 
     @Test
     fun cacheDropsAnOversizedNewestFrameInsteadOfBreakingTheBudget() {
-        val cache = linkedMapOf(1L to 100L)
+        val cache = SeekPreviewFrameCache<Long>(100, 64L) { it }
+        cache[1L] = 100L
 
-        val retained = trimSeekPreviewCache(
-            cache = cache,
-            maxEntries = 100,
-            maxBytes = 64L,
-            sizeInBytes = { it },
-        )
-
-        assertTrue(cache.isEmpty())
-        assertEquals(0L, retained)
+        assertTrue(cache.keys.isEmpty())
+        assertEquals(0L, cache.retainedBytes)
     }
 
     @Test
     fun cacheTreatsNegativeSizesAndLimitsAsZero() {
-        val cache = linkedMapOf(1L to -5L, 2L to 10L)
+        val cache = SeekPreviewFrameCache<Long>(-1, -1L) { it }
+        cache[1L] = -5L
+        cache[2L] = 10L
 
-        val retained = trimSeekPreviewCache(
-            cache = cache,
-            maxEntries = -1,
-            maxBytes = -1L,
-            sizeInBytes = { it },
-        )
-
-        assertTrue(cache.isEmpty())
-        assertEquals(0L, retained)
+        assertTrue(cache.keys.isEmpty())
+        assertEquals(0L, cache.retainedBytes)
     }
 
     @Test
-    fun cacheRecomputesRemainingBytesAfterSaturatedInitialTotal() {
-        val cache = linkedMapOf(1L to Long.MAX_VALUE, 2L to 1L)
-
-        val retained = trimSeekPreviewCache(
-            cache = cache,
-            maxEntries = 100,
-            maxBytes = 100L,
-            sizeInBytes = { it },
-        )
+    fun cacheAvoidsOverflowWhenAddingToAFullByteBudget() {
+        val cache = SeekPreviewFrameCache<Long>(100, Long.MAX_VALUE) { it }
+        cache[1L] = Long.MAX_VALUE
+        cache[2L] = 1L
 
         assertEquals(listOf(2L), cache.keys.toList())
-        assertEquals(1L, retained)
+        assertEquals(1L, cache.retainedBytes)
     }
 
     @Test

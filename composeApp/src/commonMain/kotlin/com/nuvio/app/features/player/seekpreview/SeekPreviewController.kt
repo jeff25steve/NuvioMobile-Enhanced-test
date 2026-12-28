@@ -87,7 +87,7 @@ internal class SeekPreviewController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val requests = MutableStateFlow<Long?>(null)
 
-    private val cache = LinkedHashMap<Long, ImageBitmap>()
+    private val cache = SeekPreviewFrameCache(MaxCachedFrames, MaxCachedPreviewBytes, ImageBitmap::estimatedRgbaBytes)
     private var worker: Job? = null
     private var warmJob: Job? = null
     private var releaseJob: Job? = null
@@ -113,7 +113,7 @@ internal class SeekPreviewController(
     private var feedFallbackJob: Job? = null
     private var feedWarming = false
     private var feedAnchorMs = 0L
-    private val feedCache = LinkedHashMap<Long, ImageBitmap>()
+    private val feedCache = SeekPreviewFrameCache(MaxCachedFrames, MaxCachedPreviewBytes, ImageBitmap::estimatedRgbaBytes)
     private var feedArrived: CompletableDeferred<Unit>? = null
     private var feedArrivedTargetMs: Long? = null
     private var prefetchJob: Job? = null
@@ -172,7 +172,7 @@ internal class SeekPreviewController(
         warmJob?.cancel()
         releaseJob?.cancel()
         val bucket = bucketFor(positionMs.coerceIn(0L, durationMs), durationMs)
-        val cached = cache.remove(bucket)?.also { cache[bucket] = it }
+        val cached = cache.promote(bucket)
         if (cached != null) {
             frame = SeekPreviewFrame(bucket, cached)
         } else {
@@ -332,22 +332,12 @@ internal class SeekPreviewController(
         }
         hasSucceeded = true
         feedFallbackJob?.cancel()
-        if (bitmap != null) {
-            feedCache.remove(positionMs)
-            feedCache[positionMs] = bitmap
-        }
         val pendingTarget = feedArrivedTargetMs
         val pendingArrival = feedArrived
-        if (
-            pendingTarget != null &&
-            pendingArrival != null &&
-            isSeekPreviewPrefetchResultForTarget(
-                positionMs,
-                pendingTarget,
-                // A blank response can complete a pending request without entering the cache.
-                if (blank) feedCache.keys + positionMs else feedCache.keys,
-            )
-        ) {
+        val completesPrefetch = pendingTarget != null && pendingArrival != null &&
+            isSeekPreviewPrefetchResultForTarget(positionMs, pendingTarget, feedCache.keys)
+        if (bitmap != null) feedCache[positionMs] = bitmap
+        if (completesPrefetch) {
             pendingArrival.complete(Unit)
             if (feedArrived === pendingArrival) {
                 feedArrived = null
@@ -358,7 +348,6 @@ internal class SeekPreviewController(
             if (!scrubbing) startPrefetch()
             return
         }
-        trimSeekPreviewCache(feedCache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
         val wanted = feedWanted
         val warmUpAnchor = feedAnchorMs.takeIf { feedWarming && wanted == null }
         if (
@@ -628,7 +617,7 @@ internal class SeekPreviewController(
     private suspend fun decodeRequests() {
         requests.filterNotNull().collect { bucket ->
             if (requests.value != bucket || !shouldDecodeSeekPreview(
-                    cached = cache.containsKey(bucket),
+                    cached = bucket in cache.keys,
                     scrubbing = scrubbing,
                     buffering = playbackBuffering,
                     speculationAllowed = speculationAllowed,
@@ -661,7 +650,6 @@ internal class SeekPreviewController(
             consecutiveFailures = 0
             if (blank) return@collect
             cache[bucket] = bitmap
-            trimSeekPreviewCache(cache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
             val latest = requests.value
             val shown = frame
             if (latest == bucket || shown == null || shown.positionMs != latest) {
