@@ -953,19 +953,32 @@ internal fun MainAppContent(
                     is AppDeepLink.Meta -> {
                         InAppLogger.info("App/DeepLink", "meta type=${deepLink.type} id=${deepLink.id}")
                         activateTab(AppScreenTab.Home)
-                        val fetchedTitle = fetchDeepLinkTitleOrNull {
-                            MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name
-                        }
-                        val routeTitle = fetchedTitle.orEmpty().ifBlank { detailsFallbackTitle }
-                        navController.navigate(
-                            DetailRoute(
-                                type = deepLink.type,
-                                id = deepLink.id,
-                                title = routeTitle,
-                            )
-                        ) {
-                            launchSingleTop = true
-                        }
+                        val routeTitle = openMetaDeepLink(
+                            // The native iOS navigation title still needs metadata before push.
+                            // Android renders the title of the loaded detail itself.
+                            requiresNativeRouteTitle = isIos,
+                            fallbackTitle = detailsFallbackTitle,
+                            fetchTitle = { MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name },
+                            navigate = { title ->
+                                val previousRoute = navController.currentRoute
+                                navController.navigate(
+                                    DetailRoute(
+                                        type = deepLink.type,
+                                        id = deepLink.id,
+                                        title = title,
+                                    )
+                                ) {
+                                    launchSingleTop = true
+                                }
+                                navController.currentRoute != previousRoute
+                            },
+                            // Poster navigation already starts the same owner-fenced load.
+                            // Without it, start after the route is pushed rather than wait
+                            // behind a different detail's existing loading state.
+                            startStandaloneDetailsLoad = if (!isIos && !posterNavigationEnabled) {
+                                { MetaDetailsRepository.load(deepLink.type, deepLink.id) }
+                            } else null,
+                        )
                         InAppLogger.info("App/DeepLink", "meta consumed type=${deepLink.type} id=${deepLink.id} title=$routeTitle")
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
@@ -2655,6 +2668,26 @@ internal suspend fun fetchDeepLinkTitleOrNull(
     null
 }
 
+
+/** Android's detail destination owns its loading state and needs no fetched title to open. */
+internal suspend fun openMetaDeepLink(
+    requiresNativeRouteTitle: Boolean,
+    fallbackTitle: String,
+    fetchTitle: suspend () -> String?,
+    navigate: (String) -> Boolean,
+    startStandaloneDetailsLoad: (() -> Unit)? = null,
+): String {
+    val routeTitle = if (requiresNativeRouteTitle) {
+        fetchDeepLinkTitleOrNull(fetchTitle = fetchTitle).orEmpty().ifBlank { fallbackTitle }
+    } else {
+        fallbackTitle
+    }
+    val routeChanged = navigate(routeTitle)
+    if (!requiresNativeRouteTitle && routeChanged) {
+        startStandaloneDetailsLoad?.invoke()
+    }
+    return routeTitle
+}
 
 @Composable
 private fun LibraryReleaseScheduleWarmupEffect() {

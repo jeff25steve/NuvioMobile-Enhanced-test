@@ -11,6 +11,83 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class DeepLinkTitleFetchTest {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun androidDeepLinkNavigatesImmediatelyWithoutWaitingForTitleAndStartsDetails() = runTest {
+        val calls = mutableListOf<String>()
+        val start = testScheduler.currentTime
+        val title = openMetaDeepLink(
+            requiresNativeRouteTitle = false,
+            fallbackTitle = "Details",
+            fetchTitle = {
+                calls += "title-fetch"
+                delay(1_000L)
+                "Network title"
+            },
+            navigate = { calls += "navigate:$it"; true },
+            startStandaloneDetailsLoad = { calls += "details-load" },
+        )
+        assertEquals("Details", title)
+        assertEquals(start, testScheduler.currentTime)
+        assertEquals(listOf("navigate:Details", "details-load"), calls)
+    }
+
+    @Test
+    fun androidDeepLinkUsesExistingNavigationPrefetchWhenAvailable() = runTest {
+        val calls = mutableListOf<String>()
+        openMetaDeepLink(
+            requiresNativeRouteTitle = false,
+            fallbackTitle = "Details",
+            fetchTitle = {
+                calls += "title-fetch"
+                "Network title"
+            },
+            navigate = {
+                calls += "navigate:$it"
+                calls += "existing-prefetch"
+                true
+            },
+        )
+        assertEquals(listOf("navigate:Details", "existing-prefetch"), calls)
+    }
+
+    @Test
+    fun androidDuplicateRouteDoesNotStartAnotherDetailsLoad() = runTest {
+        val calls = mutableListOf<String>()
+        openMetaDeepLink(
+            requiresNativeRouteTitle = false,
+            fallbackTitle = "Details",
+            fetchTitle = {
+                calls += "title-fetch"
+                "Network title"
+            },
+            navigate = {
+                calls += "duplicate:$it"
+                false
+            },
+            startStandaloneDetailsLoad = { calls += "details-load" },
+        )
+        assertEquals(listOf("duplicate:Details"), calls)
+    }
+
+    @Test
+    fun nativeDeepLinkRetainsMetadataTitleBeforeNavigation() = runTest {
+        val calls = mutableListOf<String>()
+        val title = openMetaDeepLink(
+            requiresNativeRouteTitle = true,
+            fallbackTitle = "Details",
+            fetchTitle = {
+                calls += "title-fetch"
+                delay(30L)
+                "Dune"
+            },
+            navigate = { calls += "navigate:$it"; true },
+            startStandaloneDetailsLoad = { calls += "android-details-load" },
+        )
+        assertEquals("Dune", title)
+        assertEquals(listOf("title-fetch", "navigate:Dune"), calls)
+    }
+
     @Test
     fun returnsTitleWhenMetadataFetchCompletesBeforeTimeout() = runTest {
         assertEquals("Dune", fetchDeepLinkTitleOrNull(timeoutMs = 100L) { "Dune" })
