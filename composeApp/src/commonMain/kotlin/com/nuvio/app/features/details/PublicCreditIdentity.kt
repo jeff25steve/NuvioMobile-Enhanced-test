@@ -98,6 +98,8 @@ private fun creditIdentityFromTitle(
     val imdbTitle = title.removePrefix("imdb:").takeIf { it.matches(Regex("tt[0-9]{7,10}")) }
     val (property, identifier) = when {
         imdbTitle != null -> "P345" to imdbTitle
+        title.matches(Regex("tvdb:[1-9][0-9]{0,9}")) && source.titleType == "series" ->
+            "P4835" to title.substringAfter(':')
         title.matches(Regex("tmdb:[1-9][0-9]{0,9}")) -> when (source.titleType) {
             "movie" -> "P4947"
             "series" -> "P4983"
@@ -107,6 +109,9 @@ private fun creditIdentityFromTitle(
     }
     val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
     val maze = if (kind == CreditKind.PERSON) "OPTIONAL { ?subject wdt:P11449 ?maze. }" else ""
+    // Name-only clicks come from the cast row. A same-name director or writer is not evidence
+    // of this actor's identity; explicit provider identities can still bridge crew credits.
+    val relation = if (kind == CreditKind.PERSON) "wdt:P161" else kind.relation
     // The title-candidate subquery exposes ambiguity before any relationship filtering.
     // The final cap is a fail-closed sentinel, not a sampled identity match.
     return PublicCreditIdentityRequest(
@@ -117,7 +122,7 @@ private fun creditIdentityFromTitle(
                 ?title wdt:$property ?lookup.
               } LIMIT 2 }
               OPTIONAL {
-                ?title ${kind.relation} ?subject.
+                ?title $relation ?subject.
                 ?subject (rdfs:label|skos:altLabel) ?label.
                 FILTER(LANGMATCHES(LANG(?label), "$lang") || LANGMATCHES(LANG(?label), "en") || LANG(?label) = "mul")
                 $maze

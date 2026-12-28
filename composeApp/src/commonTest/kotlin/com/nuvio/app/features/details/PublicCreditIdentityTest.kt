@@ -129,6 +129,8 @@ class PublicCreditIdentityTest {
         assertEquals(tv.copy(wikiId = "Q201"), network)
         val actor = resolveCreditIdentity(source, CreditKind.PERSON, null, "Actor") { query ->
             assertTrue(query.contains("wdt:P161"))
+            assertFalse(query.contains("wdt:P57"))
+            assertFalse(query.contains("wdt:P58"))
             result(titleRow("Q100", "Q200", "Actor", maze = "123"))
         }
         assertEquals(source.copy(wikiId = "Q200", mazeId = 123), actor)
@@ -136,7 +138,26 @@ class PublicCreditIdentityTest {
         assertNull(creditIdentityRequest(source.copy(titleId = "tt1234567:1:2"), CreditKind.PERSON, null, "Actor"))
         val imdbAlias = assertNotNull(creditIdentityRequest(source.copy(titleId = "imdb:tt1234567"), CreditKind.PERSON, null, "Actor"))
         assertEquals("tt1234567", imdbAlias.expectedLookup)
+        val tvdbOrigin = assertNotNull(creditIdentityRequest(source.copy(titleId = "tvdb:79488"), CreditKind.PERSON, null, "Actor"))
+        assertTrue(tvdbOrigin.query.contains("wdt:P4835"))
+        assertEquals("79488", tvdbOrigin.expectedLookup)
+        assertNull(creditIdentityRequest(source.copy(titleId = "tvdb:79488", titleType = "movie"), CreditKind.PERSON, null, "Actor"))
         assertNull(creditIdentityRequest(source.copy(titleType = "other"), CreditKind.PERSON, null, "Actor"))
+    }
+
+    @Test
+    fun nameOnlyCastCannotResolveSameNameDirectorOrWriter() = runTest {
+        val noActor = resolveCreditIdentity(source, CreditKind.PERSON, null, "Same Name") { query ->
+            // The public fixture has only a matching director, no matching cast relationship.
+            if (query.contains("wdt:P57") || query.contains("wdt:P58")) {
+                result(titleRow("Q100", "Q200", "Same Name"))
+            } else result()
+        }
+        assertEquals(source, noActor)
+        // An explicitly known person ID can still identify a crew member without name matching.
+        assertEquals(source.copy(wikiId = "Q200"), resolveCreditIdentity(source, CreditKind.PERSON, 42, "Same Name") {
+            result(row("Q200", lookup = "42"))
+        })
     }
 
     @Test

@@ -158,6 +158,16 @@ internal object OpenMetadata {
         return runCatching { details.withCommons(response, files) }.getOrDefault(details)
     }
 
+    private fun creditAllowed(kind: CreditKind): Boolean {
+        val settings = TmdbSettingsRepository.snapshot()
+        val creditEnabled = when (kind) {
+            CreditKind.COMPANY -> settings.useProductions
+            CreditKind.NETWORK -> settings.useNetworks
+            CreditKind.PERSON -> settings.useCredits
+        }
+        return creditEnabled && enabled(settings)
+    }
+
     /**
      * Resolve only public, exact provider identifiers admitted by the clicked credit.
      * Keep the original route/presentation if a provider has no unique mapping.
@@ -172,57 +182,61 @@ internal object OpenMetadata {
         val currentOwner = owner?.takeIf { it.isCurrent() } ?: return source
         val language = TmdbSettingsRepository.snapshot().language
         if (creditIdentityRequest(source, kind, tmdbId, clickedName, language) == null) return source
-        fun allowed(): Boolean {
-            val settings = TmdbSettingsRepository.snapshot()
-            val creditEnabled = when (kind) {
-                CreditKind.COMPANY -> settings.useProductions
-                CreditKind.NETWORK -> settings.useNetworks
-                CreditKind.PERSON -> settings.useCredits
-            }
-            return creditEnabled && enabled(settings)
-        }
-        if (!allowed()) return source
+        fun stillAllowed(): Boolean = currentOwner.isCurrent() && creditAllowed(kind)
+        if (!stillAllowed()) return source
         return withContext(Dispatchers.Default) {
             // The route captured this local owner before asynchronous work; never reacquire it here.
-            if (!currentOwner.isCurrent() || !allowed()) return@withContext source
+            if (!stillAllowed()) return@withContext source
             val resolved = resolveCreditIdentity(source, kind, tmdbId, clickedName, language) { query ->
-                if (!currentOwner.isCurrent() || !allowed()) null else wiki.fetch(
+                if (!stillAllowed()) null else wiki.fetch(
                     "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter(),
-                    isCurrentOwner = { currentOwner.isCurrent() && allowed() },
+                    isCurrentOwner = ::stillAllowed,
+                    cacheOwner = currentOwner,
                 )
             }
-            if (!allowed() || !currentOwner.isCurrent()) source else resolved
+            if (stillAllowed()) resolved else source
         }
     }
 
-    suspend fun credits(source: CreditSource, kind: CreditKind): PublicCredits =
-        withContext(Dispatchers.Default) {
-            if (source.wikiId == null && source.mazeId == null) return@withContext PublicCredits()
-            val settings = TmdbSettingsRepository.snapshot()
-            val allowed = when (kind) {
-                CreditKind.COMPANY -> settings.useProductions
-                CreditKind.NETWORK -> settings.useNetworks
-                CreditKind.PERSON -> settings.useCredits
-            }
-            if (!allowed || !enabled(settings)) return@withContext PublicCredits()
-            val query = source.wikiId?.let { creditQuery(it, kind, settings.language) }
+    suspend fun credits(
+        source: CreditSource,
+        kind: CreditKind,
+        owner: MetadataAccessOwner? = captureMetadataAccessOwner(),
+    ): PublicCredits {
+        val currentOwner = owner?.takeIf { it.isCurrent() } ?: return PublicCredits()
+        if (source.wikiId == null && source.mazeId == null) return PublicCredits()
+        fun stillAllowed(): Boolean = currentOwner.isCurrent() && creditAllowed(kind)
+        if (!stillAllowed()) return PublicCredits()
+        return withContext(Dispatchers.Default) {
+            if (!stillAllowed()) return@withContext PublicCredits()
+            val language = TmdbSettingsRepository.snapshot().language
+            val query = source.wikiId?.let { creditQuery(it, kind, language) }
             val person = source.mazeId?.takeIf { kind == CreditKind.PERSON && it > 0 }
             val merged = collectPublicCredits(
                 personId = person,
                 fromWiki = {
-                    if (query == null) PublicCredits() else {
-                        wiki.fetch("https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter())
-                            ?.let { runCatching { parseCredits(it, source.wikiId) }.getOrNull() }
+                    if (query == null || !stillAllowed()) PublicCredits() else {
+                        wiki.fetch(
+                            "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter(),
+                            isCurrentOwner = ::stillAllowed,
+                            cacheOwner = currentOwner,
+                        )?.let { runCatching { parseCredits(it, source.wikiId) }.getOrNull() }
                             ?: PublicCredits()
                     }
                 },
                 fromMaze = { id, creditKind ->
-                    maze.fetch("$MazeHost/people/$id/${creditKind.path}?embed=show")
-                        ?.let { runCatching { mazeCredits(it, id) }.getOrNull() }.orEmpty()
+                    if (!stillAllowed()) emptyList() else maze.fetch(
+                        "$MazeHost/people/$id/${creditKind.path}?embed=show",
+                        isCurrentOwner = ::stillAllowed,
+                        cacheOwner = currentOwner,
+                    )?.let { runCatching { mazeCredits(it, id) }.getOrNull() }.orEmpty()
                 },
             )
-            merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
+            if (!stillAllowed()) return@withContext PublicCredits()
+            val decorated = merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
+            if (stillAllowed()) decorated else PublicCredits()
         }
+    }
 
     // One in-flight request per service. Space starts below TVmaze's 20 calls/10s and
     // back off on throttling. Cancellation includes queue time and the streamed read.
@@ -235,6 +249,7 @@ internal object OpenMetadata {
             url: String,
             locationOnly: Boolean = false,
             isCurrentOwner: () -> Boolean = { true },
+            cacheOwner: MetadataAccessOwner? = null,
         ): String? = withTimeoutOrNull(5_500L) {
             if (!isCurrentOwner() || !enabled(TmdbSettingsRepository.snapshot())) return@withTimeoutOrNull null
             val profile = ProfileRepository.activeProfileId
@@ -285,7 +300,15 @@ internal object OpenMetadata {
                             response.headers["Content-Type"]?.substringBefore(';')?.trim() == "application/json"
                         if (reusable) {
                             val ttl = reuseMillis(response.headers, GMTDate().timestamp, started.elapsedNow().inWholeMilliseconds)
-                            responses.put(scope, key, value, ttl)
+                            // Cache publication is a short local transaction, not network work.
+                            // The explicit route owner cannot be revoked between admission and put.
+                            if (cacheOwner == null) {
+                                responses.put(scope, key, value, ttl)
+                            } else if (cacheOwner.readIfCurrent {
+                                    responses.put(scope, key, value, ttl)
+                                    true
+                                } != true
+                            ) return@execute null
                         }
                         value
                     }
