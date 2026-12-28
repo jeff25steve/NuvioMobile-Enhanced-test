@@ -154,7 +154,7 @@ class PublicDetailsTest {
     }
 
     @Test fun optOutAndUnsafeImageAreRespected() {
-        val off = settings.copy(useCredits=false, useNetworks=false, useEpisodes=false, useSeasonPosters=false, useEpisodeRatings=false)
+        val off = settings.copy(useArtwork=false, useCredits=false, useNetworks=false, useEpisodes=false, useSeasonPosters=false, useEpisodeRatings=false)
         assertEquals(base, base.withMazeDetails(maze, base.id, off))
         val bad = base.withMazeDetails(maze.replace("static.tvmaze.com", "static.tvmaze.com.evil"), base.id, settings)
         assertNull(bad.cast.single().photo)
