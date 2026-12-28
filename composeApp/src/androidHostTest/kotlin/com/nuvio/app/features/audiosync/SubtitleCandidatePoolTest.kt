@@ -15,6 +15,46 @@ class SubtitleCandidatePoolTest {
     private val durationMs = 20 * 60_000L
 
     @Test
+    fun candidatesWithTheSameStartsButDifferentDialogueCoverageCanRecover() {
+        val spoken = cues(Random(4001), durationMs)
+        val chosen = spoken.map { (start, _, text) -> Triple(start, start + 40L, text) }
+        val speech = speechFor(spoken, shiftMs = 0.0, random = Random(4002))
+        val pool = SubtitleCandidatePool(SubtitleSpeechTrack.fromCues(chosen))
+            .apply { mediaDurationMs = durationMs }
+        assertFalse(pool.addCandidate("copy", chosen.map { (start, end, _) -> Triple(start, end, "Other dialogue") }))
+        assertTrue(pool.addCandidate("correctCoverage", spoken), "different cue end times are not copies")
+        val winner = assertNotNull(replay(pool, speech), "matching dialogue coverage must remain eligible")
+        assertEquals("correctCoverage", winner.first.key)
+    }
+
+    @Test
+    fun polynomialHashCollisionsDoNotDiscardDifferentTiming() {
+        val chosen = List(25) { index -> Triple(1_000L + index * 10_000L, 2_000L + index * 10_000L, "Dialogue") }
+        // The old rounded-start hash multiplies by 31. +1 in its first term and -31
+        // in the next cancel exactly, yet the cues differ by over three seconds.
+        val collision = chosen.mapIndexed { index, (start, end, text) ->
+            val shift = when (index) { 0 -> 100L; 1 -> -3_100L; else -> 0L }
+            Triple(start + shift, end + shift, text)
+        }
+        val pool = SubtitleCandidatePool(SubtitleSpeechTrack.fromCues(chosen))
+        assertTrue(pool.addCandidate("distinctTiming", collision))
+        assertFalse(pool.addCandidate("sameTiming", collision.map { (start, end, _) -> Triple(start + 1L, end + 1L, "Translated") }))
+    }
+
+    @Test
+    fun hashOfBothBoundariesIsStillOnlyAHint() {
+        val chosen = List(25) { index -> Triple(1_000L + index * 10_000L, 7_000L + index * 10_000L, "Dialogue") }
+        // A 100 ms increase to the first start contributes +31 to the combined hash.
+        // A 3,100 ms decrease to its end contributes -31. Coverage remains valid, but differs.
+        val collision = chosen.mapIndexed { index, (start, end, text) ->
+            if (index == 0) Triple(start + 100L, end - 3_100L, text) else Triple(start, end, text)
+        }
+        val pool = SubtitleCandidatePool(SubtitleSpeechTrack.fromCues(chosen))
+        assertTrue(pool.addCandidate("differentCoverage", collision))
+        assertFalse(pool.addCandidate("sameCoverage", collision))
+    }
+
+    @Test
     fun uncertainEarlySpeechKeepsAllCandidatesAndLaterDialogueCanRecover() {
         val spoken = cues(Random(950), durationMs)
         val pool = SubtitleCandidatePool(SubtitleSpeechTrack.fromCues(cues(Random(951), durationMs)))

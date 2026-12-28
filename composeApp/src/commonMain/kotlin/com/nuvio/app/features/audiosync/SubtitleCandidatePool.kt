@@ -34,7 +34,7 @@ internal class SubtitleCandidatePool(
     /** [chosen]: the mapping is for the chosen subtitle itself (it fits; no switch needed). */
     class Winner(val key: String, val model: SubtitleSyncModel, val method: String, val chosen: Boolean = false)
 
-    private class Candidate(val key: String, val track: SubtitleSpeechTrack) {
+    private class Candidate(val key: String, val track: SubtitleSpeechTrack, val timingHash: Long) {
         /** Frame-rate ratios that fit the video's length; null until the length is known. */
         var scales: DoubleArray? = null
         var lastJointFrames = 0
@@ -45,7 +45,7 @@ internal class SubtitleCandidatePool(
     private val lock = SynchronizedObject()
     private val active = ArrayList<Candidate>()
     private val references = ArrayList<Reference>()
-    private val fingerprints = hashSetOf(fingerprint(target))
+    private val targetTimingHash = timingHash(target)
     private var arrived = 0
     private var ruledOut = 0
     private var dirty = false
@@ -81,12 +81,15 @@ internal class SubtitleCandidatePool(
         synchronized(lock) {
             if (finished) return false
             arrived++
-            val accepted = track.size >= MIN_CUES && fingerprints.add(fingerprint(track))
+            val hash = timingHash(track)
+            val accepted = track.size >= MIN_CUES &&
+                (hash != targetTimingHash || !sameTiming(track, target)) &&
+                active.none { it.timingHash == hash && sameTiming(track, it.track) }
             if (!accepted) {
                 ruledOut++
                 return false
             }
-            active += Candidate(key, track)
+            active += Candidate(key, track, hash)
             dirty = true
         }
         return true
@@ -466,11 +469,29 @@ internal class SubtitleCandidatePool(
         private const val PINNED_MIN_PROMINENCE = 0.15
         private const val MIN_PINNED_STRETCH = 0.01
 
-        /** Identical timing, whatever the text or encoding, means the same file. */
-        private fun fingerprint(track: SubtitleSpeechTrack): Long {
+        /** Lookup hint only: both interval boundaries contribute, but hashes are never equality. */
+        private fun timingHash(track: SubtitleSpeechTrack): Long {
             var hash = track.size.toLong()
-            for (i in 0 until track.size) hash = hash * 31 + track.startsMs[i] / 100
+            for (i in 0 until track.size) {
+                hash = (hash * 31 + track.startsMs[i] / 100) * 31 + track.endsMs[i] / 100
+            }
             return hash
+        }
+
+        /**
+         * Keep the existing 100 ms duplicate tolerance, but compare both interval boundaries.
+         * A hash of starts alone cannot distinguish different dialogue coverage and is not an
+         * equality test. Only active candidates are compared, so shape-rejected tracks are not
+         * retained just for deduplication (a later duplicate still undergoes the shape check).
+         */
+        private fun sameTiming(a: SubtitleSpeechTrack, b: SubtitleSpeechTrack): Boolean {
+            if (a.size != b.size) return false
+            for (i in 0 until a.size) {
+                if (a.startsMs[i] / 100 != b.startsMs[i] / 100 ||
+                    a.endsMs[i] / 100 != b.endsMs[i] / 100
+                ) return false
+            }
+            return true
         }
 
         private val bibliographic = mapOf(
