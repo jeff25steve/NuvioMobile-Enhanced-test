@@ -61,6 +61,8 @@ class DetailSupplementalFactsVisualTest {
             "Additional verified award nomination information supplied by the selected provider."
         val base = MetaDetails("tt1234567", "movie", "Example film", releaseInfo = "2024")
         val meta = mutableStateOf(base)
+        val showWebsite = mutableStateOf(true)
+        val canOpenWebsite = mutableStateOf(true)
         val opened = mutableListOf<String>()
         compose.setContent {
             NuvioTheme {
@@ -69,7 +71,8 @@ class DetailSupplementalFactsVisualTest {
                 }) {
                     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                         .padding(if (wide) 32.dp else 16.dp).verticalScroll(rememberScrollState()).testTag("fixture")) {
-                        DetailAdditionalInfoSection(meta.value)
+                        DetailAdditionalInfoSection(meta.value, showWebsite = showWebsite.value,
+                            canOpenWebsite = { canOpenWebsite.value })
                     }
                 }
             }
@@ -91,6 +94,12 @@ class DetailSupplementalFactsVisualTest {
         capture("$name-after")
         compose.onNodeWithText("example.org").performClick()
         compose.runOnIdle { assertEquals(listOf(safeWebsite), opened) }
+        compose.runOnIdle { canOpenWebsite.value = false }
+        compose.onNodeWithText("example.org").performClick()
+        compose.runOnIdle { assertEquals(listOf(safeWebsite), opened) }
+        compose.runOnIdle { showWebsite.value = false }
+        compose.onNodeWithText("Website").assertDoesNotExist()
+        compose.runOnIdle { showWebsite.value = true }
         if (!wide) {
             compose.onNodeWithText(awards).performClick()
             compose.onNodeWithText("Show Less").assertIsDisplayed()

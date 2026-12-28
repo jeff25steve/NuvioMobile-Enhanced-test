@@ -46,4 +46,21 @@ class DetailSupplementalFactsTest {
             assertFalse(hasDetailSupplementalFacts(rejected))
         }
     }
+
+    @Test
+    fun supplementalFieldsRemainBoundedAndWebsiteCanBeExplicitlyExcluded() {
+        val maximumGenres = List(64) { "Genre ${it + 1}" }
+        val bounded = base.copy(genres = maximumGenres, awards = "A".repeat(8192), website = "https://example.org")
+        assertEquals(maximumGenres.joinToString(" • "), detailSupplementalFacts(bounded).genreText)
+        assertEquals(bounded.awards, detailSupplementalFacts(bounded).awardsText)
+        assertNull(detailSupplementalFacts(bounded, includeWebsite = false).websiteUrl)
+        assertFalse(hasDetailSupplementalFacts(base.copy(website = bounded.website), includeWebsite = false))
+
+        val oversized = base.copy(genres = maximumGenres + "Extra", awards = "A".repeat(8193))
+        assertEquals(DetailSupplementalFacts(null, null, null), detailSupplementalFacts(oversized))
+        assertFalse(hasDetailSupplementalFacts(oversized))
+        val invalid = base.copy(genres = listOf("B".repeat(129), "Bad\u0000", "Valid"), awards = "A\u202eB")
+        assertEquals("Valid", detailSupplementalFacts(invalid).genreText)
+        assertNull(detailSupplementalFacts(invalid).awardsText)
+    }
 }

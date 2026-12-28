@@ -33,6 +33,8 @@ fun DetailAdditionalInfoSection(
     meta: MetaDetails,
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
+    showWebsite: Boolean = false,
+    canOpenWebsite: () -> Boolean = { false },
 ) {
     val isSeriesLike = meta.type == "series" || meta.videos.any { it.season != null || it.episode != null }
     val title = if (isSeriesLike) {
@@ -62,7 +64,9 @@ fun DetailAdditionalInfoSection(
             add(stringResource(Res.string.details_revenue) to it)
         }
     }
-    val supplemental = remember(meta.genres, meta.awards, meta.website) { detailSupplementalFacts(meta) }
+    val supplemental = remember(meta.genres, meta.awards, meta.website, showWebsite) {
+        detailSupplementalFacts(meta, includeWebsite = showWebsite)
+    }
     val fullRows = buildList {
         supplemental.genreText?.let { add(stringResource(Res.string.library_filter_genre) to it) }
         supplemental.awardsText?.let { add(stringResource(Res.string.details_additional_awards_label) to it) }
@@ -96,7 +100,7 @@ fun DetailAdditionalInfoSection(
                 label = stringResource(Res.string.details_additional_website_label),
                 value = url.substringAfter("://").substringBefore('/'),
                 showDivider = false,
-                onClick = { runCatching { uriHandler.openUri(url) } },
+                onClick = { if (canOpenWebsite()) runCatching { uriHandler.openUri(url) } },
             )
         }
     }

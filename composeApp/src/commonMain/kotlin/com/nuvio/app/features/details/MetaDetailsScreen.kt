@@ -854,8 +854,28 @@ fun MetaDetailsScreen(
                 val hasProductionSection = remember(meta) {
                     meta.productionCompanies.isNotEmpty() || meta.networks.isNotEmpty()
                 }
-                val hasAdditionalInfoSection = remember(meta) {
-                    hasAdditionalInfoContent(meta)
+                val websiteCandidate = remember(meta.website) { detailOfficialWebsiteUrl(meta.website) }
+                val websiteOwner = remember(meta, ownerAvailability.epoch, websiteCandidate, playerSettingsUiState.privateViewingEnabled) {
+                    if (websiteCandidate == null || !ownerAvailability.ready || playerSettingsUiState.privateViewingEnabled) {
+                        null
+                    } else {
+                        captureMetadataAccessOwner()?.takeIf { owner ->
+                            owner.isCurrent() &&
+                                MetaDetailsRepository.peek(type, id, preferredMetaProviderKey, catalogMetaProviderKey) === meta &&
+                                owner.isCurrent()
+                        }
+                    }
+                }
+                val showWebsite = websiteOwner?.isCurrent() == true && !playerSettingsUiState.privateViewingEnabled
+                val canOpenWebsite = remember(meta, websiteOwner, type, id, preferredMetaProviderKey, catalogMetaProviderKey) {
+                    {
+                        websiteOwner?.isCurrent() == true && !PlayerSettingsRepository.uiState.value.privateViewingEnabled &&
+                            MetaDetailsRepository.peek(type, id, preferredMetaProviderKey, catalogMetaProviderKey) === meta &&
+                            websiteOwner.isCurrent() && !PlayerSettingsRepository.uiState.value.privateViewingEnabled
+                    }
+                }
+                val hasAdditionalInfoSection = remember(meta, showWebsite) {
+                    hasAdditionalInfoContent(meta, includeWebsite = showWebsite)
                 }
                 val hasCollectionSection = remember(meta) {
                     meta.collectionName != null && meta.collectionItems.isNotEmpty()
@@ -1523,6 +1543,8 @@ fun MetaDetailsScreen(
                                         ratingOrder = mdbListSettings.ratingOrder,
                                         allowAddonRatings = allowAddonRatings,
                                         enabledMdbRatingSources = enabledMdbRatingSources,
+                                        showWebsite = showWebsite,
+                                        canOpenWebsite = canOpenWebsite,
                                         meta = meta,
                                         isTablet = isTablet,
                                         contentHorizontalPadding = contentHorizontalPadding,
@@ -2401,6 +2423,8 @@ private fun LazyListScope.configuredMetaSectionItems(
     ratingOrder: List<String>,
     allowAddonRatings: Boolean,
     enabledMdbRatingSources: Set<String>,
+    showWebsite: Boolean,
+    canOpenWebsite: () -> Boolean,
     meta: MetaDetails,
     isTablet: Boolean,
     contentHorizontalPadding: Dp,
@@ -2501,6 +2525,8 @@ private fun LazyListScope.configuredMetaSectionItems(
                     ratingOrder = ratingOrder,
                     allowAddonRatings = allowAddonRatings,
                     enabledMdbRatingSources = enabledMdbRatingSources,
+                    showWebsite = showWebsite,
+                    canOpenWebsite = canOpenWebsite,
                     meta = meta,
                     episodeDownloadFor = episodeDownloadFor,
                     isTablet = isTablet,
@@ -2695,6 +2721,8 @@ private fun ConfiguredMetaSections(
     ratingOrder: List<String>,
     allowAddonRatings: Boolean,
     enabledMdbRatingSources: Set<String>,
+    showWebsite: Boolean,
+    canOpenWebsite: () -> Boolean,
     meta: MetaDetails,
     episodeDownloadFor: (MetaVideo) -> DownloadItem?,
     isTablet: Boolean,
@@ -2873,7 +2901,12 @@ private fun ConfiguredMetaSections(
             }
             MetaScreenSectionKey.DETAILS -> {
                 if (hasAdditionalInfoSection) {
-                    DetailAdditionalInfoSection(meta = meta, showHeader = showHeader)
+                    DetailAdditionalInfoSection(
+                        meta = meta,
+                        showHeader = showHeader,
+                        showWebsite = showWebsite,
+                        canOpenWebsite = canOpenWebsite,
+                    )
                 }
             }
             MetaScreenSectionKey.COLLECTION -> {
@@ -3057,7 +3090,7 @@ private fun Color.blendTowards(target: Color, fraction: Float): Color {
 }
 
 
-internal fun hasAdditionalInfoContent(meta: MetaDetails): Boolean =
+internal fun hasAdditionalInfoContent(meta: MetaDetails, includeWebsite: Boolean = false): Boolean =
     meta.status != null ||
         meta.releaseInfo != null ||
         meta.runtime != null ||
@@ -3066,4 +3099,4 @@ internal fun hasAdditionalInfoContent(meta: MetaDetails): Boolean =
         meta.language != null ||
         meta.budget != null ||
         meta.revenue != null ||
-        hasDetailSupplementalFacts(meta)
+        hasDetailSupplementalFacts(meta, includeWebsite = includeWebsite)
