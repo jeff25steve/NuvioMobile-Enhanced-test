@@ -44,6 +44,7 @@ internal class AudioSyncDecoder(
         class Pcm(val samples: FloatArray, val sampleRate: Int, val timeUs: Long) : Item
         data object CaptureDiscontinuity : Item
         data object ExplicitDiscontinuity : Item
+        data object PlaybackDiscontinuity : Item
     }
 
     private val lock = Object()
@@ -165,6 +166,31 @@ internal class AudioSyncDecoder(
         }
     }
 
+    /** The real audio sink changed continuity; retain independent encoded look-ahead data. */
+    fun playbackDiscontinuity() {
+        synchronized(lock) {
+            if (released) return
+            var resetQueued = false
+            // Rotate the original queue once: retain encoded work in its exact order
+            // without repeatedly shifting elements or allocating a replacement queue.
+            repeat(queue.size) {
+                val item = queue.removeFirst()
+                if (item is Item.Pcm) {
+                    queuedBytes -= item.samples.size * 4
+                } else {
+                    if (item === Item.PlaybackDiscontinuity || item === Item.ExplicitDiscontinuity) resetQueued = true
+                    queue.addLast(item)
+                }
+            }
+            // Repeated sink notifications before new PCM need only one queued reset.
+            // An already queued explicit reset also covers the live analyzer.
+            if (!resetQueued) {
+                queue.addLast(Item.PlaybackDiscontinuity)
+            }
+            lock.notifyAll()
+        }
+    }
+
     fun release() {
         synchronized(lock) {
             released = true
@@ -204,14 +230,14 @@ internal class AudioSyncDecoder(
                         when (item) {
                             is Item.Sample -> queuedBytes -= item.data.size
                             is Item.Pcm -> queuedBytes -= item.samples.size * 4
-                            Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity -> Unit
+                            Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity, Item.PlaybackDiscontinuity -> Unit
                         }
                     }
                 }
                 workerState = when (item) {
                     is Item.Pcm -> "analysing playback PCM"
                     is Item.Sample -> "decoding compressed audio"
-                    Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity -> "resetting"
+                    Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity, Item.PlaybackDiscontinuity -> "resetting"
                 }
                 when (item) {
                     Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity -> {
@@ -221,6 +247,7 @@ internal class AudioSyncDecoder(
                         // playback PCM analyzer. Capture queue pressure alone does not.
                         if (item === Item.ExplicitDiscontinuity && liveAnalyzer !== analyzer) liveAnalyzer.reset()
                     }
+                    Item.PlaybackDiscontinuity -> liveAnalyzer.reset()
                     is Item.Sample -> decode(item)
                     is Item.Pcm -> {
                         lastPlaybackPcm = "${item.samples.size}frames@${item.sampleRate}Hz timeUs=${item.timeUs}"

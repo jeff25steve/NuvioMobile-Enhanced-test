@@ -73,30 +73,16 @@ internal object PlayerPlaybackNetworking {
     ): DataSource.Factory {
         val requestHeaders = sanitizeHeaders(defaultHeaders)
         val baseClient = if (useLongReadTimeout) loopbackPlaybackHttpClient else playbackHttpClient
-        val clientWithHeaders = requestHeaders.headerValue("Authorization")?.let { authorization ->
-            baseClient.newBuilder()
-                .addNetworkInterceptor { chain ->
-                    val request = chain.request()
-                    if (request.header("Authorization") == null) {
-                        chain.proceed(
-                            request.newBuilder()
-                                .header("Authorization", authorization)
-                                .build()
-                        )
-                    } else {
-                        chain.proceed(request)
-                    }
-                }
-                .build()
-        } ?: baseClient
+        // Media3 applies explicit request properties to every independent DataSpec. Preserve
+        // OkHttp's normal redirect credential boundary; never reinsert a stripped Authorization.
         // newBuilder() preserves the shared dispatcher, connection pool, DNS, TLS policy and
         // interceptors. Only the optional whole-call deadline differs for this inspection client.
         val client = callTimeoutMs?.let { timeoutMs ->
             require(timeoutMs > 0L) { "callTimeoutMs must be positive" }
-            clientWithHeaders.newBuilder()
+            baseClient.newBuilder()
                 .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .build()
-        } ?: clientWithHeaders
+        } ?: baseClient
 
         return OkHttpDataSource.Factory(client).apply {
             setDefaultRequestProperties(requestHeaders)

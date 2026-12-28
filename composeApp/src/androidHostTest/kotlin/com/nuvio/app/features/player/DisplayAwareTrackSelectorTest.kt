@@ -8,13 +8,16 @@ import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.exoplayer.RendererCapabilities
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -29,6 +32,39 @@ class DisplayAwareTrackSelectorTest {
         RendererCapabilities.HARDWARE_ACCELERATION_NOT_SUPPORTED,
         RendererCapabilities.DECODER_SUPPORT_FALLBACK_MIMETYPE,
     )
+
+    @Test
+    fun changedDisplayCapabilitiesInvalidateSelectionsWithoutReapplyingParameters() {
+        val context = RuntimeEnvironment.getApplication()
+        val selector = DisplayAwareDefaultTrackSelector(context)
+        val invalidations = mutableListOf<TrackSelectionParameters?>()
+        val pq = setOf(Display.HdrCapabilities.HDR_TYPE_HDR10)
+        val hlg = setOf(Display.HdrCapabilities.HDR_TYPE_HLG)
+        // Establish a deterministic initial observed display before attaching the player listener.
+        selector.refreshDisplayHdrTypes(pq)
+        selector.init(
+            { parameters -> invalidations.add(parameters) },
+            DefaultBandwidthMeter.Builder(context).build(),
+        )
+        try {
+            val userParameters = selector.parameters
+            selector.refreshDisplayHdrTypes(pq.toSet())
+            assertTrue(invalidations.isEmpty())
+
+            selector.refreshDisplayHdrTypes(hlg)
+            selector.refreshDisplayHdrTypes(hlg.toSet())
+            assertEquals(listOf<TrackSelectionParameters?>(null), invalidations)
+
+            // Unknown and known-SDR-only are different observations.
+            selector.refreshDisplayHdrTypes(null)
+            selector.refreshDisplayHdrTypes(emptySet())
+            selector.refreshDisplayHdrTypes(emptySet())
+            assertEquals(List<TrackSelectionParameters?>(3) { null }, invalidations)
+            assertEquals(userParameters, selector.parameters)
+        } finally {
+            selector.release()
+        }
+    }
 
     @Test
     fun api34UsesHdrTypesFromTheActiveModeWithoutASecondDisplayWideQuery() {

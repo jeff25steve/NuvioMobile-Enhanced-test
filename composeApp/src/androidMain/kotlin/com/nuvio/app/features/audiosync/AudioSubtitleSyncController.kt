@@ -1200,6 +1200,10 @@ internal class AudioSubtitleSyncController(
         return timeline.needsAnalysis(mediaTimeUs, durationUs)
     }
 
+    override fun onPlaybackPcmDiscontinuity() {
+        decoder?.playbackDiscontinuity()
+    }
+
     override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
         decoder?.offerPlaybackPcm(mono, frames, sampleRate, mediaTimeUs)
     }

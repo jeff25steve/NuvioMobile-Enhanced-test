@@ -70,6 +70,7 @@ import com.nuvio.app.core.ui.skeleton
 import com.nuvio.app.features.details.components.DetailPosterRailSection
 import com.nuvio.app.features.details.components.ExpandableDescription
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
@@ -79,6 +80,9 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.navigation.LocalUseNativeNavigation
+
+internal fun personFilmographyCredits(movieCredits: List<MetaPreview>, tvCredits: List<MetaPreview>): List<MetaPreview> =
+    (movieCredits + tvCredits).distinctBy(MetaPreview::stableKey)
 
 private sealed interface PersonDetailUiState {
     data object Loading : PersonDetailUiState
@@ -204,8 +208,7 @@ private fun PersonDetailContent(
     val accentColor = MaterialTheme.colorScheme.primary
 
     val allCredits = remember(person.movieCredits, person.tvCredits) {
-        (person.movieCredits + person.tvCredits)
-            .distinctBy { it.id }
+        personFilmographyCredits(person.movieCredits, person.tvCredits)
     }
 
     val todayDate = remember { CurrentDateProvider.todayIsoDate() }
@@ -481,7 +484,7 @@ private fun PersonIdentitySidebar(
         Modifier
     }
     val credits = remember(person.movieCredits, person.tvCredits) {
-        (person.movieCredits + person.tvCredits).distinctBy { it.id }
+        personFilmographyCredits(person.movieCredits, person.tvCredits)
     }
     val creditSummary = remember(credits) {
         buildCreditSummary(credits)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -173,7 +174,7 @@ fun CatalogScreen(
             }
     }
 
-    LaunchedEffect(networkStatusUiState.condition, target) {
+    LaunchedEffect(networkStatusUiState.condition, owner) {
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
             NetworkCondition.ServersUnreachable,
@@ -184,10 +185,7 @@ fun CatalogScreen(
             NetworkCondition.Online -> {
                 if (!observedOfflineState) return@LaunchedEffect
                 observedOfflineState = false
-                CatalogRepository.load(
-                    target = target,
-                    force = true,
-                )
+                CatalogRepository.reconnect(owner)
             }
 
             NetworkCondition.Unknown,
@@ -297,11 +295,14 @@ fun CatalogScreen(
                                 onLongClick = onPosterLongClick?.let { { it(item) } },
                             )
                         }
-                        if (uiState.isLoading) {
-                            item(key = "catalog-loading-footer", span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_FOOTER_CONTENT_TYPE) {
-                                CatalogLoadingFooter()
-                            }
-                        }
+                        catalogPaginationFooter(
+                            state = uiState,
+                            networkCondition = networkStatusUiState.condition,
+                            onRetry = {
+                                NetworkStatusRepository.requestRefresh(force = true)
+                                CatalogRepository.retryPage(owner, uiState.publicationGeneration, uiState.nextSkip)
+                            },
+                        )
                     }
                 }
             }
@@ -616,7 +617,7 @@ internal fun CatalogHeader(
 }
 
 @Composable
-private fun CatalogPosterTile(
+internal fun CatalogPosterTile(
     item: MetaPreview,
     cornerRadiusDp: Int,
     hideLabels: Boolean,
@@ -716,6 +717,26 @@ private fun CatalogEmptyState(
         actionLabel = if (loadFailed) stringResource(Res.string.action_retry) else null,
         onActionClick = if (loadFailed) onRetry else null,
     )
+}
+
+internal fun LazyGridScope.catalogPaginationFooter(
+    state: CatalogUiState,
+    networkCondition: NetworkCondition,
+    onRetry: () -> Unit,
+) {
+    if (state.isLoading) {
+        item(key = "catalog-loading-footer", span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_FOOTER_CONTENT_TYPE) {
+            CatalogLoadingFooter()
+        }
+    } else if (state.canRetryPagination) {
+        item(key = "catalog-retry-footer", span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_FOOTER_CONTENT_TYPE) {
+            CatalogEmptyState(
+                errorMessage = state.errorMessage,
+                networkCondition = networkCondition,
+                onRetry = onRetry,
+            )
+        }
+    }
 }
 
 @Composable

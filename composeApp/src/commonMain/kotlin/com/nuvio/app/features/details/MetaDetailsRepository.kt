@@ -28,7 +28,6 @@ import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.TmdbSettings
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
-import com.nuvio.app.features.tmdb.TMDB_RECOMMENDATIONS_PAGE_SIZE
 import com.nuvio.app.features.trakt.TraktAuthRepository
 import com.nuvio.app.features.trakt.TraktConnectionMode
 import com.nuvio.app.features.trakt.TraktRelatedRepository
@@ -1458,22 +1457,18 @@ object MetaDetailsRepository {
             }
         }
 
-        if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) {
-            return meta.copy(
-                moreLikeThis = emptyList(),
-                moreLikeThisSource = null,
-                moreLikeThisHasMore = false,
+        val fallback = meta.withFallbackRelatedSource(
+            enabled = tmdbSettings.enabled && tmdbSettings.useMoreLikeThis,
+            tmdbPagingAvailable = TmdbSettingsRepository.effectiveApiKey().isNotBlank(),
+            traktPagingAvailable = shouldUseTrakt,
+        )
+        if (fallback.moreLikeThisSource == MoreLikeThisSource.TMDB) {
+            InAppLogger.info(
+                "Metadata/TMDB",
+                "More Like This fallback id=${meta.id} count=${fallback.moreLikeThis.size}",
             )
         }
-
-        InAppLogger.info(
-            "Metadata/TMDB",
-            "More Like This fallback id=${meta.id} count=${meta.moreLikeThis.size}",
-        )
-        return meta.copy(
-            moreLikeThisSource = MoreLikeThisSource.TMDB.takeIf { meta.moreLikeThis.isNotEmpty() },
-            moreLikeThisHasMore = meta.moreLikeThis.size >= TMDB_RECOMMENDATIONS_PAGE_SIZE,
-        )
+        return fallback
     }
 
     private fun shouldFetchMdbListOnMetaScreen(
@@ -1506,10 +1501,17 @@ object MetaDetailsRepository {
         val trackingSettings = TrackingSettingsRepository.uiState.value
         val isTraktAuthenticated = TraktAuthRepository.uiState.value.mode == TraktConnectionMode.CONNECTED
         val tmdbSettings = TmdbSettingsRepository.snapshot()
-        return shouldUseSimklMoreLikeThis(trackingSettings.moreLikeThisSource) || shouldUseTraktMoreLikeThis(
+        val shouldUseTrakt = shouldUseTraktMoreLikeThis(
             isAuthenticated = isTraktAuthenticated,
             source = trackingSettings.moreLikeThisSource,
-        ) || !tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis || meta.moreLikeThisSource == null && meta.moreLikeThis.isNotEmpty()
+        )
+        val fallbackEnabled = tmdbSettings.enabled && tmdbSettings.useMoreLikeThis
+        return shouldUseSimklMoreLikeThis(trackingSettings.moreLikeThisSource) || shouldUseTrakt ||
+            !fallbackEnabled || meta.withFallbackRelatedSource(
+                enabled = true,
+                tmdbPagingAvailable = TmdbSettingsRepository.effectiveApiKey().isNotBlank(),
+                traktPagingAvailable = shouldUseTrakt,
+            ) !== meta
     }
 
     private fun buildMetaScreenSettingsFingerprint(
@@ -1560,6 +1562,7 @@ object MetaDetailsRepository {
         return base.copy(
             moreLikeThis = releasedMoreLikeThis,
             moreLikeThisSource = base.moreLikeThisSource.takeIf { releasedMoreLikeThis.isNotEmpty() },
+            moreLikeThisHasMore = base.moreLikeThisHasMore && releasedMoreLikeThis.isNotEmpty(),
             collectionItems = base.collectionItems.filterReleasedItems(todayIsoDate),
         )
     }

@@ -35,12 +35,14 @@ internal class PlaybackAudioTap(
         }
         pendingBuffer = null
         pcmClock.reset()
+        notifyPcmDiscontinuity()
         super.configure(audioSinkConfig)
     }
 
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
         this.outputStreamOffsetUs = outputStreamOffsetUs
         pcmClock.reset()
+        notifyPcmDiscontinuity()
         super.setOutputStreamOffsetUs(outputStreamOffsetUs)
     }
 
@@ -66,13 +68,23 @@ internal class PlaybackAudioTap(
     override fun flush() {
         pendingBuffer = null
         pcmClock.reset()
+        notifyPcmDiscontinuity()
         super.flush()
     }
 
     override fun handleDiscontinuity() {
         pendingBuffer = null
         pcmClock.reset()
+        notifyPcmDiscontinuity()
         super.handleDiscontinuity()
+    }
+
+    private fun notifyPcmDiscontinuity() {
+        try {
+            listener.onPlaybackPcmDiscontinuity()
+        } catch (_: Exception) {
+            // Sync analysis must never interfere with the real audio sink.
+        }
     }
 
     private fun tap(buffer: ByteBuffer, format: Format, reportedMediaTimeUs: Long) {
