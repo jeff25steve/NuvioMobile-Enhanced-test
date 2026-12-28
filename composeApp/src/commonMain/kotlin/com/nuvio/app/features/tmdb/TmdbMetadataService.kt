@@ -983,6 +983,11 @@ object TmdbMetadataService {
         return updated
     }
 
+    /** Full TMDB data is only useful with a current configured credential. A missing
+     * credential must not fan out known-empty requests or expose a late cleared cache fill. */
+    private fun hasMetadataCredential(): Boolean =
+        TmdbSettingsRepository.effectiveApiCredential().source != "missing"
+
     private suspend fun fetchEnrichment(
         tmdbId: String,
         mediaType: String,
@@ -1000,9 +1005,11 @@ object TmdbMetadataService {
             useMoreLikeThis = settings.useMoreLikeThis,
             useCollections = settings.useCollections,
         )
-        enrichmentCache.get(cacheKey)?.let { return@withContext it }
-
         val numericId = tmdbId.toIntOrNull() ?: return@withContext null
+        if (!hasMetadataCredential()) return@withContext null
+        enrichmentCache.get(cacheKey)?.let {
+            return@withContext it.takeIf { hasMetadataCredential() }
+        }
 
         val response = coroutineScope {
             val details = async {
@@ -1099,6 +1106,7 @@ object TmdbMetadataService {
         }
 
         val details = response.first ?: return@withContext null
+        if (!hasMetadataCredential()) return@withContext null
         val credits = response.second
         val images = response.third
         val englishFallbackNames = response.fourth.englishFallbackNames
@@ -1183,9 +1191,9 @@ object TmdbMetadataService {
             trailers = response.fourth.trailers,
         )
 
-        if (!enrichment.hasContent()) return@withContext null
+        if (!enrichment.hasContent() || !hasMetadataCredential()) return@withContext null
         enrichmentCache.put(cacheKey, enrichment)
-        enrichment
+        enrichment.takeIf { hasMetadataCredential() }
     }
 
     private suspend fun fetchEnglishFallbackNames(
@@ -1258,8 +1266,11 @@ object TmdbMetadataService {
         val normalizedSeasons = seasonNumbers.distinct().sorted()
         if (normalizedSeasons.isEmpty()) return@withContext emptyMap()
 
+        if (!hasMetadataCredential()) return@withContext emptyMap()
         val cacheKey = "$numericId:${normalizedSeasons.joinToString(",")}:$normalizedLanguage"
-        episodeCache.get(cacheKey)?.let { return@withContext it }
+        episodeCache.get(cacheKey)?.let {
+            return@withContext if (hasMetadataCredential()) it else emptyMap()
+        }
 
         val pairs = coroutineScope {
             normalizedSeasons.map { season ->
@@ -1293,10 +1304,11 @@ object TmdbMetadataService {
         }
 
         val merged = pairs.fold(emptyMap<Pair<Int, Int>, TmdbEpisodeEnrichment>()) { acc, value -> acc + value }
+        if (!hasMetadataCredential()) return@withContext emptyMap()
         if (merged.isNotEmpty()) {
             episodeCache.put(cacheKey, merged)
         }
-        merged
+        if (hasMetadataCredential()) merged else emptyMap()
     }
 
     private suspend inline fun <reified T> fetch(
@@ -1440,8 +1452,9 @@ object TmdbMetadataService {
         language: String,
         seasonCount: suspend () -> Int? = { null },
     ): List<MetaTrailer> {
+        if (!hasMetadataCredential()) return emptyList()
         val cacheKey = "$tmdbId:$mediaType:$language:trailers"
-        trailerCache.get(cacheKey)?.let { return it }
+        trailerCache.get(cacheKey)?.let { return if (hasMetadataCredential()) it else emptyList() }
         val genericTrailerLabel = getString(Res.string.generic_trailer)
 
         val allVideos = mutableListOf<MetaTrailer>()
@@ -1450,7 +1463,8 @@ object TmdbMetadataService {
             endpoint = "$mediaType/$tmdbId/videos",
             language = language,
         )
-        allVideos += primaryVideos.map { video ->
+        var completeResponse = primaryVideos != null
+        allVideos += primaryVideos.orEmpty().map { video ->
             video.toMetaTrailer(
                 seasonNumber = null,
                 displayName = video.name,
@@ -1459,14 +1473,13 @@ object TmdbMetadataService {
         }
 
         if (mediaType == "tv") {
-            val totalSeasons = (
-                seasonCount()
-                    ?: fetch<TmdbDetailsResponse>(
-                        endpoint = "tv/$tmdbId",
-                        query = mapOf("language" to language),
-                    )?.numberOfSeasons
-                    ?: 0
-                ).coerceAtLeast(0)
+            val reportedSeasonCount = seasonCount()
+                ?: fetch<TmdbDetailsResponse>(
+                    endpoint = "tv/$tmdbId",
+                    query = mapOf("language" to language),
+                )?.numberOfSeasons
+            if (reportedSeasonCount == null || reportedSeasonCount < 0) completeResponse = false
+            val totalSeasons = (reportedSeasonCount ?: 0).coerceAtLeast(0)
             if (totalSeasons > 0) {
                 val seasonVideos = coroutineScope {
                     (1..totalSeasons).map { seasonNumber ->
@@ -1482,7 +1495,8 @@ object TmdbMetadataService {
                 }
 
                 seasonVideos.forEach { (seasonNumber, videos) ->
-                    allVideos += videos.map { video ->
+                    if (videos == null) completeResponse = false
+                    allVideos += videos.orEmpty().map { video ->
                         video.toMetaTrailer(
                             seasonNumber = seasonNumber,
                             displayName = getString(
@@ -1546,19 +1560,22 @@ object TmdbMetadataService {
         )
 
         val result = sortedCategories.flatMap { byCategory[it].orEmpty() }
-        trailerCache.put(cacheKey, result)
-        return result
+        // A successful empty response is cacheable; a failed/partial response is not.
+        // Keep usable partial trailers for this load without poisoning the trailer cache.
+        if (!hasMetadataCredential()) return emptyList()
+        if (completeResponse) trailerCache.put(cacheKey, result)
+        return if (hasMetadataCredential()) result else emptyList()
     }
 
     private suspend fun fetchTmdbVideos(
         endpoint: String,
         language: String,
-    ): List<TmdbVideoResult> {
+    ): List<TmdbVideoResult>? {
         val response = fetch<TmdbVideosResponse>(
             endpoint = endpoint,
             query = mapOf("language" to language),
         )
-        return response?.results.orEmpty()
+        return response?.results
     }
 }
 
