@@ -1128,11 +1128,28 @@ object MetaDetailsRepository {
                 }
             }
         }
+        var selectedPresentation: MetaDetails? = null
         val resolved = try {
             resolveMetaFromManifests(
                 requestedType = type,
                 manifests = manifests.indices.toList(),
-                onSelectedMeta = { selected -> onProvisionalMeta(selected.meta) },
+                onSelectedMeta = { selected ->
+                    // These provider requests were already dispatched for the visible
+                    // title. Do not wait for any unfinished alternative; preserve
+                    // the preferred route and enrich only keyless presentation gaps.
+                    val readyAlternative = attempts.indices.any { index ->
+                        index != selected.manifest && attempts[index].isCompleted && !attempts[index].isCancelled
+                    }
+                    val display = if (readyAlternative && isCurrent()) {
+                        val settings = TmdbSettingsRepository.snapshot()
+                        val keylessAllowed = runCatchingUnlessCancelled { OpenMetadata.enabled(settings) }.getOrDefault(false)
+                        if (keylessAllowed && isCurrent()) {
+                            mergeCompletedPresentationGaps(selected.meta, attempts, settings, isCurrent)
+                        } else selected.meta
+                    } else selected.meta
+                    selectedPresentation = display
+                    if (isCurrent()) onProvisionalMeta(display)
+                },
             ) { index ->
                 attempts[index].await()
             }
@@ -1146,7 +1163,7 @@ object MetaDetailsRepository {
         val manifest = manifests[selected.manifest].manifest
         val enriched = enrichFetchedMeta(
             manifest,
-            selected.meta,
+            selectedPresentation ?: selected.meta,
             enrichmentItemId,
             includeMdbList = false,
             tmdbWarmup = tmdbWarmup,
