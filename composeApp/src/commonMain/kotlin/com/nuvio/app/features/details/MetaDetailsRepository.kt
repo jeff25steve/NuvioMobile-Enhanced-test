@@ -154,8 +154,12 @@ object MetaDetailsRepository {
     }
 
     /** Direct reads and observer delivery must use the current ready local owner. */
-    fun currentUiState(): MetaDetailsUiState =
-        ownerSlot.readCurrent { _uiState.value } ?: MetaDetailsUiState()
+    fun currentUiState(): MetaDetailsUiState {
+        val state = ownerSlot.readCurrent { _uiState.value } ?: return MetaDetailsUiState()
+        if (state.meta?.moreLikeThisSource != MoreLikeThisSource.ADDON) return state
+        val safe = state.withCurrentAddonRelated()
+        return ownerSlot.readCurrent { safe.takeIf { _uiState.value === state } } ?: MetaDetailsUiState()
+    }
 
     private fun currentOwner(): MetadataAccessOwner? {
         ownerSlot.currentIfValid()?.let { return it }
@@ -211,7 +215,11 @@ object MetaDetailsRepository {
 
     private fun captureCacheWriter(owner: MetadataAccessOwner): ((String, CachedMetaEntry) -> Boolean)? {
         val writer = ownerSlot.read(owner) { cachedMetaByRequestKey.captureWriter() } ?: return null
-        return { key, entry -> ownerSlot.read(owner) { writer(key, entry) } == true }
+        return { key, entry ->
+            val current = entry.metaScreenMeta?.let { hasCurrentAddonRelatedSource(it) } != false
+            val safeEntry = if (current) entry else entry.copy(metaScreenMeta = null, metaScreenSettingsFingerprint = null)
+            ownerSlot.read(owner) { writer(key, safeEntry) } == true
+        }
     }
 
     private fun publishState(
@@ -220,10 +228,11 @@ object MetaDetailsRepository {
         requestKey: String? = null,
         requestJob: Job? = null,
     ) {
+        val safe = state.withCurrentAddonRelated()
         ownerSlot.read(owner) {
             if (requestJob == null || requestKey != null &&
                 isCurrentMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob, requestJob)) {
-                _uiState.value = state
+                _uiState.value = safe
             }
         }
     }
@@ -267,7 +276,8 @@ object MetaDetailsRepository {
         val cachedEntryForRequest = ownerSlot.read(owner) { cachedMetaByRequestKey[requestKey] }
         val shouldEnrichCachedMetaForScreen = cachedEntryForRequest?.let { cachedEntry ->
             val hasCurrentEnrichment = cachedEntry.metaScreenMeta != null &&
-                cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint
+                cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint &&
+                hasCurrentAddonRelatedSource(cachedEntry.metaScreenMeta)
             !hasCurrentEnrichment &&
                 shouldEnrichForMetaScreen(cachedEntry.baseMeta, id, mdbListSettings)
         } ?: false
@@ -293,7 +303,7 @@ object MetaDetailsRepository {
                 ) return
 
                 val cachedDisplayMeta = cachedEntry.metaScreenMeta
-                    ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
+                    ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint && hasCurrentAddonRelatedSource(it) }
                     ?: cachedEntry.baseMeta
                 publishState(owner, MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter()))
 
@@ -402,7 +412,7 @@ object MetaDetailsRepository {
 
         cachedEntryForRequest?.let { cachedEntry ->
             cachedEntry.metaScreenMeta
-                ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
+                ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint && hasCurrentAddonRelatedSource(it) }
                 ?.let { cachedMeta ->
                     InAppLogger.debug("Metadata/MetaDetailsRepository", "Using cached enriched meta type=$type id=$id")
                     cancelActiveLoad(owner)
@@ -673,9 +683,52 @@ object MetaDetailsRepository {
             _uiState.value.meta?.takeIf {
                 activeRequestKey == requestKey && it.type == type && it.id == id
             }
-        }?.let { return it }
+        }?.let {
+            val safe = it.withCurrentAddonRelated()
+            return ownerSlot.read(owner) { safe }
+        }
         val result = peekCachedMetadata(owner, requestKey) ?: peekSavedMetadata(owner, type, id)
         return ownerSlot.read(owner) { result }
+    }
+
+    /** This cannot admit or refresh a provider; only validate the current installed snapshot. */
+    private fun hasCurrentAddonRelatedSource(meta: MetaDetails): Boolean {
+        if (meta.moreLikeThisSource != MoreLikeThisSource.ADDON) return true
+        if (!AddonRelatedMetadata.allowed()) return false
+        val source = meta.moreLikeThis.firstOrNull()?.catalogMetaProviderKey ?: return false
+        val seed = meta.addonRelatedSeed ?: return false
+        val lease = AddonRepository.captureSimilarCatalogLease(meta.type, seed) ?: return false
+        return lease.manifest.voiceSearchProviderKey() == source && lease.isCurrent() && AddonRelatedMetadata.allowed()
+    }
+
+    private fun MetaDetails.withCurrentAddonRelated(): MetaDetails =
+        withAddonRelatedPermission(hasCurrentAddonRelatedSource(this))
+
+    private fun MetaDetailsUiState.withCurrentAddonRelated(): MetaDetailsUiState {
+        val current = meta ?: return this
+        val safe = current.withCurrentAddonRelated()
+        return if (safe === current) this else copy(meta = safe)
+    }
+
+    /** A related-card action must still belong to the exact visible route and installed source. */
+    internal fun isCurrentAddonRecommendation(
+        meta: MetaDetails,
+        type: String,
+        id: String,
+        preferredMetaProviderKey: String?,
+        catalogMetaProviderKey: String?,
+    ): Boolean {
+        if (meta.moreLikeThisSource != MoreLikeThisSource.ADDON) return false
+        val owner = ownerSlot.currentIfValid() ?: return false
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
+        fun visible(): Boolean = ownerSlot.read(owner) {
+            activeRequestKey == requestKey && _uiState.value.meta?.let { current ->
+                current.id == meta.id && current.type == meta.type &&
+                    current.moreLikeThisSource == MoreLikeThisSource.ADDON && current.addonRelatedSeed == meta.addonRelatedSeed &&
+                    current.moreLikeThis == meta.moreLikeThis
+            } == true
+        } == true
+        return visible() && hasCurrentAddonRelatedSource(meta) && visible()
     }
 
     /** Home's cross-surface cache must not treat a still-visible detail UI as fresh shared metadata. */
@@ -714,7 +767,8 @@ object MetaDetailsRepository {
         val cachedMeta = cachedEntry.metaScreenMeta
             ?.takeIf {
                 cachedEntry.metaScreenSettingsFingerprint ==
-                    buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
+                    buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot()) &&
+                    hasCurrentAddonRelatedSource(it)
             }
             ?: cachedEntry.baseMeta
         return cachedMeta.withUnreleasedFilter()
@@ -731,19 +785,22 @@ object MetaDetailsRepository {
         fallbackItemType: String,
     ): MetaDetails {
         val owner = currentOwner() ?: throw CancellationException("Metadata owner changed")
-        val result = if (meta.moreLikeThisSource == MoreLikeThisSource.SIMKL || meta.moreLikeThisSource == MoreLikeThisSource.TRAKT) {
-            meta
+        val safeMeta = meta.withCurrentAddonRelated()
+        val result = if (safeMeta.moreLikeThisSource == MoreLikeThisSource.SIMKL || safeMeta.moreLikeThisSource == MoreLikeThisSource.TRAKT ||
+            safeMeta.moreLikeThisSource == MoreLikeThisSource.ADDON) {
+            safeMeta
         } else {
             withContext(Dispatchers.Default) {
                 applyMoreLikeThisSource(
-                    meta = meta,
+                    meta = safeMeta,
                     fallbackItemId = fallbackItemId,
                     fallbackItemType = fallbackItemType,
                 )
             }.withUnreleasedFilter()
         }
         currentCoroutineContext().ensureActive()
-        return ownerSlot.read(owner) { result } ?: throw CancellationException("Metadata owner changed")
+        val safeResult = result.withCurrentAddonRelated()
+        return ownerSlot.read(owner) { safeResult } ?: throw CancellationException("Metadata owner changed")
     }
 
     fun clearCachedMetadata() {
@@ -1427,7 +1484,7 @@ object MetaDetailsRepository {
                 return meta.copy(
                     moreLikeThis = items,
                     moreLikeThisSource = MoreLikeThisSource.SIMKL,
-                    moreLikeThisHasMore = false,
+                    moreLikeThisHasMore = false, addonRelatedSeed = null,
                 )
             }
         }
@@ -1456,7 +1513,7 @@ object MetaDetailsRepository {
                 return meta.copy(
                     moreLikeThis = page.items,
                     moreLikeThisSource = MoreLikeThisSource.TRAKT,
-                    moreLikeThisHasMore = page.hasMore,
+                    moreLikeThisHasMore = page.hasMore, addonRelatedSeed = null,
                 )
             }
         }
@@ -1494,7 +1551,9 @@ object MetaDetailsRepository {
         TmdbSettingsRepository.ensureLoaded()
         if (OmdbEpisodeRatingsService.shouldApply(meta, TmdbSettingsRepository.snapshot())) return true
         return shouldApplyMoreLikeThisSource(meta) ||
-            OpenMetadata.supports(meta, fallbackItemId, TmdbSettingsRepository.snapshot())
+            OpenMetadata.supports(meta, fallbackItemId, TmdbSettingsRepository.snapshot()) ||
+            (meta.moreLikeThis.isEmpty() &&
+                AddonRelatedMetadata.hasEligibleSource(meta.type, meta.exactAddonRelatedSeeds(fallbackItemId)))
     }
 
     private fun shouldApplyMoreLikeThisSource(meta: MetaDetails): Boolean {
@@ -1567,6 +1626,7 @@ object MetaDetailsRepository {
             moreLikeThis = releasedMoreLikeThis,
             moreLikeThisSource = base.moreLikeThisSource.takeIf { releasedMoreLikeThis.isNotEmpty() },
             moreLikeThisHasMore = base.moreLikeThisHasMore && releasedMoreLikeThis.isNotEmpty(),
+            addonRelatedSeed = base.addonRelatedSeed.takeIf { releasedMoreLikeThis.isNotEmpty() },
             collectionItems = base.collectionItems.filterReleasedItems(todayIsoDate),
         )
     }
@@ -1626,3 +1686,4 @@ internal sealed interface MetaLookupOutcome {
 internal fun TmdbSettings.detailPreferencesKey(): String =
     "$enabled:$language:$titleLanguage:$useMoreLikeThis:$useTrailers:$useArtwork:$useBasicInfo:" +
         "$useDetails:$useCredits:$useProductions:$useNetworks:$useEpisodes:$useSeasonPosters:$useCollections"
+

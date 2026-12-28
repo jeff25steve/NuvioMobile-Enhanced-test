@@ -47,6 +47,7 @@ fun DetailPosterRailSection(
     onViewAllClick: (() -> Unit)? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    allowLocalizedBackdrop: Boolean = true,
 ) {
     if (items.isEmpty()) return
     val posterCardStyle = rememberPosterCardStyleUiState()
@@ -71,7 +72,7 @@ fun DetailPosterRailSection(
             val localizedBackdrop = rememberDetailBackdrop(
                 item = item,
                 language = tmdbSettings.language,
-                enabled = landscape && (item.id.startsWith("tmdb:") || tmdbSettings.enabled && tmdbSettings.useArtwork),
+                enabled = allowLocalizedBackdrop && landscape && (item.id.startsWith("tmdb:") || tmdbSettings.enabled && tmdbSettings.useArtwork),
             )
             if (localizedBackdrop.isLoading) {
                 SkeletonPoster(

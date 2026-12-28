@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsScreen
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MoreLikeThisSource
 import com.nuvio.app.features.details.creditSource
 import com.nuvio.app.features.details.companyCreditOrigin
 import com.nuvio.app.features.details.personCreditOrigin
@@ -90,7 +91,7 @@ internal fun DetailsDestination(
         onOpenMeta = onOpenMeta,
         onOpenMoreLikeThis = { meta ->
             val source = meta.moreLikeThisSource
-            if (source != null) {
+            if (source != null && source != MoreLikeThisSource.ADDON) {
                 val launchId = CatalogLaunchStore.put(
                     CatalogLaunch(
                         title = moreLikeThisTitle,

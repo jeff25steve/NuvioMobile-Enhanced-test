@@ -73,6 +73,8 @@ data class AddonCatalog(
     val id: String,
     val name: String,
     val extra: List<AddonExtraProperty> = emptyList(),
+    val idPrefixes: List<String> = emptyList(),
+    val similarExtrasValid: Boolean = true,
 )
 
 data class AddonExtraProperty(
@@ -149,3 +151,4 @@ sealed interface AddAddonResult {
     data class TrackingConsentRequired(val manifest: AddonManifest) : AddAddonResult
     data class Error(val message: String) : AddAddonResult
 }
+

@@ -48,12 +48,15 @@ data class MetaDetails(
     // Validated ratings supplied by the already selected addon; never
     // attribute these to the optional MDBList integration.
     val addonRatings: List<MetaExternalRating> = emptyList(),
+    /** Public exact title identity used by the installed similar catalog; never an addon URL. */
+    val addonRelatedSeed: String? = null,
 )
 
 enum class MoreLikeThisSource {
     TMDB,
     TRAKT,
     SIMKL,
+    ADDON,
 }
 
 data class MoreLikeThisPage(

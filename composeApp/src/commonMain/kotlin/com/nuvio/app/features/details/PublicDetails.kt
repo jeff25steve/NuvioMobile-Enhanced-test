@@ -79,18 +79,44 @@ private fun List<MetaPerson>.uniqueCastIdentity(): MetaPerson? {
     return first.takeIf { distinct.all { it == first || first.sharesIdentity(it) } }
 }
 
+private val castWikiIdentity = Regex("Q[1-9][0-9]{0,11}")
+
+private fun MetaPerson.castIdentityKeys(): List<Pair<String, String>> = buildList {
+    tmdbId?.takeIf { it > 0 }?.let { add("tmdb" to it.toString()) }
+    wikiId?.takeIf(castWikiIdentity::matches)?.let { add("wiki" to it) }
+    mazeId?.takeIf { it > 0 }?.let { add("maze" to it.toString()) }
+}
+
 private fun List<MetaPerson>.fillCast(people: List<MetaPerson>): List<MetaPerson> {
     if (people.isEmpty()) return this
     val existingNames = groupingBy { it.name.trim().lowercase() }.eachCount()
     val byName = people.groupBy { it.name.trim().lowercase() }
-    val result = map { person ->
+    val byIdentity = buildMap<Pair<String, String>, MutableList<MetaPerson>> {
+        people.forEach { person ->
+            person.castIdentityKeys().forEach { key -> getOrPut(key) { mutableListOf() }.add(person) }
+        }
+    }
+    val existingKeys = map { it.castIdentityKeys() }
+    val existingIdentities = existingKeys.flatten().toSet()
+    val matches = mapIndexed { index, person ->
         val name = person.name.trim().lowercase()
-        val candidates = byName[name].orEmpty()
-        val exact = candidates.filter { person.sharesIdentity(it) && !person.conflictsWith(it) }
-        val other = if (exact.isNotEmpty()) exact.uniqueCastIdentity()
-            else if (existingNames[name] == 1) candidates.uniqueCastIdentity()?.takeUnless(person::conflictsWith)
-            else null
-        if (other == null) person else person.copy(
+        // Explicit shared identity is stronger than a localized display label.
+        val exact = existingKeys[index].flatMap { byIdentity[it].orEmpty() }.distinct()
+        if (exact.isNotEmpty()) exact.takeUnless { records -> records.any(person::conflictsWith) }?.uniqueCastIdentity()
+        else if (existingNames[name] == 1) byName[name].orEmpty().uniqueCastIdentity()?.takeUnless(person::conflictsWith)
+        else null
+    }
+    val matchKeys = matches.map { it?.castIdentityKeys().orEmpty() }
+    val matchCounts = matchKeys.flatten().groupingBy { it }.eachCount()
+    val result = mapIndexed { index, person ->
+        val other = matches[index]
+        val exact = matchKeys[index].any { it in existingKeys[index] }
+        // A name-only row cannot claim an identity held by another retained
+        // credit, or one that would be assigned to multiple unproven aliases.
+        val ambiguous = !exact && matchKeys[index].any {
+            it in existingIdentities || (matchCounts[it] ?: 0) > 1
+        }
+        if (other == null || ambiguous) person else person.copy(
             role = person.role?.takeIf(String::isNotBlank) ?: other.role?.takeIf(String::isNotBlank) ?: person.role,
             photo = person.photo?.takeIf(String::isNotBlank) ?: other.photo?.takeIf(String::isNotBlank) ?: person.photo,
             tmdbId = person.tmdbId ?: other.tmdbId,
@@ -98,9 +124,16 @@ private fun List<MetaPerson>.fillCast(people: List<MetaPerson>): List<MetaPerson
             mazeId = person.mazeId ?: other.mazeId,
         )
     }.toMutableList()
+    val retained = result.flatMap { it.castIdentityKeys() }.toMutableSet()
     for ((name, candidates) in byName) {
         if (result.size >= 40) break
-        if (name !in existingNames) candidates.uniqueCastIdentity()?.let(result::add)
+        if (name !in existingNames) candidates.uniqueCastIdentity()?.let { candidate ->
+            val keys = candidate.castIdentityKeys()
+            if (keys.none(retained::contains)) {
+                result.add(candidate)
+                retained.addAll(keys)
+            }
+        }
     }
     return result
 }
@@ -345,18 +378,32 @@ internal fun MetaDetails.withWikiDetails(
     // Match by entity kind as well as name. Never treat a SPARQL URI as a fetch destination.
     val identities = mutableMapOf<Pair<String, String>, String>()
     val existingArtworkIds = mutableMapOf<Pair<String, String>, MutableList<String?>>()
+    val knownArtworkKeys = mutableMapOf<Pair<String, String>, MutableList<Pair<String, String>>>()
     fun rememberArtworkIdentity(kind: String, name: String, id: String?) {
-        existingArtworkIds.getOrPut(artworkKey(kind, name)) { mutableListOf() }.add(id)
+        val key = artworkKey(kind, name)
+        existingArtworkIds.getOrPut(key) { mutableListOf() }.add(id)
+        id?.takeIf(castWikiIdentity::matches)?.let {
+            knownArtworkKeys.getOrPut(kind to it) { mutableListOf() }.add(key)
+        }
     }
     cast.forEach { rememberArtworkIdentity("cast", it.name, it.wikiId) }
     networks.forEach { rememberArtworkIdentity("network", it.name, it.wikiId) }
     productionCompanies.forEach { rememberArtworkIdentity("studio", it.name, it.wikiId) }
+    val visibleKeysByEntity = mutableMapOf<Pair<String, String>, Pair<String, String>>()
+    val ambiguousVisibleEntities = mutableSetOf<Pair<String, String>>()
     for (row in rows) {
         val kind = row.value("kind") ?: continue
         if (kind != "cast" && kind != "network" && kind != "studio") continue
-        val label = row.label("entityLabel") ?: continue
-        val key = artworkKey(kind, label)
-        val entity = row.wikiEntityId("entity") ?: continue
+        val entity = row.wikiEntityId("entity")?.takeIf(castWikiIdentity::matches) ?: continue
+        val entityKey = kind to entity
+        val knownKeys = knownArtworkKeys[entityKey].orEmpty()
+        if (knownKeys.size > 1) {
+            knownKeys.forEach(pictures::remove)
+            continue
+        }
+        // Recover the existing credit's artwork through its exact public identity
+        // even when Wikidata supplies a different localized label.
+        val key = knownKeys.singleOrNull() ?: row.label("entityLabel")?.let { artworkKey(kind, it) } ?: continue
         val existingIds = existingArtworkIds[key].orEmpty()
         // Artwork is keyed by visible name. Never attach one entity's picture
         // to multiple same-named credits or to a conflicting known identity.
@@ -365,6 +412,17 @@ internal fun MetaDetails.withWikiDetails(
             continue
         }
         if (existingIds.singleOrNull()?.let { it != entity } == true) continue
+        if (key in existingArtworkIds) {
+            val first = visibleKeysByEntity.getOrPut(entityKey) { key }
+            if (first != key) {
+                ambiguousVisibleEntities.add(entityKey)
+                pictures.remove(first)
+            }
+            if (entityKey in ambiguousVisibleEntities) {
+                pictures.remove(key)
+                continue
+            }
+        }
         if (identities.getOrPut(key) { entity } != entity) {
             // Remember ambiguity even if a later row repeats the first entity.
             identities[key] = ""
@@ -460,11 +518,15 @@ internal fun MetaDetails.withWikiDetails(
 }
 
 // Keep addon routing and custom posters intact. Only use catalogues already loaded for this profile.
-internal fun MetaDetails.withLocalRelated(candidates: Sequence<MetaPreview>): MetaDetails {
+internal fun MetaDetails.withLocalRelated(
+    candidates: Sequence<MetaPreview>,
+    verifiedImdbId: String? = null,
+): MetaDetails {
     if (genres.isEmpty() || moreLikeThis.isNotEmpty()) return this
     fun identity(value: String) = value.exactImdbTitle() ?: value.trim()
     val excluded = collectionItems.mapTo(mutableSetOf(identity(id))) { identity(it.id) }
     imdbId?.let { excluded.add(identity(it)) }
+    verifiedImdbId?.exactImdbTitle()?.let { excluded.add(it) }
 
     // Count each genre once. For equal overlap prefer a more specific match,
     // preserving catalog order on ties and the winning provider's entire card.
@@ -515,14 +577,38 @@ internal fun MetaDetails.missingPictures(
 private val freeLicense = Regex("CC BY(-SA)? (2[.]0|2[.]5|3[.]0|4[.]0)")
 private val markup = Regex("<[^>]+>")
 
+private fun JsonObject.commonsFileTitle(key: String): String? =
+    (this[key] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull?.takeIf { title ->
+        title.startsWith("File:") && title.length in 6..512 && title.substring(5).isNotBlank() &&
+            title.none { it.code in 0..31 || it.code in 127..159 }
+    }
+
 // Wikimedia Commons files have individual licenses. Omit files without verifiable reuse terms.
 internal fun MetaDetails.withCommons(body: String, files: Map<Pair<String, String>, String>): MetaDetails {
-    val pages = (Json.parseToJsonElement(body) as? JsonObject)?.obj("query")?.rows("pages") ?: return this
-    val byTitle = pages.associateBy { it.text("title")?.removePrefix("File:") }
+    val query = (Json.parseToJsonElement(body) as? JsonObject)?.obj("query") ?: return this
+    val pages = query.rows("pages")
+    if (pages.size > 64) return this
+    val byTitle = pages.groupBy { it.commonsFileTitle("title") }
+    // The API explicitly reports canonical title normalization. Never guess a
+    // case/spacing alias, chase a redirect, or choose between conflicting pages.
+    val aliases = when (val normalized = query["normalized"]) {
+        null -> emptyMap()
+        is JsonArray -> {
+            if (normalized.size > 64 || normalized.any { it !is JsonObject }) return this
+            normalized.filterIsInstance<JsonObject>().groupBy { it.commonsFileTitle("from") }
+        }
+        else -> return this
+    }
     val credits = mutableSetOf<DetailImageCredit>()
     fun picture(kind: String, name: String): String? {
-        val title = files[kind to name] ?: return null
-        val info = byTitle[title]?.rows("imageinfo")?.firstOrNull() ?: return null
+        val requested = files[kind to name]?.let { "File:$it" } ?: return null
+        val mappings = aliases[requested]
+        val canonical = if (mappings == null) requested else
+            mappings.map { it.commonsFileTitle("to") }.distinct().singleOrNull() ?: return null
+        if (canonical != requested && (requested in byTitle || canonical in aliases)) return null
+        val page = byTitle[canonical]?.singleOrNull() ?: return null
+        val info = page.rows("imageinfo").firstOrNull() ?: return null
+        val title = canonical.removePrefix("File:")
         val thumb = info.text("thumburl")?.substringBefore('?')?.takeIf {
             it.startsWith("https://thumb.wikimedia.org/wikipedia/commons/thumb/") ||
                 it.startsWith("https://upload.wikimedia.org/wikipedia/commons/thumb/")

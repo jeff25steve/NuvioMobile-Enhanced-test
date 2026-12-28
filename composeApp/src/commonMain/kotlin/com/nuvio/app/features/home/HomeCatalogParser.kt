@@ -60,20 +60,37 @@ internal object HomeCatalogParser {
     private fun readMetas(payload: String): JsonArray =
         json.parseToJsonElement(payload).jsonObject.array("metas")
 
-    private fun project(metas: JsonArray, maxItems: Int?): ParsedCatalogResponse {
+    /** Optional dynamic catalog entries require real JSON string identities, not coerced values. */
+    fun parseStrictTitleCards(payload: String, maxItems: Int): List<MetaPreview> =
+        project(readMetas(payload), maxItems, strictIdentity = true).items
+
+    private fun project(
+        metas: JsonArray,
+        maxItems: Int?,
+        strictIdentity: Boolean = false,
+    ): ParsedCatalogResponse {
         val parsedItems = buildList {
             val seenKeys = mutableSetOf<String>()
             for (element in metas) {
                 if (maxItems != null && size >= maxItems) break
 
                 val meta = element as? JsonObject ?: continue
-                val id = meta.string("id")
-                val type = meta.string("type")
-                val name = meta.string("name")
+                fun identity(field: String): String? =
+                    if (strictIdentity) {
+                        (meta[field] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                    } else {
+                        meta.string(field)
+                    }
+
+                val id = identity("id")
+                val type = identity("type")
+                val name = identity("name")
 
                 if (id.isNullOrBlank() || type.isNullOrBlank() || name.isNullOrBlank()) {
                     continue
                 }
+
+                if (strictIdentity && (name.length > 512 || name.any { it.isUnsafeDynamicTitleCharacter() })) continue
 
                 // First valid identity wins. Avoid materializing the rich payload
                 // of duplicates whose result would only be discarded.
@@ -177,3 +194,8 @@ data class ParsedCatalogResponse(
     val items: List<MetaPreview>,
     val rawItemCount: Int,
 )
+
+
+private fun Char.isUnsafeDynamicTitleCharacter(): Boolean =
+    code <= 0x1f || code in 0x7f..0x9f || code == 0x061c ||
+        code in 0x200e..0x200f || code in 0x202a..0x202e || code in 0x2066..0x2069

@@ -2,6 +2,7 @@ package com.nuvio.app.features.details
 
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.tracking.providerId
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
@@ -860,9 +861,30 @@ fun MetaDetailsScreen(
                 val hasCollectionSection = remember(meta) {
                     meta.collectionName != null && meta.collectionItems.isNotEmpty()
                 }
-                val hasMoreLikeThisSection = remember(meta) {
-                    meta.moreLikeThis.isNotEmpty()
-                }
+                val observedAddonState = if (meta.moreLikeThisSource == MoreLikeThisSource.ADDON) {
+                    AddonRepository.uiState.collectAsStateWithLifecycle().value
+                } else null
+                val addonRelatedAllowed = observedAddonState != null &&
+                    tmdbSettingsUiState.useMoreLikeThis && !playerSettingsUiState.privateViewingEnabled &&
+                    OpenMetadata.enabled(tmdbSettingsUiState) &&
+                    MetaDetailsRepository.isCurrentAddonRecommendation(
+                        meta, type, id, preferredMetaProviderKey, catalogMetaProviderKey,
+                    )
+                val hasMoreLikeThisSection = shouldShowRelatedRail(
+                    meta.moreLikeThisSource, meta.moreLikeThis.isNotEmpty(), addonRelatedAllowed,
+                )
+                val openAddonRelatedMeta: ((MetaPreview) -> Unit)? =
+                    if (meta.moreLikeThisSource == MoreLikeThisSource.ADDON) {
+                        onOpenMeta?.let { open ->
+                            { preview ->
+                                if (canOpenExactAddonRelatedCard(meta.moreLikeThis, preview) {
+                                    MetaDetailsRepository.isCurrentAddonRecommendation(
+                                        meta, type, id, preferredMetaProviderKey, catalogMetaProviderKey,
+                                    )
+                                }) open(preview)
+                            }
+                        }
+                    } else null
                 val hasTrailersSection = remember(meta) {
                     meta.trailers.isNotEmpty()
                 }
@@ -1613,6 +1635,7 @@ fun MetaDetailsScreen(
                                         },
                                         onSeasonLongPress = { season -> selectedSeasonForActions = season },
                                         onOpenMeta = openRelatedMeta,
+                                        onOpenAddonRelatedMeta = openAddonRelatedMeta,
                                         onOpenMoreLikeThis = onOpenMoreLikeThis,
                                         onCastClick = onCastClick,
                                         onCompanyClick = onCompanyClick,
@@ -2450,6 +2473,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
     onOpenMeta: ((MetaPreview) -> Unit)?,
+    onOpenAddonRelatedMeta: ((MetaPreview) -> Unit)?,
     onOpenMoreLikeThis: ((MetaDetails) -> Unit)?,
     onCastClick: ((MetaPerson, String?) -> Unit)?,
     onCompanyClick: ((MetaCompany, String) -> Unit)?,
@@ -2550,6 +2574,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     onEpisodeLongPress = onEpisodeLongPress,
                     onSeasonLongPress = onSeasonLongPress,
                     onOpenMeta = onOpenMeta,
+                    onOpenAddonRelatedMeta = onOpenAddonRelatedMeta,
                     onOpenMoreLikeThis = onOpenMoreLikeThis,
                     onCastClick = onCastClick,
                     onCompanyClick = onCompanyClick,
@@ -2744,6 +2769,7 @@ private fun ConfiguredMetaSections(
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
     onOpenMeta: ((MetaPreview) -> Unit)?,
+    onOpenAddonRelatedMeta: ((MetaPreview) -> Unit)?,
     onOpenMoreLikeThis: ((MetaDetails) -> Unit)?,
     onCastClick: ((MetaPerson, String?) -> Unit)?,
     onCompanyClick: ((MetaCompany, String) -> Unit)?,
@@ -2895,7 +2921,7 @@ private fun ConfiguredMetaSections(
                         MoreLikeThisSource.TMDB -> stringResource(Res.string.detail_more_like_this_powered_by_tmdb)
                         MoreLikeThisSource.TRAKT -> stringResource(Res.string.detail_more_like_this_powered_by_trakt)
                         MoreLikeThisSource.SIMKL -> stringResource(Res.string.detail_more_like_this_powered_by_simkl)
-                        null -> null
+                        MoreLikeThisSource.ADDON, null -> null
                     }
                     DetailPosterRailSection(
                         title = stringResource(Res.string.details_more_like_this),
@@ -2905,10 +2931,13 @@ private fun ConfiguredMetaSections(
                         showHeader = showHeader,
                         horizontalScrollPadding = horizontalScrollPadding,
                         sourceLabel = sourceLabel,
+                        allowLocalizedBackdrop = meta.moreLikeThisSource != MoreLikeThisSource.ADDON,
                         onViewAllClick = onOpenMoreLikeThis
-                            ?.takeIf { meta.moreLikeThisHasMore && meta.moreLikeThisSource != null }
+                            ?.takeIf { shouldOfferRelatedViewAll(meta.moreLikeThisSource, meta.moreLikeThisHasMore) }
                             ?.let { open -> { open(meta) } },
-                        onPosterClick = onOpenMeta,
+                        onPosterClick = if (meta.moreLikeThisSource == MoreLikeThisSource.ADDON) {
+                            onOpenAddonRelatedMeta
+                        } else onOpenMeta,
                     )
                 }
             }

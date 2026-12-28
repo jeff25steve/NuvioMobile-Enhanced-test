@@ -391,6 +391,9 @@ private suspend fun fetchMoreLikeThisCatalogPage(
             )
         }
 
+        // Installed similar catalogs declare a single optional result, never a paging route.
+        MoreLikeThisSource.ADDON -> MoreLikeThisPage()
+
         MoreLikeThisSource.SIMKL -> {
             if (page > 1) {
                 MoreLikeThisPage()
@@ -423,3 +426,4 @@ private data class CatalogRequest(
 ) {
     val owner = CatalogStateOwner(target, hideUnreleasedContent)
 }
+

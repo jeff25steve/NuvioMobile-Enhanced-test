@@ -119,8 +119,29 @@ internal object OpenMetadata {
             return if (requestCurrent()) result else meta
         }
         if (!requestCurrent()) return@coroutineScope meta
+        fun relatedAllowed(): Boolean = requestCurrent() && s.useMoreLikeThis && AddonRelatedMetadata.allowed()
+        fun hasRelatedSource(base: MetaDetails): Boolean =
+            relatedAllowed() && base.moreLikeThis.isEmpty() &&
+                AddonRelatedMetadata.hasEligibleSource(base.type, base.exactAddonRelatedSeeds(requestId))
+        suspend fun fetchRelated(base: MetaDetails): AddonRelatedResult? {
+            if (base.moreLikeThis.isNotEmpty() || !relatedAllowed()) return null
+            val exactSeeds = base.exactAddonRelatedSeeds(requestId)
+            if (exactSeeds.isEmpty()) return null
+            return AddonRelatedMetadata.fetch(
+                base.type, exactSeeds, base.exactAddonRelatedExclusions(requestId), owner, ::relatedAllowed,
+            )
+        }
+        fun applyRelated(base: MetaDetails, result: AddonRelatedResult?): MetaDetails =
+            if (relatedAllowed() && result?.isCurrent() == true && result.items.isNotEmpty()) {
+                base.copy(moreLikeThis = result.items, moreLikeThisSource = MoreLikeThisSource.ADDON, moreLikeThisHasMore = false,
+                    addonRelatedSeed = result.exactTitleId)
+            } else base
+
         if (!supports(meta, requestId, s) || !publicCurrent()) {
-            return@coroutineScope preferredWithoutPublic()
+            val result = preferredWithoutPublic()
+            if (!hasRelatedSource(result)) return@coroutineScope result
+            onProgress(result)
+            return@coroutineScope applyRelated(result, fetchRelated(result))
         }
 
         // The structured progressive provider child writes this once. Its completion is
@@ -172,17 +193,36 @@ internal object OpenMetadata {
         )
         if (!publicCurrent()) return@coroutineScope fallback()
         val details = if (s.useMoreLikeThis && filled.moreLikeThis.isEmpty()) {
-            filled.withLocalRelated(catalog)
+            filled.withLocalRelated(catalog, verifiedImdbId = filled.publicTitleId(requestId))
         } else filled
+        // Publish the already available local fallback before an optional installed-provider request.
+        // Artwork remains independent; a slow related catalog can never delay its progress.
+        val related = if (hasRelatedSource(filled)) {
+            onProgress(details)
+            async { fetchRelated(filled) }
+        } else null
+        suspend fun finish(result: MetaDetails): MetaDetails {
+            if (!publicCurrent()) {
+                related?.cancel()
+                return fallback()
+            }
+            if (related?.isCompleted == false && result != details) onProgress(result)
+            if (!publicCurrent()) {
+                related?.cancel()
+                return fallback()
+            }
+            val optional = related?.await()
+            return if (publicCurrent()) applyRelated(result, optional) else fallback()
+        }
         val files = details.missingPictures(s, pictures)
         val galleryId = details.galleryId(s)
-        if (!publicCurrent()) return@coroutineScope fallback()
-        if (files.isEmpty() && galleryId == null) return@coroutineScope details
-        onProgress(details)
-        if (!publicCurrent()) return@coroutineScope fallback()
+        if (!publicCurrent()) return@coroutineScope finish(details)
+        if (files.isEmpty() && galleryId == null) return@coroutineScope finish(details)
+        if (related == null) onProgress(details)
+        if (!publicCurrent()) return@coroutineScope finish(details)
         if (galleryId == null) {
             val result = fetchCommons(details, files, owner, ::publicCurrent)
-            return@coroutineScope if (publicCurrent()) result else fallback()
+            return@coroutineScope finish(result)
         }
 
         // Never hold the base page or attribution up for an optional artwork request.
@@ -198,7 +238,7 @@ internal object OpenMetadata {
         }
         if (files.isEmpty()) {
             val result = gallery.await()
-            return@coroutineScope if (publicCurrent()) result else fallback()
+            return@coroutineScope finish(result)
         }
         val portraits = async { fetchCommons(details, files, owner, ::publicCurrent) }
         val first = select {
@@ -208,7 +248,7 @@ internal object OpenMetadata {
         if (publicCurrent() && first != details && (!gallery.isCompleted || !portraits.isCompleted)) onProgress(first)
         val artwork = gallery.await()
         val result = portraits.await().copy(background = artwork.background, poster = artwork.poster)
-        if (publicCurrent()) result else fallback()
+        finish(result)
     }
 
     private suspend fun fetchCommons(
@@ -472,3 +512,4 @@ internal object OpenMetadata {
         """.trimIndent()
     }
 }
+
