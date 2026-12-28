@@ -8,6 +8,37 @@ import kotlin.test.assertTrue
 
 class StreamAutoPlaySelectorTest {
     @Test
+    fun bingeEvaluationStopsAtTheFirstAdmittedReadyStream() {
+        val other = stream("Allowed", url = "https://example.test/other", bingeGroup = "other")
+        val excluded = stream("Excluded", url = "https://example.test/excluded", bingeGroup = "next")
+        val pending = stream("Allowed", infoHash = "abc", cacheState = StreamDebridCacheState.CHECKING, bingeGroup = "next")
+        val ready = stream("Allowed", url = "https://example.test/ready", bingeGroup = "next")
+        val prefix = listOf(other, excluded, pending, ready)
+        var reads = 0
+        val rows = object : AbstractList<StreamItem>() {
+            override val size = 10_000
+            override fun get(index: Int): StreamItem {
+                reads++
+                return prefix.getOrNull(index) ?: other
+            }
+        }
+        fun evaluate(group: String, prefer: Boolean = true) = StreamAutoPlaySelector.evaluateAutoPlayStream(
+            rows, StreamAutoPlayMode.REGEX_MATCH, "[", StreamAutoPlaySource.INSTALLED_ADDONS_ONLY,
+            installedAddonNames = setOf("Allowed", "Excluded"), selectedAddons = setOf("Allowed"),
+            selectedPlugins = emptySet(), preferredBingeGroup = group, preferBingeGroupInSelection = prefer,
+            bingeGroupOnly = true, activeResolverProviderId = "premiumize",
+        )
+        val result = evaluate(" next ")
+        assertTrue(result.stream === ready)
+        assertEquals(listOf(ready), result.readyStreams)
+        assertFalse(result.hasPendingDebridCandidate)
+        assertEquals(prefix.size, reads)
+        assertEquals(StreamAutoPlayEvaluation(), evaluate("  "))
+        assertEquals(StreamAutoPlayEvaluation(), evaluate("next", prefer = false))
+        assertEquals(prefix.size, reads)
+    }
+
+    @Test
     fun progressiveOrderReadsEachStableSourceOnceAndPromotesLateDirectStreams() {
         var reads = 0
         fun counted(item: StreamItem) = object : AbstractList<StreamItem>() {
