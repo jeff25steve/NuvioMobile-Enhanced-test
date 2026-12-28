@@ -87,11 +87,7 @@ fun DetailMetaInfo(
         val releaseLine = formatMetaReleaseLineForDetails(meta)
         val runtimeText = formatRuntimeForDisplay(meta.runtime)
         val ageBadge = meta.ageRating?.trim()?.takeIf { it.isNotBlank() }
-        val validImdbRating = meta.imdbRating
-            ?.takeIf { showOverallRatings && !isMdbListActive }
-            ?.toDoubleOrNull()
-            ?.takeIf { it > 0.0 }
-            ?.let(::formatOneDecimal)
+        val validImdbRating = detailImdbRatingText(meta.imdbRating, showOverallRatings && !isMdbListActive)
         val hasMetaRow = releaseLine != null ||
             runtimeText != null ||
             ageBadge != null ||
@@ -424,6 +420,9 @@ private val ratingVisuals = listOf(
 private val ratingVisualsBySource by lazy {
     ratingVisuals.associateBy { it.source }
 }
+
+internal fun detailImdbRatingText(raw: String?, show: Boolean): String? =
+    raw?.takeIf { show }?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }?.let(::formatOneDecimal)
 
 internal fun formatOneDecimal(value: Double): String {
     val rounded = (value * 10.0).roundToInt()

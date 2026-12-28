@@ -529,11 +529,7 @@ private fun TabletHeroMetaRow(meta: MetaDetails, showImdbRating: Boolean) {
         if (seasonCount > 0) add(pluralStringResource(Res.plurals.details_season_count, seasonCount, seasonCount))
         formatRuntimeForDisplay(meta.runtime)?.let(::add)
     }
-    val validImdbRating = meta.imdbRating
-        ?.takeIf { showImdbRating }
-        ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
-        ?.let(::formatOneDecimal)
+    val validImdbRating = detailImdbRatingText(meta.imdbRating, showImdbRating)
     val itemStyle = MaterialTheme.typography.titleSmall.copy(
         fontSize = NuvioTokens.Type.bodyLg,
         fontWeight = FontWeight.Bold,
