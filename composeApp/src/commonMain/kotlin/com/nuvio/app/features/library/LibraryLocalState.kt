@@ -283,7 +283,8 @@ internal class LibraryLocalState {
 
     fun upsert(item: LibraryItem): LibraryLocalSnapshot = synchronized(lock) {
         val key = libraryItemKey(item.id, item.type)
-        itemsById[key] = item.withLocalStatus(itemsById[key])
+        val existing = itemsById[key]
+        itemsById[key] = item.withLocalStatus(existing).withPreservedLocalProviderKeys(existing)
         pendingUpsertKeysByKey[key] = item.toLibrarySyncKey()
         pendingDeleteKeysByKey.remove(key)
         revision += 1L
@@ -484,6 +485,17 @@ private fun LibraryItem.withLocalStatus(existing: LibraryItem?): LibraryItem =
         status == null || statusUpdatedAt == 0L -> copy(status = effectiveStatus, statusUpdatedAt = savedAtEpochMs)
         else -> this
     }
+
+/** Provider routing choices are local to an existing saved membership, not sync fields. */
+internal fun LibraryItem.withPreservedLocalProviderKeys(existing: LibraryItem?): LibraryItem {
+    val preferredKey = preferredMetaProviderKey ?: existing?.preferredMetaProviderKey
+    val catalogKey = catalogMetaProviderKey ?: existing?.catalogMetaProviderKey
+    return if (preferredKey == preferredMetaProviderKey && catalogKey == catalogMetaProviderKey) {
+        this
+    } else {
+        copy(preferredMetaProviderKey = preferredKey, catalogMetaProviderKey = catalogKey)
+    }
+}
 
 internal fun libraryItemKey(id: String, type: String): String =
     "${type.trim().lowercase()}:${id.trim()}"
