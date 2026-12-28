@@ -1,6 +1,8 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.runtime.Composable
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_ios_hardware_decoder_off
 import nuvio.composeapp.generated.resources.player_ios_preset_compatibility_desc
@@ -60,6 +62,13 @@ data class PlayerLaunch(
     val sourceAutoSelected: Boolean = false,
 )
 
+internal class PlayerLaunchWithDiskCacheOwner(
+    val launch: PlayerLaunch,
+    val diskCacheOwner: PlayerDiskCacheOwner?,
+) {
+    override fun toString(): String = "PlayerLaunchWithDiskCacheOwner"
+}
+
 object PlayerLaunchStore {
     /**
      * Hard cap on the launches kept in memory. A launch carries the whole playback payload
@@ -76,43 +85,66 @@ object PlayerLaunchStore {
 
     private val exitClock = TimeSource.Monotonic
 
+    private val lock = SynchronizedObject()
     private var nextLaunchId = 1L
     private val launches = mutableMapOf<Long, LaunchEntry>()
 
     private data class LaunchEntry(
         val launch: PlayerLaunch,
+        val diskCacheOwner: PlayerDiskCacheOwner?,
         /** Set once the player screen for this launch is gone. */
         val exitedAt: TimeMark? = null,
     )
 
-    fun put(launch: PlayerLaunch): Long {
+    // Callers without an exact source-navigation owner still play normally,
+    // but must not infer an account/profile for persistent disk reuse.
+    fun put(launch: PlayerLaunch): Long = putWithDiskCacheOwner(launch, null)
+
+    internal fun putWithDiskCacheOwner(launch: PlayerLaunch, owner: PlayerDiskCacheOwner?): Long = synchronized(lock) {
         val launchId = nextLaunchId++
-        launches[launchId] = LaunchEntry(launch)
+        launches[launchId] = LaunchEntry(launch, owner?.takeIf { it.profileId == launch.profileId })
         prune()
-        return launchId
+        launchId
     }
 
-    fun get(launchId: Long): PlayerLaunch? {
+    private fun reclaim(launchId: Long): LaunchEntry? {
         prune()
         val entry = launches[launchId] ?: return null
         if (entry.exitedAt != null) {
             // The player came back (configuration change): reclaim the launch.
             launches[launchId] = entry.copy(exitedAt = null)
         }
-        return entry.launch
+        return entry
+    }
+
+    fun get(launchId: Long): PlayerLaunch? = synchronized(lock) { reclaim(launchId)?.launch }
+
+    internal fun getWithDiskCacheOwner(launchId: Long): PlayerLaunchWithDiskCacheOwner? = synchronized(lock) {
+        reclaim(launchId)?.let { PlayerLaunchWithDiskCacheOwner(it.launch, it.diskCacheOwner) }
     }
 
     fun update(launchId: Long, transform: (PlayerLaunch) -> PlayerLaunch) {
-        val entry = launches[launchId] ?: return
-        launches[launchId] = entry.copy(launch = transform(entry.launch))
+        val entry = synchronized(lock) { launches[launchId] } ?: return
+        // The caller's transform must not acquire other runtime/auth locks while
+        // holding the store lock. Commit only against the exact captured entry.
+        val updated = transform(entry.launch)
+        synchronized(lock) {
+            if (launches[launchId] === entry) {
+                launches[launchId] = entry.copy(
+                    launch = updated,
+                    diskCacheOwner = entry.diskCacheOwner?.takeIf { it.profileId == updated.profileId },
+                )
+            }
+        }
     }
 
     fun remove(launchId: Long) {
-        launches.remove(launchId)
+        synchronized(lock) { launches.remove(launchId) }
     }
 
-    fun clear() {
-        nextLaunchId = 1L
+    fun clear() = synchronized(lock) {
+        // Outgoing runtime callbacks can still carry an old ID after account cleanup.
+        // Never let one mutate or remove a new launch in this process.
         launches.clear()
     }
 
@@ -120,13 +152,13 @@ object PlayerLaunchStore {
      * Called when the player screen goes away: the launch is dropped as soon as the restore
      * window expires, so leaving the player does not keep the payload alive for the session.
      */
-    fun markExited(launchId: Long) {
-        val entry = launches[launchId] ?: return
+    fun markExited(launchId: Long) = synchronized(lock) {
+        val entry = launches[launchId] ?: return@synchronized
         launches[launchId] = entry.copy(exitedAt = exitClock.markNow())
     }
 
     /** Number of launches currently held by the store. */
-    internal val size: Int get() = launches.size
+    internal val size: Int get() = synchronized(lock) { launches.size }
 
     private fun prune() {
         val expired = launches.entries

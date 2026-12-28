@@ -1,5 +1,12 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.isIos
+import com.nuvio.app.features.player.PlayerDiskCacheOwner
+import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.capturePlayerDiskCacheOwner
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+
 data class StreamLaunch(
     val profileId: Int,
     val type: String,
@@ -22,24 +29,46 @@ data class StreamLaunch(
     val forceExternalPlayer: Boolean = false,
 )
 
-object StreamLaunchStore {
-    private var nextLaunchId = 1L
-    private val launches = mutableMapOf<Long, StreamLaunch>()
+internal class StreamLaunchWithDiskCacheOwner(
+    val launch: StreamLaunch,
+    val diskCacheOwner: PlayerDiskCacheOwner?,
+) {
+    override fun toString(): String = "StreamLaunchWithDiskCacheOwner"
+}
 
-    fun put(launch: StreamLaunch): Long {
+object StreamLaunchStore {
+    private val lock = SynchronizedObject()
+    private var nextLaunchId = 1L
+    private val launches = mutableMapOf<Long, StreamLaunchWithDiskCacheOwner>()
+
+    // Source discovery/preparation may suspend. Bind local disk reuse before
+    // that work starts, rather than recapturing a possibly replaced account.
+    fun put(launch: StreamLaunch): Long = putWithDiskCacheOwner(
+        launch,
+        if (!isIos && PlayerSettingsRepository.uiState.value.vodDiskCacheEnabled) {
+            capturePlayerDiskCacheOwner(launch.profileId)
+        } else null,
+    )
+
+    internal fun putWithDiskCacheOwner(launch: StreamLaunch, owner: PlayerDiskCacheOwner?): Long = synchronized(lock) {
         val launchId = nextLaunchId++
-        launches[launchId] = launch
-        return launchId
+        launches[launchId] = StreamLaunchWithDiskCacheOwner(
+            launch, owner?.takeIf { it.profileId == launch.profileId },
+        )
+        launchId
     }
 
-    fun get(launchId: Long): StreamLaunch? = launches[launchId]
+    fun get(launchId: Long): StreamLaunch? = synchronized(lock) { launches[launchId]?.launch }
+
+    internal fun getWithDiskCacheOwner(launchId: Long): StreamLaunchWithDiskCacheOwner? =
+        synchronized(lock) { launches[launchId] }
 
     fun remove(launchId: Long) {
-        launches.remove(launchId)
+        synchronized(lock) { launches.remove(launchId) }
     }
 
-    fun clear() {
-        nextLaunchId = 1L
+    fun clear() = synchronized(lock) {
+        // Old stream-navigation callbacks must not address an ID reused after a reset.
         launches.clear()
     }
 }
