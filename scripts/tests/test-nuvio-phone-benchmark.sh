@@ -37,7 +37,7 @@ for expected in \
   'case "${1:-}" in' \
   'help)' \
   'stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt"' \
-  'cat "$SCRIPT_DIR/BUILD-PROVENANCE.txt"' \
+  'cat "$RUN_DIR/BUILD-PROVENANCE.txt"' \
   'cp -p "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$RUN_DIR/BUILD-PROVENANCE.txt"' \
   'partial compilation without a Baseline Profile (3 warmups)' \
   'partial compilation requiring the packaged Baseline Profile' \
@@ -296,6 +296,13 @@ for flavor in full playstore; do
   printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-NonMinifiedRelease.apk"
   printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-NonMinifiedRelease-Tests.apk"
 done
+write_bundle_checksums() {
+  (
+    cd "$BUNDLE"
+    sha256sum ./BUILD-PROVENANCE.txt ./nuvio-phone-benchmark.sh ./Nuvio-*.apk > SHA256SUMS.txt
+  )
+}
+write_bundle_checksums
 
 cat > "$TMP/bin/getprop" <<'STUB'
 #!/bin/sh
@@ -337,7 +344,12 @@ case "$1" in
     source_apk=""
     for argument in "$@"; do source_apk="$argument"; done
     case "$source_apk" in
-      *-Tests.apk) cp -f "$source_apk" "$FAKE_INSTALLED_DIR/test-base.apk" || exit 1 ;;
+      *-Tests.apk)
+        if [ "${FAKE_FAIL_TEST_INSTALL:-0}" = "1" ]; then
+          echo 'Failure [INSTALL_FAILED_INVALID_APK]'
+          exit 1
+        fi
+        cp -f "$source_apk" "$FAKE_INSTALLED_DIR/test-base.apk" || exit 1 ;;
       *.apk) cp -f "$source_apk" "$FAKE_INSTALLED_DIR/app-base.apk" || exit 1 ;;
     esac
     echo 'Success'
@@ -1216,6 +1228,8 @@ test_flavor() {
   grep -Fq "App APK source SHA-256: $app_profile_hash" "$install_provenance"
   grep -Fq "Test APK source filename: Nuvio-$flavor-NonMinifiedRelease-Tests.apk" "$install_provenance"
   grep -Fq "Test APK source SHA-256: $test_profile_hash" "$install_provenance"
+  grep -Fq "Bundle provenance SHA-256: $(sha256sum "$BUNDLE/BUILD-PROVENANCE.txt" | awk '{ print $1 }')" "$install_provenance"
+  grep -Fq "Bundle checksum inventory SHA-256: $(sha256sum "$BUNDLE/SHA256SUMS.txt" | awk '{ print $1 }')" "$install_provenance"
   for startup_profile_fixture in missing empty blank; do
     case "$startup_profile_fixture" in
       missing) startup_profile_env=FAKE_MISSING_STARTUP_PROFILE ;;
@@ -2020,6 +2034,8 @@ fi
 api33_result_dir="$(find "$TMP/output/full" -mindepth 1 -maxdepth 1 -type d -name 'measure-*' -print | sort | tail -n 1)"
 [ -n "$api33_result_dir" ] || { echo 'FAIL: API 33 report fixture did not produce a measure-* result.' >&2; exit 1; }
 [ -s "$api33_result_dir/BUILD-PROVENANCE.txt" ] || { echo 'FAIL: measurement result did not preserve BUILD-PROVENANCE.txt.' >&2; exit 1; }
+cmp -s "$BUNDLE/BUILD-PROVENANCE.txt" "$api33_result_dir/BUILD-PROVENANCE.txt"
+cmp -s "$BUNDLE/SHA256SUMS.txt" "$api33_result_dir/SHA256SUMS.txt"
 grep -Fq 'source_commit=fixture-commit' "$api33_result_dir/BUILD-PROVENANCE.txt" || { echo 'FAIL: copied build provenance lost the source commit.' >&2; exit 1; }
 grep -Fq 'source_commit=fixture-commit' "$api33_result_dir/provenance.txt" || { echo 'FAIL: per-run provenance summary omitted the source commit.' >&2; exit 1; }
 for expected in \
@@ -2065,6 +2081,121 @@ test -f "$TMP/staged/Nuvio-playstore-BenchmarkRelease-Tests.apk"
 test -f "$TMP/staged/Nuvio-full-BenchmarkRelease.apk"
 grep -Fq 'com.nuvio.android.baselineprofile/androidx.test.runner.AndroidJUnitRunner' "$FAKE_COMMAND_LOG"
 grep -q 'pm list instrumentation' "$FAKE_COMMAND_LOG"
+
+# Exact cohort admission must reject a stale installed pair, altered selected
+# bytes, invalid manifests, and stale staged variants before package changes or
+# instrumentation. Every negative fixture uses the actual runner with the
+# existing synthetic package-manager/Android shell boundary.
+reject_bundle_action() {
+  reject_runner="$1"
+  reject_action="$2"
+  reject_flavor="$3"
+  reject_message="$4"
+  : > "$FAKE_COMMAND_LOG"
+  if sh "$reject_runner" "$reject_action" "$reject_flavor" > "$TMP/reject-bundle.log" 2>&1; then
+    echo "FAIL: runner accepted invalid cohort for $reject_action/$reject_flavor." >&2
+    exit 1
+  fi
+  grep -Fq "$reject_message" "$TMP/reject-bundle.log" || {
+    echo "FAIL: cohort rejection did not report '$reject_message'." >&2
+    cat "$TMP/reject-bundle.log" >&2
+    exit 1
+  }
+  if grep -Eq '^pm (install|uninstall)|^am instrument' "$FAKE_COMMAND_LOG"; then
+    echo 'FAIL: invalid cohort invoked a package change or instrumentation.' >&2
+    cat "$FAKE_COMMAND_LOG" >&2
+    exit 1
+  fi
+}
+cp "$BUNDLE/BUILD-PROVENANCE.txt" "$TMP/original-build-provenance"
+cp "$BUNDLE/SHA256SUMS.txt" "$TMP/original-bundle-checksums"
+cp "$TMP/output/current-install-provenance.txt" "$TMP/original-install-provenance"
+# An old install marker from the previous runner cannot be relabelled silently.
+sed '/^Bundle provenance SHA-256: /d; /^Bundle checksum inventory SHA-256: /d' \
+  "$TMP/original-install-provenance" > "$TMP/output/current-install-provenance.txt"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" collect full "predates exact bundle identity"
+cp "$TMP/original-install-provenance" "$TMP/output/current-install-provenance.txt"
+
+# A newly extracted bundle may carry valid checksums, yet not own the old
+# installed capture APK. Its R8 build must not be mixed into that run.
+sed 's/^source_commit=.*/source_commit=different-fixture-commit/' \
+  "$TMP/original-build-provenance" > "$BUNDLE/BUILD-PROVENANCE.txt"
+write_bundle_checksums
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" run full "belongs to a different benchmark bundle"
+# An altered manifest with the old checksum inventory is also refused.
+cp "$TMP/original-bundle-checksums" "$BUNDLE/SHA256SUMS.txt"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install full "Bundle SHA-256 mismatch for BUILD-PROVENANCE.txt"
+cp "$TMP/original-build-provenance" "$BUNDLE/BUILD-PROVENANCE.txt"
+
+# Different APK bytes cannot be paired with the current valid manifest.
+cp "$BUNDLE/Nuvio-full-BenchmarkRelease-Tests.apk" "$TMP/original-test-apk"
+printf 'different fixture APK\n' > "$BUNDLE/Nuvio-full-BenchmarkRelease-Tests.apk"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install full "Bundle SHA-256 mismatch for Nuvio-full-BenchmarkRelease-Tests.apk"
+cp "$TMP/original-test-apk" "$BUNDLE/Nuvio-full-BenchmarkRelease-Tests.apk"
+
+# Reject duplicate, missing and unsafe entries without dereferencing any
+# untrusted path from the checksum file.
+grep -F ' ./Nuvio-full-BenchmarkRelease.apk' "$TMP/original-bundle-checksums" >> "$BUNDLE/SHA256SUMS.txt"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install full "Invalid bundle checksum inventory"
+cp "$TMP/original-bundle-checksums" "$BUNDLE/SHA256SUMS.txt"
+sed '/ .*Nuvio-full-BenchmarkRelease-Tests[.]apk$/d' "$TMP/original-bundle-checksums" > "$BUNDLE/SHA256SUMS.txt"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install full "missing Nuvio-full-BenchmarkRelease-Tests.apk"
+cp "$TMP/original-bundle-checksums" "$BUNDLE/SHA256SUMS.txt"
+printf '%064d  ../untrusted-fixture\n' 0 >> "$BUNDLE/SHA256SUMS.txt"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install full "Invalid bundle checksum inventory"
+rm "$BUNDLE/SHA256SUMS.txt"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install full "missing SHA256SUMS.txt"
+cp "$TMP/original-bundle-checksums" "$BUNDLE/SHA256SUMS.txt"
+# Failed pre-admission checks did not touch the previous valid install marker.
+cmp -s "$TMP/original-install-provenance" "$TMP/output/current-install-provenance.txt"
+grep -Fxq 'install-profile:full' "$TMP/output/current-install.txt"
+
+# A newly admitted app can install before its matching test APK fails. The
+# old install marker must be absent even on phones where the new installed
+# app APK bytes cannot be read back. Never claim that mixed install as A.
+cp "$BUNDLE/Nuvio-full-NonMinifiedRelease.apk" "$TMP/original-profile-apk"
+printf 'new cohort profile APK\n' > "$BUNDLE/Nuvio-full-NonMinifiedRelease.apk"
+sed 's/^source_commit=.*/source_commit=partial-install-fixture/' \
+  "$TMP/original-build-provenance" > "$BUNDLE/BUILD-PROVENANCE.txt"
+write_bundle_checksums
+: > "$FAKE_COMMAND_LOG"
+if FAKE_FAIL_TEST_INSTALL=1 sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile full > "$TMP/partial-install.log" 2>&1; then
+  echo 'FAIL: interrupted/mixed app-test installation reported success.' >&2
+  exit 1
+fi
+grep -Fq 'Instrumentation APK installation failed' "$TMP/partial-install.log"
+grep -Fq 'pm install -r ' "$FAKE_COMMAND_LOG"
+grep -Fq 'pm install -t -r ' "$FAKE_COMMAND_LOG"
+cmp -s "$BUNDLE/Nuvio-full-NonMinifiedRelease.apk" "$FAKE_INSTALLED_DIR/app-base.apk"
+[ ! -e "$TMP/output/current-install.txt" ] && [ ! -e "$TMP/output/current-install-provenance.txt" ] || {
+  echo 'FAIL: both old install markers must retire before any admitted package mutation.' >&2
+  exit 1
+}
+cp "$TMP/original-profile-apk" "$BUNDLE/Nuvio-full-NonMinifiedRelease.apk"
+cp "$TMP/original-build-provenance" "$BUNDLE/BUILD-PROVENANCE.txt"
+cp "$TMP/original-bundle-checksums" "$BUNDLE/SHA256SUMS.txt"
+FAKE_UNREADABLE_INSTALLED_PACKAGE=app reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" collect full "No benchmark variant state was recorded"
+sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile full >/dev/null
+
+# The old full+Store stage already contains Store APKs. A newer Full-only
+# cohort must reject Store even if those files survive in temporary storage.
+{
+  sed '/^playstore_profile_variant=/d; /^playstore_benchmark_variant=/d' "$TMP/original-build-provenance"
+  printf 'distribution_scope=full\n'
+} > "$BUNDLE/BUILD-PROVENANCE.txt"
+write_bundle_checksums
+sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile full >/dev/null
+test -f "$TMP/staged/Nuvio-playstore-BenchmarkRelease-Tests.apk"
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install-profile playstore "contains full only, not playstore"
+reject_bundle_action "$TMP/staged/nuvio-phone-benchmark.sh" install playstore "contains full only, not playstore"
+# Both flavors remain valid when explicitly scoped; install Store from its own cohort.
+{
+  sed '/^full_profile_variant=/d; /^full_benchmark_variant=/d' "$TMP/original-build-provenance"
+  printf 'distribution_scope=playstore\n'
+} > "$BUNDLE/BUILD-PROVENANCE.txt"
+write_bundle_checksums
+sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile playstore >/dev/null
+reject_bundle_action "$BUNDLE/nuvio-phone-benchmark.sh" install full "contains playstore only, not full"
 
 sh -n "$BUNDLE/nuvio-phone-benchmark.sh"
 printf 'PASS: phone runner auto-stages only required APK pairs, resolves the self-instrumenting runner, benchmarks the isolated app for both flavors, runs the combined workflow, exports results, rejects unsupported devices/order, and protects production Nuvio.\n'

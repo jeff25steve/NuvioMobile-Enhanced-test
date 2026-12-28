@@ -17,7 +17,7 @@ def read(relative_path: str) -> str:
 
 
 class PrValidationWorkflowTests(unittest.TestCase):
-    def test_full_workflow_gates_draft_and_builds_both_when_shared_code_changes(self):
+    def test_full_workflow_gates_draft_and_preserves_broad_distribution_builds(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
         self.assertIn("ready_for_review", workflow)
         self.assertIn("converted_to_draft", workflow)
@@ -39,6 +39,53 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("run_playstore_debug", workflow)
         self.assertIn("run_full_debug", workflow)
         self.assertIn(":androidApp:assemblePlaystoreDebug", workflow)
+
+    def test_default_known_manual_entry_qualifies_store_without_duplicate_debug_or_host(self):
+        full = read(".github/workflows/pr-full-debug-build.yml")
+        called = read(".github/workflows/android-startup-profile-benchmark.yml")
+        store = read(".github/workflows/pr-playstore-debug-build.yml")
+        self.assertIn("default: playstore", full)
+        self.assertIn("options: [debug, playstore, full, both]", full)
+        manual = full.split("  on-demand-benchmark:", 1)[1].split("\n  plan:", 1)[0]
+        self.assertIn("github.event_name == 'workflow_dispatch'", manual)
+        self.assertIn("(inputs.benchmark_scope || 'playstore') != 'debug'", manual)
+        self.assertIn("uses: ./.github/workflows/android-startup-profile-benchmark.yml", manual)
+        self.assertIn("scope: ${{ inputs.benchmark_scope || 'playstore' }}", manual)
+        self.assertIn("actions: read", manual)
+        self.assertIn("secrets: inherit", manual)
+        plan = full.split("\n  plan:", 1)[1].split("\n  android-host-regression:", 1)[0]
+        self.assertIn("github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug'", plan)
+        debug = full.split("\n  full-debug-build:", 1)[1].split("\n    steps:", 1)[0]
+        self.assertIn("github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug'", debug)
+        self.assertIn("needs: [preflight, host-tests]", called)
+        self.assertIn("workflow_call:", called)
+        self.assertIn("matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}", called)
+        self.assertIn("if: github.ref == 'refs/heads/main-build-testing'", called)
+        self.assertIn("if: github.ref != 'refs/heads/main-build-testing'", called)
+        self.assertLess(called.index("Reject unsupported benchmark ref"), called.index("      - name: Checkout"))
+        self.assertIn("distribution_scope=$BUNDLE_SCOPE", called)
+        for marker in ('"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"',
+                       'archive: false', 'id: upload-playstore',
+                       '--apk "playstore-debug=$apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST"',
+                       'Upload APK provenance manifest'):
+            self.assertIn(marker, store)
+        self.assertIn("needs: [plan, store-manual-host]", store)
+        self.assertIn("Reject failed manual host regression", store)
+
+    def test_manual_benchmark_reuses_only_explicit_same_run_verified_host_aar(self):
+        host = read(".github/workflows/android-host-regression.yml")
+        required = "success() && inputs.publish_patched_media3_ui && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main-build-testing'"
+        for name in ("Verify patched Media3 UI AAR for benchmark publication", "Upload patched Media3 UI AAR"):
+            step = host.split(f"      - name: {name}", 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn(required, step)
+            self.assertNotIn("pull_request", step.split("\n", 2)[1])
+        self.assertLess(host.index("Enforce no new Android host regression failures"), host.index("Verify patched Media3 UI AAR for benchmark publication"))
+        self.assertLess(host.index("Verify patched Media3 UI AAR for benchmark publication"), host.index("Upload patched Media3 UI AAR"))
+        caches = [line for line in host.splitlines() if "steps.media3-ui-cache.outputs.cache-hit" in line and "if:" in line]
+        self.assertEqual(len(caches), 2)
+        for condition in caches:
+            self.assertIn("github.event_name == 'push'", condition)
+            self.assertNotIn("workflow_dispatch", condition)
 
     def test_startup_contract_and_host_regression_are_independent_lanes(self):
         workflow = read(".github/workflows/android-startup-benchmark-contract.yml")

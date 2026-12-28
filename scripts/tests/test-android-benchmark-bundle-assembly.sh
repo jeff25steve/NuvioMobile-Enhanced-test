@@ -60,19 +60,19 @@ grep -Fq 'verify-sentry-environment.py' "$WORKFLOW" || {
   exit 1
 }
 
-# The parallel APK pipeline runs only on relevant main-build-testing pushes.
-# Manual dispatch is intentionally unavailable; the old sequential runner must
-# not also run on that branch.
+# Routine Full pushes and explicit manual qualification share one strict pipeline.
+# The old sequential runner must not also run on integration pushes.
 awk '
   /^on:[[:space:]]*$/ { in_on=1; seen_on=1; next }
   in_on && /^[^[:space:]#][^:]*:/ { in_on=0 }
   in_on && /^  push:[[:space:]]*$/ { push=1; in_push=1; next }
   in_on && /^  workflow_dispatch:[[:space:]]*$/ { manual=1; in_push=0; next }
+  in_on && /^  workflow_call:[[:space:]]*$/ { reusable=1; in_push=0; next }
   in_on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { unexpected=1; in_push=0 }
   in_push && /^      - main-build-testing[[:space:]]*$/ { main_branch=1 }
   END {
-    if (!seen_on || !push || !main_branch || manual || unexpected) {
-      print "FAIL: parallel benchmark workflow must use only the scoped push(main-build-testing) trigger, without manual dispatch." > "/dev/stderr"
+    if (!seen_on || !push || !main_branch || !manual || !reusable || unexpected) {
+      print "FAIL: parallel benchmark workflow must use scoped push(main-build-testing) and explicit manual dispatch." > "/dev/stderr"
       exit 1
     }
   }
@@ -290,17 +290,42 @@ if grep -Fq 'androiddebugkey' "$WORKFLOW"; then
   exit 1
 fi
 
-# All four independent builds must be represented explicitly and remain non-fail-fast.
-for id in full-profile-capture playstore-profile-capture full-r8-benchmark playstore-r8-benchmark; do
-  grep -Fq "id: $id" "$WORKFLOW" || {
-    echo "FAIL: matrix build is missing '$id'." >&2
-    exit 1
-  }
-  grep -Fq 'name: nuvio-android-startup-outputs-${{ matrix.id }}' "$WORKFLOW" || {
-    echo "FAIL: matrix output artifact naming is missing." >&2
-    exit 1
-  }
-done
+# Prove the actual selector emits exactly two complete pairs for each selected
+# distribution and never routes an automatic push to Play Store.
+python3 - "$ROOT_DIR" <<'PYTHON'
+import importlib.util, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("scope", root / "scripts/ci/benchmark-variant-scope.py")
+scope = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scope)
+ref = "refs/heads/main-build-testing"
+for event, requested, flavors in (
+    ("push", "", ("full",)),
+    ("workflow_dispatch", "full", ("full",)),
+    ("workflow_dispatch", "playstore", ("playstore",)),
+    ("workflow_dispatch", "both", ("full", "playstore")),
+):
+    assert scope.selected_flavors(event, ref, requested) == flavors
+    rows = scope.build_matrix(flavors)["include"]
+    assert {row["id"] for row in rows} == {
+        f"{f}-{v}" for f in flavors for v in ("profile-capture", "r8-benchmark")
+    }
+    assert len(rows) == 2 * len(flavors)
+    for row in rows:
+        prefix = {"full": "Full", "playstore": "Playstore"}[row["distribution"]]
+        suffix = "NonMinifiedRelease" if row["id"].endswith("profile-capture") else "BenchmarkRelease"
+        assert row["tasks"] == f":androidApp:assemble{prefix}{suffix} :baselineProfile:assemble{prefix}{suffix}"
+for args in (("push", ref, "playstore"), ("workflow_dispatch", ref, ""), ("workflow_dispatch", ref, "other"),
+             ("pull_request", ref, ""), ("workflow_dispatch", "refs/heads/enhanced", "both")):
+    try:
+        scope.selected_flavors(*args)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"unsafe benchmark scope: {args}")
+PYTHON
+grep -Fq 'matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}' "$WORKFLOW"
+grep -Fq 'name: nuvio-android-startup-outputs-${{ matrix.id }}' "$WORKFLOW"
 grep -Fq 'fail-fast: false' "$WORKFLOW" || {
   echo "FAIL: a failed matrix leg must not cancel diagnostics from other build legs." >&2
   exit 1
@@ -410,20 +435,6 @@ grep -Fq 'run_gradle_group "$BUILD_GROUP"' "$WORKFLOW" || {
   echo "FAIL: the Gradle helper must retain one controlled entry point." >&2
   exit 1
 }
-for task in \
-  :androidApp:assembleFullNonMinifiedRelease \
-  :baselineProfile:assembleFullNonMinifiedRelease \
-  :androidApp:assembleFullBenchmarkRelease \
-  :baselineProfile:assembleFullBenchmarkRelease \
-  :androidApp:assemblePlaystoreNonMinifiedRelease \
-  :baselineProfile:assemblePlaystoreNonMinifiedRelease \
-  :androidApp:assemblePlaystoreBenchmarkRelease \
-  :baselineProfile:assemblePlaystoreBenchmarkRelease; do
-  grep -Fq "$task" "$WORKFLOW" || {
-    echo "FAIL: matrix build is missing required Gradle task $task." >&2
-    exit 1
-  }
-done
 grep -Fq -- '--profile' "$WORKFLOW" || {
   echo "FAIL: Gradle build profiling must remain enabled." >&2
   exit 1
@@ -494,24 +505,29 @@ python3 - "$WORKFLOW" <<'PYTHON'
 import pathlib, subprocess, sys, textwrap
 
 source = pathlib.Path(sys.argv[1]).read_text()
-start = source.index("          pair_pids=()")
+start = source.index('          case "$BUNDLE_SCOPE" in')
 stop = source.index("          cp scripts/nuvio-phone-benchmark.sh", start)
 join = textwrap.dedent(source[start:stop])
-pairs = sorted(f"{flavor}/{variant}" for flavor in ("full", "playstore")
-               for variant in ("nonMinifiedRelease", "benchmarkRelease"))
-for failure in ["", *pairs]:
-    script = """set -euo pipefail
+for scope, flavors in (("full", ("full",)), ("playstore", ("playstore",)), ("both", ("full", "playstore"))):
+    pairs = sorted(f"{flavor}/{variant}" for flavor in flavors
+                   for variant in ("nonMinifiedRelease", "benchmarkRelease"))
+    for failure in ["", *pairs]:
+        script = """set -euo pipefail
 verify_pair() {
     echo "$1/$2"
     [[ "$1/$2" != "$FAIL" ]]
     true
 }
 """ + join + "echo publish\n"
-    check = subprocess.run(["bash", "-c", script], env={"FAIL": failure},
-                           capture_output=True, text=True)
-    expected = pairs if failure else [*pairs, "publish"]
-    if sorted(check.stdout.splitlines()) != sorted(expected) or bool(check.returncode) != bool(failure):
-        raise SystemExit(f"FAIL: APK verifier join failed for {failure!r}: {check}")
+        check = subprocess.run(["bash", "-c", script], env={"FAIL": failure, "BUNDLE_SCOPE": scope},
+                               capture_output=True, text=True)
+        expected = pairs if failure else [*pairs, "publish"]
+        if sorted(check.stdout.splitlines()) != sorted(expected) or bool(check.returncode) != bool(failure):
+            raise SystemExit(f"FAIL: APK verifier join failed for {scope}/{failure!r}: {check}")
+check = subprocess.run(["bash", "-c", "set -euo pipefail\n" + join + "echo publish\n"],
+                       env={"BUNDLE_SCOPE": "unknown"}, capture_output=True, text=True)
+assert check.returncode != 0 and "publish" not in check.stdout
+
 PYTHON
 
 # The final job must fail closed on missing/ambiguous APKs and verify actual APK metadata.
@@ -560,7 +576,7 @@ instructions_check="$(line_of 'test -s phone-benchmark/START-HERE.txt')"
 checksum_create="$(line_of 'find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > "$checksum_tmp"')"
 checksum_publish="$(line_of 'mv "$checksum_tmp" SHA256SUMS.txt')"
 checksum_verify="$(line_of 'sha256sum --check SHA256SUMS.txt')"
-bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt.')"
+bundle_count_check="$(line_of 'Phone bundle must contain the selected APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt.')"
 upload_step="$(line_of '- name: Upload phone-ready benchmark APK bundle')"
 for value in "$provenance_create" "$provenance_check" "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_publish" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
   [ -n "$value" ] || { echo "FAIL: phone bundle assembly/checksum/provenance/upload operation is missing." >&2; exit 1; }
@@ -591,4 +607,4 @@ done
 
 python3 "$ROOT_DIR/scripts/ci/benchmark-push-plan.py" --self-test
 
-printf 'PASS: four-way matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'
+printf 'PASS: scoped matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'

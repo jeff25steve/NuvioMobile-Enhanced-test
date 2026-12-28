@@ -5,17 +5,36 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [enhanced, main-build-testing, 'fix/**', 'perf/**', 'quality/**', 'dot/fix-*', 'dot/perf-*', dot/ci-pin-android-temurin27]
   workflow_dispatch:
+    inputs:
+      benchmark_scope:
+        description: Debug APKs (existing) or on-demand startup/profile R8 bundle
+        type: choice
+        required: true
+        default: playstore
+        options: [debug, playstore, full, both]
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
+  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && (inputs.benchmark_scope || 'playstore') != 'debug' && format('benchmark-{0}', github.run_id) || 'validation' }}
   cancel-in-progress: true
 
 jobs:
+  on-demand-benchmark:
+    name: On-demand Android startup/profile qualification
+    if: github.event_name == 'workflow_dispatch' && (inputs.benchmark_scope || 'playstore') != 'debug'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/android-startup-profile-benchmark.yml
+    with:
+      scope: ${{ inputs.benchmark_scope || 'playstore' }}
+    secrets: inherit
+
   plan:
     name: Plan PR validation
+    if: github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -115,6 +134,7 @@ jobs:
     needs: plan
     if: >-
       always() &&
+      (github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug') &&
       (needs.plan.result != 'success' ||
        github.event_name == 'workflow_dispatch' ||
        (github.event.pull_request.draft == false &&

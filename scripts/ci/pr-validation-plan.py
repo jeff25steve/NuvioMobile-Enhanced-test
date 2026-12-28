@@ -467,6 +467,9 @@ def classify_paths(
 
         if _has_prefix(path, PLAYSTORE_ONLY_PREFIXES):
             lanes["run_playstore_debug"] = True
+            if base_ref == "main-build-testing":
+                lanes["run_host_regression"] = True
+                lanes["run_benchmark_contracts"] = True
             reasons.append(f"Play Store-only Android source changed ({path}).")
             continue
 
@@ -481,9 +484,18 @@ def classify_paths(
 
         if _has_prefix(path, SHARED_ANDROID_PREFIXES):
             lanes["run_full_debug"] = True
-            lanes["run_playstore_debug"] = True
+            # The integration branch ships Full routinely. Explicit shared
+            # packaging/security inputs retain both distribution checks.
+            shared_packaging = (path.endswith(("/AndroidManifest.xml", "/network_security_config.xml")) or
+                                any(segment in path.split("/") for segment in
+                                    ("jniLibs", "cpp", "aidl")) or
+                                path.endswith((".so", ".aar", ".jar")))
+            routine_source = path.endswith((".kt", ".java", ".xml", ".png", ".webp", ".jpg", ".jpeg",
+                                            ".svg", ".ttf", ".otf", ".json", ".properties", ".txt"))
+            if base_ref != "main-build-testing" or shared_packaging or not routine_source:
+                lanes["run_playstore_debug"] = True
             reasons.append(f"Shared Android/KMP source changed ({path}).")
-            if _has_prefix(path, HOST_TEST_PREFIXES):
+            if base_ref == "main-build-testing" or _has_prefix(path, HOST_TEST_PREFIXES):
                 lanes["run_host_regression"] = True
                 lanes["run_benchmark_contracts"] = True
             continue

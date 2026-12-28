@@ -49,6 +49,25 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertTrue(plan["run_host_regression"])
         self.assertFalse(plan["run_profile_variants"])
 
+    def test_integration_routine_shared_sources_keep_full_host_contract_only(self):
+        path = "composeApp/src/commonMain/kotlin/com/nuvio/Home.kt"
+        plan = planner.classify_paths([path], base_ref="main-build-testing")
+        self.assertTrue(plan["run_full_debug"])
+        self.assertFalse(plan["run_playstore_debug"])
+        self.assertTrue(plan["run_host_regression"])
+        self.assertTrue(plan["run_benchmark_contracts"])
+        for sensitive in ("androidApp/src/main/AndroidManifest.xml",
+                          "androidApp/src/main/jniLibs/arm64-v8a/libnative.so",
+                          "androidApp/src/main/aidl/Service.aidl"):
+            self.assertTrue(planner.classify_paths([path, sensitive], base_ref="main-build-testing")["run_playstore_debug"])
+
+    def test_explicit_store_change_keeps_shared_host_contracts(self):
+        plan = planner.classify_paths(["composeApp/src/androidPlaystore/kotlin/Store.kt"], base_ref="main-build-testing")
+        self.assertTrue(plan["run_playstore_debug"])
+        self.assertTrue(plan["run_host_regression"])
+        self.assertTrue(plan["run_benchmark_contracts"])
+        self.assertFalse(plan["run_full_debug"])
+
     def test_full_distribution_only_change_does_not_build_play_store(self):
         plan = planner.classify_paths([
             "composeApp/src/fullCommonMain/kotlin/com/nuvio/app/FullPolicy.kt",
@@ -469,8 +488,7 @@ class ValidationPlanTests(unittest.TestCase):
         plan = planner.classify_paths([helper, "composeApp/src/commonMain/kotlin/Foo.kt"],
                                       base_ref="main-build-testing")
         self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
-                         {"run_full_debug", "run_playstore_debug",
-                          "run_host_regression", "run_benchmark_contracts"})
+                         {"run_full_debug", "run_host_regression", "run_benchmark_contracts"})
         plan = planner.classify_paths([helper, "native/Cargo.lock"],
                                       base_ref="main-build-testing")
         self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
@@ -485,8 +503,7 @@ class ValidationPlanTests(unittest.TestCase):
         plan = planner.classify_paths([host, "composeApp/src/commonMain/kotlin/Foo.kt"],
                                       base_ref="main-build-testing")
         self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
-                         {"run_full_debug", "run_playstore_debug",
-                          "run_host_regression", "run_benchmark_contracts"})
+                         {"run_full_debug", "run_host_regression", "run_benchmark_contracts"})
         plan = planner.classify_paths([host, "composeApp/src/androidFull/kotlin/Foo.kt"],
                                       base_ref="main-build-testing")
         self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
