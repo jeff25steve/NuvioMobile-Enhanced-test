@@ -305,4 +305,34 @@ class MetaDetailsManifestRoutingTest {
         ))
     }
 
+    @Test
+    fun ownerRevocationWhileDiscoveringMappedCandidatesPreventsProviderRequest() = runBlocking {
+        val native = manifest("native", "tmdb:")
+        val mapped = manifest("imdb", "tt")
+        val attempted = listOf(MetaDetailsManifestCandidate(native, "tmdb:12345"))
+        var current = true
+        assertNull(recoverFailedNativeMeta(
+            "tmdb:12345", "tmdb:12345", false, attempted,
+            isCurrent = { current },
+            resolve = { "tt9876543" },
+            find = { current = false; listOf(MetaDetailsManifestCandidate(mapped, it)) },
+            fetch = { _, _ -> error("stale owner must not dispatch") },
+        ))
+    }
+
+    @Test
+    fun ownerRevocationWhileReadingMappedProviderRejectsItsResult() = runBlocking {
+        val native = manifest("native", "tmdb:")
+        val mapped = manifest("imdb", "tt")
+        val attempted = listOf(MetaDetailsManifestCandidate(native, "tmdb:12345"))
+        var current = true
+        assertNull(recoverFailedNativeMeta(
+            "tmdb:12345", "tmdb:12345", false, attempted,
+            isCurrent = { current },
+            resolve = { "tt9876543" },
+            find = { listOf(MetaDetailsManifestCandidate(mapped, it)) },
+            fetch = { _, _ -> current = false; "result" },
+        ))
+    }
+
 }
