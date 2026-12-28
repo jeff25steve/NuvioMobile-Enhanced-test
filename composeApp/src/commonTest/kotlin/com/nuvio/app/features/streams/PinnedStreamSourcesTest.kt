@@ -14,13 +14,13 @@ class PinnedStreamSourcesTest {
         )
         val netMirror = PinnedStreamSourcesRepository.sourceKeyFor("plugin-repo:d3adly", "NetMirror")
 
-        val split = splitPinnedSources(groups, listOf(netMirror))
+        val split = PinnedStreamGroupingCache().get(groups, listOf(netMirror), hasSmartStreams = false)
 
-        assertEquals(listOf("NetMirror"), split.pinnedGroups.map { it.addonName })
-        assertEquals(listOf("Usenet Streamer", "D3adlyRocket"), split.remainingGroups.map { it.addonName })
+        assertEquals(listOf("NetMirror"), split.pinnedGroups.map { it.group.addonName })
+        assertEquals(listOf("Usenet Streamer", "D3adlyRocket"), split.remainingGroups.map { it.group.addonName })
         assertEquals(
             listOf("SomethingElse"),
-            split.remainingGroups.last().streams.map { it.sourceName },
+            split.remainingGroups.last().group.streams.map { it.sourceName },
         )
     }
 
@@ -32,10 +32,10 @@ class PinnedStreamSourcesTest {
         )
         val usenet = PinnedStreamSourcesRepository.sourceKeyFor("addon:usenet", null)
 
-        val split = splitPinnedSources(groups, listOf(usenet))
+        val split = PinnedStreamGroupingCache().get(groups, listOf(usenet), hasSmartStreams = false)
 
-        assertEquals(listOf("Usenet Streamer"), split.pinnedGroups.map { it.addonName })
-        assertEquals(listOf("TorBox"), split.remainingGroups.map { it.addonName })
+        assertEquals(listOf("Usenet Streamer"), split.pinnedGroups.map { it.group.addonName })
+        assertEquals(listOf("TorBox"), split.remainingGroups.map { it.group.addonName })
     }
 
     @Test
@@ -46,9 +46,9 @@ class PinnedStreamSourcesTest {
         val netMirror = PinnedStreamSourcesRepository.sourceKeyFor("plugin-repo:d3adly", "NetMirror")
         val zoechip = PinnedStreamSourcesRepository.sourceKeyFor("plugin-repo:d3adly", "Zoechip")
 
-        val split = splitPinnedSources(groups, listOf(zoechip, netMirror))
+        val split = PinnedStreamGroupingCache().get(groups, listOf(zoechip, netMirror), hasSmartStreams = false)
 
-        assertEquals(listOf("Zoechip", "NetMirror"), split.pinnedGroups.map { it.addonName })
+        assertEquals(listOf("Zoechip", "NetMirror"), split.pinnedGroups.map { it.group.addonName })
         assertTrue(split.remainingGroups.isEmpty())
     }
 
@@ -59,21 +59,21 @@ class PinnedStreamSourcesTest {
         )
         val netMirror = PinnedStreamSourcesRepository.sourceKeyFor("plugin-repo:d3adly", "NetMirror")
 
-        val split = splitPinnedSources(groups, listOf(netMirror))
+        val split = PinnedStreamGroupingCache().get(groups, listOf(netMirror), hasSmartStreams = false)
 
-        assertEquals(listOf("NetMirror"), split.pinnedGroups.map { it.addonName })
-        assertEquals(listOf("D3adlyRocket"), split.remainingGroups.map { it.addonName })
-        assertTrue(split.remainingGroups.single().streams.isEmpty())
+        assertEquals(listOf("NetMirror"), split.pinnedGroups.map { it.group.addonName })
+        assertEquals(listOf("D3adlyRocket"), split.remainingGroups.map { it.group.addonName })
+        assertTrue(split.remainingGroups.single().group.streams.isEmpty())
     }
 
     @Test
     fun `no pins leaves the groups untouched`() {
         val groups = listOf(group("addon:usenet", "Usenet Streamer", null))
 
-        val split = splitPinnedSources(groups, emptyList())
+        val split = PinnedStreamGroupingCache().get(groups, emptyList(), hasSmartStreams = false)
 
         assertTrue(split.pinnedGroups.isEmpty())
-        assertEquals(groups, split.remainingGroups)
+        assertEquals(groups, split.remainingGroups.map { it.group })
     }
 
     @Test
