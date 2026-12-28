@@ -116,6 +116,25 @@ class HomeHeroMetaRowsTest {
     }
 
     @Test
+    fun rawOutOfRangeRatingIsHiddenUntilValidMetadataArrives() {
+        val item = mutableStateOf(movie.copy(imdbRating = "11"))
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroMetaRows(
+                    item = item.value,
+                    isTablet = false,
+                    showImdbRating = true,
+                    showMdbListRatings = false,
+                )
+            }
+        }
+        compose.onNodeWithText("Movie").assertIsDisplayed()
+        compose.onNodeWithText("11.0").assertDoesNotExist()
+        compose.runOnIdle { item.value = movie.copy(imdbRating = "10") }
+        compose.onNodeWithText("10.0").assertIsDisplayed()
+    }
+
+    @Test
     fun overallRatingsSettingHidesImdb() {
         show(movie, showImdbRating = false)
 
