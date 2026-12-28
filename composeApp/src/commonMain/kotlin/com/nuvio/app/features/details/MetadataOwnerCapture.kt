@@ -18,6 +18,9 @@ internal data class MetadataProfileRowKey(
     val userId: String?,
     val recordId: String?,
 ) {
+    internal fun matches(row: NuvioProfile?): Boolean =
+        profileIndex == row?.profileIndex && userId == row?.userId && recordId == row?.id
+
     override fun toString(): String = "MetadataProfileRowKey"
 }
 
@@ -62,7 +65,7 @@ internal fun captureMetadataAccessOwner(): MetadataAccessOwner? {
                 val associationCurrent = session !is AuthRepository.LocalProfileSessionLease.Cached ||
                     (cachedAssociation != null &&
                         ProfileRepository.captureCachedProfileAssociation(profile) == cachedAssociation)
-                if (associationCurrent && currentMetadataProfileRowKey() == row) {
+                if (associationCurrent && row.matches(ProfileRepository.state.value.activeProfile)) {
                     action()
                     ran = true
                 }
