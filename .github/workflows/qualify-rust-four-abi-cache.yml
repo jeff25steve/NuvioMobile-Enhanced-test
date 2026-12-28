@@ -1,0 +1,102 @@
+name: Research exact four-ABI Rust Task cache relocation
+
+# Isolated push-only experiment. No normal PR, production or cache writer change.
+on:
+  push:
+    branches: [dot/research-rust-four-abi-cache-20261228]
+    paths:
+      - '.github/workflows/qualify-rust-four-abi-cache.yml'
+      - 'tools/media3/rust-four-abi-cache-research/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-four-abi-cache-research-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-rust-four-abi-cache-20261228'
+    name: Exact installed toolchain and independently rebuilt four public native libraries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Require exact research source and synthetic guard tests
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$HEAD_SHA bd6bad48ea73762c1c8872282c465cfaba19bb85"
+          python3 - <<'PY'
+          import subprocess
+          expected = {
+              ".github/workflows/qualify-rust-four-abi-cache.yml",
+              "tools/media3/rust-four-abi-cache-research/README.md",
+              "tools/media3/rust-four-abi-cache-research/fingerprint-toolchain.py",
+              "tools/media3/rust-four-abi-cache-research/qualify.sh",
+              "tools/media3/rust-four-abi-cache-research/rust-cache.init.gradle",
+              "tools/media3/rust-four-abi-cache-research/test-qualify-rust-cache.py",
+              "tools/media3/rust-four-abi-cache-research/verify-native-cache.py",
+          }
+          actual = set(subprocess.check_output(
+              ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^", "HEAD"]
+          ).decode("utf-8").split("\0")) - {""}
+          if actual != expected:
+              raise SystemExit("Unexpected research source delta")
+          PY
+          test "$(git hash-object .github/gradle/maven-central-mirror.init.gradle)" = 5f5f22f1191d773de23e2de590e0bd68c1b674a8
+          python3 tools/media3/rust-four-abi-cache-research/test-qualify-rust-cache.py
+
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK and pinned application NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT"
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          NDK_ROOT="$SDK_ROOT/ndk/28.2.13676358"
+          grep -Fxq 'Pkg.Revision = 28.2.13676358' "$NDK_ROOT/source.properties"
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "ANDROID_NDK_HOME=$NDK_ROOT"
+            echo "ANDROID_NDK_ROOT=$NDK_ROOT"
+          } >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - uses: ./.github/actions/android-java27
+      - name: Install standard four Rust target libraries and pinned cargo-ndk
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          # Existing pinned installer; deliberately no new executable or target cache restore.
+          bash scripts/ci/ensure-cargo-ndk.sh
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+
+      - name: Qualify exact local Gradle task cache and independent raw four-ABI oracle
+        shell: bash
+        run: bash tools/media3/rust-four-abi-cache-research/qualify.sh "$RUNNER_TEMP/rust-four-abi-cache-research"
+
+      - name: Retain bounded fingerprint, task and raw ABI evidence only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-four-abi-cache-research-evidence
+          path: ${{ runner.temp }}/rust-four-abi-cache-research/evidence/
+          if-no-files-found: warn
+          retention-days: 7

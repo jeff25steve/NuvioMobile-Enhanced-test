@@ -1,0 +1,30 @@
+// Isolated research only. Preserve every existing CargoNdkBuild input;
+// add exact installed public toolchain fingerprint without changing task actions.
+def mode = System.getenv("NUVIO_RUST_CACHE_MODE")
+def root = new File(System.getenv("NUVIO_RUST_CACHE_ROOT")).canonicalFile
+def directory = new File(System.getenv("NUVIO_RUST_CACHE_DIRECTORY")).canonicalFile
+def fingerprint = System.getenv("NUVIO_RUST_TOOLCHAIN_SHA256")
+if (!(mode in ["producer", "consumer", "oracle"]) || !(fingerprint ==~ /[0-9a-f]{64}/)) {
+    throw new GradleException("Exact isolated Rust research identity required")
+}
+settingsEvaluated { settings ->
+    boolean selected = settings.rootDir.canonicalFile == root && mode != "oracle"
+    settings.buildCache.local.directory = directory
+    settings.buildCache.local.enabled = selected
+    settings.buildCache.local.push = selected && mode == "producer"
+    if (settings.buildCache.remote != null) settings.buildCache.remote.enabled = false
+    if (selected && !gradle.startParameter.buildCacheEnabled) {
+        throw new GradleException("Research Gradle build cache is not enabled")
+    }
+}
+beforeProject { project ->
+    project.tasks.configureEach { task ->
+        boolean selected = project.rootDir.canonicalFile == root && task.path == ":androidApp:buildRust"
+        if (selected) {
+            task.inputs.property("nuvioResearchPublicToolchainSha256", fingerprint)
+        }
+        if (!selected || mode == "oracle") {
+            task.outputs.doNotCacheIf("Nuvio isolated Rust research: only buildRust output") { true }
+        }
+    }
+}
