@@ -38,7 +38,13 @@ class CacheTests(unittest.TestCase):
         publish = host.index("Upload patched Media3 UI AAR")
         self.assertLess(gate, verify_host)
         self.assertLess(verify_host, publish)
-        self.assertIn("success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing'", host[verify_host:publish])
+        publication_condition = ("success() && inputs.publish_patched_media3_ui && "
+                                 "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+                                 " && github.ref == 'refs/heads/main-build-testing'")
+        self.assertIn(publication_condition, host[verify_host:publish])
+        publish_step = host[publish:].split("\n      - name:", 1)[0]
+        self.assertIn(publication_condition, publish_step)
+        self.assertNotIn("pull_request", publish_step)
         job = workflow.split("\n  build:", 1)[1].split("\n  bundle:", 1)[0]
         before, after = job.split("id: inspect-ui", 1)
         self.assertIn("actions/cache/restore@v6", before)
