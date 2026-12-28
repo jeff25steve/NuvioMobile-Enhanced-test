@@ -995,16 +995,38 @@ private data class CatalogSyncInput(
 )
 
 
-internal fun orderHomeCatalogSettingsItems(items: List<HomeCatalogSettingsItem>): List<HomeCatalogSettingsItem> {
-    val ordered = items.withIndex().sortedWith(compareBy<IndexedValue<HomeCatalogSettingsItem>> { it.value.order }.thenBy { it.index }).map { it.value }
-    val top = ordered.filter { it.rowPlacement == HomeCatalogRowPlacement.PINNED_TOP || it.isPinnedToTop }
-    val bottom = ordered.filter { it.rowPlacement == HomeCatalogRowPlacement.PINNED_BOTTOM && it !in top }
-    return top + ordered.filterNot { it in top || it in bottom } + bottom
+internal fun orderHomeCatalogSettingsItems(items: List<HomeCatalogSettingsItem>): List<HomeCatalogSettingsItem> =
+    items.inCatalogOrder { catalogRank(it.rowPlacement, it.order, it.isPinnedToTop) }
+
+internal fun orderHomeCatalogDefinitions(
+    definitions: List<HomeCatalogDefinition>,
+    snapshot: HomeCatalogSettingsSnapshot,
+): List<HomeCatalogDefinition> = definitions.inCatalogOrder { definition ->
+    val preference = snapshot.preferences[definition.key]
+    catalogRank(preference?.rowPlacement, preference?.order ?: Int.MAX_VALUE)
 }
 
-internal fun orderHomeCatalogDefinitions(definitions: List<HomeCatalogDefinition>, snapshot: HomeCatalogSettingsSnapshot): List<HomeCatalogDefinition> {
-    val ordered = definitions.withIndex().sortedWith(compareBy<IndexedValue<HomeCatalogDefinition>> { snapshot.preferences[it.value.key]?.order ?: Int.MAX_VALUE }.thenBy { it.index }).map { it.value }
-    val top = ordered.filter { snapshot.preferences[it.key]?.rowPlacement == HomeCatalogRowPlacement.PINNED_TOP }
-    val bottom = ordered.filter { snapshot.preferences[it.key]?.rowPlacement == HomeCatalogRowPlacement.PINNED_BOTTOM }
-    return top + ordered.filterNot { it in top || it in bottom } + bottom
+// Each placement occupies a disjoint range wide enough for every signed Int.
+// A collection's top pin overrides its stored placement, including a bottom pin.
+private fun catalogRank(placement: HomeCatalogRowPlacement?, order: Int, pinnedToTop: Boolean = false): Long {
+    val span = 1L shl Int.SIZE_BITS
+    return when {
+        pinnedToTop || placement == HomeCatalogRowPlacement.PINNED_TOP -> order.toLong() - span
+        placement == HomeCatalogRowPlacement.PINNED_BOTTOM -> order.toLong() + span
+        else -> order.toLong()
+    }
+}
+
+// These lists are read-only snapshots. Avoid a sorted copy on progressive
+// publications that already have the requested order. sortedWith is stable.
+private inline fun <T> List<T>.inCatalogOrder(crossinline rank: (T) -> Long): List<T> {
+    var previous = Long.MIN_VALUE
+    for (row in this) {
+        val current = rank(row)
+        if (current < previous) {
+            return sortedWith(Comparator { a, b -> rank(a).compareTo(rank(b)) })
+        }
+        previous = current
+    }
+    return this
 }
