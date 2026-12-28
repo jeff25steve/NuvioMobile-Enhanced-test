@@ -244,4 +244,19 @@ class CreditPageSelectionTest {
             addonIsAllowed = { false },
         ))
     }
+
+    @Test
+    fun twoHeaderOnlySourcesPreserveUsefulPublicFactsWithoutInventingFilmography() = runTest {
+        val addon = PersonDetail(99, "Name", null, null, null, null, "addon photo", null, emptyList(), emptyList())
+        val public = PersonDetail(0, "Public", "Biography", "1980-01-01", null, "Place", null, "Actor",
+            emptyList(), emptyList())
+        assertEquals(
+            PersonCreditPageData(public.copy(name = "Name", profilePhoto = "addon photo"), requiresAddonPermission = true),
+            resolvePublicPersonCreditPage(
+                loadAddon = { PersonCreditPageData(addon, emptyList()) },
+                loadPublic = { public },
+                ownerIsCurrent = { true },
+            ),
+        )
+    }
 }

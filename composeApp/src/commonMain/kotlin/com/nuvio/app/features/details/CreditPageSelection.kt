@@ -88,7 +88,9 @@ internal suspend fun resolvePublicPersonCreditPage(
     if (!ownerIsCurrent()) return null
     return when {
         addon == null || !addonIsAllowed() -> public?.let { PersonCreditPageData(it) }
-        public?.hasFilmography() == true -> PersonCreditPageData(mergePreferredPersonCreditHeader(public, addon.person), requiresAddonPermission = true)
+        public != null -> PersonCreditPageData(
+            mergePreferredPersonCreditHeader(public, addon.person), requiresAddonPermission = true,
+        )
         else -> addon
     }
 }
