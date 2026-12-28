@@ -71,4 +71,69 @@ class StringLayoutsTest {
             (1..3).joinToString("") { entry(it, List(49) { languages.first() }) },
         )) assertEquals(text, outlineStringLayouts(text))
     }
+
+    @Test
+    fun indexedLayoutSharesInitializerButKeepsOriginalIdHashAndOrderedRanges() {
+        val source = entry(3) + entry(1) + entry(2)
+        val output = outlineStringLayouts(source, indexed = true)
+        val expected = buildString {
+            for (n in listOf(3, 1, 2)) {
+                for (column in 0..2) {
+                    append((0x4e00 + 100 * (n - 1)).toChar())
+                    append((0x4e00 + 10 * n + column).toChar())
+                }
+            }
+        }
+        assertTrue("val data = \"$expected\"" in output)
+        assertTrue("layout0(\"string:key3\", \"key3\", 0)" in output)
+        assertTrue("layout0(\"string:key1\", \"key1\", 6)" in output)
+        assertTrue("layout0(\"string:key2\", \"key2\", 12)" in output)
+        assertEquals(1, output.lines().count { it.contains("= lazy {") })
+        assertEquals(3, output.lines().count { it.startsWith("@delegate:ResourceContentHash") })
+        languages.forEachIndexed { index, prefix ->
+            assertTrue("layoutItem($prefix, data, start + ${2 * index}, ${100 + index - 0x4e00})" in output)
+        }
+        assertEquals(output, outlineStringLayouts(output, indexed = true))
+    }
+
+    @Test
+    fun indexedLayoutAvoidsOverflowAndLeavesUnsupportedInitializersAlone() {
+        val source = entry(1) + entry(2) + entry(3)
+        val direct = outlineStringLayouts(source)
+        for (text in listOf(
+            source.replace("300, 30", "21092, 30"),
+            source.replace("300, 30", "300, 20992"),
+            source.replace("300, 30", "2147483648, 30"),
+            source.replace("300, 30", "9223372036854775807, 30"),
+        )) {
+            assertEquals(outlineStringLayouts(text), outlineStringLayouts(text, indexed = true))
+        }
+        val boundary = source.replace("300, 30", "21091, 20991")
+        assertTrue('\u9fff' in outlineStringLayouts(boundary, indexed = true))
+        val unknown = source.replace("by lazy {", "by lazy(customLock) {")
+        assertEquals(direct.replace("by lazy {", "by lazy(customLock) {"), outlineStringLayouts(unknown, indexed = true))
+    }
+
+    @Test
+    fun wrappedInitializersAndDirectFallbackCanCoexist() {
+        val wrapped = (entry(1) + entry(2) + entry(3)).replace("by lazy {", "by\n    lazy {")
+        val alternate = languages.reversed()
+        val outlier = entry(4, alternate).replace("400, 40", "2147483648, 40")
+        val source = wrapped + outlier + entry(5, alternate) + entry(6, alternate)
+        val output = outlineStringLayouts(source, indexed = true)
+        assertTrue("by\n    layout0(\"string:key2\", \"key2\", 6)" in output)
+        assertTrue("layout1(2147483648, 40, 401, 41, 402, 42)" in output)
+        assertEquals(1, output.lines().count { it.startsWith("private fun layoutItem(") })
+        assertEquals(3, output.lines().count { it.endsWith("by lazy {") })
+    }
+
+    @Test
+    fun oversizedStringConstantsFallBackWithoutSplittingOrTruncatingRows() {
+        // 228 x 48 pairs of three-byte code units exceeds the JVM constant limit.
+        val wide = List(48) { languages.first() }
+        val source = (1..228).joinToString("") { entry(it % 100, wide) }
+        val direct = outlineStringLayouts(source)
+        assertTrue("private fun layout0(" in direct)
+        assertEquals(direct, outlineStringLayouts(source, indexed = true))
+    }
 }
