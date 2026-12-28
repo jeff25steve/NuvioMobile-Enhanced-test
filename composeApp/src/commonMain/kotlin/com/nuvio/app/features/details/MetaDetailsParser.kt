@@ -70,6 +70,8 @@ internal object MetaDetailsParser {
             },
             videos = videos,
             addonRatings = meta.addonCriticRatings(),
+            directorCredits = meta.structuredCrewCredits("directors"),
+            writerCredits = meta.structuredCrewCredits("writers"),
         )
     }
 
@@ -322,6 +324,46 @@ internal object MetaDetailsParser {
             .map(String::trim)
             .filter(String::isNotBlank)
             .distinct()
+    }
+
+    // The selected addon's documented crew objects carry typed TMDB person
+    // IDs. Retain them independently from the existing names-only display.
+    // Unknown or contradictory same-name rows cannot authorize navigation.
+    private fun JsonObject.structuredCrewCredits(key: String): List<MetaPerson> {
+        val extras = objectValue("app_extras") ?: return emptyList()
+        val rows = extras[key] as? JsonArray ?: return emptyList()
+        if (rows.size > 128) return emptyList()
+        val candidates = rows.mapNotNull { element ->
+            val person = element as? JsonObject
+            val name = (person?.string("name") ?: (element as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull)
+                ?.trim()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val ids = listOf("tmdbId", "tmdb_id").filter { person?.containsKey(it) == true }
+                .map { person?.int(it)?.takeIf { value -> value > 0 } }.distinct()
+            val photo = normalizeHttpUrl(person?.string("photo"))?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: person?.imageAlias("image")
+            MetaPerson(name = name, photo = photo, tmdbId = ids.singleOrNull())
+        }
+        // The existing display also accepts top-level structured credits.
+        // An explicitly conflicting positive ID in the same role invalidates
+        // this name's optional navigation; plain mirror names do not.
+        val singular = if (key == "directors") "director" else "writer"
+        val jobs = if (key == "directors") setOf("director") else setOf("writer", "screenplay")
+        val topLevel = (array(singular) + array(key)).filterIsInstance<JsonObject>()
+        val topCrew = objectValue("credits")?.array("crew")?.filterIsInstance<JsonObject>()
+            .orEmpty().filter { it.string("job")?.trim()?.lowercase() in jobs }
+        val explicitIds = mutableMapOf<String, MutableSet<Int>>()
+        for (person in topLevel + topCrew) {
+            val name = person.string("name")?.trim()?.takeIf(String::isNotBlank) ?: continue
+            val ids = listOf("tmdbId", "tmdb_id").mapNotNull { person.int(it)?.takeIf { id -> id > 0 } }
+            if (ids.isNotEmpty()) explicitIds.getOrPut(name.lowercase()) { mutableSetOf() }.addAll(ids)
+        }
+        return candidates.groupBy { it.name.lowercase() }.values.mapNotNull { people ->
+            val id = people.map { it.tmdbId }.distinct().singleOrNull() ?: return@mapNotNull null
+            val name = people.first().name
+            if (explicitIds[name.lowercase()]?.any { it != id } == true) return@mapNotNull null
+            val photo = people.mapNotNull(MetaPerson::photo).distinct().singleOrNull()
+            MetaPerson(name = name, photo = photo, tmdbId = id)
+        }
     }
 
     private fun JsonObject?.personNameList(name: String): List<String> =
