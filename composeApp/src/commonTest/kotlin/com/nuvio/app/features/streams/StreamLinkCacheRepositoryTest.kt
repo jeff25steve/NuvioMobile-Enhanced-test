@@ -170,4 +170,43 @@ class StreamLinkCacheRepositoryTest {
         assertNotEquals(firstEpisode, secondEpisode)
         assertEquals("series|tt999|s1|e1|video-id", firstEpisode)
     }
+    @Test
+    fun `torrent hash source requires the exact file and never matches a direct URL`() {
+        val torrent = CachedStreamLink(
+            streamName = "torrent", addonName = "addon", addonId = "id",
+            cachedAtMs = 1L, infoHash = "hash", fileIdx = 2, filename = "episode.mkv",
+        )
+        val source = StreamHashSource.Torrent("HASH", 2, "episode.mkv")
+        assertTrue(source.matches(torrent))
+        assertFalse(source.matches(torrent.copy(fileIdx = 3)))
+        assertFalse(source.matches(torrent.copy(filename = "other.mkv")))
+        assertFalse(source.matches(torrent.copy(url = "https://example.test/a")))
+    }
+
+    @Test
+    fun `torrent hash source rejects different filename when file index is unknown`() {
+        val torrent = CachedStreamLink(
+            streamName = "torrent", addonName = "addon", addonId = "id",
+            cachedAtMs = 1L, infoHash = "hash", fileIdx = null, filename = "episode-a.mkv",
+        )
+        val source = StreamHashSource.Torrent("hash", null, "episode-a.mkv")
+        assertTrue(source.matches(torrent))
+        assertFalse(source.matches(torrent.copy(filename = "episode-b.mkv")))
+        assertFalse(source.matches(torrent.copy(filename = null)))
+        assertFalse(StreamHashSource.Torrent("hash", null, null).matches(torrent.copy(filename = null)))
+    }
+
+    @Test
+    fun `Usenet hash source requires exact sanitized release and pack coordinates`() {
+        val release = CachedStreamLink(
+            streamName = "release", addonName = "Usenet", addonId = "builtin:usenet",
+            cachedAtMs = 1L, nzbUrl = "https://example.test/nzb/{indexer-key:a}",
+            usenetSeason = 1, usenetEpisode = 4,
+        )
+        val source = StreamHashSource.Usenet(release.nzbUrl!!, release.addonId, 1, 4)
+        assertTrue(source.matches(release))
+        assertFalse(source.matches(release.copy(usenetEpisode = 5)))
+        assertFalse(source.matches(release.copy(nzbUrl = "https://example.test/nzb/other")))
+        assertFalse(source.matches(release.copy(addonId = "other")))
+    }
 }

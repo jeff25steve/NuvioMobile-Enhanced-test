@@ -4,7 +4,16 @@ import com.nuvio.app.core.i18n.localizedNoSubtitleLinesFound
 import com.nuvio.app.core.i18n.localizedSubtitleLinesLoadError
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.streams.StreamHashSource
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
+import com.nuvio.app.features.usenet.BUILT_IN_USENET_GROUP_ID
+import com.nuvio.app.features.usenet.UsenetKeptLinks
+import com.nuvio.app.features.usenet.UsenetRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 
 internal data class SubtitleHashPlaybackIdentity(
@@ -14,7 +23,15 @@ internal data class SubtitleHashPlaybackIdentity(
     val contentType: String,
     val season: Int?,
     val episode: Int?,
+    val sourceUrl: String,
+    val hashUrl: String,
+    val requestHeaders: Map<String, String>,
+    val responseHeaders: Map<String, String>,
+    val sourceIdentity: String?,
+    val torrentFilename: String?,
 ) {
+    override fun toString(): String = "SubtitleHashPlaybackIdentity"
+
     fun cacheKey(): String? {
         val id = videoId?.takeIf { it.isNotBlank() } ?: return null
         return StreamLinkCacheRepository.contentKey(
@@ -32,6 +49,57 @@ internal fun isSameSubtitleHashPlayback(
     current: SubtitleHashPlaybackIdentity,
 ): Boolean = requested == current
 
+/** Admit a hash result only inside its original owner and exact current source. */
+internal fun publishSubtitleHashIfCurrent(
+    owner: MetadataAccessOwner?,
+    request: SubtitleHashPlaybackIdentity,
+    currentProfileId: Int,
+    isCurrentRequest: () -> Boolean,
+    currentPlayback: () -> SubtitleHashPlaybackIdentity,
+    publish: () -> Boolean,
+): Boolean {
+    if (!isCurrentRequest()) return false
+    return owner?.readIfCurrent {
+        if (currentProfileId != request.profileId ||
+            !isSameSubtitleHashPlayback(request, currentPlayback())) false
+        else publish()
+    } == true
+}
+
+private fun PlayerScreenRuntime.captureSubtitleHashPlaybackIdentity(): SubtitleHashPlaybackIdentity =
+    SubtitleHashPlaybackIdentity(
+        profileId = profileId,
+        videoId = activeVideoId,
+        parentMetaId = parentMetaId,
+        contentType = contentType ?: parentMetaType,
+        season = activeSeasonNumber,
+        episode = activeEpisodeNumber,
+        sourceUrl = activeSourceUrl,
+        hashUrl = p2pResolvedSourceUrl ?: activeSourceUrl,
+        requestHeaders = if (p2pResolvedSourceUrl != null) emptyMap() else activeSourceHeaders.toMap(),
+        responseHeaders = activeSourceResponseHeaders.toMap(),
+        sourceIdentity = activeSourceIdentityKey,
+        torrentFilename = activeTorrentFilename,
+    )
+
+private fun PlayerScreenRuntime.captureStreamHashSource(request: SubtitleHashPlaybackIdentity): StreamHashSource? {
+    val torrent = activeTorrentInfoHash
+    if (torrent != null && p2pResolvedSourceUrl != null) {
+        return StreamHashSource.Torrent(torrent, activeTorrentFileIdx, request.torrentFilename)
+    }
+    val stream = activeStream
+    val nzbUrl = stream?.nzbUrl
+    if (stream != null && !nzbUrl.isNullOrBlank()) {
+        // Built-in reuse stores the sanitized NZB and selected pack coordinates, not its engine URL.
+        if (stream.addonId != BUILT_IN_USENET_GROUP_ID) return null
+        return StreamHashSource.Usenet(
+            UsenetKeptLinks.withoutApiKeys(nzbUrl, UsenetRepository.sources()),
+            stream.addonId, stream.usenetSeason, stream.usenetEpisode,
+        )
+    }
+    return StreamHashSource.Direct(request.sourceUrl, request.requestHeaders, request.responseHeaders)
+}
+
 internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     if (activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()) {
         SubtitleRepository.clear()
@@ -42,68 +110,67 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     val type = activeAddonSubtitleType.takeIf { it.isNotBlank() } ?: return
     val videoId = activeVideoId?.takeIf { it.isNotBlank() } ?: return
     val extras = activeSubtitleExtras
-    // Hash computation may finish after the user changes episode or profile.
-    // Keep its cache write bound to the playback identity that started the request.
-    val requestedIdentity = SubtitleHashPlaybackIdentity(
-        profileId = profileId,
-        videoId = videoId,
-        parentMetaId = parentMetaId,
-        contentType = contentType ?: parentMetaType,
-        season = activeSeasonNumber,
-        episode = activeEpisodeNumber,
-    )
-    // For P2P streams activeSourceUrl is a torrent:// sentinel — the real HTTP URL
-    // comes from the local engine once the stream is resolved, mirroring NuvioTV where
-    // currentStreamUrl is set to the local engine URL for torrents.
-    val hashableUrl = p2pResolvedSourceUrl ?: activeSourceUrl
-    if (extras?.videoHash == null && hashableUrl.isNotBlank() &&
-        (hashableUrl.startsWith("http://", true) || hashableUrl.startsWith("https://", true))
+    val hashUrl = p2pResolvedSourceUrl ?: activeSourceUrl
+    if (extras?.videoHash == null && hashUrl.isNotBlank() &&
+        (hashUrl.startsWith("http://", true) || hashUrl.startsWith("https://", true))
     ) {
-        // Compute hash lazily — same pattern as NuvioTV.
+        val request = captureSubtitleHashPlaybackIdentity()
+        // Preserve the original local owner and exact cache entry before asynchronous hashing.
+        // An unavailable owner does not prevent fetching subtitles with the computed hash.
+        val owner = if (ProfileRepository.activeProfileId == request.profileId) captureMetadataAccessOwner() else null
+        val cacheSource = if (owner != null && playerSettingsUiState.streamReuseLastLinkEnabled) {
+            // Cache identity is optional. A local configuration failure cannot block subtitle discovery.
+            try {
+                captureStreamHashSource(request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        val cacheKey = cacheSource?.let { request.cacheKey() }
         SubtitleRepository.fetchAddonSubtitlesWithHashComputation(
             type = type,
             videoId = videoId,
             extras = extras,
-            sourceUrl = hashableUrl,
-            sourceHeaders = if (p2pResolvedSourceUrl != null) emptyMap() else activeSourceHeaders,
-            onExtrasUpdated = { enriched ->
-                val currentIdentity = SubtitleHashPlaybackIdentity(
-                    profileId = profileId,
-                    videoId = activeVideoId,
-                    parentMetaId = parentMetaId,
-                    contentType = contentType ?: parentMetaType,
-                    season = activeSeasonNumber,
-                    episode = activeEpisodeNumber,
-                )
-                if (isSameSubtitleHashPlayback(requestedIdentity, currentIdentity)) {
-                    activeSubtitleExtras = enriched
+            sourceUrl = request.hashUrl,
+            sourceHeaders = request.requestHeaders,
+            // Capture the exact payload on the existing background hash worker before any network read.
+            prepareExtrasUpdate = {
+                val cacheTarget = if (cacheKey != null && cacheSource != null) owner?.readIfCurrent {
+                    if (ProfileRepository.activeProfileId == request.profileId) {
+                        StreamLinkCacheRepository.captureVideoHashTarget(cacheKey, request.profileId, cacheSource)
+                    } else null
+                } else null
+                val onUpdated: suspend (SubtitleRequestExtras, () -> Boolean) -> Unit = { enriched, isCurrentRequest ->
+                    // Playback mutations and source switching are serialized on Main.
+                    val canPersist = withContext(Dispatchers.Main.immediate) {
+                        publishSubtitleHashIfCurrent(
+                            owner = owner,
+                            request = request,
+                            currentProfileId = ProfileRepository.activeProfileId,
+                            isCurrentRequest = isCurrentRequest,
+                            currentPlayback = { captureSubtitleHashPlaybackIdentity() },
+                            publish = {
+                                activeSubtitleExtras = enriched
+                                playerSettingsUiState.streamReuseLastLinkEnabled
+                            },
+                        )
+                    }
+                    // A differing replacement payload (even with the same URL) is not this hash's target.
+                    // Keep the storage transaction off Main and under the original local-owner fence.
+                    if (canPersist && cacheTarget != null && isCurrentRequest()) owner?.readIfCurrent {
+                        if (ProfileRepository.activeProfileId == request.profileId) {
+                            StreamLinkCacheRepository.updateVideoHash(cacheTarget, enriched.videoHash, enriched.videoSize)
+                        }
+                    }
                 }
-                persistComputedVideoHash(requestedIdentity, enriched)
+                onUpdated
             },
         )
     } else {
         SubtitleRepository.fetchAddonSubtitles(type, videoId, extras)
     }
-}
-
-/**
- * After lazy hash computation succeeds, patch the *existing* cached stream link
- * entry with the newly computed hash. Uses a read-modify-write so that we never
- * create a new entry (respecting server-stream exclusions and saveForReuse=false)
- * and never reset cachedAtMs.
- */
-private fun PlayerScreenRuntime.persistComputedVideoHash(
-    identity: SubtitleHashPlaybackIdentity,
-    enriched: SubtitleRequestExtras,
-) {
-    if (!playerSettingsUiState.streamReuseLastLinkEnabled) return
-    val cacheKey = identity.cacheKey() ?: return
-    StreamLinkCacheRepository.updateVideoHash(
-        contentKey = cacheKey,
-        videoHash = enriched.videoHash,
-        videoSize = enriched.videoSize,
-        profileId = identity.profileId,
-    )
 }
 
 internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {

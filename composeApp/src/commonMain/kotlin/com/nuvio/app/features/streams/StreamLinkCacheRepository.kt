@@ -70,7 +70,53 @@ internal fun isCachedStreamLinkFresh(cachedAtMs: Long, nowMs: Long, maxAgeMs: Lo
     return nowMs - cachedAtMs <= maxAgeMs
 }
 
+/** Exact data source used to compute a video hash. Never render URLs or credentials in diagnostics. */
+internal sealed class StreamHashSource {
+    final override fun toString(): String = "StreamHashSource"
+    abstract fun matches(entry: CachedStreamLink): Boolean
+
+    data class Direct(
+        val url: String,
+        val requestHeaders: Map<String, String>,
+        val responseHeaders: Map<String, String>,
+    ) : StreamHashSource() {
+        override fun matches(entry: CachedStreamLink): Boolean =
+            url.isNotBlank() && entry.url == url &&
+                entry.requestHeaders == requestHeaders && entry.responseHeaders == responseHeaders
+    }
+
+    data class Torrent(val infoHash: String, val fileIndex: Int?, val filename: String?) : StreamHashSource() {
+        override fun matches(entry: CachedStreamLink): Boolean =
+            (fileIndex?.let { it >= 0 } == true || !filename.isNullOrBlank()) &&
+                entry.url.isBlank() && entry.nzbUrl.isNullOrBlank() &&
+                entry.infoHash.equals(infoHash, ignoreCase = true) && entry.fileIdx == fileIndex &&
+                entry.filename == filename
+    }
+
+    data class Usenet(
+        val keptNzbUrl: String,
+        val addonId: String,
+        val season: Int?,
+        val episode: Int?,
+    ) : StreamHashSource() {
+        override fun matches(entry: CachedStreamLink): Boolean =
+            entry.url.isBlank() && entry.nzbUrl == keptNzbUrl && entry.addonId == addonId &&
+                entry.usenetSeason == season && entry.usenetEpisode == episode
+    }
+}
+
+/** Short-lived in-process snapshot of an existing source-matched cache entry. */
+internal class StreamLinkVideoHashTarget internal constructor(
+    internal val storageKey: String,
+    internal val profileId: Int,
+    internal val raw: String,
+) {
+    override fun toString(): String = "StreamLinkVideoHashTarget"
+}
+
 object StreamLinkCacheRepository {
+    // Serialize all entry reads/repairs/writes against the hash compare-and-update.
+    private val entryLock = SynchronizedObject()
     private val json = Json { ignoreUnknownKeys = true }
     private val clearKeyCacheLock = SynchronizedObject()
     private val clearKeyCache = BoundedAccessOrderedCache<String, String>(maxEntries = 32)
@@ -158,7 +204,7 @@ object StreamLinkCacheRepository {
         publishedAt: Long? = null,
         usenetSeason: Int? = null,
         usenetEpisode: Int? = null,
-    ) {
+    ) = synchronized(entryLock) {
         val (storageKey, scopedKey) = scopedCacheKey(contentKey)
         rememberClearKeys(scopedKey, clearKeys)
         val entry = CachedStreamLink(
@@ -191,19 +237,19 @@ object StreamLinkCacheRepository {
         StreamLinkCacheStorage.saveEntry(storageKey, payload)
     }
 
-    fun remove(contentKey: String) {
+    fun remove(contentKey: String) = synchronized(entryLock) {
         val (storageKey, scopedKey) = scopedCacheKey(contentKey)
         rememberClearKeys(scopedKey, null)
         StreamLinkCacheStorage.removeEntry(storageKey)
     }
 
-    fun getValid(contentKey: String, maxAgeMs: Long): CachedStreamLink? {
+    fun getValid(contentKey: String, maxAgeMs: Long): CachedStreamLink? = synchronized(entryLock) {
         val (storageKey, scopedKey) = scopedCacheKey(contentKey)
         if (maxAgeMs <= 0L) {
             rememberClearKeys(scopedKey, null)
-            return null
+            return@synchronized null
         }
-        val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return null
+        val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return@synchronized null
         val entry = decodePayloadOnce(
             raw = raw,
             parse = { payload -> json.parseToJsonElement(payload) as? JsonObject },
@@ -212,25 +258,25 @@ object StreamLinkCacheRepository {
         ) ?: run {
             StreamLinkCacheStorage.removeEntry(storageKey)
             rememberClearKeys(scopedKey, null)
-            return null
+            return@synchronized null
         }
         if (!isCachedStreamLinkFresh(entry.cachedAtMs, epochMs(), maxAgeMs)) {
             StreamLinkCacheStorage.removeEntry(storageKey)
             rememberClearKeys(scopedKey, null)
-            return null
+            return@synchronized null
         }
         if (entry.url.isBlank() && entry.infoHash.isNullOrBlank() && entry.nzbUrl.isNullOrBlank()) {
             StreamLinkCacheStorage.removeEntry(storageKey)
             rememberClearKeys(scopedKey, null)
-            return null
+            return@synchronized null
         }
         val clearKeys = inMemoryClearKeys(scopedKey)
         if (entry.requiresClearKey && clearKeys.isNullOrBlank()) {
             // The key was intentionally not persisted; resolve the stream again after process restart.
             StreamLinkCacheStorage.removeEntry(storageKey)
-            return null
+            return@synchronized null
         }
-        return entry.copy(clearKeys = clearKeys)
+        entry.copy(clearKeys = clearKeys)
     }
 
     /**
@@ -249,16 +295,34 @@ object StreamLinkCacheRepository {
         return json.encodeToString(CachedStreamLink.serializer(), updated)
     }
 
-    fun updateVideoHash(
+    /** Capture only the entry that represents the exact hashable playback source. */
+    internal fun captureVideoHashTarget(
         contentKey: String,
+        profileId: Int,
+        source: StreamHashSource,
+    ): StreamLinkVideoHashTarget? = synchronized(entryLock) {
+        val storageKey = hashedKey(contentKey)
+        val raw = StreamLinkCacheStorage.loadEntryForProfile(storageKey, profileId) ?: return@synchronized null
+        val entry = decodePayloadOnce(
+            raw = raw,
+            parse = { payload -> json.parseToJsonElement(payload) as? JsonObject },
+            hasLegacyClearKeys = { element -> element.containsKey("clearKeys") },
+            decode = { element -> json.decodeFromJsonElement(CachedStreamLink.serializer(), element) },
+        ) ?: return@synchronized null
+        if (!source.matches(entry)) return@synchronized null
+        StreamLinkVideoHashTarget(storageKey, profileId, raw)
+    }
+
+    /** Patch only the byte-identical captured payload; an equivalent same-source rewrite is harmless. */
+    internal fun updateVideoHash(
+        target: StreamLinkVideoHashTarget,
         videoHash: String?,
         videoSize: Long?,
-        profileId: Int = ProfileRepository.activeProfileId,
-    ) {
-        val storageKey = hashedKey(contentKey)
-        val raw = StreamLinkCacheStorage.loadEntryForProfile(storageKey, profileId) ?: return
-        val payload = updatedVideoHashPayload(raw, videoHash, videoSize) ?: return
-        StreamLinkCacheStorage.saveEntryForProfile(storageKey, payload, profileId)
+    ) = synchronized(entryLock) {
+        val raw = StreamLinkCacheStorage.loadEntryForProfile(target.storageKey, target.profileId)
+        if (raw != target.raw) return@synchronized
+        val payload = updatedVideoHashPayload(target.raw, videoHash, videoSize) ?: return@synchronized
+        StreamLinkCacheStorage.saveEntryForProfile(target.storageKey, payload, target.profileId)
     }
 
     private fun hashedKey(contentKey: String): String {
