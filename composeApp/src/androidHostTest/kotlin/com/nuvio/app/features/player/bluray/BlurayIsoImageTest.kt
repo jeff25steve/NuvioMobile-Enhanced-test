@@ -43,6 +43,7 @@ class BlurayIsoImageTest {
     private val factory by lazy { DataSource.Factory { ByteArrayDataSource(image) } }
     private val isoUrl = "https://debrid.example/d/abc123/Movie.2019.1080p.BluRay.iso"
 
+    // Each factory-backed fixture needs its own URL: BlurayIsoImage retains parsed images by URI.
     @Test fun `cancelled initial disc probe cannot publish and next prepare retries`() = runBlocking {
         val entered = CountDownLatch(1)
         val firstOpen = AtomicBoolean(true)
@@ -63,7 +64,7 @@ class BlurayIsoImageTest {
                 }
             }
         }
-        val session = BlurayPlaybackSession(isoUrl, source)
+        val session = BlurayPlaybackSession("$isoUrl?fixture=cancelled-preflight", source)
         val initial = async { session.resolveBeforePlayback() }
         try {
             assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })
@@ -94,7 +95,7 @@ class BlurayIsoImageTest {
                 }
             }
         }
-        val session = BlurayPlaybackSession(isoUrl, source)
+        val session = BlurayPlaybackSession("$isoUrl?fixture=single-resolution", source)
         val first = async { session.resolveBeforePlayback() }
         try {
             assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })
@@ -126,7 +127,7 @@ class BlurayIsoImageTest {
                 }
             }
         }
-        val session = BlurayPlaybackSession(isoUrl, source)
+        val session = BlurayPlaybackSession("$isoUrl?fixture=negative-resolution", source)
         assertNull(session.resolveBeforePlayback())
         val completedOpens = opens.get()
         assertTrue(completedOpens > 0)
