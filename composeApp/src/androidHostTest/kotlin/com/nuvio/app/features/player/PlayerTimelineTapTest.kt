@@ -72,6 +72,21 @@ class PlayerTimelineTapTest {
     }
 
     @Test
+    fun cancelledTapDoesNotSeekAndNextTapWorks() {
+        val seeks = mutableListOf<Long>()
+        compose.setContent {
+            Box(Modifier.size(200.dp, 48.dp).testTag("timeline")
+                .tapToSeekOnTimeline(100_000L, { 0L }, { seeks += it }))
+        }
+        val timeline = compose.onNodeWithTag("timeline")
+        timeline.performTouchInput { down(center) }
+        timeline.performTouchInput { cancel() }
+        compose.runOnIdle { assertEquals(emptyList(), seeks) }
+        timeline.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(listOf(50_000L), seeks) }
+    }
+
+    @Test
     fun synchronousChildMainPassDeliverySuppressesParentFallbackBeforeRecomposition() {
         val seeks = mutableListOf<Long>()
         compose.setContent {

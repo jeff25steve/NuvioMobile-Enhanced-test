@@ -1255,6 +1255,11 @@ internal fun Modifier.tapToSeekOnTimeline(
             var maxDistance = 0f
 
             while (true) {
+                // Compose synthesizes cancellation as an already-consumed up at Initial.
+                // Observe it before the child can consume a genuine up in Main.
+                val initial = awaitPointerEvent(pass = PointerEventPass.Initial)
+                val initialChange = initial.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (!initialChange.pressed && initialChange.isConsumed) return@awaitEachGesture
                 val event = awaitPointerEvent(pass = PointerEventPass.Final)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                 lastPosition = change.position
