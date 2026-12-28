@@ -158,6 +158,43 @@ internal object OpenMetadata {
         return runCatching { details.withCommons(response, files) }.getOrDefault(details)
     }
 
+    /**
+     * Resolve only public, exact provider identifiers admitted by the clicked credit.
+     * Keep the original route/presentation if a provider has no unique mapping.
+     */
+    suspend fun resolveCreditSource(
+        source: CreditSource,
+        kind: CreditKind,
+        tmdbId: Int?,
+        clickedName: String?,
+        owner: MetadataAccessOwner?,
+    ): CreditSource {
+        val currentOwner = owner?.takeIf { it.isCurrent() } ?: return source
+        val language = TmdbSettingsRepository.snapshot().language
+        if (creditIdentityRequest(source, kind, tmdbId, clickedName, language) == null) return source
+        fun allowed(): Boolean {
+            val settings = TmdbSettingsRepository.snapshot()
+            val creditEnabled = when (kind) {
+                CreditKind.COMPANY -> settings.useProductions
+                CreditKind.NETWORK -> settings.useNetworks
+                CreditKind.PERSON -> settings.useCredits
+            }
+            return creditEnabled && enabled(settings)
+        }
+        if (!allowed()) return source
+        return withContext(Dispatchers.Default) {
+            // The route captured this local owner before asynchronous work; never reacquire it here.
+            if (!currentOwner.isCurrent() || !allowed()) return@withContext source
+            val resolved = resolveCreditIdentity(source, kind, tmdbId, clickedName, language) { query ->
+                if (!currentOwner.isCurrent() || !allowed()) null else wiki.fetch(
+                    "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter(),
+                    isCurrentOwner = { currentOwner.isCurrent() && allowed() },
+                )
+            }
+            if (!allowed() || !currentOwner.isCurrent()) source else resolved
+        }
+    }
+
     suspend fun credits(source: CreditSource, kind: CreditKind): PublicCredits =
         withContext(Dispatchers.Default) {
             if (source.wikiId == null && source.mazeId == null) return@withContext PublicCredits()
@@ -194,22 +231,28 @@ internal object OpenMetadata {
         private var lastStart: TimeSource.Monotonic.ValueTimeMark? = null
         private var intervalMs = 600L
 
-        suspend fun fetch(url: String, locationOnly: Boolean = false): String? = withTimeoutOrNull(5_500L) {
-            if (!enabled(TmdbSettingsRepository.snapshot())) return@withTimeoutOrNull null
+        suspend fun fetch(
+            url: String,
+            locationOnly: Boolean = false,
+            isCurrentOwner: () -> Boolean = { true },
+        ): String? = withTimeoutOrNull(5_500L) {
+            if (!isCurrentOwner() || !enabled(TmdbSettingsRepository.snapshot())) return@withTimeoutOrNull null
             val profile = ProfileRepository.activeProfileId
             val scope = responses.scope(profile)
             val key = if (locationOnly) "location:$url" else url
             responses.get(scope, key)?.let { return@withTimeoutOrNull it }
             lock.withLock {
                 // A concurrent request may have populated the cache while we waited.
-                if (profile != ProfileRepository.activeProfileId || !enabled(TmdbSettingsRepository.snapshot())) return@withLock null
+                if (!isCurrentOwner() || profile != ProfileRepository.activeProfileId ||
+                    !enabled(TmdbSettingsRepository.snapshot())
+                ) return@withLock null
                 responses.get(scope, key)?.let { return@withLock it }
                 lastStart?.let {
                     val wait = intervalMs - it.elapsedNow().inWholeMilliseconds
                     if (wait > 600L) return@withLock null
                     if (wait > 0L) delay(wait)
                 }
-                if (profile != ProfileRepository.activeProfileId || NetworkStatusRepository.uiState.value.isOfflineLike ||
+                if (!isCurrentOwner() || profile != ProfileRepository.activeProfileId || NetworkStatusRepository.uiState.value.isOfflineLike ||
                     !enabled(TmdbSettingsRepository.snapshot())
                 ) return@withLock null
                 val started = TimeSource.Monotonic.markNow()
@@ -227,12 +270,15 @@ internal object OpenMetadata {
                                     .coerceIn(60L, 86_400L) * 1_000L
                                 null
                             }
+                            !isCurrentOwner() -> null
                             locationOnly && response.status.value in 301..302 -> response.headers["Location"]
                             !locationOnly && response.status.value == 200 ->
                                 readBoundedResponseBody(response.bodyAsChannel(), response.contentLength(), 2_097_152)
                             else -> null
                         } ?: return@execute null
-                        if (profile != ProfileRepository.activeProfileId || !enabled(TmdbSettingsRepository.snapshot())) {
+                        if (!isCurrentOwner() || profile != ProfileRepository.activeProfileId ||
+                            !enabled(TmdbSettingsRepository.snapshot())
+                        ) {
                             return@execute null
                         }
                         val reusable = if (locationOnly) value.startsWith("$MazeHost/shows/") else
