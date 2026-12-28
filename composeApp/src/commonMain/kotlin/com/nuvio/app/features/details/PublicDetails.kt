@@ -493,9 +493,43 @@ internal fun mappedImdbId(body: String): String? =
     (Json.parseToJsonElement(body) as? JsonObject)?.obj("results")?.rows("bindings")
         ?.singleOrNull()?.value("code")?.takeIf(publicId::matches)
 
+private fun MetaDetails.needsCatalogMovieRuntime(s: TmdbSettings): Boolean =
+    type == "movie" && s.useDetails && runtime.isNullOrBlank()
+
+private fun MetaDetails.needsCatalogReleaseYear(s: TmdbSettings): Boolean =
+    s.useBasicInfo && releaseInfo.isNullOrBlank()
+
 internal fun MetaDetails.hasCatalogGaps(s: TmdbSettings): Boolean =
     s.enabled && ((s.useArtwork && (poster.isNullOrBlank() || background.isNullOrBlank() || logo.isNullOrBlank())) ||
-        (s.useBasicInfo && (description.isNullOrBlank() || genres.isEmpty())))
+        (s.useBasicInfo && (description.isNullOrBlank() || genres.isEmpty())) ||
+        needsCatalogMovieRuntime(s) || needsCatalogReleaseYear(s))
+
+// Only fully matched, bounded duration formats can supply absent movie runtime.
+// The more permissive display formatter is deliberately not used for inference.
+private val catalogMinutes = Regex("(?i)^([0-9]{1,4})\\s*(?:m|min|mins|minute|minutes)?$")
+private val catalogHours = Regex("(?i)^([0-9]{1,2})\\s*h(?:ours?)?(?:\\s*([0-9]{1,2})\\s*m(?:in(?:ute)?s?)?)?$")
+private val catalogClock = Regex("^([0-9]{1,2}):([0-9]{2})$")
+private val catalogYear = Regex("[0-9]{4}")
+
+private fun String.catalogRuntimeMinutes(): Int? {
+    val value = trim().takeIf { it.length in 1..32 } ?: return null
+    catalogMinutes.matchEntire(value)?.let {
+        return it.groupValues[1].toInt().takeIf { minutes -> minutes in 1..1440 }
+    }
+    val match = catalogHours.matchEntire(value) ?: catalogClock.matchEntire(value) ?: return null
+    val hours = match.groupValues[1].toInt()
+    val minutes = match.groupValues[2].toIntOrNull() ?: 0
+    return (hours * 60 + minutes).takeIf { minutes in 0..59 && it in 1..1440 }
+}
+
+private fun MetaPreview.catalogReleaseYears(): List<Int> {
+    val label = releaseInfo?.trim()?.takeIf(catalogYear::matches)?.toIntOrNull()?.takeIf { it in 1000..9999 }
+    val exactDay = rawReleaseDate?.trim()?.takeIf { it.length == 10 }
+        ?.let { runCatching { LocalDate.parse(it).year }.getOrNull() }?.takeIf { it in 1000..9999 }
+    // Both credible values participate: an internally conflicting preview must
+    // not silently disappear and let another preview manufacture consensus.
+    return listOfNotNull(label, exactDay)
+}
 
 // Use only the active profile's in-memory previews. Never match by translated name or year.
 internal fun MetaDetails.withCatalogGaps(
@@ -535,5 +569,12 @@ internal fun MetaDetails.fillPreviewGaps(matches: List<MetaPreview>, s: TmdbSett
         genres = if (s.useBasicInfo && genres.isEmpty()) {
             matches.flatMap { it.genres }.map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase() }.take(20)
         } else genres,
+        runtime = if (needsCatalogMovieRuntime(s)) {
+            matches.mapNotNull { it.runtime?.catalogRuntimeMinutes() }.distinct().singleOrNull()?.let { "${it}m" } ?: runtime
+        } else runtime,
+        releaseInfo = if (needsCatalogReleaseYear(s)) {
+            matches.flatMap { it.catalogReleaseYears() }.distinct().singleOrNull()?.toString() ?: releaseInfo
+        } else releaseInfo,
     )
 }
+
