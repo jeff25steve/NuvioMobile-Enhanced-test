@@ -58,25 +58,49 @@ private fun JsonObject.image(size: String = "original"): String? {
     }
 }
 
+private fun MetaPerson.conflictsWith(other: MetaPerson): Boolean =
+    (tmdbId != null && other.tmdbId != null && tmdbId != other.tmdbId) ||
+        (wikiId != null && other.wikiId != null && wikiId != other.wikiId) ||
+        (mazeId != null && other.mazeId != null && mazeId != other.mazeId)
+
+private fun MetaPerson.sharesIdentity(other: MetaPerson): Boolean =
+    (tmdbId != null && tmdbId == other.tmdbId) ||
+        (wikiId != null && wikiId == other.wikiId) ||
+        (mazeId != null && mazeId == other.mazeId)
+
+/** A repeated name with different or unproven identities is not a single credit. */
+private fun List<MetaPerson>.uniqueCastIdentity(): MetaPerson? {
+    val distinct = distinct()
+    val first = distinct.firstOrNull() ?: return null
+    if (distinct.mapNotNull { it.tmdbId }.distinct().size > 1 ||
+        distinct.mapNotNull { it.wikiId }.distinct().size > 1 ||
+        distinct.mapNotNull { it.mazeId }.distinct().size > 1
+    ) return null
+    return first.takeIf { distinct.all { it == first || first.sharesIdentity(it) } }
+}
+
 private fun List<MetaPerson>.fillCast(people: List<MetaPerson>): List<MetaPerson> {
     if (people.isEmpty()) return this
-    val known = mapTo(mutableSetOf()) { it.name.trim().lowercase() }
-    val byName = people.groupBy { it.name.trim().lowercase() }.mapValues { (_, matches) ->
-        val ids = matches.mapNotNull { it.mazeId }.distinct()
-        matches.first().takeIf { ids.size <= 1 }
-    }
+    val existingNames = groupingBy { it.name.trim().lowercase() }.eachCount()
+    val byName = people.groupBy { it.name.trim().lowercase() }
     val result = map { person ->
-        val other = byName[person.name.trim().lowercase()]
+        val name = person.name.trim().lowercase()
+        val candidates = byName[name].orEmpty()
+        val exact = candidates.filter { person.sharesIdentity(it) && !person.conflictsWith(it) }
+        val other = if (exact.isNotEmpty()) exact.uniqueCastIdentity()
+            else if (existingNames[name] == 1) candidates.uniqueCastIdentity()?.takeUnless(person::conflictsWith)
+            else null
         if (other == null) person else person.copy(
-            role = person.role ?: other.role,
-            photo = person.photo ?: other.photo,
+            role = person.role?.takeIf(String::isNotBlank) ?: other.role?.takeIf(String::isNotBlank) ?: person.role,
+            photo = person.photo?.takeIf(String::isNotBlank) ?: other.photo?.takeIf(String::isNotBlank) ?: person.photo,
+            tmdbId = person.tmdbId ?: other.tmdbId,
+            wikiId = person.wikiId ?: other.wikiId,
             mazeId = person.mazeId ?: other.mazeId,
         )
     }.toMutableList()
-    for (person in byName.values.filterNotNull()) {
+    for ((name, candidates) in byName) {
         if (result.size >= 40) break
-        val key = person.name.lowercase()
-        if (known.add(key)) result.add(person)
+        if (name !in existingNames) candidates.uniqueCastIdentity()?.let(result::add)
     }
     return result
 }
@@ -240,6 +264,9 @@ internal fun MetaDetails.withMazeDetails(
 
 private fun JsonObject.value(key: String) = obj(key)?.text("value")
 private fun JsonObject.label(key: String) = value(key)?.takeUnless(entityId::matches)
+private fun JsonObject.wikiEntityId(key: String): String? = value(key)
+    ?.removePrefix("http://www.wikidata.org/entity/")
+    ?.removePrefix("https://www.wikidata.org/entity/")?.takeIf(entityId::matches)
 
 private val labelSpaces = Regex("[\\s\u00a0]+")
 
@@ -295,12 +322,27 @@ internal fun MetaDetails.withWikiDetails(
     } else emptyList()
     // Match by entity kind as well as name. Never treat a SPARQL URI as a fetch destination.
     val identities = mutableMapOf<Pair<String, String>, String>()
+    val existingArtworkIds = mutableMapOf<Pair<String, String>, MutableList<String?>>()
+    fun rememberArtworkIdentity(kind: String, name: String, id: String?) {
+        existingArtworkIds.getOrPut(artworkKey(kind, name)) { mutableListOf() }.add(id)
+    }
+    cast.forEach { rememberArtworkIdentity("cast", it.name, it.wikiId) }
+    networks.forEach { rememberArtworkIdentity("network", it.name, it.wikiId) }
+    productionCompanies.forEach { rememberArtworkIdentity("studio", it.name, it.wikiId) }
     for (row in rows) {
         val kind = row.value("kind") ?: continue
         if (kind != "cast" && kind != "network" && kind != "studio") continue
         val label = row.label("entityLabel") ?: continue
         val key = artworkKey(kind, label)
-        val entity = row.value("entity") ?: continue
+        val entity = row.wikiEntityId("entity") ?: continue
+        val existingIds = existingArtworkIds[key].orEmpty()
+        // Artwork is keyed by visible name. Never attach one entity's picture
+        // to multiple same-named credits or to a conflicting known identity.
+        if (existingIds.size > 1) {
+            pictures.remove(key)
+            continue
+        }
+        if (existingIds.singleOrNull()?.let { it != entity } == true) continue
         if (identities.getOrPut(key) { entity } != entity) {
             // Remember ambiguity even if a later row repeats the first entity.
             identities[key] = ""
@@ -316,15 +358,35 @@ internal fun MetaDetails.withWikiDetails(
     }
     fun names(key: String) = groups[key].orEmpty().mapNotNull { it.label("entityLabel") }.distinct().take(12)
     val people = if (!s.useCredits) emptyList() else groups["cast"].orEmpty().mapNotNull { row ->
-        row.label("entityLabel")?.let { MetaPerson(it, row.value("character") ?: row.label("roleLabel")) }
+        val id = row.wikiEntityId("entity") ?: return@mapNotNull null
+        row.label("entityLabel")?.let { MetaPerson(it, row.value("character") ?: row.label("roleLabel"), wikiId = id) }
     }
-    val actors = rows.creditIdentities("cast")
     fun companies(items: List<MetaCompany>, kind: String, enabled: Boolean): List<MetaCompany> {
         if (!enabled) return items
-        val ids = rows.creditIdentities(kind)
-        return items.ifEmpty { names(kind).map { MetaCompany(it) } }.map { company ->
-            company.copy(wikiId = company.wikiId ?: ids[company.name.trim().lowercase()])
+        fun labelKey(name: String) = artworkKey(kind, name).second
+        val verified = groups[kind].orEmpty()
+            .groupBy { it.label("entityLabel")?.let(::labelKey) }
+            .mapNotNull { (label, records) ->
+                if (label == null) return@mapNotNull null
+                val id = records.map { it.wikiEntityId("entity") }.distinct().singleOrNull() ?: return@mapNotNull null
+                val name = records.firstNotNullOfOrNull { it.label("entityLabel") } ?: return@mapNotNull null
+                label to MetaCompany(name, wikiId = id)
+            }.toMap()
+        val existingNames = items.groupingBy { labelKey(it.name) }.eachCount()
+        val usedIds = items.mapNotNullTo(mutableSetOf()) { it.wikiId }
+        val result = items.map { company ->
+            if (company.wikiId != null || existingNames[labelKey(company.name)] != 1) company else {
+                val id = verified[labelKey(company.name)]?.wikiId
+                if (id != null && usedIds.add(id)) company.copy(wikiId = id) else company
+            }
+        }.toMutableList()
+        // The existing provider remains first and is never truncated. Add only
+        // verified distinct entities up to the existing public 12-item cap.
+        for ((key, company) in verified) {
+            if (result.size >= 12) break
+            if (key !in existingNames && company.wikiId?.let(usedIds::add) == true) result.add(company)
         }
+        return result
     }
     val series = if (!s.useCollections || collectionItems.isNotEmpty() || type != "movie") null else
         groups["film"].orEmpty().groupBy { it.value("series") }.mapNotNull { (seriesId, films) ->
@@ -365,9 +427,7 @@ internal fun MetaDetails.withWikiDetails(
         releaseInfo = publicRelease ?: releaseInfo,
         director = if (s.useCredits && director.isEmpty()) names("director") else director,
         writer = if (s.useCredits && writer.isEmpty()) names("writer") else writer,
-        cast = if (!s.useCredits) cast else cast.fillCast(people).map { person ->
-            person.copy(wikiId = person.wikiId ?: actors[person.name.trim().lowercase()])
-        },
+        cast = if (!s.useCredits) cast else cast.fillCast(people),
         productionCompanies = companies(productionCompanies, "studio", s.useProductions),
         networks = companies(networks, "network", s.useNetworks),
         language = language ?: names("language").joinToString().takeIf { s.useDetails && it.isNotEmpty() },
