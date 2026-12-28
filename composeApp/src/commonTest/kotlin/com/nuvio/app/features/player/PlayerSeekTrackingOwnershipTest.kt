@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -91,6 +92,35 @@ class PlayerSeekTrackingOwnershipTest {
         assertFalse(owner.matches(SeekPlaybackOwnership(key, 7, "show-a", "series", Any())))
         assertFalse(owner.matches(SeekPlaybackOwnership(key, 9, "show-a", "series", controller)))
         assertFalse(owner.matches(SeekPlaybackOwnership(key, 7, "show-b", "series", controller)))
+    }
+
+    @Test
+    fun queuedSeekRestartCannotDispatchAfterPlaybackOrAccountChanges() = runTest {
+        var current = true
+        var starts = 0
+        val work = launch {
+            runSeekScrobbleStartIfCurrent(
+                isCurrentPlayback = { current },
+                isShortDuration = { false },
+                start = { starts++ },
+            )
+        }
+        // The START was queued but its owner changes before the coroutine executes.
+        current = false
+        runCurrent()
+        work.join()
+        assertEquals(0, starts)
+    }
+
+    @Test
+    fun currentQueuedSeekRestartStillDispatches() = runTest {
+        var starts = 0
+        runSeekScrobbleStartIfCurrent(
+            isCurrentPlayback = { true },
+            isShortDuration = { false },
+            start = { starts++ },
+        )
+        assertEquals(1, starts)
     }
 
     @Test

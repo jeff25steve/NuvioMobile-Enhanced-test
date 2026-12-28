@@ -8,6 +8,8 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.source.MediaSource
 import com.nuvio.app.features.player.PlayerDiscTitle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,8 +49,10 @@ internal class BlurayPlaybackSession(
 
     suspend fun resolveBeforePlayback(): BlurayDisc? = mutex.withLock {
         if (resolved) return@withLock disc
-        resolved = true
-        if (!BlurayDiscResolver.isCandidate(sourceUrl)) return@withLock null
+        if (!BlurayDiscResolver.isCandidate(sourceUrl)) {
+            resolved = true
+            return@withLock null
+        }
         val timeoutMs = when {
             BlurayIsoImage.isLikelyIsoUrl(sourceUrl) -> ISO_TIMEOUT_MS
             BlurayDiscResolver.isDiscEntryUrl(sourceUrl) -> ENTRY_TIMEOUT_MS
@@ -61,7 +65,11 @@ internal class BlurayPlaybackSession(
                     .getOrNull()
             }
         } ?: BlurayDiscResolver.singleClipDisc(sourceUrl).takeIf { BlurayDiscResolver.isLikelyBdavM2tsUrl(sourceUrl) }
+        // A replaced prepare can cancel this suspend while retaining the same source session.
+        // Cache only a completed probe (including its own bounded timeout), never a canceled one.
+        currentCoroutineContext().ensureActive()
         adopt(found)
+        resolved = true
         found
     }
 

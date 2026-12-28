@@ -398,20 +398,35 @@ internal fun shouldUpdateTrackingScrobbleAfterSeek(
 ): Boolean = hasActiveScrobble && progressPercent >= 1f && progressPercent < 80f
 
 internal fun PlayerScreenRuntime.emitTrackingSeekScrobbleStart() {
-    if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return
+    if (!shouldTrackWatchProgress || isShortPlaceholderDuration(playbackSnapshot.durationMs)) return
+    val seekPlayback = captureSeekPlaybackOwnership()
+    val seekProfileId = profileId
+    val seekProfileRevision = ProfileRepository.profileSettingsRevocations.value
+    val trackingOwner = captureMetadataAccessOwner() ?: return
     val mediaSnapshot = currentTrackingMedia
     val inputsSnapshot = snapshotTrackingScrobbleItemInputs()
     scope.launch {
-        if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return@launch
-        val media = mediaSnapshot ?: inputsSnapshot.buildMedia()
-        if (!media.hasResolvableIdentity) return@launch
-        TrackingScrobbleCoordinator.scrobbleSeek(
-            profileId = profileId,
-            action = TrackingScrobbleAction.START,
-            event = TrackingScrobbleEvent(
-                media = media,
-                progressPercent = currentPlaybackProgressPercent().toDouble(),
-            ),
+        runSeekScrobbleStartIfCurrent(
+            isCurrentPlayback = {
+                seekPlayback.matches(captureSeekPlaybackOwnership()) &&
+                    ProfileRepository.profileSettingsRevocations.value == seekProfileRevision &&
+                    ProfileRepository.activeProfileId == seekProfileId &&
+                    trackingOwner.isCurrent() && shouldTrackWatchProgress
+            },
+            isShortDuration = { isShortPlaceholderDuration(playbackSnapshot.durationMs) },
+            start = {
+                val media = mediaSnapshot ?: inputsSnapshot.buildMedia()
+                if (media.hasResolvableIdentity) {
+                    TrackingScrobbleCoordinator.scrobbleSeek(
+                        profileId = seekProfileId,
+                        action = TrackingScrobbleAction.START,
+                        event = TrackingScrobbleEvent(
+                            media = media,
+                            progressPercent = currentPlaybackProgressPercent().toDouble(),
+                        ),
+                    )
+                }
+            },
         )
     }
 }
@@ -550,12 +565,23 @@ internal suspend fun runSeekScrobbleStopAndRestart(
     }
 }
 
+internal suspend fun runSeekScrobbleStartIfCurrent(
+    isCurrentPlayback: () -> Boolean,
+    isShortDuration: () -> Boolean,
+    start: suspend () -> Unit,
+) {
+    if (isCurrentPlayback() && !isShortDuration()) start()
+}
+
 internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
     if (!shouldTrackWatchProgress) return
     val shouldRestartScrobbleAfterSeek = shouldPlay || playbackSnapshot.isPlaying
     val seekPlayback = captureSeekPlaybackOwnership()
     val seekProfileId = profileId
     val seekProfileRevision = ProfileRepository.profileSettingsRevocations.value
+    // An auth reset can reserve the old owner before profile settings are revoked.
+    // Capture the active scrobble's local lease at seek scheduling, never after delay.
+    val trackingOwner = if (hasRequestedScrobbleStartForCurrentItem) captureMetadataAccessOwner() else null
     fun isCurrentSeekPlayback(): Boolean =
         seekPlayback.matches(captureSeekPlaybackOwnership()) &&
             ProfileRepository.profileSettingsRevocations.value == seekProfileRevision &&
@@ -588,9 +614,9 @@ internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
             media = media,
             progressPercent = progressPercent.toDouble(),
         )
-        // Capture the current local owner only on the debounced tracking path, not on
-        // every UI seek. A completed STOP belongs to that playback, not to the next item.
-        val trackingOwner = captureMetadataAccessOwner() ?: return@launch
+        // A completed STOP belongs to the captured playback and local owner.
+        // Do not admit a different account after the debounce.
+        if (trackingOwner == null) return@launch
         scope.launch {
             runSeekScrobbleStopAndRestart(
                 isCurrentPlayback = {
