@@ -102,7 +102,11 @@ fun PersonDetailScreen(
     creditSource: CreditSource? = null,
 ) {
     var retry by remember { mutableStateOf(0) }
-    var uiState by remember(personId, creditSource) { mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading) }
+    val ownerAccess = rememberCreditPageOwner(listOf(personId, personName, preferCrew, creditSource), retry)
+    val owner = ownerAccess.owner
+    var uiState by remember(personId, personName, preferCrew, creditSource, owner?.key) {
+        mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading)
+    }
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
@@ -110,15 +114,34 @@ fun PersonDetailScreen(
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val resolvedAvatarTransitionKey = avatarTransitionKey ?: castAvatarSharedTransitionKey(personId)
 
-    LaunchedEffect(personId, creditSource, retry) {
+    LaunchedEffect(personId, personName, preferCrew, creditSource, owner?.key, retry) {
+        val requestOwner = owner ?: return@LaunchedEffect
+        if (!requestOwner.isCurrent()) return@LaunchedEffect
         uiState = PersonDetailUiState.Loading
-        val detail = if (creditSource != null && (personId <= 0 || TmdbSettingsRepository.effectiveApiKey().isBlank())) {
-            OpenMetadata.credits(creditSource, CreditKind.PERSON).person(creditSource, personName)
-        } else TmdbMetadataService.fetchPersonDetail(
-            personId = personId,
-            preferCrewCredits = preferCrew,
+        val detail = resolveCreditPage(
+            preferProvider = personId > 0 && TmdbSettingsRepository.hasEffectiveApiCredential(),
+            loadPreferred = {
+                TmdbMetadataService.fetchPersonDetail(personId = personId, preferCrewCredits = preferCrew)
+            },
+            loadPublic = {
+                if (creditSource == null && personId <= 0) null
+                else {
+                    val source = OpenMetadata.resolveCreditSource(
+                        creditSource ?: CreditSource(), CreditKind.PERSON, personId.takeIf { it > 0 }, personName, requestOwner,
+                    )
+                    OpenMetadata.credits(source, CreditKind.PERSON, requestOwner).person(source, personName).takeIf { fallback ->
+                        creditSource != null || fallback.movieCredits.isNotEmpty() || fallback.tvCredits.isNotEmpty() ||
+                            !fallback.biography.isNullOrBlank() || !fallback.birthday.isNullOrBlank() ||
+                            !fallback.deathday.isNullOrBlank() || !fallback.placeOfBirth.isNullOrBlank()
+                    }
+                }
+            },
+            hasTitles = { it.movieCredits.isNotEmpty() || it.tvCredits.isNotEmpty() },
+            mergePreferredHeader = ::mergePreferredPersonCreditHeader,
+            ownerIsCurrent = requestOwner::isCurrent,
         )
-        uiState = if (detail != null) {
+        if (!requestOwner.isCurrent()) return@LaunchedEffect
+        val nextState = if (detail != null) {
             val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
                 repo.ensureLoaded()
                 repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.DETAILS)
@@ -127,14 +150,20 @@ fun PersonDetailScreen(
         } else {
             PersonDetailUiState.Error(getString(Res.string.person_load_failed, personName))
         }
+        requestOwner.readIfCurrent { uiState = nextState }
     }
+
+    // Never present a stale owner's local state or permit navigation from it.
+    val visibleState = owner?.readIfCurrent { uiState }
+        ?: if (!ownerAccess.admitted) PersonDetailUiState.Error(stringResource(Res.string.person_load_failed, personName))
+        else PersonDetailUiState.Loading
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        when (val state = uiState) {
+        when (val state = visibleState) {
             is PersonDetailUiState.Loading -> PersonDetailSkeleton(
                 personId = personId,
                 personName = personName,
@@ -151,7 +180,7 @@ fun PersonDetailScreen(
                 person = state.personDetail,
                 watchedKeys = watchedUiState.watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                onOpenMeta = onOpenMeta,
+                onOpenMeta = { preview -> if (owner?.isCurrent() == true) onOpenMeta(preview) },
                 initialProfilePhoto = initialProfilePhoto,
                 avatarTransitionKey = resolvedAvatarTransitionKey,
                 sharedTransitionScope = sharedTransitionScope,

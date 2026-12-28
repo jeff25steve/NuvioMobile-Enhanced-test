@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,7 +90,9 @@ fun TmdbEntityBrowseScreen(
     creditSource: CreditSource? = null,
 ) {
     var retry by remember { mutableStateOf(0) }
-    var uiState by remember(entityKind, entityId, creditSource) {
+    val ownerAccess = rememberCreditPageOwner(listOf(entityKind, entityId, entityName, sourceType, creditSource), retry)
+    val owner = ownerAccess.owner
+    var uiState by remember(entityKind, entityId, entityName, sourceType, creditSource, owner?.key) {
         mutableStateOf<EntityBrowseUiState>(EntityBrowseUiState.Loading)
     }
     val watchedUiState by remember {
@@ -99,18 +102,36 @@ fun TmdbEntityBrowseScreen(
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val loadFailedMessage = stringResource(Res.string.details_browse_load_failed, entityName)
 
-    LaunchedEffect(entityKind, entityId, creditSource, retry) {
+    LaunchedEffect(entityKind, entityId, entityName, sourceType, creditSource, owner?.key, retry) {
+        val requestOwner = owner ?: return@LaunchedEffect
+        if (!requestOwner.isCurrent()) return@LaunchedEffect
         uiState = EntityBrowseUiState.Loading
-        val data = if (creditSource != null && (entityId <= 0 || TmdbSettingsRepository.effectiveApiKey().isBlank())) {
-            val kind = if (entityKind == TmdbEntityKind.COMPANY) CreditKind.COMPANY else CreditKind.NETWORK
-            OpenMetadata.credits(creditSource, kind).company(creditSource, entityName, entityKind)
-        } else TmdbMetadataService.fetchEntityBrowse(
-            entityKind = entityKind,
-            entityId = entityId,
-            sourceType = sourceType,
-            fallbackName = entityName,
+        val data = resolveCreditPage(
+            preferProvider = entityId > 0 && TmdbSettingsRepository.hasEffectiveApiCredential(),
+            loadPreferred = {
+                TmdbMetadataService.fetchEntityBrowse(
+                    entityKind = entityKind, entityId = entityId, sourceType = sourceType, fallbackName = entityName,
+                )
+            },
+            loadPublic = {
+                if (creditSource == null && entityId <= 0) null
+                else {
+                    val kind = if (entityKind == TmdbEntityKind.COMPANY) CreditKind.COMPANY else CreditKind.NETWORK
+                    val source = OpenMetadata.resolveCreditSource(
+                        creditSource ?: CreditSource(), kind, entityId.takeIf { it > 0 }, entityName, requestOwner,
+                    )
+                    OpenMetadata.credits(source, kind, requestOwner).company(source, entityName, entityKind).takeIf { fallback ->
+                        creditSource != null || fallback.rails.any { it.items.isNotEmpty() } ||
+                            !fallback.header.description.isNullOrBlank() || !fallback.header.originCountry.isNullOrBlank()
+                    }
+                }
+            },
+            hasTitles = { it.rails.any { rail -> rail.items.isNotEmpty() } },
+            mergePreferredHeader = ::mergePreferredEntityCreditHeader,
+            ownerIsCurrent = requestOwner::isCurrent,
         )
-        uiState = if (data != null) {
+        if (!requestOwner.isCurrent()) return@LaunchedEffect
+        val nextState = if (data != null) {
             val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
                 repo.ensureLoaded()
                 repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.DETAILS)
@@ -119,26 +140,34 @@ fun TmdbEntityBrowseScreen(
         } else {
             EntityBrowseUiState.Error(loadFailedMessage)
         }
+        requestOwner.readIfCurrent { uiState = nextState }
     }
 
+    val currentOwner = owner?.takeIf { it.isCurrent() }
+    val visibleState = currentOwner?.readIfCurrent { uiState }
+        ?: if (!ownerAccess.admitted) EntityBrowseUiState.Error(loadFailedMessage)
+        else EntityBrowseUiState.Loading
+
     Box(modifier = modifier.fillMaxSize()) {
-        Crossfade(
-            targetState = uiState,
-            label = "EntityBrowseCrossfade",
-        ) { state ->
-            when (state) {
-                is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
-                is EntityBrowseUiState.Error -> EntityBrowseError(
-                    message = state.message,
-                    onRetry = { retry++ },
-                )
-                is EntityBrowseUiState.Success -> EntityBrowseContent(
-                    data = state.data,
-                    sourceType = sourceType,
-                    watchedKeys = watchedUiState.watchedKeys,
-                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    onOpenMeta = onOpenMeta,
-                )
+        key(currentOwner?.key, entityKind, entityId, entityName, sourceType, creditSource) {
+            Crossfade(
+                targetState = visibleState,
+                label = "EntityBrowseCrossfade",
+            ) { state ->
+                when (state) {
+                    is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
+                    is EntityBrowseUiState.Error -> EntityBrowseError(
+                        message = state.message,
+                        onRetry = { retry++ },
+                    )
+                    is EntityBrowseUiState.Success -> EntityBrowseContent(
+                        data = state.data,
+                        sourceType = sourceType,
+                        watchedKeys = watchedUiState.watchedKeys,
+                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                        onOpenMeta = { preview -> if (owner?.isCurrent() == true) onOpenMeta(preview) },
+                    )
+                }
             }
         }
 
