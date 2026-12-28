@@ -62,10 +62,8 @@ import nuvio.composeapp.generated.resources.rating_rotten_tomatoes
 import nuvio.composeapp.generated.resources.rating_tmdb_small
 import nuvio.composeapp.generated.resources.rating_trakt
 import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import kotlinx.coroutines.runBlocking
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
@@ -231,7 +229,7 @@ internal fun RatingsRow(
                     }
                     Image(
                         painter = painterResource(visuals.logoFor(rating)),
-                        contentDescription = visuals.displayName,
+                        contentDescription = visuals.displayName ?: stringResource(Res.string.rating_audience_score),
                         modifier = Modifier.size(width = maxOf(visuals.logoWidth, logoHeight), height = logoHeight),
                     )
                 }
@@ -332,7 +330,7 @@ internal val ImdbYellow = Color(0xFFF5C518)
 
 private data class RatingVisuals(
     val source: String,
-    val displayName: String,
+    val displayName: String?,
     val logo: DrawableResource,
     val logoWidth: androidx.compose.ui.unit.Dp,
     val valueColor: Color,
@@ -401,7 +399,7 @@ private val ratingVisuals = listOf(
     ),
     RatingVisuals(
         source = PROVIDER_AUDIENCE,
-        displayName = runBlocking { getString(Res.string.rating_audience_score) },
+        displayName = null,
         logo = Res.drawable.rating_audience_score,
         logoWidth = 16.dp,
         valueColor = Color(0xFFFA320A),
