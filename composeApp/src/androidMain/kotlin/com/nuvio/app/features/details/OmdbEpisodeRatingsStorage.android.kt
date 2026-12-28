@@ -7,10 +7,18 @@ actual object OmdbEpisodeRatingsStorage {
     private const val preferencesName = "nuvio_omdb_episode_ratings"
     private const val payloadKey = "omdb_episode_ratings_cache"
 
-    private var preferences: SharedPreferences? = null
+    @Volatile
+    private var preferencesProvider: Lazy<SharedPreferences>? = null
+    private val preferences: SharedPreferences?
+        get() = preferencesProvider?.value
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        val applicationContext = context.getApplicationContext()
+        // Ratings are optional and loaded by the background detail-enrichment path.
+        // Do not open their preference file during Activity startup.
+        preferencesProvider = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        }
     }
 
     actual fun loadPayload(): String? =
