@@ -24,8 +24,28 @@ data class CatalogUiState(
     val owner: CatalogStateOwner? = null,
     internal val publicationGeneration: Long = 0L,
 ) {
+    // A continuation failure retains its cursor, but the near-tail observer
+    // must not start an unbounded retry loop merely because the cursor exists.
     val canLoadMore: Boolean
-        get() = nextSkip != null
+        get() = nextSkip != null && errorMessage == null
+
+    val canRetryPagination: Boolean
+        get() = !isLoading && nextSkip != null && errorMessage != null
+
+    internal fun canRetryPage(owner: CatalogStateOwner, generation: Long, skip: Int?): Boolean =
+        canRetryPagination && acceptsPublication(owner, generation) && nextSkip == skip
+}
+
+internal enum class CatalogReconnectAction {
+    RetryFailedPage,
+    KeepLoadingPage,
+    RefreshCatalog,
+}
+
+internal fun CatalogUiState.reconnectAction(): CatalogReconnectAction = when {
+    canRetryPagination -> CatalogReconnectAction.RetryFailedPage
+    isLoading && nextSkip != null -> CatalogReconnectAction.KeepLoadingPage
+    else -> CatalogReconnectAction.RefreshCatalog
 }
 
 /** A route must never render, prefetch or page another route's posters. */
