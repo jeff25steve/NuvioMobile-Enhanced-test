@@ -6,6 +6,59 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 
 class PinnedStreamGroupingCacheTest {
+    @Test
+    fun providerArrivalAndReorderingDoNotReadPreviouslyGroupedRows() {
+        var reads = 0
+        val row = StreamItem(addonId = "plugin", addonName = "Provider", sourceName = "A")
+        val rows = object : AbstractList<StreamItem>() {
+            override val size = 40
+            override fun get(index: Int): StreamItem {
+                reads++
+                return row
+            }
+        }
+        val original = AddonStreamGroup("Provider", "plugin", rows)
+        val arriving = AddonStreamGroup("Second", "plugin", listOf(
+            StreamItem(addonId = "plugin", addonName = "Second", sourceName = "B"),
+        ))
+        val cache = PinnedStreamGroupingCache()
+        val pins = listOf("plugin|A")
+        val first = cache.get(listOf(original), pins, false)
+        val before = reads
+        val updated = cache.get(listOf(arriving, original), pins, false)
+        assertEquals(before, reads)
+        assertSame(first.pinnedGroups.single(), updated.pinnedGroups.single())
+        assertEquals(1, updated.remainingGroups.size)
+    }
+
+    @Test
+    fun replacingOneGroupKeepsTheOtherSourceBucketsAndNeverReusesOldRows() {
+        val a = StreamItem(addonId = "a", addonName = "A", sourceName = "One")
+        val b = StreamItem(addonId = "b", addonName = "B", sourceName = "Two")
+        val groupA = AddonStreamGroup("A", "a", listOf(a))
+        val groupB = AddonStreamGroup("B", "b", listOf(b))
+        val cache = PinnedStreamGroupingCache()
+        val initial = cache.get(listOf(groupA, groupB), emptyList(), false)
+        val changed = groupB.copy(streams = listOf(b.copy(sourceName = "Three")))
+        val next = cache.get(listOf(changed, groupA), emptyList(), false)
+        assertSame(initial.remainingGroups[0], next.remainingGroups[1])
+        assertSame(groupA.streams, next.remainingGroups[1].sources.streamsBySource["One"])
+        assertEquals(listOf("Three"), next.remainingGroups[0].sources.sortedSourceNames)
+        assertEquals(listOf("Two"), initial.remainingGroups[1].sources.sortedSourceNames)
+    }
+
+    @Test
+    fun downloadsAndDirectResolversKeepPriorityAndAreNeverLiftedBySourcePin() {
+        val item = StreamItem(addonId = "addon:A", addonName = "A", sourceName = "X")
+        val direct = item.copy(clientResolve = StreamClientResolve(type = "debrid", service = "test", isCached = true))
+        val group = AddonStreamGroup("A", "addon:A", listOf(item, direct, item))
+        val local = AddonStreamGroup("Local", DOWNLOADED_ADDON_ID, listOf(item))
+        val cache = PinnedStreamGroupingCache()
+        val split = cache.get(listOf(group, local), listOf("addon:A|X"), false)
+        assertSame(local, split.pinnedGroups.first().group)
+        assertEquals(listOf(item, item), split.pinnedGroups.last().group.streams)
+        assertEquals(listOf(direct), split.remainingGroups.single().group.streams)
+    }
 
     @Test
     fun `same immutable snapshot and pinned ids reuse the grouping result`() {
