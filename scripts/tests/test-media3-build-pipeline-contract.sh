@@ -349,8 +349,8 @@ if len(backports.get("items", [])) != 10:
     raise SystemExit("FAIL: expected ten included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 29:
-    raise SystemExit("FAIL: expected twenty-nine reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 30:
+    raise SystemExit("FAIL: expected thirty reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
@@ -407,7 +407,8 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
 
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v33-applied"',
+    'OLDER_V32_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
     'OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"',
     'OLDER_V28_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
@@ -435,6 +436,7 @@ for marker in (
     'PRECACHE_COMPLETION_PATCH="$PATCH_DIR/0028-precache-helper-completion-wait.patch"',
     'IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH="$PATCH_DIR/0029-image-playback-not-ending-timeout.patch"',
     'BIDI_UTILS_PATCH="$PATCH_DIR/0030-media3-bidi-utils-rtl-locale-span-preservation.patch"',
+    'PROGRESSIVE_RETRY_PATCH="$PATCH_DIR/0031-exoplayer-progressive-retry-position.patch"',
     'PRECACHE_HELPER_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java"',
     'currentChapter == null',
     'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024',
@@ -950,8 +952,8 @@ if len(backports.get("items", [])) != 10:
     raise SystemExit("FAIL: expected ten included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 29:
-    raise SystemExit("FAIL: expected twenty-nine reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 30:
+    raise SystemExit("FAIL: expected thirty reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
@@ -1008,7 +1010,8 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
 
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v33-applied"',
+    'OLDER_V32_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
     'OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"',
     'OLDER_V28_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
@@ -1481,10 +1484,11 @@ patches = manifest.get("source_patch_files", [])
 expected_patches = {
     "0029-image-playback-not-ending-timeout.patch",
     "0030-media3-bidi-utils-rtl-locale-span-preservation.patch",
+    "0031-exoplayer-progressive-retry-position.patch",
 }
 
-if len(patches) != 29 or len(patches) != len(set(patches)) or not expected_patches.issubset(patches):
-    raise SystemExit("FAIL: Media3 source patch manifest must contain the exact unique 29-patch inventory, including both new test and RTL fixes.")
+if len(patches) != 30 or len(patches) != len(set(patches)) or not expected_patches.issubset(patches):
+    raise SystemExit("FAIL: Media3 source patch manifest must contain the exact unique 30-patch inventory, including both new test and RTL fixes.")
 if "len(patches) != len(set(patches))" not in prefetch_test or "len(patches) != 26" in prefetch_test:
     raise SystemExit("FAIL: MP4/Media3 source-patch test must validate uniqueness dynamically from the manifest, not carry a stale patch count.")
 for marker in (
@@ -1496,32 +1500,35 @@ for marker in (
     "PRECACHE_COMPLETION_PATCH",
     "IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH",
     "BIDI_UTILS_PATCH",
-    "DUPLICATE_TRACKS_PATCH PRECACHE_COMPLETION_PATCH IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH BIDI_UTILS_PATCH HDMV_PATCH",
+    "DUPLICATE_TRACKS_PATCH PRECACHE_COMPLETION_PATCH IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH BIDI_UTILS_PATCH PROGRESSIVE_RETRY_PATCH HDMV_PATCH",
     'BUILD_FFMPEG="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"',
     "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
 ):
     if marker not in prefetch_test:
         raise SystemExit(f"FAIL: MP4/Media3 source-patch test omits required PreCacheHelper/test/RTL contract: {marker}")
 for marker in (
-    "nuvio-media3-1.11.1-patches-v32-applied",
+    "nuvio-media3-1.11.1-patches-v33-applied",
+    'OLDER_V32_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
     'OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"',
-    '"$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH"; do',
+    '"$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH" "$PROGRESSIVE_RETRY_PATCH"; do',
 ):
     if marker not in applier:
-        raise SystemExit(f"FAIL: source patch applier is missing its ordered v32/v31 patch contract: {marker}")
+        raise SystemExit(f"FAIL: source patch applier is missing its ordered v33/v32/v31 patch contract: {marker}")
 for marker in (
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v33-applied"',
+    'OLDER_V32_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
     'OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"',
     'PRECACHE_COMPLETION_PATCH="$PATCH_DIR/0028-precache-helper-completion-wait.patch"',
     'IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH="$PATCH_DIR/0029-image-playback-not-ending-timeout.patch"',
     'BIDI_UTILS_PATCH="$PATCH_DIR/0030-media3-bidi-utils-rtl-locale-span-preservation.patch"',
+    'PROGRESSIVE_RETRY_PATCH="$PATCH_DIR/0031-exoplayer-progressive-retry-position.patch"',
 ):
     if marker not in applier:
-        raise SystemExit(f"FAIL: source patch applier is missing its v32 inventory guard: {marker}")
+        raise SystemExit(f"FAIL: source patch applier is missing its v33 inventory guard: {marker}")
 if "build-ffmpeg-6.1.sh" in prefetch_test:
     raise SystemExit("FAIL: Media3 1.11.1 source-patch tests must not validate the superseded FFmpeg 6.1 builder.")
-if "preflights all 29 ordered source/build patches" not in patch_readme:
-    raise SystemExit("FAIL: Media3 patch README must describe the current 29-patch series.")
+if "preflights all 30 ordered source/build patches" not in patch_readme:
+    raise SystemExit("FAIL: Media3 patch README must describe the current 30-patch series.")
 if "active seven-AAR qualification pipeline builds FFmpeg 9.1" not in patch_readme:
     raise SystemExit("FAIL: Media3 patch README still omits the active FFmpeg 9.1 native build.")
 if "6a99270c64693cc15df80e2fc8ce6b1628a954b5" not in patch_readme:
@@ -1530,7 +1537,7 @@ if "FFmpeg 6.1.7" in patch_readme or "64f08760e20e4b48b5278f1cc1f8829f3c198f5c" 
     raise SystemExit("FAIL: Media3 patch README contains superseded FFmpeg 6.1 release provenance.")
 if "sh tools/media3/build-aar-family.sh /path/to/patched/moneytoo-media-checkout" not in patch_readme:
     raise SystemExit("FAIL: Media3 patch README must direct native qualification through the seven-AAR FFmpeg 9.1 orchestrator.")
-print("PASS: MP4 source-patch contract follows the 29-patch manifest, explicit BidiUtils RTL/span backport, PreCacheHelper completion synchronization, test-only image watchdog override, v32/v31 state transition and FFmpeg 9.1 documentation.")
+print("PASS: MP4 source-patch contract follows the 30-patch manifest, explicit BidiUtils RTL/span backport, PreCacheHelper completion synchronization, test-only image watchdog override, v33/v32/v31 state transition and FFmpeg 9.1 documentation.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
