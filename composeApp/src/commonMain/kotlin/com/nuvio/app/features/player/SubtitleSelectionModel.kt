@@ -116,6 +116,19 @@ internal fun preferredAddonSubtitleMatch(
     }
 }
 
+/** Keeps normal addon selection and late primary-language replacement on the same eligibility rule. */
+internal fun preferredAddonSubtitleMatchForNormalSelection(
+    addonSubtitles: List<AddonSubtitle>,
+    preferredTargets: List<String>,
+    isLoading: Boolean,
+    useForcedSubtitles: Boolean,
+): AddonSubtitle? = preferredAddonSubtitleMatch(
+    addonSubtitles = addonSubtitles,
+    preferredTargets = preferredTargets,
+    isLoading = isLoading,
+    isAllowed = { subtitle -> !useForcedSubtitles || !addonSubtitleIsForced(subtitle) },
+)
+
 internal fun buildSubtitleSelectionOptions(
     languageKey: String,
     subtitleTracks: List<SubtitleTrack>,
