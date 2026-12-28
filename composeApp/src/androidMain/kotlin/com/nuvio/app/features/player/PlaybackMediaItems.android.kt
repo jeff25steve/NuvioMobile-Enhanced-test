@@ -338,17 +338,85 @@ internal fun mimeProbeRequest(url: String, headers: Map<String, String>): okhttp
     }.getOrNull()
 }
 
-internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
+internal fun probeMimeType(
+    url: String,
+    headers: Map<String, String>,
+    failedMimeType: String? = null,
+): String? {
     val request = mimeProbeRequest(url, headers) ?: return null
     return runCatching {
         mimeProbeHttpClient.newCall(request).execute().use { response ->
             if (response.code !in 200..299) return@use null
-            normalizeMimeType(response.header("Content-Type"))
-                ?: response.body.byteStream().use { it.readHeaderBytes() }
-                    .let(::mimeTypeFromRemoteHeader)
+            selectMimeProbeType(response.header("Content-Type"), failedMimeType) {
+                response.body.byteStream().use { it.readHeaderBytes() }
+            }
         }
     }.getOrNull()
 }
+
+/**
+ * Prefer the immediate HTTP hint if it can change the failed item's MIME. If it already matches
+ * the failed item, a strong contradictory payload signature can correct MediaSource selection.
+ * Never repeat a progressive-only subtype guess or override a declared hint from weak bytes.
+ */
+internal fun selectMimeProbeType(
+    contentType: String?,
+    failedMimeType: String?,
+    readHeader: () -> ByteArray,
+): String? {
+    val declared = normalizeMimeType(contentType)
+    if (declared != null && declared != failedMimeType) return declared
+    val header = try {
+        readHeader()
+    } catch (_: java.io.IOException) {
+        return declared
+    }
+    if (declared == null) return mimeTypeFromRemoteHeader(header)
+    val observed = strongMimeTypeFromRemoteHeader(header) ?: return declared
+    return if (adaptiveMimeType(observed) != adaptiveMimeType(declared)) observed else declared
+}
+
+private fun adaptiveMimeType(mime: String): String? = mime.takeIf {
+    it == MimeTypes.APPLICATION_M3U8 || it == MimeTypes.APPLICATION_MPD || it == MimeTypes.APPLICATION_SS
+}
+
+/** Stricter than the legacy missing-Content-Type fallback because this can override a declared MIME. */
+private fun strongMimeTypeFromRemoteHeader(header: ByteArray): String? {
+    mimeTypeFromHeader(header)?.let { detected ->
+        // FLV's three-letter prefix alone is too weak to override a declared MIME.
+        if (detected != MimeTypes.VIDEO_FLV) return detected
+    }
+    val text = header.decodeToString().trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+    val lines = text.lineSequence()
+    val first = lines.firstOrNull()
+    if (first == "#EXTM3U" && lines.drop(1).any { it.startsWith("#EXT-X-") }) {
+        return MimeTypes.APPLICATION_M3U8
+    }
+    var xmlRoot = text
+    if (xmlRoot.startsWith("<?xml")) {
+        val end = xmlRoot.indexOf("?>")
+        if (end < 0) return null
+        xmlRoot = xmlRoot.substring(end + 2).trimStart()
+    }
+    while (xmlRoot.startsWith("<!--")) {
+        val end = xmlRoot.indexOf("-->")
+        if (end < 0) return null
+        xmlRoot = xmlRoot.substring(end + 3).trimStart()
+    }
+    fun isRoot(name: String): Boolean {
+        val prefix = "<$name"
+        if (!xmlRoot.startsWith(prefix)) return false
+        val next = xmlRoot.getOrNull(prefix.length) ?: return false
+        return next.isWhitespace() || next == '>' ||
+            (next == '/' && xmlRoot.getOrNull(prefix.length + 1) == '>')
+    }
+    return when {
+        isRoot("MPD") -> MimeTypes.APPLICATION_MPD
+        isRoot("SmoothStreamingMedia") -> MimeTypes.APPLICATION_SS
+        else -> null
+    }
+}
+
 internal fun mimeTypeFromRemoteHeader(header: ByteArray): String? {
     if (header.isEmpty()) return null
     val text = header.decodeToString().trimStart('\uFEFF', ' ', '\t', '\r', '\n')

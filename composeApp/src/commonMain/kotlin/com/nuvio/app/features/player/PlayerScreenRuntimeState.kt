@@ -261,7 +261,7 @@ internal class PlayerScreenRuntime(
     /** A start was sent for this item while the playback was already past the completion bar. */
     var hasSentStartAboveCompletionBarForCurrentItem by mutableStateOf(false)
     var scrobbleStartRequestGeneration by mutableStateOf(0L)
-    var pendingSeekScrobbleRestart by mutableStateOf(false)
+    var pendingSeekScrobbleRestart by mutableStateOf<PendingSeekScrobbleRestart?>(null)
     var hasSentCompletionScrobbleForCurrentItem by mutableStateOf(false)
     /** A playback session was opened for this item, even if a pause has since closed it. */
     var hasOpenedScrobbleSessionForCurrentItem by mutableStateOf(false)

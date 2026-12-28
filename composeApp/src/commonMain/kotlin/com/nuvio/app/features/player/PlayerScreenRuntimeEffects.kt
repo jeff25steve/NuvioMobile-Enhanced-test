@@ -133,7 +133,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         initialLoadCompleted = false
         lastProgressPersistEpochMs = 0L
         previousIsPlaying = false
-        pendingSeekScrobbleRestart = false
+        pendingSeekScrobbleRestart = null
         seekProgressSyncJob?.cancel()
         seekProgressSyncJob = null
         accumulatedSeekResetJob?.cancel()
@@ -623,12 +623,12 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         if (playbackSnapshot.isEnded) {
             flushWatchProgress(TrackingScrobbleAction.STOP, completionPercent = 100f)
             previousIsPlaying = false
-            pendingSeekScrobbleRestart = false
+            pendingSeekScrobbleRestart = null
             return@LaunchedEffect
         }
 
         if (previousIsPlaying && !playbackSnapshot.isPlaying && !playbackSnapshot.isLoading) {
-            pendingSeekScrobbleRestart = false
+            pendingSeekScrobbleRestart = null
             flushWatchProgress(TrackingScrobbleAction.PAUSE)
         }
 
@@ -636,11 +636,17 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
             emitAddonPlayerEvent(AddonPlayerAction.START)
         }
 
-        if (playbackSnapshot.isPlaying && pendingSeekScrobbleRestart) {
-            pendingSeekScrobbleRestart = false
-            if (hasRequestedScrobbleStartForCurrentItem) {
-                emitTrackingSeekScrobbleStart()
-            } else {
+        val pendingRestart = pendingSeekScrobbleRestart
+        if (playbackSnapshot.isPlaying && pendingRestart != null) {
+            pendingSeekScrobbleRestart = null
+            if (isCurrentPendingSeekRestart(pendingRestart)) {
+                if (hasRequestedScrobbleStartForCurrentItem) {
+                    emitTrackingSeekScrobbleStart(pendingRestart)
+                } else {
+                    emitTrackingScrobbleStart(pendingRestart)
+                }
+            } else if (!previousIsPlaying) {
+                // A stale seek token cannot replace the independent new playback transition.
                 emitTrackingScrobbleStart()
             }
         } else if (!previousIsPlaying && playbackSnapshot.isPlaying) {
