@@ -42,6 +42,7 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.details.formatMetaReleaseLineForDetails
+import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_AUDIENCE
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_IMDB
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_LETTERBOXD
@@ -62,10 +63,8 @@ import nuvio.composeapp.generated.resources.rating_rotten_tomatoes
 import nuvio.composeapp.generated.resources.rating_tmdb_small
 import nuvio.composeapp.generated.resources.rating_trakt
 import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import kotlinx.coroutines.runBlocking
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
@@ -77,7 +76,16 @@ fun DetailMetaInfo(
     showOverallRatings: Boolean = true,
     isMdbListActive: Boolean = false,
     ratingOrder: List<String> = emptyList(),
+    allowAddonRatings: Boolean = false,
+    enabledMdbRatingSources: Set<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER.toSet(),
 ) {
+    val overallRatings = remember(meta.imdbRating, meta.addonRatings, meta.externalRatings, showOverallRatings,
+        allowAddonRatings, isMdbListActive, enabledMdbRatingSources, ratingOrder) {
+        resolveDetailOverallRatings(
+            meta.imdbRating, meta.addonRatings, meta.externalRatings, showOverallRatings, allowAddonRatings,
+            isMdbListActive, enabledMdbRatingSources, ratingOrder,
+        )
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -87,11 +95,7 @@ fun DetailMetaInfo(
         val releaseLine = formatMetaReleaseLineForDetails(meta)
         val runtimeText = formatRuntimeForDisplay(meta.runtime)
         val ageBadge = meta.ageRating?.trim()?.takeIf { it.isNotBlank() }
-        val validImdbRating = meta.imdbRating
-            ?.takeIf { showOverallRatings && !isMdbListActive }
-            ?.toDoubleOrNull()
-            ?.takeIf { it > 0.0 }
-            ?.let(::formatOneDecimal)
+        val validImdbRating = overallRatings.nativeImdb
         val hasMetaRow = releaseLine != null ||
             runtimeText != null ||
             ageBadge != null ||
@@ -141,14 +145,13 @@ fun DetailMetaInfo(
         }
 
         AnimatedVisibility(
-            visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
+            visible = overallRatings.ratings.isNotEmpty(),
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
             DetailRatingsRow(
-                ratings = meta.externalRatings,
+                ratings = overallRatings.ratings,
                 horizontalScrollPadding = horizontalScrollPadding,
-                ratingOrder = ratingOrder,
             )
         }
 
@@ -235,7 +238,7 @@ internal fun RatingsRow(
                     }
                     Image(
                         painter = painterResource(visuals.logoFor(rating)),
-                        contentDescription = visuals.displayName,
+                        contentDescription = visuals.displayName ?: stringResource(Res.string.rating_audience_score),
                         modifier = Modifier.size(width = maxOf(visuals.logoWidth, logoHeight), height = logoHeight),
                     )
                 }
@@ -336,7 +339,7 @@ internal val ImdbYellow = Color(0xFFF5C518)
 
 private data class RatingVisuals(
     val source: String,
-    val displayName: String,
+    val displayName: String?,
     val logo: DrawableResource,
     val logoWidth: androidx.compose.ui.unit.Dp,
     val valueColor: Color,
@@ -405,7 +408,7 @@ private val ratingVisuals = listOf(
     ),
     RatingVisuals(
         source = PROVIDER_AUDIENCE,
-        displayName = runBlocking { getString(Res.string.rating_audience_score) },
+        displayName = null,
         logo = Res.drawable.rating_audience_score,
         logoWidth = 16.dp,
         valueColor = Color(0xFFFA320A),
@@ -424,6 +427,9 @@ private val ratingVisuals = listOf(
 private val ratingVisualsBySource by lazy {
     ratingVisuals.associateBy { it.source }
 }
+
+internal fun detailImdbRatingText(raw: String?, show: Boolean): String? =
+    raw?.takeIf { show }?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }?.let(::formatOneDecimal)
 
 internal fun formatOneDecimal(value: Double): String {
     val rounded = (value * 10.0).roundToInt()
