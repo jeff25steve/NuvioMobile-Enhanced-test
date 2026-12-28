@@ -97,7 +97,9 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Bool
         return true
     }
 
-    restorePersistedAudioPreference(preference)
+    // Text tracks and addon responses may arrive later; do not reselect an audio
+    // track that was already restored or explicitly chosen while waiting.
+    if (!isUserExplicitAudioSelection) restorePersistedAudioPreference(preference)
 
     when (preference.subtitleType) {
         PersistedSubtitleSelectionType.DISABLED -> {
@@ -109,8 +111,20 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Bool
             isUserExplicitSubtitleSelection = true
         }
         PersistedSubtitleSelectionType.INTERNAL -> {
-            if (subtitleTracks.isNotEmpty()) {
+            if (!isUserExplicitSubtitleSelection) {
                 val restoredSubtitleIndex = findPersistedSubtitleTrackIndex(subtitleTracks, preference)
+                if (!hasScannedTextTracksOnce) {
+                    // Controls can refresh before playback has exposed all text tracks.
+                    // Keep the saved exact identity eligible early, but a same-language
+                    // fallback (or an unresolved language) must wait for the full scan.
+                    val matched = subtitleTracks.firstOrNull { it.index == restoredSubtitleIndex }
+                    val savedId = preference.subtitleTrackId?.takeIf { it.isNotBlank() }
+                    fun knownLanguage(language: String?): Boolean =
+                        language?.trim()?.takeIf { it.isNotBlank() && !it.equals("und", ignoreCase = true) } != null
+                    val exactEarlyMatch = savedId != null && matched?.id == savedId &&
+                        (!knownLanguage(preference.subtitleLanguage) || knownLanguage(matched.language))
+                    if (!exactEarlyMatch) return false
+                }
                 if (restoredSubtitleIndex >= 0) {
                     if (useCustomSubtitles) {
                         playerController?.clearExternalSubtitleAndSelect(restoredSubtitleIndex)

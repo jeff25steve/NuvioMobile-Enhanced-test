@@ -197,6 +197,146 @@ class PlayerSubtitleRestoreTest {
         assertEquals(listOf(episodeOneSubtitle.url), controller.subtitleUrls)
     }
 
+    @Test
+    fun savedInternalSubtitleWaitsForTracksWhenModalOpensDuringLoading() {
+        val runtime = runtime()
+        val saved = SubtitleTrack(index = 1, id = "fr", label = "French", language = "fr", isSelected = false)
+        runtime.persistInternalSubtitlePreference(saved)
+        val controller = RecordingController()
+        runtime.playerController = controller
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = true)
+
+        runtime.refreshTracks()
+        assertFalse(runtime.trackPreferenceRestoreApplied)
+        assertTrue(controller.subtitleSelections.isEmpty())
+
+        controller.availableSubtitleTracks = listOf(
+            SubtitleTrack(index = 0, id = "en", label = "English", language = "en", isSelected = false),
+            saved,
+        )
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
+        runtime.refreshTracks()
+
+        assertEquals(listOf(1), controller.subtitleSelections)
+        assertTrue(runtime.isUserExplicitSubtitleSelection)
+        assertTrue(runtime.trackPreferenceRestoreApplied)
+    }
+
+    @Test
+    fun earlySameLanguageFallbackDoesNotBeatTheExactSavedInternalTrack() {
+        val runtime = runtime()
+        val saved = SubtitleTrack(index = 1, id = "fr-saved", label = "French", language = "fr")
+        val early = SubtitleTrack(index = 0, id = "fr-other", label = "French", language = "fr")
+        runtime.persistInternalSubtitlePreference(saved)
+        val controller = RecordingController()
+        controller.availableSubtitleTracks = listOf(early)
+        runtime.playerController = controller
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = true)
+
+        runtime.refreshTracks()
+        assertFalse(runtime.trackPreferenceRestoreApplied)
+        assertTrue(controller.subtitleSelections.isEmpty())
+
+        controller.availableSubtitleTracks = listOf(early, saved)
+        runtime.refreshTracks()
+
+        assertEquals(listOf(1), controller.subtitleSelections)
+        assertTrue(runtime.trackPreferenceRestoreApplied)
+    }
+
+    @Test
+    fun exactIdWithUnresolvedLanguageWaitsForScanWithoutLosingFallback() {
+        val runtime = runtime()
+        val saved = SubtitleTrack(index = 1, id = "fr-saved", label = "French", language = "fr")
+        runtime.persistInternalSubtitlePreference(saved)
+        val controller = RecordingController()
+        controller.availableSubtitleTracks = listOf(saved.copy(index = 0, language = null))
+        runtime.playerController = controller
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = true)
+
+        runtime.refreshTracks()
+        assertFalse(runtime.trackPreferenceRestoreApplied)
+        assertTrue(controller.subtitleSelections.isEmpty())
+
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
+        runtime.refreshTracks()
+
+        assertEquals(listOf(0), controller.subtitleSelections)
+        assertTrue(runtime.trackPreferenceRestoreApplied)
+    }
+
+    @Test
+    fun missingSavedInternalSubtitleSettlesAfterCompletedTextScan() {
+        val runtime = runtime()
+        runtime.persistInternalSubtitlePreference(
+            SubtitleTrack(index = 1, id = "fr", label = "French", language = "fr", isSelected = false),
+        )
+        val controller = RecordingController()
+        runtime.playerController = controller
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = true)
+        runtime.refreshTracks()
+        assertFalse(runtime.trackPreferenceRestoreApplied)
+
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
+        runtime.refreshTracks()
+
+        assertTrue(runtime.trackPreferenceRestoreApplied)
+        assertTrue(runtime.hasScannedTextTracksOnce)
+        assertFalse(runtime.isUserExplicitSubtitleSelection)
+    }
+
+    @Test
+    fun explicitInternalSelectionWhileWaitingIsNotAppliedTwice() {
+        val runtime = runtime()
+        val saved = SubtitleTrack(index = 0, id = "fr", label = "French", language = "fr", isSelected = false)
+        runtime.persistInternalSubtitlePreference(saved)
+        val controller = RecordingController()
+        runtime.playerController = controller
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = true)
+        runtime.refreshTracks()
+        assertFalse(runtime.trackPreferenceRestoreApplied)
+
+        controller.availableSubtitleTracks = listOf(saved)
+        controller.selectSubtitleTrack(saved.index)
+        runtime.selectedSubtitleIndex = saved.index
+        runtime.isUserExplicitSubtitleSelection = true
+        runtime.preferredSubtitleSelectionApplied = true
+        runtime.persistInternalSubtitlePreference(saved)
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
+        runtime.refreshTracks()
+
+        assertEquals(listOf(0), controller.subtitleSelections)
+        assertTrue(runtime.trackPreferenceRestoreApplied)
+    }
+
+    @Test
+    fun alreadyRestoredAudioIsNotReselectedWhileWaitingForInternalSubtitles() {
+        val runtime = runtime()
+        val savedAudio = AudioTrack(index = 0, id = "en", label = "English", language = "en", isSelected = false)
+        val savedSubtitle = SubtitleTrack(index = 0, id = "fr", label = "French", language = "fr", isSelected = false)
+        runtime.persistAudioPreference(savedAudio)
+        runtime.isUserExplicitAudioSelection = false
+        runtime.preferredAudioSelectionApplied = false
+        runtime.persistInternalSubtitlePreference(savedSubtitle)
+        val controller = RecordingController()
+        controller.availableAudioTracks = listOf(savedAudio)
+        runtime.playerController = controller
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = true)
+
+        runtime.refreshTracks()
+        assertFalse(runtime.trackPreferenceRestoreApplied)
+        runtime.refreshTracks()
+        assertEquals(listOf(0), controller.audioSelections)
+
+        controller.availableSubtitleTracks = listOf(savedSubtitle)
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
+        runtime.refreshTracks()
+
+        assertEquals(listOf(0), controller.audioSelections)
+        assertEquals(listOf(0), controller.subtitleSelections)
+        assertTrue(runtime.trackPreferenceRestoreApplied)
+    }
+
     private fun advanceToEpisodeTwo(runtime: PlayerScreenRuntime): RecordingController {
         runtime.switchToEpisodeStream(
             StreamItem(url = "https://example.com/episode-2.mp4", addonName = "Test", addonId = "test"),
@@ -271,6 +411,9 @@ class PlayerSubtitleRestoreTest {
     private class RecordingController : PlayerEngineController {
         val subtitleUrls = mutableListOf<String>()
         val subtitleSelections = mutableListOf<Int>()
+        val audioSelections = mutableListOf<Int>()
+        var availableAudioTracks = emptyList<AudioTrack>()
+        var availableSubtitleTracks = emptyList<SubtitleTrack>()
 
         override fun setSubtitleUri(url: String) {
             subtitleUrls += url
@@ -280,8 +423,8 @@ class PlayerSubtitleRestoreTest {
             subtitleSelections += index
         }
 
-        override fun getAudioTracks() = emptyList<AudioTrack>()
-        override fun getSubtitleTracks() = emptyList<SubtitleTrack>()
+        override fun getAudioTracks() = availableAudioTracks
+        override fun getSubtitleTracks() = availableSubtitleTracks
         override fun play() = Unit
         override fun pause() = Unit
         override fun seekTo(positionMs: Long) = Unit
@@ -289,7 +432,7 @@ class PlayerSubtitleRestoreTest {
         override fun retry() = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun applyAudioLanguagePreferences(languages: List<String>) = Unit
-        override fun selectAudioTrack(index: Int) = Unit
+        override fun selectAudioTrack(index: Int) { audioSelections += index }
         override fun clearExternalSubtitle() = Unit
         override fun clearExternalSubtitleAndSelect(trackIndex: Int) = Unit
     }
