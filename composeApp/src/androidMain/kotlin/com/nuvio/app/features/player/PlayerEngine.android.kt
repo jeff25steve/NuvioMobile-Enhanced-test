@@ -536,6 +536,7 @@ private fun ExoPlayerSurface(
     onError: (String?) -> Unit,
 ) {
     val context = LocalContext.current
+    val diskCacheOwner = LocalPlayerDiskCacheOwner.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
@@ -718,6 +719,7 @@ private fun ExoPlayerSurface(
         playerSourceKey,
         liveStream,
         networkBytesRead,
+        diskCacheOwner,
     ) {
         val loopbackSource = isLoopbackPlaybackSource(sourceUrl)
         PlatformPlaybackDataSourceFactory.create(
@@ -748,6 +750,9 @@ private fun ExoPlayerSurface(
         }.withPlaybackBuffering(
             context = context,
             settings = playerSettings,
+            diskCacheOwner = diskCacheOwner,
+            sourceRequestHeaders = sanitizedSourceHeaders,
+            sourceResponseHeaders = sanitizedSourceResponseHeaders,
             // A live channel never ends and never repeats: the VOD disk cache would replay an old
             // session's bytes and then ask the server for a byte range, and read-ahead only adds delay.
             bufferedUrls = if (liveStream || useYoutubeChunkedPlayback || isLoopbackPlaybackSource(sourceUrl)) {

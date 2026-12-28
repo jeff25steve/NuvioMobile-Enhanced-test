@@ -77,6 +77,33 @@ class SelectiveBufferedDataSourceTest {
 
 
     @Test
+    fun reusedBufferedDelegateCannotBeReopenedAfterOwnerRevocation() {
+        val plain = RecordingFactory()
+        val buffered = RecordingFactory()
+        var ownerCurrent = true
+        var checks = 0
+        val source = SelectiveBufferedDataSource(
+            plainFactory = plain,
+            bufferedFactory = buffered,
+            bufferedUrls = setOf("https://example.com/movie.mp4"),
+            canBuffer = { checks++; ownerCurrent },
+        )
+        val spec = DataSpec.Builder().setUri(Uri.parse("https://example.com/movie.mp4")).build()
+
+        source.open(spec)
+        source.close()
+        assertEquals(1, buffered.created)
+        assertEquals(0, plain.created)
+
+        ownerCurrent = false
+        source.open(spec)
+        source.close()
+        assertEquals(1, plain.created)
+        assertEquals(1, buffered.created)
+        assertEquals(2, checks)
+    }
+
+    @Test
     fun failedCloseClearsActiveSourceAndRecreatesTheBrokenDelegate() {
         val factory = FailsFirstCloseFactory()
         val source = SelectiveBufferedDataSource(

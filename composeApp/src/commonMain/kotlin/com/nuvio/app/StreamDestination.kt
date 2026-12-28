@@ -86,15 +86,16 @@ internal fun StreamDestination(
     onLandscapeLoadingChanged: (Boolean) -> Unit,
 ) {
     val onBack = rememberGuardedPopBackStack(navController, route)
-    val launch = remember(route.launchId) {
-        StreamLaunchStore.get(route.launchId)
+    val ownedLaunch = remember(route.launchId) {
+        StreamLaunchStore.getWithDiskCacheOwner(route.launchId)
     }
-    if (launch == null) {
+    if (ownedLaunch == null) {
         LaunchedEffect(route.launchId) {
             onBack()
         }
         return
     }
+    val launch = ownedLaunch.launch
     val pauseDescription = launch.pauseDescription
     val streamRouteScope = rememberCoroutineScope()
     var autoPlayNavigationStarted by remember(route.launchId) { mutableStateOf(false) }
@@ -278,7 +279,7 @@ internal fun StreamDestination(
         )
 
         autoPlayNavigationStarted = replaceStreamRoute
-        val launchId = PlayerLaunchStore.put(playerLaunch)
+        val launchId = PlayerLaunchStore.putWithDiskCacheOwner(playerLaunch, ownedLaunch.diskCacheOwner)
         StreamsRepository.cancelLoading()
         navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
             if (replaceStreamRoute) {
@@ -415,7 +416,7 @@ internal fun StreamDestination(
                 }
                 StreamsRepository.clear()
                 autoPlayNavigationStarted = true
-                val launchId = PlayerLaunchStore.put(playerLaunch)
+                val launchId = PlayerLaunchStore.putWithDiskCacheOwner(playerLaunch, ownedLaunch.diskCacheOwner)
                 navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
                     popUpTo<StreamRoute> { inclusive = true }
                 }
@@ -514,7 +515,7 @@ internal fun StreamDestination(
             StreamsRepository.clear()
             reuseNavigated = true
             autoPlayNavigationStarted = true
-            val launchId = PlayerLaunchStore.put(playerLaunch)
+            val launchId = PlayerLaunchStore.putWithDiskCacheOwner(playerLaunch, ownedLaunch.diskCacheOwner)
             navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
                 popUpTo<StreamRoute> { inclusive = true }
             }
@@ -735,7 +736,7 @@ internal fun StreamDestination(
         StreamsRepository.consumeAutoPlay()
         StreamsRepository.cancelLoading()
         autoPlayNavigationStarted = true
-        val launchId = PlayerLaunchStore.put(playerLaunch)
+        val launchId = PlayerLaunchStore.putWithDiskCacheOwner(playerLaunch, ownedLaunch.diskCacheOwner)
         navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
             popUpTo<StreamRoute> { inclusive = true }
         }
@@ -1018,7 +1019,7 @@ internal fun StreamDestination(
             return
         }
 
-        val launchId = PlayerLaunchStore.put(playerLaunch)
+        val launchId = PlayerLaunchStore.putWithDiskCacheOwner(playerLaunch, ownedLaunch.diskCacheOwner)
         StreamsRepository.cancelLoading()
         navController.navigate(
             PlayerRoute(launchId = launchId, title = playerLaunch.title)

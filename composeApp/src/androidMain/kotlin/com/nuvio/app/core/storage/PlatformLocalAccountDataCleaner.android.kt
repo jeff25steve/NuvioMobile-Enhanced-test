@@ -2,6 +2,7 @@ package com.nuvio.app.core.storage
 
 import android.content.Context
 import com.nuvio.app.features.player.PlayerSettingsStorage
+import com.nuvio.app.features.player.PlaybackDiskCache
 
 internal actual object PlatformLocalAccountDataCleaner {
     private val preferenceNames = listOf(
@@ -65,6 +66,11 @@ internal actual object PlatformLocalAccountDataCleaner {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+    }
+
+    actual fun wipePlaybackDiskCache() {
+        val context = appContext ?: PlayerSettingsStorage.applicationContext() ?: return
+        PlaybackDiskCache.clearForAccountWipe(context)
     }
 
     actual fun wipe() {
