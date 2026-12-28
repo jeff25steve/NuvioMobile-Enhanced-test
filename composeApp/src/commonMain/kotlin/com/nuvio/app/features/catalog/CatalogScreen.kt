@@ -205,30 +205,32 @@ fun CatalogScreen(
         val gridCellWidth = remember(maxWidth, columns) {
             catalogGridPosterCellWidth(screenWidth = maxWidth, columnCount = columns)
         }
-        val posterPrefetchTargets = remember(uiState.items, gridCellWidth) {
-            uiState.items.map { item ->
-                val imageUrl = item.poster?.takeIf { it.isNotBlank() } ?: return@map null
-                val imageSize = gridCellWidth?.let { cellWidth ->
-                    catalogGridPosterImageSize(
-                        cellWidth = cellWidth,
-                        aspectRatio = item.posterShape.catalogAspectRatio(),
-                    )
-                } ?: return@map null
-                val fallbackImageUrl = catalogPosterFallbackUrl(
-                    imageUrl = imageUrl,
-                    fallbackImageUrl = item.rawPosterUrl,
-                )
-                CatalogGridPosterPrefetchTarget(
-                    imageUrl = imageUrl,
-                    fallbackImageUrl = fallbackImageUrl,
-                    size = imageSize,
-                )
-            }
-        }
         if (!isIos) {
+            val posterPrefetchSource = remember(uiState.items, gridCellWidth) {
+                val items = uiState.items
+                CatalogGridPosterPrefetchSource(items.size) target@{ index ->
+                    val item = items[index]
+                    val imageUrl = item.poster?.takeIf { it.isNotBlank() } ?: return@target null
+                    val imageSize = gridCellWidth?.let { cellWidth ->
+                        catalogGridPosterImageSize(
+                            cellWidth = cellWidth,
+                            aspectRatio = item.posterShape.catalogAspectRatio(),
+                        )
+                    } ?: return@target null
+                    val fallbackImageUrl = catalogPosterFallbackUrl(
+                        imageUrl = imageUrl,
+                        fallbackImageUrl = item.rawPosterUrl,
+                    )
+                    CatalogGridPosterPrefetchTarget(
+                        imageUrl = imageUrl,
+                        fallbackImageUrl = fallbackImageUrl,
+                        size = imageSize,
+                    )
+                }
+            }
             CatalogGridImagePrefetchEffect(
                 state = gridState,
-                targets = posterPrefetchTargets,
+                source = posterPrefetchSource,
                 columnCount = columns,
             )
         }
