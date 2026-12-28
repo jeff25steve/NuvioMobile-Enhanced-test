@@ -6092,10 +6092,15 @@ private fun ExoPlayer.selectTrackByPredicate(
             continue
         }
         Log.d(TAG, "selectTrack: found group at idx=$idx, format.id=${format.id}, lang=${format.language}, label=${format.label}")
+        val overrideIndices = if (trackType == C.TRACK_TYPE_AUDIO) {
+            explicitAudioTrackGroupOverrideIndices(group)
+        } else {
+            listOf(0)
+        }
         trackSelectionParameters = trackSelectionParameters
             .buildUpon()
             .setOverrideForType(
-                TrackSelectionOverride(group.mediaTrackGroup, listOf(0))
+                TrackSelectionOverride(group.mediaTrackGroup, overrideIndices)
             )
             .build()
         Log.d(TAG, "selectTrack: override applied")
