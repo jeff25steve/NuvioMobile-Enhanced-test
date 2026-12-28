@@ -155,17 +155,20 @@ internal suspend fun parseAddonSubtitles(
     val subtitles = Json.parseToJsonElement(response).jsonObject["subtitles"]?.jsonArray.orEmpty()
     return subtitles.mapIndexedNotNull { index, element ->
         val obj = element as? JsonObject ?: return@mapIndexedNotNull null
-        val url = obj.stringValue("url") ?: return@mapIndexedNotNull null
+        // URL, language and optional label are textual protocol fields; numeric
+        // identifiers remain accepted for compatibility with existing addons.
+        val url = obj.textValue("url") ?: return@mapIndexedNotNull null
         val language = listOf("lang", "language", "languageCode", "locale", "label")
-            .firstNotNullOfOrNull(obj::stringValue) ?: "unknown"
+            .firstNotNullOfOrNull(obj::textValue) ?: "unknown"
         val addonProvidedId = obj.stringValue("id")
+        val addonProvidedLabel = obj.textValue("label")?.takeIf { it != url }
         AddonSubtitle(
             id = addonProvidedId ?: "${request.addonId}_$index",
             url = url,
             language = normalizeLanguageCode(language) ?: language,
             display = formatDisplay(language, request.addonName),
             addonName = request.addonName,
-            label = addonProvidedId?.takeIf { it != language && it != url },
+            label = addonProvidedLabel ?: addonProvidedId?.takeIf { it != language && it != url },
         )
     }
 }
@@ -181,3 +184,7 @@ private fun AddonResource.supportsSubtitleType(type: String, videoId: String): B
 
 private fun JsonObject.stringValue(name: String): String? =
     (this[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+
+private fun JsonObject.textValue(name: String): String? =
+    (this[name] as? JsonPrimitive)?.takeIf { it.isString }
+        ?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }

@@ -297,10 +297,25 @@ internal fun subtitleTrackMatchesSelectedAudioLanguage(
     return !subtitleLanguageName.isNullOrBlank() && audioHaystack.contains(subtitleLanguageName)
 }
 
-internal fun addonSubtitleIsForced(subtitle: AddonSubtitle): Boolean {
-    return listOfNotNull(subtitle.id, subtitle.url, subtitle.addonName)
-        .any { value -> value.contains("forced", ignoreCase = true) }
+private val addonSubtitleLabelWordBoundary = Regex("[^\\p{L}\\p{N}]+")
+private val addonSubtitleForcedNegations = setOf("no", "not", "non", "un")
+
+/** Honor a positive standalone provider label marker, not "unforced" or "non-forced". */
+private fun addonSubtitleLabelIsForced(label: String?): Boolean {
+    if (label.isNullOrBlank() || !label.contains("forced", ignoreCase = true)) return false
+    val words = label.lowercase().split(addonSubtitleLabelWordBoundary).filter(String::isNotBlank)
+    return words.indices.any { index ->
+        words[index] == "forced" &&
+            words.getOrNull(index - 1) !in addonSubtitleForcedNegations &&
+            words.getOrNull(index + 1) !in setOf("no", "false")
+    }
 }
+
+internal fun addonSubtitleIsForced(subtitle: AddonSubtitle): Boolean =
+    subtitle.id.contains("forced", ignoreCase = true) ||
+        subtitle.url.contains("forced", ignoreCase = true) ||
+        subtitle.addonName?.contains("forced", ignoreCase = true) == true ||
+        addonSubtitleLabelIsForced(subtitle.label)
 
 internal fun addonSubtitleMatchesLanguage(subtitle: AddonSubtitle, target: String): Boolean {
     if (SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)) return true
