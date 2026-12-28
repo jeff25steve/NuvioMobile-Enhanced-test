@@ -49,3 +49,34 @@ internal fun buildMetaDetailsManifestCandidates(
         }
     }
 }
+
+/** A failed native TMDB route may recover through a verified public IMDb bridge.
+ * Caller owns visible-screen policy and the resolver's credential/privacy checks.
+ * Preserve routing order, never retry an exact transport/ID pair, and stop
+ * between asynchronous stages when the original metadata owner is retired.
+ */
+internal data class NativeMetaRecovery<T>(
+    val resolvedId: String,
+    val candidates: List<MetaDetailsManifestCandidate>,
+    val result: T?,
+)
+
+internal suspend fun <T> recoverFailedNativeMeta(
+    originalId: String,
+    lookupId: String,
+    savedOffline: Boolean,
+    attempted: List<MetaDetailsManifestCandidate>,
+    isCurrent: () -> Boolean,
+    resolve: suspend () -> String?,
+    find: suspend (String) -> List<MetaDetailsManifestCandidate>,
+    fetch: suspend (List<MetaDetailsManifestCandidate>, String) -> T?,
+): NativeMetaRecovery<T>? {
+    if (savedOffline || originalId != lookupId || !originalId.startsWith("tmdb:") || !isCurrent()) return null
+    val mapped = resolve()?.takeUnless { it == originalId } ?: return null
+    if (!isCurrent()) return null
+    val seen = attempted.mapTo(mutableSetOf()) { it.manifest.transportUrl to it.requestedId }
+    val candidates = find(mapped).filter { seen.add(it.manifest.transportUrl to it.requestedId) }
+    if (candidates.isEmpty() || !isCurrent()) return null
+    val result = fetch(candidates, mapped)
+    return NativeMetaRecovery(mapped, candidates, result).takeIf { isCurrent() }
+}

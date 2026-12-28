@@ -3,8 +3,10 @@ package com.nuvio.app.features.details
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.addons.voiceSearchProviderKey
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class MetaDetailsManifestRoutingTest {
     private fun manifest(name: String, prefix: String, type: String = "series"): AddonManifest = AddonManifest(
@@ -211,4 +213,96 @@ class MetaDetailsManifestRoutingTest {
             candidates.map { it.manifest to it.requestedId },
         )
     }
+    @Test
+    fun failedNativeRouteCanUseMappedProviderWithoutRepeatingOriginalRequests() = runBlocking {
+        val native = manifest("native", "tmdb:")
+        val dual = dualIdManifest()
+        val imdb = manifest("imdb", "tt")
+        val originalId = "tmdb:12345"
+        val failed = buildMetaDetailsManifestCandidates(
+            listOf(native, dual, imdb), "series", originalId, originalId,
+            preferredProviderKey = null,
+            catalogProviderKey = voiceSearchProviderKey(native.transportUrl),
+        )
+        var mappedCalls = 0
+        val attempted = mutableListOf<MetaDetailsManifestCandidate>()
+        val recovered = recoverFailedNativeMeta(
+            originalId, originalId, false, failed,
+            isCurrent = { true },
+            resolve = { mappedCalls++; "tt9876543" },
+            find = { mapped ->
+                buildMetaDetailsManifestCandidates(
+                    listOf(native, dual, imdb), "series", originalId, mapped,
+                    preferredProviderKey = null,
+                    catalogProviderKey = voiceSearchProviderKey(native.transportUrl),
+                )
+            },
+            fetch = { candidates, _ -> attempted.addAll(candidates); "recovered" },
+        )
+        assertEquals(1, mappedCalls)
+        assertEquals(listOf(dual to "tt9876543", imdb to "tt9876543"), attempted.map { it.manifest to it.requestedId })
+        assertEquals("recovered", recovered?.result)
+        assertEquals("tt9876543", recovered?.resolvedId)
+    }
+
+    @Test
+    fun savedOfflineOrPreviouslyMappedRouteDoesNotCallPublicBridge() = runBlocking {
+        val native = manifest("native", "tmdb:")
+        val attempted = listOf(MetaDetailsManifestCandidate(native, "tmdb:12345"))
+        var resolveCalls = 0
+        for ((id, lookup, offline) in listOf(
+            Triple("tmdb:12345", "tmdb:12345", true),
+            Triple("tmdb:12345", "tt9876543", false),
+            Triple("tt9876543", "tt9876543", false),
+        )) {
+            assertNull(recoverFailedNativeMeta(
+                id, lookup, offline, attempted,
+                isCurrent = { true }, resolve = { resolveCalls++; "tt9876543" },
+                find = { error("must not resolve providers") },
+                fetch = { _, _ -> error("must not request provider") },
+            ))
+        }
+        assertEquals(0, resolveCalls)
+    }
+
+    @Test
+    fun noNewCandidateDoesNotRepeatFailedNativeProvider() = runBlocking {
+        val native = manifest("native", "tmdb:")
+        val attempted = listOf(MetaDetailsManifestCandidate(native, "tmdb:12345"))
+        var findCalls = 0
+        assertNull(recoverFailedNativeMeta(
+            "tmdb:12345", "tmdb:12345", false, attempted,
+            isCurrent = { true }, resolve = { "tt9876543" },
+            find = { findCalls++; attempted },
+            fetch = { _, _ -> error("must not repeat request") },
+        ))
+        assertEquals(1, findCalls)
+    }
+
+    @Test
+    fun ownerRevocationDuringBridgePreventsCandidateLookupAndDispatch() = runBlocking {
+        val native = manifest("native", "tmdb:")
+        val attempted = listOf(MetaDetailsManifestCandidate(native, "tmdb:12345"))
+        var current = true
+        assertNull(recoverFailedNativeMeta(
+            "tmdb:12345", "tmdb:12345", false, attempted,
+            isCurrent = { current },
+            resolve = { current = false; "tt9876543" },
+            find = { error("stale owner must not resolve candidates") },
+            fetch = { _, _ -> error("stale owner must not dispatch") },
+        ))
+    }
+
+    @Test
+    fun disabledPublicBridgeDoesNotLookUpOrDispatchAnotherProvider() = runBlocking {
+        val native = manifest("native", "tmdb:")
+        val attempted = listOf(MetaDetailsManifestCandidate(native, "tmdb:12345"))
+        assertNull(recoverFailedNativeMeta(
+            "tmdb:12345", "tmdb:12345", false, attempted,
+            isCurrent = { true }, resolve = { null },
+            find = { error("no mapped id") },
+            fetch = { _, _ -> error("no mapped id") },
+        ))
+    }
+
 }

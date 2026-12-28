@@ -517,7 +517,7 @@ object MetaDetailsRepository {
                 }
             }
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
-            val attemptedPreferredProviderKey = preferredMetaProviderKey
+            var attemptedPreferredProviderKey = preferredMetaProviderKey
                 ?.trim()
                 ?.takeIf { preferredKey -> manifests.any { it.manifest.voiceSearchProviderKey() == preferredKey } }
 
@@ -551,12 +551,14 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
-            val enrichmentItemId = tmdbEnrichmentFallbackItemId(id, metaLookupId)
-            val result = withContext(Dispatchers.Default) {
+            suspend fun fetchCandidates(
+                candidates: List<MetaDetailsManifestCandidate>,
+                resolvedId: String,
+            ): FetchedMetaDetails? = withContext(Dispatchers.Default) {
                 fetchFirstAvailableMeta(
-                    manifests,
+                    candidates,
                     type,
-                    enrichmentItemId,
+                    tmdbEnrichmentFallbackItemId(id, resolvedId),
                 ) { provisionalMeta ->
                     withContext(Dispatchers.Main) {
                         if (isCurrentLoad(owner, requestKey, requestJob)) {
@@ -568,7 +570,35 @@ object MetaDetailsRepository {
                     }
                 }
             }
+
+            var result = fetchCandidates(manifests, metaLookupId)
             if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
+            if (result == null) {
+                val recovered = recoverFailedNativeMeta(
+                    originalId = id,
+                    lookupId = metaLookupId,
+                    savedOffline = savedOfflineMeta != null,
+                    attempted = manifests,
+                    isCurrent = { isCurrentLoad(owner, requestKey, requestJob) },
+                    resolve = { OpenMetadata.resolveTitle(type, id) },
+                    find = { mapped ->
+                        findReadyMetaManifestCandidates(
+                            type, id, mapped, preferredMetaProviderKey, catalogMetaProviderKey,
+                        )
+                    },
+                    fetch = { candidates, mapped -> fetchCandidates(candidates, mapped) },
+                )
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
+                if (recovered != null) {
+                    metaLookupId = recovered.resolvedId
+                    result = recovered.result
+                    if (attemptedPreferredProviderKey == null) {
+                        attemptedPreferredProviderKey = preferredMetaProviderKey
+                            ?.trim()
+                            ?.takeIf { key -> recovered.candidates.any { it.manifest.voiceSearchProviderKey() == key } }
+                    }
+                }
+            }
             if (result != null) {
                 val preferredRefreshState = attemptedPreferredProviderKey
                     ?.takeIf { it != (result.source as? MetaDetailsSource.Addon)?.providerKey }
