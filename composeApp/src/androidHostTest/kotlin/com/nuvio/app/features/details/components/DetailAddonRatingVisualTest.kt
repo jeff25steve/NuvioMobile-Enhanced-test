@@ -31,6 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -90,15 +91,23 @@ class DetailAddonRatingVisualTest {
         compose.onNodeWithText("7.2").assertDoesNotExist()
         compose.onNodeWithText("82").assertIsDisplayed()
         compose.onNodeWithText("91%").assertIsDisplayed()
+        assertBefore("82", "91%")
         capture("$name-addon")
         compose.runOnIdle { activeMdb.value = true }
         compose.onNodeWithText("8.9").assertIsDisplayed()
         compose.onNodeWithText("82").assertIsDisplayed()
         compose.onNodeWithText("91%").assertDoesNotExist()
+        assertBefore("82", "8.9")
         capture("$name-mdb")
         compose.runOnIdle { showOverall.value = false }
         compose.onNodeWithText("8.9").assertIsDisplayed()
         compose.onNodeWithText("82").assertDoesNotExist()
+    }
+
+    private fun assertBefore(left: String, right: String) {
+        val leftBounds = compose.onNodeWithText(left).fetchSemanticsNode().boundsInRoot
+        val rightBounds = compose.onNodeWithText(right).fetchSemanticsNode().boundsInRoot
+        assertTrue(leftBounds.left < rightBounds.left, "$left should precede $right in the selected rating order")
     }
 
     private fun capture(name: String) {
