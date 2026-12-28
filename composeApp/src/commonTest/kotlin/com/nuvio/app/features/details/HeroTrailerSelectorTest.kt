@@ -148,6 +148,70 @@ class HeroTrailerSelectorTest {
         }
     }
 
+    @Test
+    fun `Home keeps preferred resolved YouTube source and only calls its resolver once`() = runTest {
+        val youtube = trailer(id = "tmdb", fromTmdb = true, official = true)
+        val direct = trailer(id = "direct", site = "Direct", url = "https://example.invalid/direct.mp4")
+        val expected = TrailerPlaybackSource("https://example.invalid/video.mp4", "https://example.invalid/audio.m4a")
+        var calls = 0
+        assertEquals(expected, resolveHomeHeroTrailerPlayback(listOf(direct, youtube), true) { url ->
+            calls++
+            assertEquals("https://www.youtube.com/watch?v=tmdb", url)
+            expected
+        })
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `Home uses highest ranked valid direct fallback after unavailable preferred YouTube`() = runTest {
+        val youtube = trailer(id = "tmdb", fromTmdb = true, official = true)
+        val directTeaser = trailer(id = "teaser", type = "Teaser", site = "Direct", url = "https://example.invalid/teaser.mp4")
+        val directOfficial = trailer(id = "official", official = true, site = "Direct", url = "https://example.invalid/official.mp4")
+        val invalid = trailer(id = "invalid", fromTmdb = true, site = "Direct", url = "not-a-media-url")
+        for (throwFailure in listOf(false, true)) {
+            var calls = 0
+            assertEquals(
+                TrailerPlaybackSource(videoUrl = directOfficial.url!!),
+                resolveHomeHeroTrailerPlayback(listOf(directTeaser, invalid, youtube, directOfficial), true) {
+                    calls++
+                    if (throwFailure) error("provider unavailable")
+                    null
+                },
+            )
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test
+    fun `Home does not retry other YouTube rows and respects restricted playback policy`() = runTest {
+        val youtube = trailer(id = "tmdb", fromTmdb = true, official = true)
+        val other = trailer(id = "other", official = true)
+        val direct = trailer(id = "direct", site = "Direct", url = "https://example.invalid/direct.mp4")
+        var calls = 0
+        assertNull(resolveHomeHeroTrailerPlayback(listOf(other, youtube), true) { calls++; null })
+        assertEquals(1, calls)
+        assertNull(resolveHomeHeroTrailerPlayback(listOf(other, youtube), false) { calls++; null })
+        assertEquals(
+            TrailerPlaybackSource(videoUrl = direct.url!!),
+            resolveHomeHeroTrailerPlayback(listOf(youtube, direct), false) { calls++; null },
+        )
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `Home resolution cancellation never falls back to another trailer`() = runTest {
+        val youtube = trailer(id = "tmdb", fromTmdb = true, official = true)
+        val direct = trailer(id = "direct", site = "Direct", url = "https://example.invalid/direct.mp4")
+        var calls = 0
+        assertFailsWith<CancellationException> {
+            resolveHomeHeroTrailerPlayback(listOf(youtube, direct), true) {
+                calls++
+                throw CancellationException("cancelled")
+            }
+        }
+        assertEquals(1, calls)
+    }
+
     private fun trailer(
         id: String,
         key: String = id,
