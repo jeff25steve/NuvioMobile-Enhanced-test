@@ -63,6 +63,7 @@ internal object OpenMetadata {
 
     fun needsWiki(meta: MetaDetails, s: TmdbSettings) =
         s.useCredits || s.useDetails || s.useProductions || (s.useNetworks && meta.networks.isEmpty()) ||
+            meta.needsPublicGenres(s) || meta.needsPublicMovieRelease(s) ||
             (meta.type == "movie" && s.useCollections && meta.collectionItems.isEmpty())
 
     // null skips both requests. An empty query requests only the show itself.
@@ -254,6 +255,9 @@ internal object OpenMetadata {
             if (s.useCredits) add("""(wdt:P57 "director") (wdt:P58 "writer")""")
             if (s.useDetails) add("""(wdt:P364 "language") (wdt:P495 "country")""")
         }
+        val genres = meta.needsPublicGenres(s)
+        val runtime = meta.needsPublicMovieRuntime(s)
+        val release = meta.needsPublicMovieRelease(s)
         val branches = buildList {
             if (properties.isNotEmpty()) {
                 val logos = if (s.useArtwork && (s.useProductions || s.useNetworks)) "OPTIONAL { ?entity wdt:P154 ?picture. }" else ""
@@ -265,6 +269,40 @@ internal object OpenMetadata {
                     ?item p:P161 ?statement. ?statement wikibase:rank ?rank; ps:P161 ?entity. FILTER(?rank != wikibase:DeprecatedRank)
                     OPTIONAL { ?statement pq:P4633 ?character. } OPTIONAL { ?statement pq:P453 ?role. } $portraits
                 }""")
+            }
+            // Add only missing basic facts to this same bounded request. Restrict
+            // subqueries by the exact IMDb ID before sorting/aggregation: never
+            // sweep the global graph, and reserve row capacity for old branches.
+            if (genres) {
+                add("""{ SELECT DISTINCT ?item ?kind ?entity WHERE {
+                    ?item wdt:P345 "$id"; wdt:P136 ?entity.
+                    BIND("genre" AS ?kind)
+                } ORDER BY ?entity LIMIT 12 }""")
+            }
+            if (runtime) {
+                add("""{ SELECT DISTINCT ?item ?kind ?runtimeAmount ?runtimeUnit WHERE {
+                    ?item wdt:P345 "$id"; p:P2047 ?statement.
+                    ?statement a wikibase:BestRank; psv:P2047 ?value.
+                    ?value wikibase:quantityAmount ?runtimeAmount; wikibase:quantityUnit ?runtimeUnit.
+                    FILTER NOT EXISTS {
+                        ?item p:P2047 ?otherStatement.
+                        ?otherStatement a wikibase:BestRank; psv:P2047 ?otherValue.
+                        ?otherValue wikibase:quantityAmount ?otherAmount; wikibase:quantityUnit ?otherUnit.
+                        FILTER(?runtimeAmount != ?otherAmount || ?runtimeUnit != ?otherUnit)
+                    }
+                    BIND("runtime" AS ?kind)
+                } LIMIT 1 }""")
+            }
+            if (release) {
+                add("""{ SELECT ?item ?kind (MIN(?year) AS ?releaseYear) WHERE {
+                    ?item wdt:P345 "$id"; p:P577 ?statement.
+                    ?statement a wikibase:BestRank; psv:P577 ?date.
+                    ?date wikibase:timeValue ?releaseDate; wikibase:timePrecision ?datePrecision.
+                    FILTER(?datePrecision IN (9,10,11))
+                    BIND(YEAR(?releaseDate) AS ?year)
+                    FILTER(?year >= 1000 && ?year <= 9999)
+                    BIND("titleRelease" AS ?kind)
+                } GROUP BY ?item ?kind }""")
             }
             // Only film series and trilogies, never awards or critics' lists.
             if (s.useCollections && meta.type == "movie" && meta.collectionItems.isEmpty()) {
@@ -278,12 +316,15 @@ internal object OpenMetadata {
             }
         }
         require(branches.isNotEmpty())
+        val limit = 250 + (if (genres) 12 else 0) + (if (runtime) 1 else 0) + (if (release) 1 else 0)
         return """
-            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?precision ?series ?seriesLabel WHERE {
+            SELECT DISTINCT ?picture ?roleLabel ?item ?kind ?entity ?entityLabel ?character ?code ?release ?precision ?series ?seriesLabel
+                ?runtimeAmount ?runtimeUnit ?releaseYear WHERE {
               ?item wdt:P345 "$id".
+              FILTER NOT EXISTS { ?otherItem wdt:P345 "$id". FILTER(?otherItem != ?item) }
               ${branches.joinToString(" UNION ")}
               SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul". }
-            } LIMIT 250
+            } LIMIT $limit
         """.trimIndent()
     }
 }

@@ -73,7 +73,7 @@ class PublicDetailsTest {
     }
 
     @Test fun missingNetworkAloneCanRequestWikiFacts() {
-        val networksOnly = settings.copy(useCredits = false, useDetails = false, useProductions = false)
+        val networksOnly = settings.copy(useCredits = false, useDetails = false, useProductions = false, useBasicInfo = false)
         assertTrue(OpenMetadata.needsWiki(base, networksOnly))
         assertFalse(OpenMetadata.needsWiki(base, networksOnly.copy(useNetworks = false)))
         assertFalse(OpenMetadata.needsWiki(base.copy(networks = listOf(MetaCompany("AMC"))), networksOnly))

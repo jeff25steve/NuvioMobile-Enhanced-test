@@ -8,6 +8,7 @@ import io.ktor.http.decodeURLPart
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.*
 import kotlin.time.Instant
+import kotlin.math.roundToInt
 
 private val publicId = Regex("tt[0-9]{7,10}")
 private val tvdbSeries = Regex("tvdb:[1-9][0-9]{0,9}")
@@ -245,6 +246,30 @@ private val labelSpaces = Regex("[\\s\u00a0]+")
 private fun artworkKey(kind: String, label: String) =
     kind to label.trim().lowercase().replace(labelSpaces, " ")
 
+// Public ID matches, not title searches. Match TMDB's setting categories and fill
+// only gaps: a movie's duration is not a series episode runtime.
+internal fun MetaDetails.needsPublicGenres(s: TmdbSettings): Boolean =
+    s.enabled && s.useBasicInfo && genres.isEmpty()
+
+internal fun MetaDetails.needsPublicMovieRuntime(s: TmdbSettings): Boolean =
+    s.enabled && s.useDetails && type == "movie" && runtime.isNullOrBlank()
+
+internal fun MetaDetails.needsPublicMovieRelease(s: TmdbSettings): Boolean =
+    s.enabled && s.useBasicInfo && type == "movie" && releaseInfo.isNullOrBlank()
+
+private fun JsonObject.publicMovieRuntimeMinutes(): Int? {
+    val amount = value("runtimeAmount")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+    val unit = value("runtimeUnit") ?: return null
+    val minutes = when (unit) {
+        "http://www.wikidata.org/entity/Q7727", "https://www.wikidata.org/entity/Q7727" -> amount
+        "http://www.wikidata.org/entity/Q11574", "https://www.wikidata.org/entity/Q11574" -> amount / 60.0
+        "http://www.wikidata.org/entity/Q25235", "https://www.wikidata.org/entity/Q25235" -> amount * 60.0
+        else -> return null
+    }
+    // Never display an overflow, whole-series length or absent quantity as a movie runtime.
+    return minutes.takeIf { it.isFinite() && it in 1.0..1440.0 }?.roundToInt()
+}
+
 internal fun MetaDetails.withWikiDetails(
     body: String,
     expected: String,
@@ -262,8 +287,12 @@ internal fun MetaDetails.withWikiDetails(
     pictures: MutableMap<Pair<String, String>, String>,
 ): MetaDetails {
     val rows = data.obj("results")?.rows("bindings") ?: return this
-    if (!s.enabled || rows.mapNotNull { it.value("item") }.distinct().size != 1) return this
+    if (!s.enabled) return this
+    val item = rows.mapNotNull { it.value("item") }.distinct().singleOrNull() ?: return this
     val groups = rows.groupBy { it.value("kind") }
+    fun titleFacts(kind: String) = if (publicTitleId(expected) == expected) {
+        groups[kind].orEmpty().filter { it.value("item") == item }
+    } else emptyList()
     // Match by entity kind as well as name. Never treat a SPARQL URI as a fetch destination.
     val identities = mutableMapOf<Pair<String, String>, String>()
     for (row in rows) {
@@ -318,7 +347,22 @@ internal fun MetaDetails.withWikiDetails(
             if (items.size < 2 || items.none { it.id == expected }) return@mapNotNull null
             title to items
         }.minByOrNull { it.second.size }
+    val publicGenres = if (needsPublicGenres(s)) {
+        titleFacts("genre").mapNotNull { it.label("entityLabel") }
+            .distinctBy(String::lowercase).sortedBy(String::lowercase).take(12)
+    } else emptyList()
+    val publicRuntime = if (needsPublicMovieRuntime(s)) {
+        titleFacts("runtime").map { it.publicMovieRuntimeMinutes() }.distinct().singleOrNull()
+    } else null
+    val publicRelease = if (needsPublicMovieRelease(s)) {
+        titleFacts("titleRelease").map { row ->
+            row.value("releaseYear")?.takeIf { it.length == 4 && it.toIntOrNull() in 1000..9999 }
+        }.distinct().singleOrNull()
+    } else null
     return copy(
+        genres = publicGenres.ifEmpty { genres },
+        runtime = publicRuntime?.let { "${it}m" } ?: runtime,
+        releaseInfo = publicRelease ?: releaseInfo,
         director = if (s.useCredits && director.isEmpty()) names("director") else director,
         writer = if (s.useCredits && writer.isEmpty()) names("writer") else writer,
         cast = if (!s.useCredits) cast else cast.fillCast(people).map { person ->
