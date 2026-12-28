@@ -1,0 +1,98 @@
+name: Research - exact historical same-PR APK source reuse
+
+# No PR/default-branch/app route. This isolated proof reads immutable historical
+# evidence only and cannot mark any real APK or host validation job successful.
+on:
+  push:
+    branches:
+      - research/qualify-pr-apk-reuse-815
+    paths:
+      - '.github/workflows/qualify-pr-apk-reuse-815.yml'
+      - 'scripts/ci/qualify-pr-apk-reuse.py'
+      - 'scripts/ci/qualify-pr-apk-reuse-815.py'
+      - 'scripts/tests/test-pr-apk-reuse-eligibility.py'
+      - 'docs/engineering/pr-apk-reuse-eligibility-research.md'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  qualify-historical-reuse:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/research/qualify-pr-apk-reuse-815'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact research revision
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run pure prior-only admission regression tests
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/test-pr-apk-reuse-eligibility.py
+
+      - name: Materialize exact historical Git merge objects and corrected head
+        shell: bash
+        run: |
+          set -euo pipefail
+          for sha in \
+            9a893abba3c09b8505293acd0062f23ab1ea12ac \
+            075a1cba8542a980fe93598116274155398e9f1c \
+            76dca9bbd9314481e1aee16c072e3eab17aa955e; do
+            git fetch --no-tags --filter=blob:none --depth=1 origin "$sha"
+            test "$(git cat-file -t "$sha")" = commit
+          done
+
+      - name: Download exact prior raw provenance archive
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52231080501
+          artifact-ids: '18024188164'
+          path: ${{ runner.temp }}/prior-provenance-815
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Download exact corrected raw provenance archive
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52233258152
+          artifact-ids: '18025174069'
+          path: ${{ runner.temp }}/corrected-provenance-815
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Download exact corrected host and visual diagnostic archive
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52233258082
+          artifact-ids: '18026180998'
+          path: ${{ runner.temp }}/corrected-host-815
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Verify historical eligibility and fresh corrected evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/ci/qualify-pr-apk-reuse-815.py \
+            "$RUNNER_TEMP/prior-provenance-815" \
+            "$RUNNER_TEMP/corrected-provenance-815" \
+            "$RUNNER_TEMP/corrected-host-815" \
+            "$RUNNER_TEMP/historical-reuse-proof.json"
+
+      - name: Retain historical research proof only
+        uses: actions/upload-artifact@v7
+        with:
+          name: historical-pr-apk-reuse-proof-815
+          path: ${{ runner.temp }}/historical-reuse-proof.json
+          if-no-files-found: error
+          retention-days: 7
