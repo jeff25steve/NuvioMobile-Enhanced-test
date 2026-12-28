@@ -67,6 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1217,13 +1218,27 @@ private val PlayerTimelineThumbInset = 2.dp
 
 private const val PlayerTimelineTapDedupePx = 12f
 
-private fun Modifier.tapToSeekOnTimeline(
+// Frame state cannot reflect a child Slider callback within the same pointer event.
+internal class TimelineSliderSeekDelivery {
+    var version: Long = 0L
+        private set
+
+    fun record() { version++ }
+}
+
+@Composable
+internal fun Modifier.tapToSeekOnTimeline(
     durationMs: Long,
     currentPositionMs: () -> Long,
     onSeek: (Long) -> Unit,
+    childDelivery: TimelineSliderSeekDelivery? = null,
 ): Modifier {
     if (durationMs <= 0L) return this
 
+    // The pointer coroutine survives frame updates; do not capture its first position/callback.
+    val latestPosition = rememberUpdatedState(currentPositionMs)
+    val latestOnSeek = rememberUpdatedState(onSeek)
+    val latestChildDelivery = rememberUpdatedState(childDelivery)
     return pointerInput(durationMs) {
         val thumbInsetPx = PlayerTimelineThumbInset.toPx()
         awaitEachGesture {
@@ -1233,11 +1248,18 @@ private fun Modifier.tapToSeekOnTimeline(
                 requireUnconsumed = false,
                 pass = PointerEventPass.Initial,
             )
+            val childAtDown = latestChildDelivery.value
+            val childVersionAtDown = childAtDown?.version
             val downPosition = down.position
             var lastPosition = downPosition
             var maxDistance = 0f
 
             while (true) {
+                // Compose synthesizes cancellation as an already-consumed up at Initial.
+                // Observe it before the child can consume a genuine up in Main.
+                val initial = awaitPointerEvent(pass = PointerEventPass.Initial)
+                val initialChange = initial.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (!initialChange.pressed && initialChange.isConsumed) return@awaitEachGesture
                 val event = awaitPointerEvent(pass = PointerEventPass.Final)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                 lastPosition = change.position
@@ -1246,14 +1268,18 @@ private fun Modifier.tapToSeekOnTimeline(
             }
 
             if (maxDistance > viewConfiguration.touchSlop) return@awaitEachGesture
+            // The parent receives Final after the child handles Main, before recomposition.
+            if (latestChildDelivery.value !== childAtDown || childAtDown?.version != childVersionAtDown) {
+                return@awaitEachGesture
+            }
 
             val targetFraction = ((lastPosition.x - thumbInsetPx) / trackWidth).coerceIn(0f, 1f)
             val targetPositionMs = (durationMs * targetFraction).roundToLong().coerceIn(0L, durationMs)
 
             val toleranceMs = (durationMs * (PlayerTimelineTapDedupePx / trackWidth)).roundToLong()
-            if (abs(targetPositionMs - currentPositionMs()) <= toleranceMs) return@awaitEachGesture
+            if (abs(targetPositionMs - latestPosition.value()) <= toleranceMs) return@awaitEachGesture
 
-            onSeek(targetPositionMs)
+            latestOnSeek.value(targetPositionMs)
         }
     }
 }
@@ -1282,6 +1308,7 @@ internal fun PlayerSeekBar(
     val seekDescription = stringResource(Res.string.player_seek_position)
     var lastDragMs by remember(seekDurationMs) { mutableStateOf<Long?>(null) }
     val seekState = remember(seekDurationMs) { SliderState(trackRange = 0f..seekDurationMs.toFloat()) }
+    val sliderSeekDelivery = remember { TimelineSliderSeekDelivery() }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isDragged by interactionSource.collectIsDraggedAsState()
@@ -1320,6 +1347,7 @@ internal fun PlayerSeekBar(
                             onScrubChange(targetPositionMs)
                             onScrubFinished(targetPositionMs)
                         },
+                        childDelivery = sliderSeekDelivery,
                     ),
             ) {
                 Slider(
@@ -1329,11 +1357,13 @@ internal fun PlayerSeekBar(
                         .semantics { contentDescription = seekDescription },
                     state = seekState,
                     onValueChange = { value ->
+                        sliderSeekDelivery.record()
                         val target = value.toLong().coerceIn(0L, seekDurationMs)
                         lastDragMs = target
                         onScrubChange(target)
                     },
                     onValueChangeFinished = {
+                        sliderSeekDelivery.record()
                         // The final pointer event can precede recomposition of framePositionMs.
                         onScrubFinished((lastDragMs ?: framePositionMs).coerceIn(0L, seekDurationMs))
                         lastDragMs = null
