@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: r8-analyzer-overhead-${{ github.ref }}
@@ -31,6 +32,30 @@ jobs:
 
       - name: Verify the qualification harness
         run: python3 scripts/ci/qualify-r8-analyzer-overhead.py --self-test
+
+      - name: Fetch exact already-qualified dependency recipe commit
+        run: git fetch --depth 1 origin cdc9e2d15751b3fe61d938beb92faee4953b6636
+
+      - name: Verify the immutable trusted dependency run and unchanged recipe
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/qualify-r8-analyzer-overhead.py --verify-ui-source
+
+      - name: Download only the immutable qualified Media3 UI dependency ZIP
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '18026195489'
+          run-id: '52233601142'
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/r8-exact-ui-artifact
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: Independently verify raw ZIP and exact AAR SHA/Git blob
+        run: |
+          python3 scripts/ci/qualify-r8-analyzer-overhead.py --install-ui-archive \
+            "$RUNNER_TEMP/r8-exact-ui-artifact" "$RUNNER_TEMP/media3-ui.aar"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -73,27 +98,10 @@ jobs:
           validate-wrappers: true
           cache-read-only: true
 
-      - name: Restore pinned Media3 UI candidate
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ runner.temp }}/media3-ui.aar
-          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
-
-      - name: Verify the existing exact patched Media3 UI artifact
+      - name: Prepare the independently verified exact patched Media3 UI
         env:
           MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
-        shell: bash
-        run: |
-          set -euo pipefail
-          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
-          if [[ ! -s "$aar" ]]; then
-            # This research must not rebuild another independent native/source
-            # dependency solely to run the R8 analyzer experiment.
-            test -s "$MEDIA3_UI_CACHE_FILE"
-            printf '%s  %s\n' '95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab' \
-              "$MEDIA3_UI_CACHE_FILE" | sha256sum --check
-          fi
-          sh tools/media3/prepare-patched-ui-for-app-build.sh
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Set up Java 27 for Nuvio
         uses: actions/setup-java@v6

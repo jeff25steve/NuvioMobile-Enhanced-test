@@ -10,6 +10,8 @@ import os
 import pathlib
 import re
 import subprocess
+import stat
+import urllib.request
 import unittest
 import zipfile
 
@@ -20,9 +22,105 @@ KOTLIN_TASKS = (":composeApp:compileAndroidMain", ":androidApp:compileFullBenchm
 MIN_SAVING_MS = 60_000
 BASE_VERSION = "9.5.29"
 
+# Exact already-qualified dependency AAR transport from the trusted main push.
+REPO = "jeff25steve/NuvioMobile-Enhanced-test"
+REPO_ID = 1400738910
+UI_SOURCE_HEAD = "cdc9e2d15751b3fe61d938beb92faee4953b6636"
+UI_RUN = 52233601142
+UI_ARTIFACT = 18026195489
+UI_NAME = "nuvio-patched-media3-ui-1.11.1"
+UI_ARCHIVE_BYTES = 316196
+UI_ARCHIVE_SHA = "0efd37786812e8e1a5e8358827128689ee4e29d81154ddc10cf20e1e845b85ca"
+UI_AAR_SHA = "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab"
+UI_AAR_BLOB = "6ca522abe745785ef62b6a06793ff1af87399c35"
+UI_AAR_NAME = "media3-ui-1.11.1.aar"
+MAX_API_BYTES = 4 * 1024 * 1024
+
 
 class QualificationError(RuntimeError):
     pass
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def github_json(path):
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_REPOSITORY") != REPO:
+        raise QualificationError("Dependency proof requires the isolated repository Actions job")
+    # Only these fixed GitHub API calls receive the read-only workflow token.
+    request = urllib.request.Request("https://api.github.com/repos/" + REPO + path, headers={
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "nuvio-r8-analyzer-research",
+    })
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
+        if response.status != 200:
+            raise QualificationError("Unexpected GitHub API response")
+        raw = response.read(MAX_API_BYTES + 1)
+    if len(raw) > MAX_API_BYTES:
+        raise QualificationError("GitHub API response outside bounds")
+    return json.loads(raw)
+
+
+def require_ui_metadata(run, artifact):
+    association = artifact["workflow_run"]
+    if (run["id"] != UI_RUN or run["head_sha"] != UI_SOURCE_HEAD
+            or run["head_branch"] != "main-build-testing" or run["event"] != "push"
+            or run["name"] != "Android Startup Profile Benchmark Builds"
+            or run["status"] != "completed" or run["conclusion"] != "success"
+            or run["run_attempt"] != 1
+            or run["repository"]["id"] != REPO_ID or run["head_repository"]["id"] != REPO_ID
+            or artifact["id"] != UI_ARTIFACT or artifact["name"] != UI_NAME
+            or artifact["size_in_bytes"] != UI_ARCHIVE_BYTES or artifact["expired"] is not False
+            or artifact["digest"] != f"sha256:{UI_ARCHIVE_SHA}"
+            or association["id"] != UI_RUN or association["head_sha"] != UI_SOURCE_HEAD
+            or association["head_branch"] != "main-build-testing"
+            or association["repository_id"] != REPO_ID or association["head_repository_id"] != REPO_ID):
+        raise QualificationError("Exact trusted dependency artifact provenance mismatch")
+
+
+def verify_ui_source(root):
+    # Both immutable commits must exist locally; no checkout or source rebuild.
+    subprocess.run(["git", "cat-file", "-e", UI_SOURCE_HEAD + "^{commit}"], cwd=root, check=True)
+    subprocess.run(["git", "diff", "--exit-code", "--quiet", UI_SOURCE_HEAD, "HEAD", "--",
+                    "tools/media3", ".github/gradle/maven-central-mirror.init.gradle"], cwd=root, check=True)
+    require_ui_metadata(github_json(f"/actions/runs/{UI_RUN}"),
+                        github_json(f"/actions/artifacts/{UI_ARTIFACT}"))
+    print("Verified exact trusted dependency run, artifact and unchanged source recipe.", flush=True)
+
+
+def ui_archive_bytes(raw, archive_size, archive_sha, aar_sha, aar_blob):
+    if len(raw) != archive_size or hashlib.sha256(raw).hexdigest() != archive_sha:
+        raise QualificationError("Dependency artifact ZIP digest/size mismatch")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        if (len(entries) != 1 or entries[0].filename != UI_AAR_NAME or entries[0].is_dir()
+                or stat.S_ISLNK(entries[0].external_attr >> 16)
+                or not 1 <= entries[0].file_size <= MAX_API_BYTES):
+            raise QualificationError("Unexpected dependency artifact contents")
+        aar = archive.read(entries[0])
+    blob = hashlib.sha1(f"blob {len(aar)}".encode("ascii") + b"\x00" + aar).hexdigest()
+    if hashlib.sha256(aar).hexdigest() != aar_sha or blob != aar_blob:
+        raise QualificationError("Exact patched AAR bytes mismatch")
+    return aar
+
+
+def install_ui_archive(directory, destination):
+    if not directory.is_dir() or directory.is_symlink():
+        raise QualificationError("Dependency archive directory missing")
+    children = list(directory.rglob("*"))
+    if any(path.is_symlink() for path in children):
+        raise QualificationError("Unexpected dependency archive symlink")
+    files = [path for path in children if path.is_file()]
+    if len(files) != 1 or files[0].stat().st_size != UI_ARCHIVE_BYTES:
+        raise QualificationError("Expected one exact dependency ZIP")
+    aar = ui_archive_bytes(files[0].read_bytes(), UI_ARCHIVE_BYTES, UI_ARCHIVE_SHA, UI_AAR_SHA, UI_AAR_BLOB)
+    with destination.open("xb") as stream:
+        stream.write(aar)
+    print("Verified immutable ZIP and exact AAR SHA/Git blob; prepared transport only.", flush=True)
 
 
 def mapping_version(path):
@@ -318,6 +416,43 @@ def execute(root):
 
 
 class Tests(unittest.TestCase):
+    def test_exact_dependency_zip_and_aar_bytes(self):
+        def fixture(name):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as archive:
+                archive.writestr(name, b"synthetic-aar")
+            return data.getvalue()
+        raw = fixture(UI_AAR_NAME)
+        aar = b"synthetic-aar"
+        digest = hashlib.sha256(raw).hexdigest()
+        aar_digest = hashlib.sha256(aar).hexdigest()
+        blob = hashlib.sha1(f"blob {len(aar)}".encode("ascii") + b"\x00" + aar).hexdigest()
+        self.assertEqual(ui_archive_bytes(raw, len(raw), digest, aar_digest, blob), aar)
+        with self.assertRaises(QualificationError):
+            ui_archive_bytes(raw, len(raw), "0" * 64, aar_digest, blob)
+        with self.assertRaises(QualificationError):
+            ui_archive_bytes(raw, len(raw), digest, aar_digest, "0" * 40)
+        other = fixture("../" + UI_AAR_NAME)
+        with self.assertRaises(QualificationError):
+            ui_archive_bytes(other, len(other), hashlib.sha256(other).hexdigest(), aar_digest, blob)
+
+    def test_dependency_run_and_artifact_association_fail_closed(self):
+        run = {"id": UI_RUN, "head_sha": UI_SOURCE_HEAD, "head_branch": "main-build-testing",
+               "event": "push", "name": "Android Startup Profile Benchmark Builds",
+               "status": "completed", "conclusion": "success", "run_attempt": 1,
+               "repository": {"id": REPO_ID}, "head_repository": {"id": REPO_ID}}
+        association = {"id": UI_RUN, "head_sha": UI_SOURCE_HEAD, "head_branch": "main-build-testing",
+                       "repository_id": REPO_ID, "head_repository_id": REPO_ID}
+        artifact = {"id": UI_ARTIFACT, "name": UI_NAME, "size_in_bytes": UI_ARCHIVE_BYTES,
+                    "expired": False, "digest": f"sha256:{UI_ARCHIVE_SHA}", "workflow_run": association}
+        require_ui_metadata(run, artifact)
+        for bad in ({**artifact, "expired": True}, {**artifact, "digest": "sha256:" + "0" * 64},
+                    {**artifact, "workflow_run": {**association, "head_sha": "0" * 40}}):
+            with self.assertRaises(QualificationError):
+                require_ui_metadata(run, bad)
+        with self.assertRaises(QualificationError):
+            require_ui_metadata({**run, "conclusion": "failure"}, artifact)
+
     def test_trial_command_same_optimization_and_forced_r8_only(self):
         on = timed_command(True, True)
         off = timed_command(False, True)
@@ -356,12 +491,20 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--self-test", action="store_true")
     modes.add_argument("--run", action="store_true")
+    modes.add_argument("--verify-ui-source", action="store_true")
+    modes.add_argument("--install-ui-archive", nargs=2, type=pathlib.Path)
     args = parser.parse_args()
     if args.self_test:
         unittest.main(argv=[__file__], exit=True)
     else:
         try:
-            execute(pathlib.Path(__file__).resolve().parents[2])
-        except (QualificationError, subprocess.SubprocessError, OSError, zipfile.BadZipFile) as exc:
+            root = pathlib.Path(__file__).resolve().parents[2]
+            if args.verify_ui_source:
+                verify_ui_source(root)
+            elif args.install_ui_archive:
+                install_ui_archive(*args.install_ui_archive)
+            else:
+                execute(root)
+        except (QualificationError, subprocess.SubprocessError, OSError, zipfile.BadZipFile, KeyError, TypeError, ValueError) as exc:
             message = str(exc) if isinstance(exc, QualificationError) else "Build or verification command failed"
             parser.exit(1, f"Qualification failed: {message}\n")
