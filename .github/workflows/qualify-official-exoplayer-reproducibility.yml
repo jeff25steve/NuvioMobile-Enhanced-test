@@ -1,0 +1,81 @@
+name: Rebuild exact official ExoPlayer publication from source
+
+# A separate research qualification. No production repository override, remote
+# package publication, restored build outputs, app secrets or signing keys.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-official-exoplayer-reproducibility.yml'
+      - 'tools/media3/official-exoplayer-repro-local/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-exoplayer-reproducibility-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    name: Rebuild the qualified official Maven publication without cached outputs
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: androidx/media
+          ref: 8c6678b657ede1e7883fc164ef73ed483c7796c3
+          path: official-media3-source
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK components
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Require an unused Gradle home
+        shell: bash
+        run: |
+          set -euo pipefail
+          fresh="$RUNNER_TEMP/official-exoplayer-repro-gradle"
+          test ! -e "$fresh"
+          mkdir "$fresh"
+          echo "GRADLE_USER_HOME=$fresh" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Install reviewed public repository mirror and record toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  .github/gradle/maven-central-mirror.init.gradle" | sha256sum -c -
+          cp .github/gradle/maven-central-mirror.init.gradle "$GRADLE_USER_HOME/init.d/"
+          java -version
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          sha256sum "$ANDROID_HOME/platforms/android-36/android.jar" "$ANDROID_HOME/build-tools/36.0.0/source.properties"
+      - name: Verify the exact-byte comparison contract
+        run: python3 tools/media3/official-exoplayer-repro-local/test-verify-rebuild.py
+      - name: Compile the pinned official source independently and compare four files
+        shell: bash
+        run: bash tools/media3/official-exoplayer-repro-local/rebuild.sh official-media3-source "$RUNNER_TEMP/official-exoplayer-repro"
+      - name: Retain rebuild diagnostics whether exact or rejected
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-reproducibility-evidence
+          path: |
+            ${{ runner.temp }}/official-exoplayer-repro/rebuild.log
+            ${{ runner.temp }}/official-exoplayer-repro/toolchain.txt
+            ${{ runner.temp }}/official-exoplayer-repro/reproducibility.json
+          if-no-files-found: warn
+          retention-days: 7
