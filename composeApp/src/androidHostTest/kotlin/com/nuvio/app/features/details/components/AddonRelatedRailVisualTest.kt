@@ -16,10 +16,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.CardDepthStyleStorage
@@ -119,9 +122,19 @@ class AddonRelatedRailVisualTest {
         capture("$name-before")
         compose.runOnIdle { current.value = true }
         compose.onNodeWithText("More Like This").assertIsDisplayed()
-        compose.onNodeWithText("Related movie").assertIsDisplayed()
+        val movieLabel = compose.onNodeWithText("Related movie").assertIsDisplayed()
+        compose.onNodeWithContentDescription("View All", ignoreCase = true).assertDoesNotExist()
+        // The title below a NuvioPosterCard is not its click target. Identify the
+        // actual artwork Box immediately above this exact label, and touch it.
+        val labelBounds = movieLabel.fetchSemanticsNode().boundsInRoot
+        val artworkNodes = compose.onAllNodes(hasClickAction())
+        val movieArtwork = artworkNodes.fetchSemanticsNodes().withIndex().single { (_, node) ->
+            val bounds = node.boundsInRoot
+            bounds.left <= labelBounds.center.x && bounds.right >= labelBounds.center.x &&
+                bounds.bottom <= labelBounds.top
+        }.index
         capture("$name-after")
-        compose.onNodeWithText("Related movie").performClick()
+        artworkNodes[movieArtwork].assertIsDisplayed().performTouchInput { click(center) }
         compose.runOnIdle {
             assertEquals(1, opened.size)
             assertSame(movie, opened.single())
