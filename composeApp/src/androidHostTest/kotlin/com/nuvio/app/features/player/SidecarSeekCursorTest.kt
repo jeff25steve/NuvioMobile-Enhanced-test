@@ -5,7 +5,12 @@ import androidx.media3.extractor.text.CuesWithTiming
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SidecarSeekCursorTest {
     @Test
     fun largeForwardSeekNeverAppendsExpiredHistoricalCues() {
