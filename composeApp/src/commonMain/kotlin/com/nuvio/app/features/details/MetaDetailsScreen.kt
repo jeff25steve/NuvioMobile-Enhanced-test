@@ -3065,4 +3065,5 @@ internal fun hasAdditionalInfoContent(meta: MetaDetails): Boolean =
         meta.country != null ||
         meta.language != null ||
         meta.budget != null ||
-        meta.revenue != null
+        meta.revenue != null ||
+        hasDetailSupplementalFacts(meta)
