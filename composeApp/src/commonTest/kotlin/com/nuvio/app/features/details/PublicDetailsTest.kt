@@ -263,7 +263,7 @@ class MazeRequestTest {
 
     @Test fun onlyRequestUsefulEmbeds() {
         assertEquals("", OpenMetadata.mazeQuery(show, artOnly))
-        assertNull(OpenMetadata.mazeQuery(show.copy(poster = "existing"), artOnly))
+        assertNull(OpenMetadata.mazeQuery(show.copy(poster = "existing", background = "existing backdrop"), artOnly))
         val ratings = artOnly.copy(useArtwork = false, useEpisodeRatings = true)
         assertNull(OpenMetadata.mazeQuery(show, ratings))
         val video = MetaVideo("one", "Geheimnisse", season = 1, episode = 1)
