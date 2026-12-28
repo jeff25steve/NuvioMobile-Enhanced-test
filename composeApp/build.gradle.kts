@@ -1,3 +1,4 @@
+import com.nuvio.build.OutlineStringLayoutsTask
 import com.nuvio.build.toKotlinStringLiteral
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
@@ -651,6 +652,30 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinx.coroutines.get()}")
             implementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
         }
+    }
+}
+
+// Android qualification only. Leave the normal KMP source graph intact unless
+// explicitly testing the pinned Compose generator in an Android build.
+if (providers.gradleProperty("nuvio.android.stringLayouts").orNull?.toBooleanStrict() == true) {
+    require(configuredAndroidDistribution != null) { "Select an Android distribution for string layout trials" }
+    require(libs.versions.composeMultiplatform.get() == "1.13.0") { "Recheck the Compose accessor format" }
+    val accessors = layout.buildDirectory.dir("generated/compose/resourceGenerator/kotlin/commonMainResourceAccessors")
+    val outlined = tasks.register<OutlineStringLayoutsTask>("outlineAndroidStringLayouts") {
+        dependsOn("generateResourceAccessorsForCommonMain")
+        original.set(accessors)
+        destination.set(layout.buildDirectory.dir("generated/nuvio/layoutAccessors"))
+    }
+    kotlin.sourceSets.named("commonMain").configure {
+        // KGP also consumes directory roots directly. A file exclusion here
+        // would leave duplicate declarations in the Android compilation.
+        val originalRoot = accessors.get().asFile.absoluteFile.normalize()
+        val roots = kotlin.srcDirs.map { it.absoluteFile.normalize() }
+        require(roots.count { it == originalRoot } == 1) { "Unexpected Compose source roots" }
+        val producers = kotlin.sourceDirectories.buildDependencies.getDependencies(null)
+        val retained = project.files(roots - originalRoot).builtBy(producers)
+        kotlin.setSrcDirs(listOf(retained, outlined.flatMap { it.destination }))
+        check(originalRoot !in kotlin.srcDirs.map { it.absoluteFile.normalize() })
     }
 }
 
