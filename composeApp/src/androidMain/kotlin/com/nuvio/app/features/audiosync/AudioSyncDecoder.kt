@@ -42,7 +42,8 @@ internal class AudioSyncDecoder(
     private sealed interface Item {
         class Sample(val format: Format, val timeUs: Long, val data: ByteArray) : Item
         class Pcm(val samples: FloatArray, val sampleRate: Int, val timeUs: Long) : Item
-        data object Discontinuity : Item
+        data object CaptureDiscontinuity : Item
+        data object ExplicitDiscontinuity : Item
     }
 
     private val lock = Object()
@@ -109,7 +110,7 @@ internal class AudioSyncDecoder(
                 droppedSamples.incrementAndGet()
                 if (!dropping) {
                     dropping = true
-                    queue.addLast(Item.Discontinuity)
+                    queue.addLast(Item.CaptureDiscontinuity)
                 }
                 return false
             }
@@ -159,7 +160,7 @@ internal class AudioSyncDecoder(
             if (released) return
             queue.clear()
             queuedBytes = 0
-            queue.addLast(Item.Discontinuity)
+            queue.addLast(Item.ExplicitDiscontinuity)
             lock.notifyAll()
         }
     }
@@ -203,19 +204,22 @@ internal class AudioSyncDecoder(
                         when (item) {
                             is Item.Sample -> queuedBytes -= item.data.size
                             is Item.Pcm -> queuedBytes -= item.samples.size * 4
-                            Item.Discontinuity -> Unit
+                            Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity -> Unit
                         }
                     }
                 }
                 workerState = when (item) {
                     is Item.Pcm -> "analysing playback PCM"
                     is Item.Sample -> "decoding compressed audio"
-                    Item.Discontinuity -> "resetting"
+                    Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity -> "resetting"
                 }
                 when (item) {
-                    is Item.Discontinuity -> {
+                    Item.CaptureDiscontinuity, Item.ExplicitDiscontinuity -> {
                         flushCodec()
                         analyzer.reset()
+                        // An explicit player/source gap also invalidates the independent
+                        // playback PCM analyzer. Capture queue pressure alone does not.
+                        if (item === Item.ExplicitDiscontinuity && liveAnalyzer !== analyzer) liveAnalyzer.reset()
                     }
                     is Item.Sample -> decode(item)
                     is Item.Pcm -> {
