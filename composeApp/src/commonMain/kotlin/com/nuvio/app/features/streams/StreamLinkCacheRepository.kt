@@ -85,10 +85,12 @@ internal sealed class StreamHashSource {
                 entry.requestHeaders == requestHeaders && entry.responseHeaders == responseHeaders
     }
 
-    data class Torrent(val infoHash: String, val fileIndex: Int?) : StreamHashSource() {
+    data class Torrent(val infoHash: String, val fileIndex: Int?, val filename: String?) : StreamHashSource() {
         override fun matches(entry: CachedStreamLink): Boolean =
-            entry.url.isBlank() && entry.nzbUrl.isNullOrBlank() &&
-                entry.infoHash.equals(infoHash, ignoreCase = true) && entry.fileIdx == fileIndex
+            (fileIndex?.let { it >= 0 } == true || !filename.isNullOrBlank()) &&
+                entry.url.isBlank() && entry.nzbUrl.isNullOrBlank() &&
+                entry.infoHash.equals(infoHash, ignoreCase = true) && entry.fileIdx == fileIndex &&
+                entry.filename == filename
     }
 
     data class Usenet(
@@ -311,7 +313,7 @@ object StreamLinkCacheRepository {
         StreamLinkVideoHashTarget(storageKey, profileId, raw)
     }
 
-    /** Never patch a replacement, removed or newly enriched link, even when its URL matches. */
+    /** Patch only the byte-identical captured payload; an equivalent same-source rewrite is harmless. */
     internal fun updateVideoHash(
         target: StreamLinkVideoHashTarget,
         videoHash: String?,

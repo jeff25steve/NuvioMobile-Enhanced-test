@@ -79,6 +79,22 @@ class StreamLinkHashOwnershipTest {
     }
 
     @Test
+    fun differentTorrentFilenameCannotBeCapturedWhenIndexUnknown() {
+        StreamLinkCacheRepository.save(
+            key, "", "Torrent B", "Test", "addon:test",
+            infoHash = "torrent-hash", fileIdx = null, filename = "episode-b.mkv",
+        )
+        assertNull(StreamLinkCacheRepository.captureVideoHashTarget(
+            key, profile, StreamHashSource.Torrent("torrent-hash", null, "episode-a.mkv"),
+        ))
+        val target = assertNotNull(StreamLinkCacheRepository.captureVideoHashTarget(
+            key, profile, StreamHashSource.Torrent("torrent-hash", null, "episode-b.mkv"),
+        ))
+        StreamLinkCacheRepository.updateVideoHash(target, "new-hash", 100L)
+        assertEquals("new-hash", StreamLinkCacheRepository.getValid(key, 60_000L)?.videoHash)
+    }
+
+    @Test
     fun removedLinkCannotBeRecreatedByLateHash() {
         save()
         val target = assertNotNull(StreamLinkCacheRepository.captureVideoHashTarget(key, profile, source))

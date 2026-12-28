@@ -28,6 +28,7 @@ internal data class SubtitleHashPlaybackIdentity(
     val requestHeaders: Map<String, String>,
     val responseHeaders: Map<String, String>,
     val sourceIdentity: String?,
+    val torrentFilename: String?,
 ) {
     override fun toString(): String = "SubtitleHashPlaybackIdentity"
 
@@ -78,12 +79,13 @@ private fun PlayerScreenRuntime.captureSubtitleHashPlaybackIdentity(): SubtitleH
         requestHeaders = if (p2pResolvedSourceUrl != null) emptyMap() else activeSourceHeaders.toMap(),
         responseHeaders = activeSourceResponseHeaders.toMap(),
         sourceIdentity = activeSourceIdentityKey,
+        torrentFilename = activeTorrentFilename,
     )
 
 private fun PlayerScreenRuntime.captureStreamHashSource(request: SubtitleHashPlaybackIdentity): StreamHashSource? {
     val torrent = activeTorrentInfoHash
     if (torrent != null && p2pResolvedSourceUrl != null) {
-        return StreamHashSource.Torrent(torrent, activeTorrentFileIdx)
+        return StreamHashSource.Torrent(torrent, activeTorrentFileIdx, request.torrentFilename)
     }
     val stream = activeStream
     val nzbUrl = stream?.nzbUrl
@@ -155,7 +157,7 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
                             },
                         )
                     }
-                    // A replacement entry (even the same URL with new metadata) is not this hash's target.
+                    // A differing replacement payload (even with the same URL) is not this hash's target.
                     // Keep the storage transaction off Main and under the original local-owner fence.
                     if (canPersist && cacheTarget != null && isCurrentRequest()) owner?.readIfCurrent {
                         if (ProfileRepository.activeProfileId == request.profileId) {

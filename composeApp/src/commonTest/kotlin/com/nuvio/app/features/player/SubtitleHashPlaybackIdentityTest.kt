@@ -19,6 +19,7 @@ class SubtitleHashPlaybackIdentityTest {
         requestHeaders = mapOf("Authorization" to "opaque"),
         responseHeaders = mapOf("Content-Type" to "video/mp4"),
         sourceIdentity = "source-a",
+        torrentFilename = null,
     )
 
     @Test
@@ -55,9 +56,23 @@ class SubtitleHashPlaybackIdentityTest {
     }
 
     @Test
+    fun `same torrent and loopback URL with another filename cannot adopt hash`() {
+        val torrent = request.copy(
+            sourceUrl = "torrent://hash/-1",
+            hashUrl = "http://127.0.0.1/test-stream",
+            sourceIdentity = "torrent:hash:-1",
+            torrentFilename = "episode-a.mkv",
+        )
+        assertTrue(isSameSubtitleHashPlayback(torrent, torrent.copy()))
+        assertFalse(isSameSubtitleHashPlayback(torrent, torrent.copy(torrentFilename = "episode-b.mkv")))
+        assertFalse(isSameSubtitleHashPlayback(torrent, torrent.copy(torrentFilename = null)))
+    }
+
+    @Test
     fun `diagnostics do not include source URLs or headers`() {
         assertFalse(request.toString().contains("https://"))
         assertFalse(request.toString().contains("opaque"))
+        assertFalse(request.copy(torrentFilename = "private-name.mkv").toString().contains("private-name.mkv"))
     }
     @Test
     fun `revoked account or replaced request cannot publish old hash for the same source`() {

@@ -174,12 +174,26 @@ class StreamLinkCacheRepositoryTest {
     fun `torrent hash source requires the exact file and never matches a direct URL`() {
         val torrent = CachedStreamLink(
             streamName = "torrent", addonName = "addon", addonId = "id",
-            cachedAtMs = 1L, infoHash = "hash", fileIdx = 2,
+            cachedAtMs = 1L, infoHash = "hash", fileIdx = 2, filename = "episode.mkv",
         )
-        val source = StreamHashSource.Torrent("HASH", 2)
+        val source = StreamHashSource.Torrent("HASH", 2, "episode.mkv")
         assertTrue(source.matches(torrent))
         assertFalse(source.matches(torrent.copy(fileIdx = 3)))
+        assertFalse(source.matches(torrent.copy(filename = "other.mkv")))
         assertFalse(source.matches(torrent.copy(url = "https://example.test/a")))
+    }
+
+    @Test
+    fun `torrent hash source rejects different filename when file index is unknown`() {
+        val torrent = CachedStreamLink(
+            streamName = "torrent", addonName = "addon", addonId = "id",
+            cachedAtMs = 1L, infoHash = "hash", fileIdx = null, filename = "episode-a.mkv",
+        )
+        val source = StreamHashSource.Torrent("hash", null, "episode-a.mkv")
+        assertTrue(source.matches(torrent))
+        assertFalse(source.matches(torrent.copy(filename = "episode-b.mkv")))
+        assertFalse(source.matches(torrent.copy(filename = null)))
+        assertFalse(StreamHashSource.Torrent("hash", null, null).matches(torrent.copy(filename = null)))
     }
 
     @Test
