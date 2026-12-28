@@ -4,65 +4,72 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.usenet.UsenetRepository
 
+/**
+ * One provider collection owns this order. A response normally changes one
+ * group. Keep ranks aligned with the last result, checking identity at every
+ * position so a retry, reorder or replacement cannot reuse a stale rank.
+ */
+internal class StreamGroupOrder(
+    installedOrder: List<String>,
+    private val preferredGroupIds: Set<String>,
+) {
+    private class Entry(val group: AddonStreamGroup, val rank: Int)
+
+    private val installedRanks = HashMap<String, Int>(installedOrder.size).apply {
+        installedOrder.forEachIndexed { index, name ->
+            if (name !in this) this[name] = index
+        }
+    }
+    private val entries = ArrayList<Entry>()
+
+    private fun rank(group: AddonStreamGroup): Int = when {
+        group.isLocalDownload -> -3
+        group.addonId in preferredGroupIds -> -2
+        group.addonId.startsWith("debrid:") ||
+            group.streams.any { it.isDirectDebridStream && it.isInstalledAddonStream } -> -1
+        else -> installedRanks[group.addonName] ?: Int.MAX_VALUE
+    }
+
+    fun order(
+        groups: List<AddonStreamGroup>,
+        beforeMerge: List<AddonStreamGroup>? = null,
+        scraperRows: List<StreamItem>? = null,
+    ): List<AddonStreamGroup> {
+        if (entries.size != groups.size) entries.clear()
+        var ordered = true
+        var lastRank = Int.MIN_VALUE
+        groups.forEachIndexed { index, group ->
+            if (index == entries.size) {
+                entries.add(Entry(group, rank(group)))
+            } else if (entries[index].group !== group) {
+                val old = entries[index]
+                // A scraper merge keeps every prior row. Adding no direct
+                // add-on stream cannot change that group's priority.
+                val samePriority = beforeMerge?.getOrNull(index) === old.group &&
+                    scraperRows != null &&
+                    group.addonId == old.group.addonId && group.addonName == old.group.addonName &&
+                    group.streams.size == old.group.streams.size + scraperRows.size &&
+                    scraperRows.none { it.isDirectDebridStream && it.isInstalledAddonStream }
+                entries[index] = Entry(group, if (samePriority) old.rank else rank(group))
+            }
+            val rank = entries[index].rank
+            if (rank < lastRank) ordered = false
+            lastRank = rank
+        }
+        if (ordered) return groups
+        // Stable sort preserves current provider order within each priority.
+        entries.sortBy { it.rank }
+        return entries.map { it.group }
+    }
+}
+
 object StreamAutoPlaySelector {
 
     fun orderAddonStreams(
         groups: List<AddonStreamGroup>,
         installedOrder: List<String>,
         preferredGroupIds: Set<String> = emptySet(),
-    ): List<AddonStreamGroup> {
-        if (groups.isEmpty()) return groups
-        val result = ArrayList<AddonStreamGroup>(groups.size)
-
-        val addonRankByName: Map<String, Int> = if (installedOrder.isEmpty()) {
-            emptyMap()
-        } else {
-            HashMap<String, Int>(installedOrder.size).apply {
-                installedOrder.forEachIndexed { index, addonName ->
-                    if (addonName !in this) this[addonName] = index
-                }
-            }
-        }
-        val preferredEntries = if (preferredGroupIds.isEmpty()) null else ArrayList<AddonStreamGroup>()
-        val directDebridEntries = ArrayList<AddonStreamGroup>()
-        val unorderedEntries = if (installedOrder.isEmpty()) ArrayList<AddonStreamGroup>() else null
-        val addonEntries = if (installedOrder.isEmpty()) null else ArrayList<AddonStreamGroup>()
-        val pluginEntries = if (installedOrder.isEmpty()) null else ArrayList<AddonStreamGroup>()
-
-        for (group in groups) {
-            // Local files must stay ahead of remote providers after every progressive update.
-            if (group.isLocalDownload) {
-                result.add(group)
-                continue
-            }
-            if (preferredGroupIds.isNotEmpty() && group.addonId in preferredGroupIds) {
-                preferredEntries?.add(group)
-                continue
-            }
-
-            val isDirectDebrid = group.addonId.startsWith("debrid:") ||
-                group.streams.any { stream -> stream.isAddonDebridCandidate && stream.isDirectDebridStream }
-            when {
-                isDirectDebrid -> directDebridEntries.add(group)
-                unorderedEntries != null -> unorderedEntries.add(group)
-                addonRankByName.containsKey(group.addonName) -> addonEntries?.add(group)
-                else -> pluginEntries?.add(group)
-            }
-        }
-
-        if (preferredEntries != null) result.addAll(preferredEntries)
-        result.addAll(directDebridEntries)
-        if (unorderedEntries != null) {
-            result.addAll(unorderedEntries)
-        } else {
-            val orderedAddons = addonEntries.orEmpty().sortedBy { group ->
-                addonRankByName.getValue(group.addonName)
-            }
-            result.addAll(orderedAddons)
-            result.addAll(pluginEntries.orEmpty())
-        }
-        return result
-    }
+    ): List<AddonStreamGroup> = StreamGroupOrder(installedOrder, preferredGroupIds).order(groups)
 
     fun selectAutoPlayStream(
         streams: List<StreamItem>,

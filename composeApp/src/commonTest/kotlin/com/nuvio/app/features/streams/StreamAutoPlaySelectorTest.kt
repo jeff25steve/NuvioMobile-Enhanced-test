@@ -8,6 +8,102 @@ import kotlin.test.assertTrue
 
 class StreamAutoPlaySelectorTest {
     @Test
+    fun progressiveOrderReadsEachStableSourceOnceAndPromotesLateDirectStreams() {
+        var reads = 0
+        fun counted(item: StreamItem) = object : AbstractList<StreamItem>() {
+            override val size = 100
+            override fun get(index: Int): StreamItem {
+                reads++
+                return item
+            }
+        }
+        val names = List(32) { "Provider$it" }
+        val order = StreamGroupOrder(names, emptySet())
+        var groups = order.order(names.map { group(it, it) })
+        names.forEachIndexed { index, name ->
+            val next = groups.mapIndexed { i, previous ->
+                if (index == i) previous.copy(streams = counted(stream(name, url = "https://example.org/$name")))
+                else previous
+            }
+            groups = order.order(next)
+            assertTrue(groups === next)
+        }
+        assertEquals(3_200, reads)
+        val before = groups
+        val direct = groups.last().copy(streams = counted(stream(names.last(), directDebrid = true)))
+        val promoted = order.order(groups.dropLast(1) + direct)
+        assertTrue(promoted.first() === direct)
+        assertEquals(3_201, reads)
+        assertTrue(order.order(promoted) === promoted)
+        assertEquals(3_201, reads)
+        // The order can see a different snapshot if a StateFlow update retries.
+        assertTrue(order.order(before) === before)
+        assertTrue(promoted.first() === direct)
+    }
+
+    @Test
+    fun scraperMergesProbeOnlyIncomingRowsWhenThePriorGroupMatches() {
+        var reads = 0
+        fun counted(count: Int) = object : AbstractList<StreamItem>() {
+            private val item = stream("Plugin", url = "https://example.org/row")
+            override val size = count
+            override fun get(index: Int): StreamItem {
+                reads++
+                return item
+            }
+        }
+        val order = StreamGroupOrder(listOf("First"), emptySet())
+        val first = group("a", "First")
+        val plugin = group("plugin", "Plugin", streams = counted(100))
+        val before = order.order(listOf(first, plugin))
+        assertEquals(100, reads)
+        val larger = plugin.copy(streams = counted(110))
+        val after = order.order(listOf(first, larger), before, counted(10))
+        assertTrue(after.last() === larger)
+        assertEquals(110, reads)
+        val direct = stream("Plugin", directDebrid = true)
+        val promoted = larger.copy(streams = listOf(direct) + larger.streams)
+        assertTrue(order.order(listOf(first, promoted), after, listOf(direct)).first() === promoted)
+        // The previous slot now belongs to another group. Recheck the whole group.
+        val readsBeforeRetry = reads
+        val retry = order.order(listOf(first, larger), before, counted(10))
+        assertTrue(retry.last() === larger)
+        assertEquals(readsBeforeRetry + 110, reads)
+    }
+
+    @Test
+    fun progressiveOrderingMatchesStableBucketsForMixedProviders() {
+        val random = kotlin.random.Random(4719)
+        val preferred = setOf("priority", DOWNLOADED_ADDON_ID)
+        val installed = listOf("B", "A", "B")
+        val order = StreamGroupOrder(installed, preferred)
+        fun source(): AddonStreamGroup {
+            val name = listOf("A", "B", "Plugin").random(random)
+            val id = listOf("priority", "debrid:service", "addon:A", "plugin", DOWNLOADED_ADDON_ID).random(random)
+            val row = stream(name, directDebrid = random.nextBoolean())
+            return group(id, name, streams = listOf(if (random.nextBoolean()) row else row.copy(addonId = "plugin")))
+        }
+        fun priority(group: AddonStreamGroup): Int = when {
+            group.isLocalDownload -> -3
+            group.addonId in preferred -> -2
+            group.addonId.startsWith("debrid:") ||
+                group.streams.any { it.isAddonDebridCandidate && it.isDirectDebridStream } -> -1
+            else -> installed.indexOf(group.addonName).takeIf { it >= 0 } ?: Int.MAX_VALUE
+        }
+        var groups = List(16) { source() }
+        repeat(250) { step ->
+            if (step % 11 == 0) groups = List(random.nextInt(20)) { source() }
+            if (step % 3 == 0) groups = groups.shuffled(random)
+            val slot = random.nextInt(groups.size + 1)
+            val next = groups.mapIndexed { index, old -> if (index == slot) source() else old }
+            val expected = next.sortedBy { priority(it) }
+            groups = order.order(next)
+            assertEquals(expected.size, groups.size)
+            expected.forEachIndexed { index, group -> assertTrue(group === groups[index]) }
+        }
+    }
+
+    @Test
     fun `first-only selection does not inspect unused stream tail in first or regex mode`() {
         val direct = stream("Direct", url = "https://example.test/first.mp4", name = "Movie 1080p")
         val excluded = stream("Other", url = "https://example.test/excluded.mp4", name = "Movie 1080p")
