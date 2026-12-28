@@ -115,19 +115,36 @@ internal fun SimklApiResponse.toHistoryMutationReceipt(
         .copy(addedCount = payload.addedEpisodeCount())
     val notFound = payload.notFoundTargets()
     val statuses = payload.historyStatuses()
-    val accepted = candidates
-        .filterNot { candidate -> notFound.any { target -> target.matches(candidate.media) } }
-        .map { candidate ->
-            val status = statuses.firstOrNull { record -> record.target.matches(candidate.media) }
-            SimklResolvedHistoryMutation(
-                request = candidate,
-                status = status?.status,
-                mediaType = status?.mediaType,
-                animeType = status?.animeType,
-                rewatchId = status?.rewatchId,
-                rewatchStatus = status?.rewatchStatus
-            )
+    fun resolve(reference: TrackingMediaReference): SimklHistoryMatch {
+        val media = reference.toSimklMedia()
+        if (notFound.any { it.media.matchesTarget(media) }) return SimklHistoryMatch(rejected = true)
+        return SimklHistoryMatch(status = statuses.firstOrNull { it.target.media.matchesTarget(media) })
+    }
+
+    // Only the fields used by toSimklMedia affect matching. Share the result
+    // within this receipt, keeping every episode and rewatch request in order.
+    val hasTargets = notFound.isNotEmpty() || statuses.isNotEmpty()
+    val matches = if (hasTargets && candidates.size > 1) HashMap<SimklHistoryIdentity, SimklHistoryMatch>() else null
+    val accepted = candidates.mapNotNull { candidate ->
+        val reference = candidate.media
+        val match = when {
+            !hasTargets -> null
+            matches == null -> resolve(reference)
+            else -> matches.getOrPut(SimklHistoryIdentity(reference.ids, reference.title, reference.year)) {
+                resolve(reference)
+            }
         }
+        if (match?.rejected == true) return@mapNotNull null
+        val status = match?.status
+        SimklResolvedHistoryMutation(
+            request = candidate,
+            status = status?.status,
+            mediaType = status?.mediaType,
+            animeType = status?.animeType,
+            rewatchId = status?.rewatchId,
+            rewatchStatus = status?.rewatchStatus
+        )
+    }
     return SimklMutationReceipt(
         result = result,
         mutation = SimklCommittedMutation.AddToHistory(accepted),
@@ -173,6 +190,17 @@ private data class SimklResponseTarget(
     fun matches(reference: TrackingMediaReference): Boolean =
         media.matchesTarget(reference.toSimklMedia())
 }
+
+private data class SimklHistoryIdentity(
+    val ids: TrackingExternalIds,
+    val title: String?,
+    val year: Int?
+)
+
+private class SimklHistoryMatch(
+    val rejected: Boolean = false,
+    val status: SimklHistoryStatus? = null
+)
 
 private data class SimklHistoryStatus(
     val target: SimklResponseTarget,
