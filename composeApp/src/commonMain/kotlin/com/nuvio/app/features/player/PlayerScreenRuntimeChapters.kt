@@ -8,12 +8,26 @@ package com.nuvio.app.features.player
 internal suspend fun PlayerScreenRuntime.loadChaptersIfNeeded() {
     val controller = playerController ?: return
     val sourceUrl = activeSourceUrl
-    if (!isControllerOnActivePlayback() || chaptersLoadedForSourceUrl == sourceUrl) return
-    val loaded = PlayerChapters.normalize(controller.getChapters())
-    if (activeSourceUrl != sourceUrl || playerController !== controller) return
+    val playbackKey = activePlaybackKey
+    if (!isControllerOnActivePlayback() || playbackSnapshotKey != playbackKey ||
+        chaptersLoadedForSourceUrl == sourceUrl
+    ) return
+    val loaded = controller.getChapters()
+    if (activeSourceUrl != sourceUrl || playerController !== controller ||
+        !isControllerOnActivePlayback() || playbackSnapshotKey != playbackKey
+    ) return
+    val currentChapters = chooseChapterReadResult(
+        requested = playbackKey,
+        current = activePlaybackKey,
+        loaded = loaded,
+        snapshotKey = playbackSnapshotKey,
+        snapshotChapters = playbackSnapshot.chapters,
+        knownOwner = skipDetectionChaptersPlaybackKey,
+        knownChapters = skipDetectionChapters,
+    ) ?: return
     chaptersLoadedForSourceUrl = sourceUrl
-    chapters = if (playerSettingsUiState.androidExoChaptersEnabled) loaded else emptyList()
-    onChaptersLoaded(loaded)
+    chapters = if (playerSettingsUiState.androidExoChaptersEnabled) currentChapters else emptyList()
+    onChaptersLoaded(currentChapters)
 }
 
 internal fun PlayerScreenRuntime.clearChaptersIfDisabled() {
@@ -51,10 +65,15 @@ internal fun PlayerScreenRuntime.selectChapter(index: Int) {
  * Chapters" is on, for the chapter UI.
  */
 internal fun PlayerScreenRuntime.adoptSnapshotChaptersIfNeeded() {
+    if (playbackSnapshotKey != activePlaybackKey) return
     val fromSnapshot = PlayerChapters.normalize(playbackSnapshot.chapters)
     if (fromSnapshot.isEmpty()) return
-    if (skipDetectionChapters.isEmpty()) onChaptersLoaded(fromSnapshot)
-    if (playerSettingsUiState.androidExoChaptersEnabled && chapters.isEmpty()) chapters = fromSnapshot
+    val hasCurrentDetection = skipDetectionChaptersPlaybackKey == activePlaybackKey &&
+        skipDetectionChapters.isNotEmpty()
+    if (!hasCurrentDetection) onChaptersLoaded(fromSnapshot)
+    if (playerSettingsUiState.androidExoChaptersEnabled && (chapters.isEmpty() || !hasCurrentDetection)) {
+        chapters = skipDetectionChapters
+    }
 }
 
 /**
@@ -62,6 +81,7 @@ internal fun PlayerScreenRuntime.adoptSnapshotChaptersIfNeeded() {
  */
 private fun PlayerScreenRuntime.onChaptersLoaded(chapters: List<PlayerChapter>) {
     skipDetectionChapters = chapters
+    skipDetectionChaptersPlaybackKey = activePlaybackKey.takeIf { chapters.isNotEmpty() }
     skipChaptersComputedForDuration = 0L
     if (playerSettingsUiState.skipIntroEnabled) {
         tryComputeChapterSkipIntervals()
@@ -89,12 +109,61 @@ internal fun PlayerScreenRuntime.recomputeChapterSkipIntervalsIfNeeded() {
 
 internal fun PlayerScreenRuntime.clearChapterSkipState() {
     skipDetectionChapters = emptyList()
+    skipDetectionChaptersPlaybackKey = null
     chapterSkipIntervals = emptyList()
     skipChaptersComputedForDuration = 0L
+}
+
+/**
+ * Settings/network metadata refresh must discard derived intervals, not a valid chapter list
+ * that the same playback has already read. A new source owner can never inherit old raw chapters.
+ */
+internal fun PlayerScreenRuntime.refreshChapterDetectionForMetadata() {
+    val raw = ownedChapterDetectionInput(
+        current = activePlaybackKey,
+        snapshotKey = playbackSnapshotKey,
+        knownOwner = skipDetectionChaptersPlaybackKey,
+        knownChapters = skipDetectionChapters,
+        snapshotChapters = playbackSnapshot.chapters,
+    )
+    clearChapterSkipState()
+    if (raw.isNotEmpty()) onChaptersLoaded(raw)
 }
 
 /** Recompute the merged skipIntervals from chapters (priority) + API (gap-fill). */
 internal fun PlayerScreenRuntime.recomputeMergedSkipIntervals() {
     val isMovie = (contentType ?: parentMetaType).equals("movie", ignoreCase = true)
     skipIntervals = mergeSkipIntervals(apiSkipIntervals, chapterSkipIntervals, isMovie = isMovie)
+}
+
+/**
+ * Native controllers still take precedence. ExoPlayer publishes its chapter probe through
+ * snapshots instead, so an empty controller result must not discard that exact owner's data.
+ */
+internal fun chooseChapterReadResult(
+    requested: PlaybackKey,
+    current: PlaybackKey,
+    loaded: List<PlayerChapter>,
+    snapshotKey: PlaybackKey?,
+    snapshotChapters: List<PlayerChapter>,
+    knownOwner: PlaybackKey? = null,
+    knownChapters: List<PlayerChapter> = emptyList(),
+): List<PlayerChapter>? {
+    if (requested != current) return null
+    val normalized = PlayerChapters.normalize(loaded)
+    if (normalized.isNotEmpty()) return normalized
+    return ownedChapterDetectionInput(current, snapshotKey, knownOwner, knownChapters, snapshotChapters)
+}
+
+/** Reuse only raw chapters associated with this exact accepted playback, including native input. */
+internal fun ownedChapterDetectionInput(
+    current: PlaybackKey,
+    snapshotKey: PlaybackKey?,
+    knownOwner: PlaybackKey?,
+    knownChapters: List<PlayerChapter>,
+    snapshotChapters: List<PlayerChapter>,
+): List<PlayerChapter> {
+    if (snapshotKey != current) return emptyList()
+    if (knownOwner == current && knownChapters.isNotEmpty()) return knownChapters
+    return PlayerChapters.normalize(snapshotChapters)
 }

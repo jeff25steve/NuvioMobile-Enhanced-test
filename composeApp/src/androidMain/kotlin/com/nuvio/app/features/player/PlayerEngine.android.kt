@@ -122,6 +122,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.log10
@@ -1180,32 +1182,41 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer, playerSourceKey) {
-        if (chaptersProbeDone || useYoutubeChunkedPlayback) return@LaunchedEffect
-        if (!PlayerSettingsRepository.uiState.value.androidExoChaptersEnabled) return@LaunchedEffect
-        if (!isProgressivePlaybackSource(sourceUrl, sanitizedSourceResponseHeaders, normalizedStreamType)) {
-            return@LaunchedEffect
-        }
-        while (
-            exoPlayer.playbackState != Player.STATE_READY ||
-            exoPlayer.duration == C.TIME_UNSET ||
-            exoPlayer.isCurrentMediaItemLive
+        if (chaptersProbeDone || useYoutubeChunkedPlayback || liveStream) return@LaunchedEffect
+        collectExoChapterProbeDemand(
+            PlayerSettingsRepository.uiState.map {
+                needsExoChapterProbe(it.androidExoChaptersEnabled, it.skipIntroEnabled)
+            },
         ) {
-            delay(500)
-        }
-        val chapterDataSourceFactory = PlatformPlaybackDataSourceFactory.create(
-            context = context,
-            defaultRequestHeaders = sanitizedSourceHeaders,
-            defaultResponseHeaders = sanitizedSourceResponseHeaders,
-            useYoutubeChunkedPlayback = false,
-            useLongReadTimeout = isLoopbackPlaybackSource(sourceUrl),
-        )
-        val chapters = withTimeoutOrNull(20_000L) {
-            PlayerChapterReader.read(sourceUrl, chapterDataSourceFactory)
-        }.orEmpty()
-        chaptersProbeDone = true
-        if (chapters.isNotEmpty()) {
-            playerChapters = chapters
-            dispatchExoPlayerSnapshot()
+            if (chaptersProbeDone ||
+                !isProgressivePlaybackSource(sourceUrl, sanitizedSourceResponseHeaders, normalizedStreamType)
+            ) return@collectExoChapterProbeDemand
+            while (
+                exoPlayer.playbackState != Player.STATE_READY ||
+                exoPlayer.duration == C.TIME_UNSET ||
+                exoPlayer.isCurrentMediaItemLive
+            ) {
+                delay(500)
+            }
+            val chapterDataSourceFactory = PlatformPlaybackDataSourceFactory.create(
+                context = context,
+                defaultRequestHeaders = sanitizedSourceHeaders,
+                defaultResponseHeaders = sanitizedSourceResponseHeaders,
+                useYoutubeChunkedPlayback = false,
+                useLongReadTimeout = isLoopbackPlaybackSource(sourceUrl),
+            )
+            val chapters = withTimeoutOrNull(20_000L) {
+                PlayerChapterReader.read(sourceUrl, chapterDataSourceFactory)
+            }.orEmpty()
+            currentCoroutineContext().ensureActive()
+            // A completed intrinsic chapter read belongs to this source even if the
+            // settings flow changes before its next emission is collected. Visibility
+            // and skip consumers remain independently gated; don't discard and repeat it.
+            chaptersProbeDone = true
+            if (chapters.isNotEmpty()) {
+                playerChapters = chapters
+                dispatchExoPlayerSnapshot()
+            }
         }
     }
 
@@ -2438,8 +2449,8 @@ private fun ExoPlayerSurface(
                 }
 
                 // Fork: ExoPlayer chapters come from PlayerChapterReader (MKV + MP4) through the
-                // playback snapshot, gated by the upstream "Show Chapters" toggle; see the probe
-                // in ExoPlayerSurface. Upstream's MatroskaChapterLoader is not used.
+                // playback snapshot, requested by chapter visibility or skip detection in
+                // ExoPlayerSurface. Upstream's MatroskaChapterLoader is not used.
 
                 override fun pause() {
                     InAppLogger.debug("ExoPlayer/Android", "control pause positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)}")
