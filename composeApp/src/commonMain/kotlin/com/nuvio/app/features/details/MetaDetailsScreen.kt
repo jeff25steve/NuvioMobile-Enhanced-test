@@ -713,7 +713,7 @@ fun MetaDetailsScreen(
                         )
                         detailsScope.launch {
                             toggleLibraryWithFeedback(
-                                item = meta.toLibraryItem(savedAtEpochMs = 0L),
+                                item = item,
                                 failureMessage = trackingListsUpdateFailedMessage,
                                 onRemovalConfirmation = { pending -> pendingTrackingRemoval = pending },
                             )

@@ -189,6 +189,9 @@ object StreamsRepository {
             persistedBingeGroup != null &&
             autoPlayMode == StreamAutoPlayMode.MANUAL
         val isDirectAutoPlayFlow = isAutoPlayEnabled || bingeGroupDirectFlow
+        val autoPlaySourcePolicy = if (isDirectAutoPlayFlow) {
+            SmartAutoPlaySourcePolicy.capture(debridSettings.activeResolverProviderId)
+        } else null
 
         if (isDirectAutoPlayFlow) {
             _uiState.value = StreamsUiState(
@@ -378,6 +381,7 @@ object StreamsRepository {
                     isEpisode = season != null && episode != null,
                     preferredBingeGroup = persistedBingeGroup,
                     runtimeMinutes = runtimeMinutes,
+                    sourcePolicy = autoPlaySourcePolicy,
                 )
             }
 
@@ -437,9 +441,16 @@ object StreamsRepository {
 
                 if (persistedBingeGroup != null && !timeoutElapsed) {
                     val groups = _uiState.value.groups
-                    val match = groups.preferredEpisodeStream(persistedBingeGroup, expectedFilename, persistedInfoHash)
+                    val policy = autoPlaySourcePolicy ?: return
+                    val debridEnabled = debridSettings.canResolvePlayableLinks
+                    val canPrepare: (StreamItem) -> Boolean = { stream ->
+                        policy.canPrepare(stream, debridEnabled)
+                    }
+                    val match = groups.preferredEpisodeStream(
+                        persistedBingeGroup, expectedFilename, persistedInfoHash, canPrepare,
+                    )
                     if (match != null) {
-                        settleAutoPlay(StreamAutoPlayEvaluation(match, groups.flatMap { it.streams }))
+                        settleAutoPlay(StreamAutoPlayEvaluation(match, groups.flatMap { it.streams }.filter(canPrepare)))
                         return
                     }
                 }

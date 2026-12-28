@@ -132,8 +132,18 @@ internal class SpeechAnalyzer(
             chunk[chunkFill++] = sample
             if (chunkFill == SileroVad.CHUNK_SAMPLES) {
                 chunkFill = 0
-                val probability = vad.process(chunk)
                 val frame = nextFrame++
+                // Bad floating-point PCM is not evidence of silence. Leave this frame unknown
+                // and discard recurrent/recognition state before processing good audio again.
+                if (chunk.any { !it.isFinite() }) {
+                    discardCorruptEvidence()
+                    continue
+                }
+                val probability = vad.process(chunk)
+                if (!probability.isFinite()) {
+                    discardCorruptEvidence()
+                    continue
+                }
                 if (warmupChunks > 0) {
                     warmupChunks--
                 } else {
@@ -150,6 +160,12 @@ internal class SpeechAnalyzer(
             historyLength -= drop
             historyStart += drop
         }
+    }
+
+    private fun discardCorruptEvidence() {
+        vad.reset()
+        warmupChunks = WARMUP_CHUNKS
+        chunkListener?.onReset()
     }
 
     /**

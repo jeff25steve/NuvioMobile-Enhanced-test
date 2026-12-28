@@ -16,7 +16,6 @@ import com.nuvio.app.features.servers.ServersUiState
 import com.nuvio.app.features.catalog.CATALOG_PAGE_SIZE
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.catalog.CatalogTarget
-import com.nuvio.app.features.catalog.buildCatalogUrl
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.catalog.mergeCatalogItems
 import com.nuvio.app.features.catalog.nextCatalogPaginationState
@@ -271,8 +270,14 @@ object SearchRepository {
         )
         if (canReuseRequestState(forceRefresh, requestKey, lastDiscoverRequestKey)) {
             log.d {
-                "Reusing discover state type=${current.selectedType} catalog=${current.selectedCatalogKey} " +
-                    "genre=${current.selectedGenre ?: "<all>"} items=${current.items.size} nextSkip=${current.nextSkip}"
+                "Reusing discover state " + discoverRefreshDiagnostic(
+                    server = current.selectedCatalog?.let { it.server != null },
+                    mediaType = current.selectedType,
+                    genreSelected = current.selectedGenre != null,
+                    sourceCount = sources.size,
+                    itemCount = current.items.size,
+                    nextSkip = current.nextSkip,
+                )
             }
             return
         }
@@ -323,8 +328,14 @@ object SearchRepository {
         )
 
         log.d {
-            "Discover refresh prepared type=$selectedType catalog=${selectedCatalog.key} " +
-                "genre=${selectedGenre ?: "<all>"} sources=${sources.size}"
+            "Discover refresh prepared " + discoverRefreshDiagnostic(
+                server = selectedCatalog.server != null,
+                mediaType = selectedType,
+                genreSelected = selectedGenre != null,
+                sourceCount = sources.size,
+                itemCount = 0,
+                nextSkip = null,
+            )
         }
 
         loadDiscoverFeed(
@@ -537,24 +548,15 @@ object SearchRepository {
         val selectedCatalog = current.selectedCatalog ?: return
         val requestedSkip = if (reset) 0 else current.nextSkip ?: return
         val requestGeneration = discoverGeneration.begin()
-        val requestUrl = if (selectedCatalog.server != null) {
-            selectedCatalog.key
-        } else {
-            buildCatalogUrl(
-                manifestUrl = selectedCatalog.manifestUrl,
-                type = selectedCatalog.type,
-                catalogId = selectedCatalog.catalogId,
-                genre = current.selectedGenre,
-                search = null,
-                skip = requestedSkip.takeIf { it > 0 },
-            )
-        }
-
-        log.d {
-            "Discover request reset=$reset addon=${selectedCatalog.addonName} type=${selectedCatalog.type} " +
-                "catalogId=${selectedCatalog.catalogId} catalogKey=${selectedCatalog.key} " +
-                "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip url=$requestUrl"
-        }
+        val diagnostic = discoverRequestDiagnostic(
+            generation = requestGeneration,
+            server = selectedCatalog.server != null,
+            mediaType = selectedCatalog.type,
+            reset = reset,
+            genreSelected = current.selectedGenre != null,
+            skip = requestedSkip,
+        )
+        log.d { "Discover request $diagnostic" }
 
         _discoverUiState.value = current.copy(
             isLoading = true,
@@ -608,9 +610,8 @@ object SearchRepository {
                         consecutiveDuplicatePages = if (reset) 0 else latest.consecutiveDuplicatePages,
                     )
                     log.d {
-                        "Discover response catalogKey=${selectedCatalog.key} returned=${page.items.size} " +
-                            "merged=${mergedItems.size} rawItemCount=${page.rawItemCount} nextSkip=${page.nextSkip} " +
-                            "sample=${page.items.previewNames()}"
+                        "Discover response $diagnostic returned=${page.items.size} " +
+                            "merged=${mergedItems.size} rawItemCount=${page.rawItemCount} nextSkip=${page.nextSkip}"
                     }
                     discoverGeneration.ifCurrent(requestGeneration) {
                         _discoverUiState.value = latest.copy(
@@ -625,11 +626,7 @@ object SearchRepository {
                 },
                 onFailure = { error ->
                     if (error is CancellationException) {
-                        log.d {
-                            "Discover request cancelled catalogKey=${selectedCatalog.key} addon=${selectedCatalog.addonName} " +
-                                "type=${selectedCatalog.type} catalogId=${selectedCatalog.catalogId} " +
-                                "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip"
-                        }
+                        log.d { "Discover request cancelled $diagnostic" }
                         return@fold
                     }
 
@@ -637,11 +634,7 @@ object SearchRepository {
                     if (latest.selectedCatalogKey != selectedCatalog.key || latest.selectedGenre != current.selectedGenre) {
                         return@fold
                     }
-                    log.e(error) {
-                        "Discover request failed catalogKey=${selectedCatalog.key} addon=${selectedCatalog.addonName} " +
-                            "type=${selectedCatalog.type} catalogId=${selectedCatalog.catalogId} " +
-                            "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip url=$requestUrl"
-                    }
+                    log.e { "Discover request failed $diagnostic error=${discoverFailureKind(error)}" }
                     discoverGeneration.ifCurrent(requestGeneration) {
                         _discoverUiState.value = latest.withPageFailure(
                             reset = reset,
@@ -786,13 +779,6 @@ private fun DiscoverCatalogOption.resolveGenreSelection(requestedGenre: String?)
         genreRequired -> genreOptions.firstOrNull()
         else -> null
     }
-
-private fun List<MetaPreview>.previewNames(limit: Int = 5): String {
-    if (isEmpty()) return "[]"
-    return take(limit).joinToString(prefix = "[", postfix = if (size > limit) ", ...]" else "]") { item ->
-        item.name
-    }
-}
 
 private fun String.displayLabel(): String =
     localizedMediaTypeLabel(this)

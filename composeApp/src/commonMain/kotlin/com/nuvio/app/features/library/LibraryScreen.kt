@@ -130,7 +130,6 @@ import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.isLocalBackgroundImageUri
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
-import com.nuvio.app.features.simkl.SimklAnimeWatchedFallback
 import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
@@ -429,37 +428,6 @@ fun LibraryScreen(
         releaseCalendarCacheState.events
     } else {
         fallbackCalendarEvents
-    }
-    val completedCalendarEpisodeKeys = remember(watchProgressUiState.entries) {
-        completedLibraryCalendarEpisodeKeys(watchProgressUiState.entries)
-    }
-    val useEpisodeThumbnailsInCalendar = continueWatchingPreferences.useEpisodeThumbnails
-    val releaseCalendarDisplayEvents = remember(
-        releaseCalendarEvents,
-        useEpisodeThumbnailsInCalendar,
-        continueWatchingPreferences.blurNextUp,
-        watchedUiState.watchedKeys,
-        completedCalendarEpisodeKeys,
-    ) {
-        releaseCalendarEvents.map { event ->
-            val isWatched = isLibraryCalendarEpisodeWatched(
-                event = event,
-                watchedKeys = watchedUiState.watchedKeys,
-                completedEpisodeKeys = completedCalendarEpisodeKeys,
-                animeWatched = { videoId, episode ->
-                    SimklAnimeWatchedFallback.isWatched(videoId, episode)
-                },
-            )
-            event.copy(
-                imageUrl = libraryCalendarArtworkUrl(event, useEpisodeThumbnailsInCalendar),
-                blurArtwork = shouldBlurLibraryCalendarArtwork(
-                    event = event,
-                    blurUnwatchedEpisodes = continueWatchingPreferences.blurNextUp,
-                    useEpisodeThumbnails = useEpisodeThumbnailsInCalendar,
-                    isWatched = isWatched,
-                ),
-            )
-        }
     }
     val releaseCalendarLoading =
         releaseCalendarCacheState.cacheKey == releaseCalendarCacheKey && releaseCalendarCacheState.isWarming
@@ -1813,6 +1781,47 @@ fun LibraryScreen(
     }
         }
     if (showReleaseCalendar) {
+        // Calendar data warming stays eager; artwork decoration belongs to the dialog
+        // that actually consumes it. Build the completion index only when artwork
+        // can be blurred; with blur disabled (the default), it cannot affect the result.
+        val useEpisodeThumbnailsInCalendar = continueWatchingPreferences.useEpisodeThumbnails
+        val blurCalendarArtwork = continueWatchingPreferences.blurNextUp
+        val canBlurCalendarArtwork = blurCalendarArtwork && remember(
+            releaseCalendarEvents,
+            useEpisodeThumbnailsInCalendar,
+        ) {
+            releaseCalendarEvents.any { event ->
+                shouldBlurLibraryCalendarArtwork(
+                    event = event,
+                    blurUnwatchedEpisodes = true,
+                    useEpisodeThumbnails = useEpisodeThumbnailsInCalendar,
+                    isWatched = false,
+                )
+            }
+        }
+        val calendarWatchedKeys = if (canBlurCalendarArtwork) watchedUiState.watchedKeys else emptySet()
+        val completedCalendarEpisodeKeys = if (canBlurCalendarArtwork) {
+            remember(watchProgressUiState.entries) {
+                completedLibraryCalendarEpisodeKeys(watchProgressUiState.entries)
+            }
+        } else {
+            emptySet()
+        }
+        val releaseCalendarDisplayEvents = remember(
+            releaseCalendarEvents,
+            useEpisodeThumbnailsInCalendar,
+            blurCalendarArtwork,
+            calendarWatchedKeys,
+            completedCalendarEpisodeKeys,
+        ) {
+            projectLibraryCalendarDisplayEvents(
+                events = releaseCalendarEvents,
+                useEpisodeThumbnails = useEpisodeThumbnailsInCalendar,
+                blurUnwatchedEpisodes = blurCalendarArtwork,
+                watchedKeys = calendarWatchedKeys,
+                completedEpisodeKeys = lazyOf(completedCalendarEpisodeKeys),
+            )
+        }
         // Dialog is outside the main Library provider. Supply captured content explicitly so
         // runtime glass samples the Library beneath it instead of falling back to a solid tint.
         CompositionLocalProvider(

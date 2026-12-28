@@ -8,6 +8,16 @@ import androidx.media3.common.C
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +42,98 @@ class BlurayIsoImageTest {
     private val image: ByteArray by lazy { buildImage() }
     private val factory by lazy { DataSource.Factory { ByteArrayDataSource(image) } }
     private val isoUrl = "https://debrid.example/d/abc123/Movie.2019.1080p.BluRay.iso"
+
+    // Each factory-backed fixture needs its own URL: BlurayIsoImage retains parsed images by URI.
+    @Test fun `cancelled initial disc probe cannot publish and next prepare retries`() = runBlocking {
+        val entered = CountDownLatch(1)
+        val firstOpen = AtomicBoolean(true)
+        val source = DataSource.Factory {
+            val delegate = ByteArrayDataSource(image)
+            object : DataSource by delegate {
+                override fun open(dataSpec: DataSpec): Long {
+                    if (firstOpen.compareAndSet(true, false)) {
+                        entered.countDown()
+                        // The underlying reader can return data despite the cancel/interrupt.
+                        try {
+                            CountDownLatch(1).await(5, TimeUnit.SECONDS)
+                        } catch (_: InterruptedException) {
+                            // Return valid synthetic data to challenge the caller's ownership fence.
+                        }
+                    }
+                    return delegate.open(dataSpec)
+                }
+            }
+        }
+        val session = BlurayPlaybackSession("$isoUrl?fixture=cancelled-preflight", source)
+        val initial = async { session.resolveBeforePlayback() }
+        try {
+            assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })
+            initial.cancelAndJoin()
+            assertTrue(initial.isCancelled)
+            assertNull(session.disc)
+            val retried = session.resolveBeforePlayback()
+            assertNotNull(retried)
+            assertEquals("00000.mpls", retried!!.feature.name)
+        } finally {
+            initial.cancelAndJoin()
+        }
+    }
+
+    @Test fun `concurrent successful disc prepares share a single completed resolution`() = runBlocking {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val opens = AtomicInteger()
+        val source = DataSource.Factory {
+            val delegate = ByteArrayDataSource(image)
+            object : DataSource by delegate {
+                override fun open(dataSpec: DataSpec): Long {
+                    if (opens.incrementAndGet() == 1) {
+                        entered.countDown()
+                        check(release.await(5, TimeUnit.SECONDS))
+                    }
+                    return delegate.open(dataSpec)
+                }
+            }
+        }
+        val session = BlurayPlaybackSession("$isoUrl?fixture=single-resolution", source)
+        val first = async { session.resolveBeforePlayback() }
+        try {
+            assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })
+            val second = async(start = CoroutineStart.UNDISPATCHED) { session.resolveBeforePlayback() }
+            assertFalse(second.isCompleted)
+            assertEquals(1, opens.get())
+            release.countDown()
+            val disc = first.await()
+            assertNotNull(disc)
+            assertTrue(disc === second.await())
+            val completedOpens = opens.get()
+            assertTrue(disc === session.resolveBeforePlayback())
+            assertEquals(completedOpens, opens.get())
+        } finally {
+            release.countDown()
+            first.cancelAndJoin()
+        }
+    }
+
+    @Test fun `completed negative disc resolution remains cached`() = runBlocking {
+        val opens = AtomicInteger()
+        val empty = ByteArray(image.size)
+        val source = DataSource.Factory {
+            val delegate = ByteArrayDataSource(empty)
+            object : DataSource by delegate {
+                override fun open(dataSpec: DataSpec): Long {
+                    opens.incrementAndGet()
+                    return delegate.open(dataSpec)
+                }
+            }
+        }
+        val session = BlurayPlaybackSession("$isoUrl?fixture=negative-resolution", source)
+        assertNull(session.resolveBeforePlayback())
+        val completedOpens = opens.get()
+        assertTrue(completedOpens > 0)
+        assertNull(session.resolveBeforePlayback())
+        assertEquals(completedOpens, opens.get())
+    }
 
     @Test fun `a udf image is recognised by its volume recognition sequence`() {
         assertTrue(BlurayIsoImage.looksLikeUdfImage(image.copyOf(256 * 1024)))
