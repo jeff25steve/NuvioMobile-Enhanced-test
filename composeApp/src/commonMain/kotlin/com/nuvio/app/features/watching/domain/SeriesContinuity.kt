@@ -233,6 +233,23 @@ fun nextReleasedEpisodeAfter(
     return null
 }
 
+/**
+ * Outside an active rewatch, a resume strictly newer than every completion wins
+ * under either ordering. Catalogue-only watched keys carry timestamp zero.
+ * Leave ties and undated progress to the full episode-aware decision.
+ */
+internal fun resumeBeforeEpisodeLookup(
+    content: WatchingContentRef,
+    progressRecords: List<WatchingProgressRecord>,
+    watchedRecords: List<WatchingWatchedRecord>,
+): WatchingSeriesPrimaryAction? {
+    val resume = resumeProgressForSeries(content, progressRecords) ?: return null
+    val updated = resume.lastUpdatedEpochMs
+    if (updated <= 0L || watchedRecords.any { it.markedAtEpochMs >= updated }) return null
+    if (progressRecords.any { it.isCompleted && it.lastUpdatedEpochMs >= updated }) return null
+    return resume.toResumeAction()
+}
+
 fun decideSeriesPrimaryAction(
     content: WatchingContentRef,
     episodes: List<WatchingReleasedEpisode>,
