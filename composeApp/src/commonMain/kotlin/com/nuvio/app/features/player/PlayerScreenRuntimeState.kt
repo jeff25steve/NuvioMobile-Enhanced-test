@@ -19,6 +19,7 @@ import com.nuvio.app.features.livetv.LiveTvUiState
 import com.nuvio.app.features.p2p.P2pSettingsUiState
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
+import com.nuvio.app.features.player.skip.NextEpisodeTimingCache
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.usenet.UsenetFallbackSession
@@ -297,6 +298,7 @@ internal class PlayerScreenRuntime(
             return isAnimeContent(activeVideoId, genres, country) || isAnimeContent(parentMetaId, genres, country)
         }
     var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
+    val nextEpisodeTimingCache = NextEpisodeTimingCache()
     /**
      * The credits marker of the current item, resolved even when the skip buttons are turned off.
      *
