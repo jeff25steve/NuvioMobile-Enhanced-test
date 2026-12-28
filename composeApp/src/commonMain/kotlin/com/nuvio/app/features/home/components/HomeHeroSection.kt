@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -234,22 +235,28 @@ internal fun HomeHeroSection(
     onItemClick: ((MetaPreview) -> Unit)? = null,
     onActiveArtworkChange: ((String?) -> Unit)? = null,
     onArtworkSettled: (() -> Unit)? = null,
+    selectionOwnerKey: String? = null,
 ) {
     if (items.isEmpty()) return
     val currentOnArtworkSettled by rememberUpdatedState(onArtworkSettled)
 
-    val pagerState = key(items.size) {
+    val itemKeys = remember(items) { items.map(MetaPreview::stableKey) }
+    val selection = remember(selectionOwnerKey) { HomeHeroSelectionMemory() }
+    // A changed identity order is a new pager mapping; keep the last settled media
+    // identity only within the same known local owner, not the old numeric position.
+    val pagerState = key(selectionOwnerKey, itemKeys) {
         rememberPagerState(
-            initialPage = if (items.size > 1) {
-                Int.MAX_VALUE / 2 - (Int.MAX_VALUE / 2) % items.size
-            } else {
-                0
-            },
+            initialPage = homeHeroInitialPage(itemKeys, selection.selectedKey),
             pageCount = { if (items.size > 1) Int.MAX_VALUE else 1 },
         )
     }
-    val coroutineScope = rememberCoroutineScope()
+    val coroutineScope = key(pagerState) { rememberCoroutineScope() }
     val autoScrollPage = pagerState.settledPage
+    SideEffect {
+        selection.selectedKey = if (selectionOwnerKey != null) {
+            itemKeys[autoScrollPage % itemKeys.size]
+        } else null
+    }
     val effectiveTrailerPlaybackEnabled = trailerPlaybackEnabled &&
         AppFeaturePolicy.heroTrailerPlaybackSupported &&
         AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP &&
@@ -266,8 +273,8 @@ internal fun HomeHeroSection(
         }
     }
 
-    var touchDwell by remember(pagerState) { mutableStateOf(HomeHeroTouchDwell()) }
-    ScreenActivityEffect(autoScrollPage, items.size, effectiveTrailerPlaybackEnabled, touchDwell) { active ->
+    var touchDwell by remember(selectionOwnerKey) { mutableStateOf(HomeHeroTouchDwell()) }
+    ScreenActivityEffect(pagerState, autoScrollPage, items.size, effectiveTrailerPlaybackEnabled, touchDwell) { active ->
         val scheduledGeneration = touchDwell.generation
         if (!active || items.size <= 1 || effectiveTrailerPlaybackEnabled ||
             !touchDwell.canAdvance(scheduledGeneration)
@@ -310,7 +317,7 @@ internal fun HomeHeroSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(cardInsetModifier)
-                .observeHomeHeroTouch(pagerState, items.size) { touching ->
+                .observeHomeHeroTouch(selectionOwnerKey, items.size) { touching ->
                     touchDwell = touchDwell.withTouch(touching)
                 }
                 .homeHeroPagerGesture(
@@ -1235,12 +1242,13 @@ private fun heroBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
 // Observe without consuming input: clicks, vertical scrolling and the existing pager
 // gesture remain independent. Wait for every finger to lift, not just the first pointer.
 internal fun Modifier.observeHomeHeroTouch(
-    pagerState: PagerState,
+    observerIdentity: Any?,
     itemCount: Int,
     onTouchChanged: (Boolean) -> Unit,
 ): Modifier {
     if (itemCount <= 1) return this
-    return pointerInput(pagerState) {
+    // Keep observing the same physical gesture when a same-owner data update remaps the pager.
+    return pointerInput(observerIdentity) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             onTouchChanged(true)

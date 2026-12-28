@@ -345,6 +345,9 @@ fun HomeScreen(
     }
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
+    val heroSelectionOwnerKey = profileState.activeProfile?.let { profile ->
+        "${profile.userId}|${profile.id}|${profile.profileIndex}"
+    }
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
     val cwCacheSavedVersion by ContinueWatchingEnrichmentCache.savedVersion.collectAsStateWithLifecycle()
     val visibleLibraryPremiereEvents = remember(libraryPremiereState.profileId, activeProfileId, libraryPremiereState.events) {
@@ -1162,6 +1165,7 @@ fun HomeScreen(
                                     ratingOrder = homeHeroState.ratingOrder,
                                     onItemClick = onHeroPosterClick,
                                     onActiveArtworkChange = onActiveHeroArtworkChange,
+                                    selectionOwnerKey = heroSelectionOwnerKey,
                                 )
 
                                 else -> HomeHeroReservedSpace(

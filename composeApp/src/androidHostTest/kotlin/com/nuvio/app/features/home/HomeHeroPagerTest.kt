@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -118,6 +119,102 @@ class HomeHeroPagerTest {
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
         compose.mainClock.advanceTimeBy(2_000L)
         compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun selectionSurvivesReorderAndResizeButNotRemovalOrOwnerChange() {
+        val heroItems = mutableStateOf(items.take(3))
+        val owner = mutableStateOf("fixture-owner-a")
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroSection(
+                    items = heroItems.value,
+                    modifier = Modifier.width(390.dp).testTag("hero"),
+                    selectionOwnerKey = owner.value,
+                )
+            }
+        }
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        swipeRight()
+        compose.mainClock.advanceTimeBy(1_000L)
+        commitPointerFrame()
+        compose.onNodeWithText("Hero 2").assertIsDisplayed()
+
+        // Same-size reorder changes the numeric index, not the title.
+        compose.runOnIdle { heroItems.value = listOf(items[2], items[0], items[1]) }
+        commitPointerFrame()
+        compose.onNodeWithText("Hero 2").assertIsDisplayed()
+
+        // Resize while the selected identity is still available.
+        compose.runOnIdle { heroItems.value = listOf(items[1], items[2], items[0], items[3]) }
+        commitPointerFrame()
+        compose.onNodeWithText("Hero 2").assertIsDisplayed()
+
+        // Hydrating presentation data without changing item identities does not reset selection.
+        compose.runOnIdle {
+            heroItems.value = heroItems.value.map { if (it.id == "hero-2") it.copy(name = "Hydrated Hero 2") else it }
+        }
+        commitPointerFrame()
+        compose.onNodeWithText("Hydrated Hero 2").assertIsDisplayed()
+
+        compose.runOnIdle { heroItems.value = listOf(items[1], items[0], items[3]) }
+        commitPointerFrame()
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+        swipeRight()
+        compose.mainClock.advanceTimeBy(1_000L)
+        commitPointerFrame()
+        compose.onNodeWithText("Hero 3").assertIsDisplayed()
+
+        // Same catalogue identities, different local owner: never restore the prior selection.
+        compose.runOnIdle { owner.value = "fixture-owner-b" }
+        commitPointerFrame()
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun sameIndexReorderKeepsHeldTouchAndNewPagerAutoplayRearms() {
+        val heroItems = mutableStateOf(items.take(3))
+        val owner = mutableStateOf("fixture-owner-a")
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroSection(
+                    items = heroItems.value,
+                    modifier = Modifier.width(390.dp).testTag("hero"),
+                    selectionOwnerKey = owner.value,
+                )
+            }
+        }
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("hero").performTouchInput {
+            down(Offset(width * 0.5f, height * 0.2f))
+        }
+        commitPointerFrame()
+        // The selected item stays at index zero but the actual pager mapping changes.
+        compose.runOnIdle { heroItems.value = listOf(items[0], items[2], items[1]) }
+        commitPointerFrame()
+        compose.mainClock.advanceTimeBy(10_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+
+        compose.onNodeWithTag("hero").performTouchInput { up(0) }
+        commitPointerFrame()
+        compose.mainClock.advanceTimeBy(7_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_000L)
+        compose.onNodeWithText("Hero 2").assertIsDisplayed()
+
+        swipeRight()
+        compose.mainClock.advanceTimeBy(1_000L)
+        commitPointerFrame()
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        // A new owner's initial pager is at the same numeric page. Its timer must still be new.
+        compose.runOnIdle { owner.value = "fixture-owner-b" }
+        commitPointerFrame()
+        compose.mainClock.advanceTimeBy(7_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_000L)
+        compose.onNodeWithText("Hero 2").assertIsDisplayed()
     }
 
     @Test
