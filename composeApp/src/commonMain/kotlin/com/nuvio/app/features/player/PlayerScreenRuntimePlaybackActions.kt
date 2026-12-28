@@ -9,6 +9,8 @@ import com.nuvio.app.features.addons.AddonEventDispatcher
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.addons.AddonPlayerEventTarget
 import com.nuvio.app.features.downloads.SmartDownloadsManager
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerItemRef
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.tmdb.TmdbService
@@ -511,13 +513,58 @@ internal fun PlayerScreenRuntime.flushWatchProgress(
     )
 }
 
+/** Identity captured before a delayed seek continuation; controller identity also rejects A→B→A. */
+internal class SeekPlaybackOwnership(
+    private val key: PlaybackKey,
+    private val profileId: Int,
+    private val parentMetaId: String,
+    private val parentMetaType: String,
+    private val controller: Any?,
+) {
+    fun matches(other: SeekPlaybackOwnership): Boolean =
+        key == other.key && profileId == other.profileId && parentMetaId == other.parentMetaId &&
+            parentMetaType == other.parentMetaType && controller === other.controller
+}
+
+private fun PlayerScreenRuntime.captureSeekPlaybackOwnership(): SeekPlaybackOwnership =
+    SeekPlaybackOwnership(activePlaybackKey, profileId, parentMetaId, parentMetaType, playerController)
+
+/** A STOP may already have reached a tracker. Finish it, but never restart a revoked playback. */
+internal suspend fun runSeekScrobbleStopAndRestart(
+    isCurrentPlayback: () -> Boolean,
+    isShortDuration: () -> Boolean,
+    shouldRestart: () -> Boolean,
+    isPlaying: () -> Boolean,
+    stop: suspend () -> Unit,
+    restart: suspend () -> Unit,
+    setPendingRestart: (Boolean) -> Unit,
+) {
+    if (!isCurrentPlayback() || isShortDuration()) return
+    stop()
+    if (!isCurrentPlayback() || !shouldRestart() || isShortDuration()) return
+    if (isPlaying()) {
+        setPendingRestart(false)
+        restart()
+    } else {
+        setPendingRestart(true)
+    }
+}
+
 internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
     if (!shouldTrackWatchProgress) return
     val shouldRestartScrobbleAfterSeek = shouldPlay || playbackSnapshot.isPlaying
+    val seekPlayback = captureSeekPlaybackOwnership()
+    val seekProfileId = profileId
+    val seekProfileRevision = ProfileRepository.profileSettingsRevocations.value
+    fun isCurrentSeekPlayback(): Boolean =
+        seekPlayback.matches(captureSeekPlaybackOwnership()) &&
+            ProfileRepository.profileSettingsRevocations.value == seekProfileRevision &&
+            shouldTrackWatchProgress
+
     seekProgressSyncJob?.cancel()
     seekProgressSyncJob = scope.launch {
         delay(PlayerSeekProgressSyncDebounceMs)
-        if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return@launch
+        if (!isCurrentSeekPlayback() || isShortPlaceholderDuration(playbackSnapshot.durationMs)) return@launch
         WatchProgressRepository.upsertPlaybackProgress(
             session = playbackSession,
             snapshot = playbackSnapshot,
@@ -541,28 +588,36 @@ internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
             media = media,
             progressPercent = progressPercent.toDouble(),
         )
+        // Capture the current local owner only on the debounced tracking path, not on
+        // every UI seek. A completed STOP belongs to that playback, not to the next item.
+        val trackingOwner = captureMetadataAccessOwner() ?: return@launch
         scope.launch {
-            if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return@launch
-            TrackingScrobbleCoordinator.scrobbleSeek(
-                profileId = profileId,
-                action = TrackingScrobbleAction.STOP,
-                event = stopEvent,
+            runSeekScrobbleStopAndRestart(
+                isCurrentPlayback = {
+                    isCurrentSeekPlayback() && ProfileRepository.activeProfileId == seekProfileId &&
+                        trackingOwner.isCurrent()
+                },
+                isShortDuration = { isShortPlaceholderDuration(playbackSnapshot.durationMs) },
+                shouldRestart = { shouldRestartScrobbleAfterSeek && shouldPlay && !playbackSnapshot.isEnded },
+                isPlaying = { playbackSnapshot.isPlaying },
+                stop = {
+                    TrackingScrobbleCoordinator.scrobbleSeek(
+                        profileId = seekProfileId,
+                        action = TrackingScrobbleAction.STOP,
+                        event = stopEvent,
+                    )
+                },
+                restart = {
+                    TrackingScrobbleCoordinator.scrobbleSeek(
+                        profileId = seekProfileId,
+                        action = TrackingScrobbleAction.START,
+                        event = stopEvent.copy(
+                            progressPercent = currentPlaybackProgressPercent().toDouble(),
+                        ),
+                    )
+                },
+                setPendingRestart = { pendingSeekScrobbleRestart = it },
             )
-            if (!shouldRestartScrobbleAfterSeek || !shouldPlay || playbackSnapshot.isEnded ||
-                isShortPlaceholderDuration(playbackSnapshot.durationMs)
-            ) return@launch
-            if (playbackSnapshot.isPlaying) {
-                pendingSeekScrobbleRestart = false
-                TrackingScrobbleCoordinator.scrobbleSeek(
-                    profileId = profileId,
-                    action = TrackingScrobbleAction.START,
-                    event = stopEvent.copy(
-                        progressPercent = currentPlaybackProgressPercent().toDouble(),
-                    ),
-                )
-            } else {
-                pendingSeekScrobbleRestart = true
-            }
         }
     }
 }
