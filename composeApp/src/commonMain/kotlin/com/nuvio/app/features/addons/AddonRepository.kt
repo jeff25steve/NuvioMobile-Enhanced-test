@@ -278,7 +278,27 @@ object AddonRepository {
         preferredProviderKey: String?,
     ): AddonPersonMetaLease? {
         if (!isAddonPersonMetaRequest(requestId)) return null
-        // Never refresh or wait for manifests solely for optional person enrichment.
+        return captureOwnedAddonSnapshotLease { addons ->
+            selectPersonMetaAddon(addons, requestId, preferredProviderKey)
+        }
+    }
+
+    /** Never refresh or wait for a manifest solely for optional related titles. */
+    internal fun captureSimilarCatalogLease(type: String, exactTitleId: String): AddonPersonMetaLease? {
+        if (!isEligibleSimilarTitleId(type, exactTitleId)) return null
+        return captureOwnedAddonSnapshotLease { addons ->
+            addons.firstOrNull { addon ->
+                val manifest = addon.manifest
+                addon.enabled && manifest != null && manifest.transportUrl == addon.manifestUrl &&
+                    manifest.similarCatalogFor(type, exactTitleId) != null
+            }
+        }
+    }
+
+    /** One genuinely owned installed-URL snapshot, shared by optional metadata capabilities. */
+    private fun captureOwnedAddonSnapshotLease(
+        select: (List<ManagedAddon>) -> ManagedAddon?,
+    ): AddonPersonMetaLease? {
         val operation = currentProfileOperation() ?: return null
         val snapshot = readIfCurrent(operation) { personMetaSnapshot } ?: return null
         // Never acquire account/profile owner locks while holding the add-on profile gate.
@@ -286,9 +306,7 @@ object AddonRepository {
         var selected: ManagedAddon? = null
         if (!runIfCurrent(operation) {
                 if (personMetaSnapshot === snapshot) {
-                    selected = selectPersonMetaAddon(
-                        _uiState.value.addons.filter(snapshot::includes), requestId, preferredProviderKey,
-                    )
+                    selected = select(_uiState.value.addons.filter(snapshot::includes))
                 }
             }
         ) return null
@@ -888,3 +906,4 @@ private fun normalizeManifestUrl(rawUrl: String): String {
 
     return if (query.isEmpty()) manifestPath else "$manifestPath?$query"
 }
+

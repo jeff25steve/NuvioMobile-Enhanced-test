@@ -78,6 +78,12 @@ internal object AddonManifestParser {
                     type = type,
                     id = id,
                     name = catalog.optionalString("name").orEmpty().ifBlank { id },
+                    idPrefixes = catalog.array("idPrefixes").takeIf { rows ->
+                        rows.size <= 32 && rows.all { element ->
+                            (element as? JsonPrimitive)?.stringContentOrNull()?.let { it.isNotBlank() && it.length <= 32 } == true
+                        }
+                    }.orEmpty().mapNotNull { (it as? JsonPrimitive)?.stringContentOrNull() }.distinct(),
+                    similarExtrasValid = catalog.validSimilarExtras(),
                     extra = catalog.array("extra").mapNotNull { extraElement ->
                         val extra = extraElement as? JsonObject ?: return@mapNotNull null
                         val name = extra.optionalString("name")?.takeIf(String::isNotBlank)
@@ -91,6 +97,28 @@ internal object AddonManifestParser {
                     },
                 ),
             )
+        }
+    }
+
+    // New network-capable similar catalogs require a well-formed declared
+    // extra contract. Preserve the generic parser's historical behavior for
+    // all other catalogs, including their legacy optional field tolerance.
+    private fun JsonObject.validSimilarExtras(): Boolean {
+        val extras = this["extra"] as? JsonArray ?: return true
+        if (extras.none { (it as? JsonObject)?.optionalString("name") == "similar" }) return true
+        if (extras.size > 32) return false
+        return extras.all { element ->
+            val extra = element as? JsonObject ?: return@all false
+            val name = extra.optionalString("name")?.takeIf(String::isNotBlank) ?: return@all false
+            val required = extra["isRequired"]
+            if (required != null && (required as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == null) {
+                return@all false
+            }
+            name != "similar" || !extra.containsKey("options") || (extra["options"] as? JsonArray)?.let { options ->
+                options.size <= 64 && options.all { option ->
+                    (option as? JsonPrimitive)?.stringContentOrNull()?.let { it.isNotBlank() && it.length <= 128 } == true
+                }
+            } == true
         }
     }
 
@@ -166,3 +194,4 @@ private fun String.resolveAgainstManifest(manifestUrl: String): String {
         else -> "$manifestDirectory/$this"
     }
 }
+
