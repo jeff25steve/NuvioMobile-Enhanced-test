@@ -106,6 +106,7 @@ class EligibilityTests(unittest.TestCase):
         result = self.result()
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "eligible-prior-source-validation-only")
+        self.assertFalse(result["historical_only"])
         self.assertEqual(result["prior_head_sha"], "4"*40)
         self.assertEqual(result["current_head_sha"], "2"*40)
         self.assertEqual(result["original_provenance_artifact_id"], 22)
@@ -164,6 +165,25 @@ class EligibilityTests(unittest.TestCase):
         bad=copy.deepcopy(self.jobs)
         bad[0]["steps"].append(bad[0]["steps"][0])
         self.assertIsNone(self.result(jobs=bad))
+
+    def test_closed_pr_association_is_historical_only_and_live_empty_list_rejects(self):
+        empty = {**self.run, "pull_requests": []}
+        closed = {**copy.deepcopy(self.run["pull_requests"][0]), "state": "closed", "merged": True,
+                  "merge_commit_sha": "6"*40}
+        self.assertIsNone(self.result(run=empty))
+        proof = self.result(run=empty, historical_pr=closed)
+        self.assertIsNotNone(proof)
+        self.assertTrue(proof["historical_only"])
+        self.assertEqual(proof["association_evidence"], "closed-pr-historical-record")
+        self.assertFalse(proof["new_apk_built"])
+        self.assertIsNone(self.result(historical_pr=closed))  # never override actual live association
+        for key,value in (("state","open"),("merged",False),("number",999),("merge_commit_sha","invalid")):
+            self.assertIsNone(self.result(run=empty,historical_pr={**closed,key:value}))
+        for side,key,value in (("head","sha","4"*40),("base","sha","9"*40),
+                              ("head","ref","other"),("base","ref","enhanced"),("head","repo",{"id":999})):
+            bad=copy.deepcopy(closed)
+            bad[side][key]=value
+            self.assertIsNone(self.result(run=empty,historical_pr=bad))
 
     def test_artifact_exact_run_digest_identity_retention_and_uniqueness(self):
         for i in range(3):

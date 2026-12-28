@@ -174,7 +174,8 @@ def _check_artifact(artifact, event, run, now, max_bytes):
 
 
 def qualify(event: CurrentEvent, git: GitEvidence, run: dict, jobs: list,
-            artifacts: list, provenance_zip: bytes, now: dt.datetime) -> dict | None:
+            artifacts: list, provenance_zip: bytes, now: dt.datetime, *,
+            historical_pr: dict | None = None) -> dict | None:
     """Return original-artifact eligibility, not acceptance. Unknown evidence fails closed."""
     try:
         if (not isinstance(now, dt.datetime) or now.tzinfo is None
@@ -200,7 +201,21 @@ def qualify(event: CurrentEvent, git: GitEvidence, run: dict, jobs: list,
         # The nested run.pull_requests head SHA is MUTABLE after a PR pushes
         # again. Use only its PR number/repository/ref binding here, and the
         # original immutable run/artifact/provenance heads below.
-        pr = _unique(run["pull_requests"], lambda x: x.get("number") == event.pr_number)
+        if historical_pr is None:
+            pr = _unique(run["pull_requests"], lambda x: x.get("number") == event.pr_number)
+            association = "live-run-pr-association"
+        else:
+            # GitHub removes the run's nested PR association after merge.
+            # A closed-PR record is permitted ONLY for a historical research
+            # counterfactual, never as proof for a live current-head gate.
+            if (run["pull_requests"] != [] or historical_pr.get("number") != event.pr_number
+                    or historical_pr.get("state") != "closed" or historical_pr.get("merged") is not True
+                    or not _sha(historical_pr.get("merge_commit_sha"))
+                    or historical_pr["head"]["sha"] != event.head_sha
+                    or historical_pr["base"]["sha"] != event.base_sha):
+                return None
+            pr = historical_pr
+            association = "closed-pr-historical-record"
         if (not _positive_int(run.get("id")) or run["id"] == event.run_id
                 or run.get("workflow_id") != event.workflow_id
                 or run.get("name") != WORKFLOW_NAME or run.get("path") != WORKFLOW_PATH
@@ -274,6 +289,7 @@ def qualify(event: CurrentEvent, git: GitEvidence, run: dict, jobs: list,
 
         return {
             "status": "eligible-prior-source-validation-only",
+            "historical_only": historical_pr is not None, "association_evidence": association,
             "prior_run_id": run["id"], "prior_run_attempt": run["run_attempt"],
             "prior_head_sha": run["head_sha"], "prior_tested_commit": git.prior_tested_commit,
             "current_head_sha": event.head_sha, "current_tested_commit": event.tested_commit,

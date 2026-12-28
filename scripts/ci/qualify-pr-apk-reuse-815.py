@@ -197,7 +197,15 @@ def main():
                          b"616e28033b9df369d528f4d0fbc81802c7a2dd87 M\0"
                          b"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/components/AddonRelatedRailVisualTest.kt\0"),
             "exact actual Git diff")
-    proof = oracle.qualify(event,evidence,old_run,old_jobs,old_artifacts,old_zip,now)
+    # The PR has since merged. The original run API's mutable nested PR
+    # association disappeared. Obtain the actual closed PR record separately;
+    # never manufacture or replace the run response's missing list.
+    historical_pr = github("/pulls/815")
+    require(historical_pr["merge_commit_sha"] == "8eaf7a41cbe68ab23ddd400ae600a162d522f9f5",
+            "exact historical merge identity")
+    proof = oracle.qualify(event,evidence,old_run,old_jobs,old_artifacts,old_zip,now,
+                           historical_pr=historical_pr)
+    require(proof is not None and proof["historical_only"], "historical-only association marker")
     require(proof is not None, "historical prior-only eligibility")
     require(proof["original_provenance_artifact_id"] == 18024188164
             and [r["artifact_id"] for r in proof["original_apk_artifacts"]] == [18024662556,18024239097],
