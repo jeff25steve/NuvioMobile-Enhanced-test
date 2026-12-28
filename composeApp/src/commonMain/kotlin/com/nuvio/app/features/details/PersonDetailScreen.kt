@@ -349,6 +349,7 @@ private fun PersonDetailContent(
                             )
                         }
 
+                        PersonCreditSources(person.mazePersonId, Modifier.padding(horizontal = 12.dp))
                         Spacer(modifier = Modifier.height(32.dp))
                     }
                 }
@@ -441,6 +442,8 @@ private fun WidePersonDetailContent(
                     onPosterClick = onOpenMeta,
                 )
             }
+
+            PersonCreditSources(person.mazePersonId)
         }
     }
 }
