@@ -49,4 +49,41 @@ class PublicResponseCacheTest {
         cache.put(a, "1", "late", 10000)
         assertNull(cache.get(cache.scope(1), "1"))
     }
+    @Test fun exactOwnerScopeRetiresReusedNumericSlotAndRejectsLateOwnerReset() {
+        var generation = 1
+        fun owner(expected: Int) = MetadataAccessOwner("opaque-test-$expected") { action ->
+            if (generation != expected) false else { action(); true }
+        }
+        val cache = PublicResponseCache()
+        val previous = owner(1)
+        val a = assertNotNull(cache.scope(previous))
+        cache.put(a, "public-title", "first", 10_000)
+        assertSame(a, cache.scope(owner(1)))
+        assertEquals("first", cache.get(a, "public-title"))
+
+        generation = 2
+        val current = owner(2)
+        assertNull(cache.scope(previous))
+        val b = assertNotNull(cache.scope(current))
+        assertNotSame(a, b)
+        assertNull(cache.get(b, "public-title"))
+        cache.put(b, "current", "second", 10_000)
+
+        // A retired caller must not reset or refill the new exact owner's scope.
+        assertNull(cache.scope(previous))
+        cache.put(a, "late", "stale", 10_000)
+        assertSame(b, cache.scope(owner(2)))
+        assertEquals("second", cache.get(b, "current"))
+        assertNull(cache.get(b, "late"))
+    }
+
+    @Test fun exactOwnerAndLegacyNumericScopesNeverAlias() {
+        val cache = PublicResponseCache()
+        val legacy = cache.scope(1)
+        cache.put(legacy, "title", "legacy", 10_000)
+        val owner = MetadataAccessOwner(1) { action -> action(); true }
+        val exact = assertNotNull(cache.scope(owner))
+        assertNotSame(legacy, exact)
+        assertNull(cache.get(exact, "title"))
+    }
 }

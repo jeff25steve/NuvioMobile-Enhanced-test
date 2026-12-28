@@ -9,6 +9,7 @@ import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.details.captureMetadataAccessOwner
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
@@ -82,6 +83,7 @@ object AddonRepository {
     val uiState: StateFlow<AddonsUiState> = _uiState.asStateFlow()
 
     private var initialized = false
+    private var personMetaSnapshot: AddonPersonSnapshot? = null
     private var currentProfileId: Int = 1
     private val activeRefreshJobs = AddonRefreshJobs()
     private val profileOperationGate = AddonProfileOperationGate()
@@ -112,6 +114,8 @@ object AddonRepository {
                         },
                     )
                 }
+                // Numeric local storage does not prove which exact profile record installed these URLs.
+                personMetaSnapshot = null
                 initialized = true
             } else {
                 existingByUrl = _uiState.value.addons.associateBy(ManagedAddon::manifestUrl)
@@ -144,6 +148,7 @@ object AddonRepository {
             cancelActiveRefreshes()
             currentProfileId = effectiveProfileId
             initialized = false
+            personMetaSnapshot = null
             _uiState.value = AddonsUiState()
         }
     }
@@ -157,6 +162,7 @@ object AddonRepository {
             pushJobs.forEach(Job::cancel)
             currentProfileId = 1
             initialized = false
+            personMetaSnapshot = null
             _uiState.value = AddonsUiState()
         }
     }
@@ -171,6 +177,7 @@ object AddonRepository {
             cancelActiveRefreshes()
             currentProfileId = 1
             initialized = false
+            personMetaSnapshot = null
             _uiState.value = AddonsUiState()
         }
         val pushJobs = synchronized(pushJobsLock) {
@@ -182,6 +189,8 @@ object AddonRepository {
     suspend fun pullFromServer(profileId: Int) {
         if (profileId != ProfileRepository.activeProfileId) return
         val operation = activateProfile(profileId) ?: return
+        // Associate only with the owner at the start of this existing authorized server pull.
+        val snapshotOwner = capturePersonMetaSnapshotOwner(operation.profileId)
         val client = SupabaseProvider.client
         log.i { "pullFromServer() — profileId=${operation.profileId}, initialized=$initialized" }
         InAppLogger.info(
@@ -223,9 +232,11 @@ object AddonRepository {
                     )
                 },
             )
+            val currentSnapshotOwner = snapshotOwner?.takeIf { it.isCurrent() }
             val applied = runIfCurrent(operation) {
                 _uiState.value = nextState
                 persistSnapshot(operation.profileId)
+                personMetaSnapshot = currentSnapshotOwner?.let { AddonPersonSnapshot(it, urls) }
                 initialized = true
             }
             if (!applied) return@runCatchingUnlessCancelled
@@ -252,6 +263,49 @@ object AddonRepository {
             state.addons.isEmpty() ||
                 state.addons.any { it.manifest != null } ||
                 state.addons.none { it.isRefreshing }
+        }
+    }
+
+    private fun capturePersonMetaSnapshotOwner(profileId: Int): AddonPersonSnapshotOwner? =
+        AddonPersonSnapshotOwner.capture(captureMetadataAccessOwner()) {
+            val state = ProfileRepository.state.value
+            exactAddonPersonEffectiveRow(state.activeProfile, state.profiles, profileId)
+        }
+
+    /** Capture only an already installed person endpoint from a genuinely owned snapshot. */
+    internal fun capturePersonMetaLease(
+        requestId: String,
+        preferredProviderKey: String?,
+    ): AddonPersonMetaLease? {
+        if (!isAddonPersonMetaRequest(requestId)) return null
+        // Never refresh or wait for manifests solely for optional person enrichment.
+        val operation = currentProfileOperation() ?: return null
+        val snapshot = readIfCurrent(operation) { personMetaSnapshot } ?: return null
+        // Never acquire account/profile owner locks while holding the add-on profile gate.
+        if (!snapshot.owner.isCurrent()) return null
+        var selected: ManagedAddon? = null
+        if (!runIfCurrent(operation) {
+                if (personMetaSnapshot === snapshot) {
+                    selected = selectPersonMetaAddon(
+                        _uiState.value.addons.filter(snapshot::includes), requestId, preferredProviderKey,
+                    )
+                }
+            }
+        ) return null
+        val addon = selected ?: return null
+        val manifest = addon.manifest ?: return null
+        if (!snapshot.owner.isCurrent()) return null
+        return AddonPersonMetaLease(manifest) {
+            if (!snapshot.owner.isCurrent()) {
+                false
+            } else {
+                var retained = false
+                runIfCurrent(operation) {
+                    retained = personMetaSnapshot === snapshot &&
+                        _uiState.value.addons.any { it === addon && it.enabled && it.manifest === manifest }
+                }
+                retained && snapshot.owner.isCurrent()
+            }
         }
     }
 
@@ -716,6 +770,7 @@ object AddonRepository {
             cancelActiveRefreshes()
             currentProfileId = effectiveProfileId
             initialized = false
+            personMetaSnapshot = null
             _uiState.value = AddonsUiState()
         }
     }

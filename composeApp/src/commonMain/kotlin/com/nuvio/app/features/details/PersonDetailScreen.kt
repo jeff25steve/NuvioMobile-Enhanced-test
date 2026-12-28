@@ -73,6 +73,7 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -84,9 +85,14 @@ import com.nuvio.app.navigation.LocalUseNativeNavigation
 internal fun personFilmographyCredits(movieCredits: List<MetaPreview>, tvCredits: List<MetaPreview>): List<MetaPreview> =
     (movieCredits + tvCredits).distinctBy(MetaPreview::stableKey)
 
+private fun isPersonAddonAllowedNow(): Boolean {
+    val settings = TmdbSettingsRepository.snapshot()
+    return settings.useCredits && OpenMetadata.enabled(settings)
+}
+
 private sealed interface PersonDetailUiState {
     data object Loading : PersonDetailUiState
-    data class Success(val personDetail: PersonDetail) : PersonDetailUiState
+    data class Success(val personDetail: PersonDetail, val providerOrderedKeys: List<String>?, val requiresAddonPermission: Boolean) : PersonDetailUiState
     data class Error(val message: String) : PersonDetailUiState
 }
 
@@ -106,39 +112,93 @@ fun PersonDetailScreen(
     creditSource: CreditSource? = null,
 ) {
     var retry by remember { mutableStateOf(0) }
-    var uiState by remember(personId, creditSource) { mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading) }
+    val ownerAccess = rememberCreditPageOwner(listOf(personId, personName, preferCrew, creditSource), retry)
+    val owner = ownerAccess.owner
+    var uiState by remember(personId, personName, preferCrew, creditSource, owner?.key) {
+        mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading)
+    }
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
     }.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val resolvedAvatarTransitionKey = avatarTransitionKey ?: castAvatarSharedTransitionKey(personId)
+    val tmdbSettings by remember {
+        TmdbSettingsRepository.ensureLoaded()
+        TmdbSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val playerSettings by remember {
+        PlayerSettingsRepository.ensureLoaded()
+        PlayerSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val addonAllowed = tmdbSettings.useCredits && !playerSettings.privateViewingEnabled && OpenMetadata.enabled(tmdbSettings)
 
-    LaunchedEffect(personId, creditSource, retry) {
+    LaunchedEffect(personId, personName, preferCrew, creditSource, owner?.key, retry, addonAllowed) {
+        val requestOwner = owner ?: return@LaunchedEffect
+        if (!requestOwner.isCurrent()) return@LaunchedEffect
         uiState = PersonDetailUiState.Loading
-        val detail = if (creditSource != null && (personId <= 0 || TmdbSettingsRepository.effectiveApiKey().isBlank())) {
-            OpenMetadata.credits(creditSource, CreditKind.PERSON).person(creditSource, personName)
-        } else TmdbMetadataService.fetchPersonDetail(
-            personId = personId,
-            preferCrewCredits = preferCrew,
+        val detail = resolveCreditPage(
+            preferProvider = personId > 0 && TmdbSettingsRepository.hasEffectiveApiCredential(),
+            loadPreferred = {
+                TmdbMetadataService.fetchPersonDetail(personId = personId, preferCrewCredits = preferCrew)?.let { PersonCreditPageData(it) }
+            },
+            loadPublic = {
+                resolvePublicPersonCreditPage(
+                    loadAddon = {
+                        AddonPersonMetadata.fetch(personId, requestOwner)?.let { addon ->
+                            PersonCreditPageData(addon.person, addon.orderedCredits.map(MetaPreview::stableKey))
+                        }
+                    },
+                    loadPublic = {
+                        if (creditSource == null && personId <= 0) null
+                        else {
+                            val source = OpenMetadata.resolveCreditSource(
+                                creditSource ?: CreditSource(), CreditKind.PERSON, personId.takeIf { it > 0 }, personName, requestOwner,
+                            )
+                            OpenMetadata.credits(source, CreditKind.PERSON, requestOwner).person(source, personName).takeIf { fallback ->
+                                creditSource != null || fallback.hasFilmography() ||
+                                    !fallback.biography.isNullOrBlank() || !fallback.birthday.isNullOrBlank() ||
+                                    !fallback.deathday.isNullOrBlank() || !fallback.placeOfBirth.isNullOrBlank()
+                            }
+                        }
+                    },
+                    ownerIsCurrent = requestOwner::isCurrent,
+                    addonIsAllowed = ::isPersonAddonAllowedNow,
+                )
+            },
+            hasTitles = { it.person.hasFilmography() },
+            mergePreferredHeader = { fallback, preferred ->
+                fallback.copy(person = mergePreferredPersonCreditHeader(fallback.person, preferred.person))
+            },
+            ownerIsCurrent = requestOwner::isCurrent,
         )
-        uiState = if (detail != null) {
+        if (!requestOwner.isCurrent() || (detail?.requiresAddonPermission == true && !isPersonAddonAllowedNow())) return@LaunchedEffect
+        val nextState = if (detail != null) {
             val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
                 repo.ensureLoaded()
                 repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.DETAILS)
             }
-            PersonDetailUiState.Success(detail.withCustomPosterUrls(pattern))
+            PersonDetailUiState.Success(detail.person.withCustomPosterUrls(pattern), detail.providerOrderedKeys, detail.requiresAddonPermission)
         } else {
             PersonDetailUiState.Error(getString(Res.string.person_load_failed, personName))
         }
+        if (detail?.requiresAddonPermission != true || isPersonAddonAllowedNow()) {
+            requestOwner.readIfCurrent { uiState = nextState }
+        }
     }
+
+    // Never present a stale owner's local state or permit navigation from it.
+    val visibleState = owner?.readIfCurrent { uiState }
+        ?.takeUnless { it is PersonDetailUiState.Success && it.requiresAddonPermission && !addonAllowed }
+        ?: if (!ownerAccess.admitted) PersonDetailUiState.Error(stringResource(Res.string.person_load_failed, personName))
+        else PersonDetailUiState.Loading
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        when (val state = uiState) {
+        when (val state = visibleState) {
             is PersonDetailUiState.Loading -> PersonDetailSkeleton(
                 personId = personId,
                 personName = personName,
@@ -153,9 +213,12 @@ fun PersonDetailScreen(
             )
             is PersonDetailUiState.Success -> PersonDetailContent(
                 person = state.personDetail,
+                providerOrderedKeys = state.providerOrderedKeys,
                 watchedKeys = watchedUiState.watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                onOpenMeta = onOpenMeta,
+                onOpenMeta = { preview ->
+                    if (owner?.isCurrent() == true && (!state.requiresAddonPermission || isPersonAddonAllowedNow())) onOpenMeta(preview)
+                },
                 initialProfilePhoto = initialProfilePhoto,
                 avatarTransitionKey = resolvedAvatarTransitionKey,
                 sharedTransitionScope = sharedTransitionScope,
@@ -185,6 +248,7 @@ fun PersonDetailScreen(
 @OptIn(ExperimentalSharedTransitionApi::class)
 private fun PersonDetailContent(
     person: PersonDetail,
+    providerOrderedKeys: List<String>?,
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onOpenMeta: (MetaPreview) -> Unit,
@@ -213,10 +277,10 @@ private fun PersonDetailContent(
 
     val todayDate = remember { CurrentDateProvider.todayIsoDate() }
 
-    val popularCredits = remember(allCredits) {
-        allCredits
-            .sortedByDescending { it.popularity ?: 0.0 }
+    val popularCredits = remember(allCredits, providerOrderedKeys) {
+        orderPersonCreditPage(allCredits, providerOrderedKeys)
     }
+    val providerOrdered = providerOrderedKeys != null
 
     val latestCredits = remember(allCredits, todayDate) {
         allCredits
@@ -288,6 +352,7 @@ private fun PersonDetailContent(
                 if (useWideLayout) {
                     WidePersonDetailContent(
                         person = person,
+                        providerOrdered = providerOrdered,
                         popularCredits = popularCredits,
                         latestCredits = latestCredits,
                         upcomingCredits = upcomingCredits,
@@ -319,7 +384,7 @@ private fun PersonDetailContent(
                         if (popularCredits.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(24.dp))
                             DetailPosterRailSection(
-                                title = stringResource(if (person.tmdbId > 0) Res.string.person_popular else Res.string.person_detail_credits),
+                                title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
                                 items = popularCredits,
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -352,6 +417,7 @@ private fun PersonDetailContent(
                             )
                         }
 
+                        PersonCreditSources(person.mazePersonId, Modifier.padding(horizontal = 12.dp))
                         Spacer(modifier = Modifier.height(32.dp))
                     }
                 }
@@ -370,6 +436,7 @@ private const val HAPTIC_TRIGGER_SCROLL_THRESHOLD_PX = 56
 @OptIn(ExperimentalSharedTransitionApi::class)
 private fun WidePersonDetailContent(
     person: PersonDetail,
+    providerOrdered: Boolean,
     popularCredits: List<MetaPreview>,
     latestCredits: List<MetaPreview>,
     upcomingCredits: List<MetaPreview>,
@@ -414,7 +481,7 @@ private fun WidePersonDetailContent(
         ) {
             if (popularCredits.isNotEmpty()) {
                 DetailPosterRailSection(
-                    title = stringResource(if (person.tmdbId > 0) Res.string.person_popular else Res.string.person_detail_credits),
+                    title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
                     items = popularCredits,
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -444,6 +511,8 @@ private fun WidePersonDetailContent(
                     onPosterClick = onOpenMeta,
                 )
             }
+
+            PersonCreditSources(person.mazePersonId)
         }
     }
 }
