@@ -5,6 +5,7 @@ import com.nuvio.app.features.catalog.CatalogTarget
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ReleaseInfoUtilsTest {
@@ -61,6 +62,41 @@ class ReleaseInfoUtilsTest {
 
         assertEquals(listOf("released"), result.items.map { it.id })
         assertEquals(2, result.availableItemCount)
+    }
+
+    @Test
+    fun `a fully visible list is reused and wall clock changes are still observed`() {
+        val premiere = preview(rawReleaseDate = "2026-05-06T12:00:00Z", releaseInfo = "2027")
+        val unknown = preview(rawReleaseDate = null, releaseInfo = null)
+        val rows = listOf(unknown, premiere, unknown)
+        val before = requireNotNull(parseEpisodeReleaseEpochMs("2026-05-01T12:00:00Z"))
+        val after = requireNotNull(parseEpisodeReleaseEpochMs("2026-05-10T12:00:00Z"))
+        assertSame(rows, rows.filterReleasedItems("2026-05-10", after))
+        assertEquals(listOf(unknown, unknown), rows.filterReleasedItems("2026-05-01", before))
+        assertSame(rows, rows.filterReleasedItems("2026-05-10", after))
+    }
+
+    @Test
+    fun `release filtering keeps the exact reference order for every visibility mask`() {
+        val shown = preview("shown", null, "2024")
+        val hidden = preview("hidden", "2027-01-01", "2024")
+        val unknown = preview("unknown", null, null)
+        val empty = emptyList<MetaPreview>()
+        assertSame(empty, empty.filterReleasedItems("2026-05-06", nowEpochMs))
+        for (mask in 0 until 256) {
+            val rows = List(8) { pos ->
+                when {
+                    (mask and (1 shl pos)) != 0 -> hidden
+                    pos % 2 == 0 -> shown
+                    else -> unknown
+                }
+            }
+            val expected = rows.filterNot { it === hidden }
+            val actual = rows.filterReleasedItems("2026-05-06", nowEpochMs)
+            assertEquals(expected.size, actual.size)
+            for (index in expected.indices) assertSame(expected[index], actual[index])
+            if (mask == 0) assertSame(rows, actual)
+        }
     }
 
     private fun preview(

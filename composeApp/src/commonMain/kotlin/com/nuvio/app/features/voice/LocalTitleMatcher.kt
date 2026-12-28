@@ -167,7 +167,11 @@ internal object LocalTitleMatcher {
         val spokenYear: Int?,
         val yearlessTitle: String?,
         val yearlessWords: List<String>,
-    )
+    ) {
+        // Compile once per recognizer hypothesis, never per catalogue entry or alias.
+        val alignment = TitleAlignment.compile(normalized)
+        val yearlessAlignment = yearlessTitle?.let(TitleAlignment::compile)
+    }
 
     internal fun prepareQuery(normalized: String, confidence: Float? = null): PreparedQuery {
         val words = orderedWords(normalized)
@@ -496,7 +500,7 @@ internal object LocalTitleMatcher {
             titleWords.take(queryWords.size) == queryWords
         ) 900 else Int.MIN_VALUE
         val fullTitleScore = maxOf(
-            score(normalizedQuery, queryWords, normalizedCandidateTitle, titleWords) ?: Int.MIN_VALUE,
+            score(normalizedQuery, queryWords, query.alignment, normalizedCandidateTitle, titleWords) ?: Int.MIN_VALUE,
             scoreContainedTitleWords(queryWords, titleWords) ?: Int.MIN_VALUE,
             prefixSuggestionScore,
         )
@@ -509,7 +513,7 @@ internal object LocalTitleMatcher {
             val titleWordsWithoutYear = query.yearlessWords
             if (titleQuery.length >= 3 && titleWordsWithoutYear.isNotEmpty()) {
                 maxOf(
-                    score(titleQuery, titleWordsWithoutYear, normalizedCandidateTitle, titleWords)
+                    score(titleQuery, titleWordsWithoutYear, query.yearlessAlignment, normalizedCandidateTitle, titleWords)
                         ?: Int.MIN_VALUE,
                     scoreContainedTitleWords(titleWordsWithoutYear, titleWords) ?: Int.MIN_VALUE,
                 ).takeIf { it >= 820 }
@@ -580,7 +584,13 @@ internal object LocalTitleMatcher {
     private const val TRANSCRIPT_CONFIDENCE_WEIGHT = 0.02f
     private const val TRANSCRIPT_CONFIDENCE_TIE_BREAK_POINTS = 60f
 
-    private fun score(query: String, queryWords: List<String>, title: String, titleWords: List<String>): Int? {
+    private fun score(
+        query: String,
+        queryWords: List<String>,
+        alignment: TitleAlignment?,
+        title: String,
+        titleWords: List<String>,
+    ): Int? {
         if (query == title) return 1_000
 
         if (queryWords == titleWords) return 975
@@ -595,10 +605,13 @@ internal object LocalTitleMatcher {
         if (query.length < 5) return null
         val longest = maxOf(query.length, title.length)
         // A similarity threshold of 0.84 permits at most 16% edit distance.
-        // Reject impossible candidates before allocating DP rows, then calculate only the
-        // diagonal band that could still meet the threshold.
         val maximumDistance = longest * 16 / 100
-        val distance = levenshteinWithinDistance(query, title, maximumDistance) ?: return null
+        if (abs(query.length - title.length) > maximumDistance) return null
+        val distance = if (alignment != null) {
+            alignment.distanceWithin(title, maximumDistance)
+        } else {
+            levenshteinWithinDistance(query, title, maximumDistance)
+        } ?: return null
         val similarity = (longest - distance).toDouble() / longest.toDouble()
         return (similarity * 1_000).toInt()
     }
@@ -641,8 +654,6 @@ internal object LocalTitleMatcher {
         right: String,
         maximumDistance: Int,
     ): Int? {
-        if (abs(left.length - right.length) > maximumDistance) return null
-
         val outsideBand = maximumDistance + 1
         var twoRowsBack = IntArray(right.length + 1) { outsideBand }
         var previous = IntArray(right.length + 1) { minOf(it, outsideBand) }

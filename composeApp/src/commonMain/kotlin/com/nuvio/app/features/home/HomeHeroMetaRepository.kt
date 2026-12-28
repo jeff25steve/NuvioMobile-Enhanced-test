@@ -11,6 +11,7 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
@@ -167,14 +168,35 @@ internal fun MetaPreview.withHeroMeta(
             ?: details?.releaseInfo?.takeIf { it.isNotBlank() },
         logo = details?.logo?.takeIf { it.isNotBlank() } ?: logo,
         genres = details?.genres?.takeIf { values -> values.any { it.isNotBlank() } } ?: genres,
-        imdbRating = details?.imdbRating?.takeIf { it.isNotBlank() } ?: imdbRating,
-        runtime = details?.runtime?.takeIf { it.isNotBlank() } ?: runtime,
+        imdbRating = details?.imdbRating.validHeroImdbScore() ?: imdbRating.validHeroImdbScore(),
+        // A provider's explicit zero duration must not hide a known positive catalogue runtime.
+        runtime = details?.runtime?.takeIf { it.isNotBlank() }
+            ?.takeUnless { detailRuntime ->
+                isExplicitZeroHeroRuntime(detailRuntime) &&
+                    parseRuntimeMinutes(runtime)?.let { it > 0 } == true
+            } ?: runtime,
         status = details?.status?.takeIf { it.isNotBlank() } ?: status,
         ageRating = details?.ageRating?.takeIf { it.isNotBlank() } ?: ageRating,
         language = details?.language?.takeIf { it.isNotBlank() } ?: language,
         externalRatings = meta.ratings,
     )
 }
+
+// Only the fully matched zero-duration formats are placeholders. The shared display parser
+// deliberately accepts partial h/m tokens; don't interpret unparsed provider prose as zero.
+private val explicitZeroHeroRuntime = Regex(
+    """(?i)(?:0+|0+\s*:\s*0{1,2}|0+\s*m(?:in(?:ute)?s?)?|0+\s*h(?:ours?)?(?:\s*0+\s*m(?:in(?:ute)?s?)?)?)""",
+)
+
+private fun isExplicitZeroHeroRuntime(raw: String): Boolean =
+    explicitZeroHeroRuntime.matches(raw.trim()) && parseRuntimeMinutes(raw) == 0
+
+// Match the supported IMDb scale and the hero's existing positive-score display rule.
+// Provider sentinel strings must not hide an already available catalogue score.
+private fun String?.validHeroImdbScore(): String? =
+    this?.takeIf { raw ->
+        raw.trim().toDoubleOrNull()?.let { it > 0.0 && it <= 10.0 } == true
+    }
 
 /** Match the bounded Home carousel and keep its first item highest priority. */
 internal fun homeHeroMetadataItems(items: List<MetaPreview>): List<MetaPreview> =

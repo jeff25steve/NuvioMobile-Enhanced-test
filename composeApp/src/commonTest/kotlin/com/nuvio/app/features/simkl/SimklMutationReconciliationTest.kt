@@ -18,6 +18,52 @@ class SimklMutationReconciliationTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun `history matches interleaved episodes in request order and keeps first status per title`() {
+        val first = TrackingHistoryItem(media = show(TrackingEpisode(number = 1)))
+        val second = TrackingHistoryItem(media = show(TrackingEpisode(number = 2)), rewatchId = 32)
+        val missing = TrackingHistoryItem(media = anime(TrackingEpisode(number = 3)))
+        val other = TrackingHistoryItem(media = movie())
+        val receipt = response(
+            """
+            {
+              "added": {"statuses": [
+                {"request":{"ids":{"simkl":999,"imdb":"tt1520211"}},"response":{"status":"dropped"}},
+                {"request":{"ids":{"simkl":2090}},"response":{"status":"watching","rewatch_id":32,"rewatch_status":"active"}},
+                {"request":{"ids":{"simkl":2090}},"response":{"status":"completed"}},
+                {"request":{"ids":{"simkl":39687}},"response":{"status":"watching"}}
+              ]},
+              "not_found": {"shows":[{"ids":{"simkl":39687}}]}
+            }
+            """,
+        ).toHistoryMutationReceipt(listOf(first, missing, other, second, missing, first), json)
+
+        val items = (receipt.mutation as SimklCommittedMutation.AddToHistory).items
+        assertEquals(listOf(first, other, second, first), items.map { it.request })
+        assertEquals(listOf("active", null, "active", "active"), items.map { it.rewatchStatus })
+        assertEquals(listOf(32L, null, 32L, 32L), items.map { it.rewatchId })
+        assertEquals(listOf("watching", null, "watching", "watching"), items.map { it.status?.apiValue })
+        assertTrue(receipt.requiresReconciliation)
+    }
+
+    @Test
+    fun `title fallback distinguishes different years and titles with equal external ids`() {
+        val original = show().copy(ids = TrackingExternalIds())
+        val requests = listOf(original, original.copy(year = 2020), original.copy(title = "Other"), original)
+            .map { TrackingHistoryItem(it) }
+        val receipt = response(
+            """
+            {"added":{"statuses":[
+              {"request":{"title":" the walking dead ","year":2010},"response":{"status":"completed"}}
+            ]}}
+            """,
+        ).toHistoryMutationReceipt(requests, json)
+
+        val items = (receipt.mutation as SimklCommittedMutation.AddToHistory).items
+        assertEquals(requests, items.map { it.request })
+        assertEquals(listOf("completed", null, null, "completed"), items.map { it.status?.apiValue })
+    }
+
+    @Test
     fun `list response commits the server rewritten status without advancing watermark`() {
         val request = movie()
         val receipt = response(

@@ -7,6 +7,7 @@ import com.nuvio.app.features.collection.CollectionFolder
 import com.nuvio.app.features.collection.CollectionSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 class HomeRepositoryProjectionTest {
 
@@ -153,6 +154,49 @@ class HomeRepositoryProjectionTest {
         assertEquals(true, listOf(retained).allComeFrom(listOf(refreshed)))
         assertEquals(false, listOf(retained).allComeFrom(listOf(differentType)))
         assertEquals(false, listOf(retained).allComeFrom(listOf(differentId)))
+    }
+
+    @Test
+    fun `catalog order keeps tied rows and missing preferences in encounter order`() {
+        val missing = definition("missing")
+        val highest = definition("highest")
+        val bottom = definition("bottom")
+        val top = definition("top")
+        val equal = definition("equal")
+        val duplicate = equal.copy(defaultTitle = "Another row")
+        val normal = definition("normal")
+        val preference = preference(enabled = true, heroSourceEnabled = true)
+        val snapshot = HomeCatalogSettingsSnapshot(
+            heroEnabled = true,
+            heroStyle = HomeHeroStyle.FULL_BLEED,
+            showCatalogType = true,
+            hideUnreleasedContent = false,
+            preferences = mapOf(
+                "bottom" to preference.copy(order = Int.MIN_VALUE, rowPlacement = HomeCatalogRowPlacement.PINNED_BOTTOM),
+                "top" to preference.copy(order = Int.MAX_VALUE, rowPlacement = HomeCatalogRowPlacement.PINNED_TOP),
+                "equal" to preference.copy(order = Int.MIN_VALUE, rowPlacement = HomeCatalogRowPlacement.PINNED_POSITION),
+                "normal" to preference.copy(order = Int.MIN_VALUE),
+                "highest" to preference.copy(order = Int.MAX_VALUE),
+            ),
+        )
+        val input = listOf(missing, bottom, highest, equal, top, normal, duplicate)
+        val ordered = orderHomeCatalogDefinitions(input, snapshot)
+        assertEquals(listOf(top, equal, normal, duplicate, missing, highest, bottom), ordered)
+        assertSame(ordered, orderHomeCatalogDefinitions(ordered, snapshot))
+        assertSame(missing, input.first())
+    }
+
+    @Test
+    fun `collection top pin takes precedence over bottom placement without dropping duplicates`() {
+        val normal = HomeCatalogSettingsItem("normal", "Normal", "Addon", order = Int.MIN_VALUE)
+        val bottom = normal.copy(key = "bottom", rowPlacement = HomeCatalogRowPlacement.PINNED_BOTTOM)
+        val collection = bottom.copy(key = "collection", isCollection = true, isPinnedToTop = true, order = Int.MAX_VALUE)
+        val top = normal.copy(key = "top", rowPlacement = HomeCatalogRowPlacement.PINNED_TOP)
+        val input = listOf(bottom, normal, collection, top, bottom)
+        val ordered = orderHomeCatalogSettingsItems(input)
+        assertEquals(listOf(top, collection, normal, bottom, bottom), ordered)
+        assertSame(ordered, orderHomeCatalogSettingsItems(ordered))
+        assertSame(bottom, input.first())
     }
 
     private fun definition(key: String) = HomeCatalogDefinition(

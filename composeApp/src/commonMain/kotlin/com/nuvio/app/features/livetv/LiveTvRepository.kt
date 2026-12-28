@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -34,6 +35,8 @@ object LiveTvRepository {
     private val _uiState = MutableStateFlow(LiveTvUiState())
     val uiState: StateFlow<LiveTvUiState> = _uiState.asStateFlow()
 
+    private val localSettingsWarmupGeneration = LiveTvRequestGeneration()
+    private var startupSettingsWarmupRevoked = false
     private var hasLoaded = false
     private var loadedAccountUserId: String? = null
     private var loadedProfileIndex: Int? = null
@@ -47,18 +50,65 @@ object LiveTvRepository {
     private var detectedEpgUrls: List<String> = emptyList()
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
 
+    private fun localSettingsOwner() = LiveTvLocalSettingsOwner(
+        accountUserId = (AuthRepository.state.value as? AuthState.Authenticated)?.userId.orEmpty(),
+        profileIndex = ProfileRepository.activeProfileId,
+        profileRevision = ProfileRepository.profileSettingsRevocations.value,
+    )
+
+    private fun isLoadedFor(owner: LiveTvLocalSettingsOwner): Boolean =
+        hasLoaded && loadedAccountUserId == owner.accountUserId && loadedProfileIndex == owner.profileIndex
+
     fun ensureLoaded() {
-        val accountUserId = (AuthRepository.state.value as? AuthState.Authenticated)?.userId.orEmpty()
-        val profileIndex = ProfileRepository.activeProfileId
-        if (hasLoaded && (loadedAccountUserId != accountUserId || loadedProfileIndex != profileIndex)) {
-            resetInMemoryState()
-        }
-        if (hasLoaded) return
-        loadedAccountUserId = accountUserId
-        loadedProfileIndex = profileIndex
-        hasLoaded = true
+        val owner = localSettingsOwner()
+        if (isLoadedFor(owner)) return
+        if (hasLoaded) resetInMemoryState()
+        localSettingsWarmupGeneration.invalidate()
+        publishLocalSettings(owner, readLocalSettings())
+    }
+
+    /** Startup's asynchronous reader must not publish after a synchronous profile reload. */
+    internal suspend fun preloadLocalSettings() {
+        var sessionLease: AuthRepository.OpenSessionLease? = null
+        runLiveTvLocalSettingsWarmup(
+            stateDispatcher = Dispatchers.Main,
+            readDispatcher = Dispatchers.IO,
+            begin = begin@{
+                if (startupSettingsWarmupRevoked) return@begin null
+                val owner = localSettingsOwner()
+                if (isLoadedFor(owner)) return@begin null
+                // Authenticated startup cannot admit new work during a reserved account reset.
+                // Cached unauthenticated startup is local-only, and clear revokes it permanently.
+                if (AuthRepository.state.value is AuthState.Authenticated) {
+                    sessionLease = AuthRepository.captureOpenSessionLease() ?: return@begin null
+                }
+                if (hasLoaded) resetInMemoryState()
+                LiveTvLocalSettingsTicket(owner, localSettingsWarmupGeneration.begin())
+            },
+            read = ::readLocalSettings,
+            publishIfCurrent = { ticket, snapshot ->
+                val publish = {
+                    if (!startupSettingsWarmupRevoked &&
+                        ticket.owner == localSettingsOwner() &&
+                        localSettingsWarmupGeneration.isCurrent(ticket.generation) &&
+                        !isLoadedFor(ticket.owner)
+                    ) {
+                        publishLocalSettings(ticket.owner, snapshot)
+                    }
+                }
+                val admittedLease = sessionLease
+                if (admittedLease != null) {
+                    AuthRepository.runIfOpenSessionLeaseCurrent(admittedLease, publish)
+                } else {
+                    publish()
+                }
+            },
+        )
+    }
+
+    private fun readLocalSettings(): LiveTvUiState {
         val playlists = loadSavedPlaylists()
-        _uiState.value = LiveTvUiState(
+        return LiveTvUiState(
             isLoaded = true,
             playlistUrl = playlists.firstEnabledUrlSource(),
             playlists = playlists,
@@ -72,6 +122,13 @@ object LiveTvRepository {
             epgSources = decodeEpgSources(LiveTvStorage.loadEpgSourcesBlob().orEmpty()),
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
         )
+    }
+
+    private fun publishLocalSettings(owner: LiveTvLocalSettingsOwner, state: LiveTvUiState) {
+        loadedAccountUserId = owner.accountUserId
+        loadedProfileIndex = owner.profileIndex
+        hasLoaded = true
+        _uiState.value = state
         publishNavigationVisibility()
     }
 
@@ -83,6 +140,9 @@ object LiveTvRepository {
     suspend fun clearLocalState() {
         val activeJobs = withContext(Dispatchers.Main) {
             listOfNotNull(refreshJob, epgJob).also {
+                // The application startup scope survives account cleanup. Do not let it
+                // admit new warmup work while old storage is being wiped.
+                startupSettingsWarmupRevoked = true
                 resetInMemoryState()
             }
         }
@@ -98,6 +158,7 @@ object LiveTvRepository {
     }
 
     private fun resetInMemoryState() {
+        localSettingsWarmupGeneration.invalidate()
         channelRefreshGeneration.invalidate()
         epgRefreshGeneration.invalidate()
         refreshJob?.cancel()

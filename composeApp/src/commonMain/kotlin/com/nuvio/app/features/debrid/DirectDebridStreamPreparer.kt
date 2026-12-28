@@ -70,16 +70,13 @@ object DirectDebridStreamPreparer {
         installedAddonNames: Set<String>,
     ): List<StreamItem> {
         if (limit <= 0) return emptyList()
-        val candidates = streams
-            .filter { stream ->
-                stream.playableDirectUrl == null &&
-                    stream.isAddonDebridCandidate &&
-                    (stream.isDirectDebridStream || stream.isCachedDebridTorrentStream)
-            }
-            .distinctBy { it.preparationKey() }
-        if (candidates.isEmpty()) return emptyList()
+        val candidates = streams.asSequence().filter { stream ->
+            stream.playableDirectUrl == null &&
+                stream.isAddonDebridCandidate &&
+                (stream.isDirectDebridStream || stream.isCachedDebridTorrentStream)
+        }.iterator()
+        if (!candidates.hasNext()) return emptyList()
 
-        val prioritized = mutableListOf<StreamItem>()
         val autoPlaySelection = StreamAutoPlaySelector.selectAutoPlayStream(
             streams = streams,
             mode = playerSettings.streamAutoPlayMode,
@@ -89,30 +86,36 @@ object DirectDebridStreamPreparer {
             selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
             selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
         )
-        if (autoPlaySelection?.let { it.isAddonDebridCandidate && (it.isDirectDebridStream || it.isCachedDebridTorrentStream) } == true) {
-            candidates.firstOrNull { it.preparationKey() == autoPlaySelection.preparationKey() }
-                ?.let(prioritized::add)
-        }
-
-        if (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
-            val regex = runCatching {
+        val autoPlayKey = autoPlaySelection?.takeIf {
+            it.isAddonDebridCandidate && (it.isDirectDebridStream || it.isCachedDebridTorrentStream)
+        }?.preparationKey()
+        val regex = if (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
+            runCatching {
                 Regex(playerSettings.streamAutoPlayRegex.trim(), RegexOption.IGNORE_CASE)
             }.getOrNull()
-            if (regex != null) {
-                candidates
-                    .filter { candidate ->
-                        prioritized.none { it.preparationKey() == candidate.preparationKey() } &&
-                            regex.containsMatchIn(candidate.searchableText())
-                    }
-                    .forEach(prioritized::add)
+        } else null
+
+        val seen = HashSet<String>()
+        val prioritized = mutableListOf<StreamItem>()
+        val fallbacks = mutableListOf<StreamItem>()
+        var awaitingAutoPlay = autoPlayKey != null
+        for (stream in candidates) {
+            // Deduplicate before matching. Autoplay may have selected a later alias of this row.
+            val key = if (stream === autoPlaySelection && autoPlayKey != null) autoPlayKey else stream.preparationKey()
+            if (!seen.add(key)) continue
+            if (key == autoPlayKey) {
+                prioritized.add(0, stream)
+                awaitingAutoPlay = false
+            } else if (prioritized.size < limit) {
+                if (regex == null || regex.containsMatchIn(stream.searchableText())) {
+                    prioritized.add(stream)
+                } else if (fallbacks.size < limit) {
+                    fallbacks.add(stream)
+                }
             }
+            if (!awaitingAutoPlay && prioritized.size >= limit) return prioritized.take(limit)
         }
-
-        candidates
-            .filter { candidate -> prioritized.none { it.preparationKey() == candidate.preparationKey() } }
-            .forEach(prioritized::add)
-
-        return prioritized.take(limit)
+        return (prioritized + fallbacks).take(limit)
     }
 
     fun replacePreparedStream(

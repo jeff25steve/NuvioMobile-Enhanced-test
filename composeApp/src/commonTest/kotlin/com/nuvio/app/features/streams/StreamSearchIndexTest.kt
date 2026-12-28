@@ -286,6 +286,46 @@ class StreamSearchIndexTest {
     }
 
     @Test
+    fun equivalentSearchesKeepResultsUntilTheStreamSnapshotChanges() {
+        val first = StreamItem(name = "1080p HDR", addonName = "A", addonId = "a")
+        val group = AddonStreamGroup("A", "a", listOf(first))
+        val groups = listOf(group)
+        val cache = StreamSearchIndexCache()
+        val initial = cache.filter(groups, listOf("1080p", "hdr"))
+        val equivalent = listOf("hdr", "1080", "1080p", "hdr")
+        assertSame(initial, cache.filter(groups, equivalent))
+
+        val loading = group.copy(isLoading = true)
+        val updated = cache.filter(listOf(loading), equivalent)
+        assertSame(initial.single().streams, updated.single().streams)
+        assertEquals(true, updated.single().isLoading)
+        val replacement = group.copy(streams = listOf(first.copy(name = "1080p SDR")))
+        assertEquals(emptyList(), cache.filter(listOf(replacement), equivalent).single().streams)
+    }
+
+    @Test
+    fun onlyUnprovenTermsApplyToEarlierMatchesButNewProvidersNeedEveryTerm() {
+        val oldTerms = listOf("1080p", "hevc")
+        val refined = listOf("1080p", "hevc", "1080", "hdr")
+        assertEquals(listOf("hdr"), additionalStreamSearchTerms(oldTerms, refined))
+        assertEquals(null, additionalStreamSearchTerms(refined, oldTerms))
+        assertEquals(null, additionalStreamSearchTerms(oldTerms, listOf("720", "hevc")))
+
+        val first = StreamItem(name = "1080p HEVC HDR", addonName = "A", addonId = "a")
+        val other = first.copy(name = "720p HDR")
+        val original = AddonStreamGroup("A", "a", listOf(other, first, other, first))
+        val arriving = AddonStreamGroup("B", "b", listOf(other, first))
+        val cache = StreamSearchIndexCache()
+        cache.filter(listOf(original), oldTerms)
+        val groups = listOf(arriving, original.copy(isLoading = false))
+        val result = cache.filter(groups, refined)
+        assertEquals(listOf(first), result.first().streams)
+        assertEquals(listOf(first, first), result.last().streams)
+        assertEquals(StreamSearchIndex(groups).filter(refined), result)
+        assertEquals(StreamSearchIndex(groups).filter(listOf("hdr")), cache.filter(groups, listOf("hdr")))
+    }
+
+    @Test
     fun narrowingSearchChecksOnlyPreviousMatches() {
         val streams = List(1000) { index ->
             StreamItem(name = if (index % 100 == 0) "1080p HDR" else "720p", addonName = "A", addonId = "a")

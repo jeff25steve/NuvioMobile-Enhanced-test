@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,6 +35,39 @@ class HomeCatalogDefinitionTest {
         supportsPagination = true,
         descriptorSignature = "signature",
     )
+
+    @Test
+    fun `cache keys are built once and copies reflect their own identity`() {
+        assertSame(definition.cacheKey, definition.cacheKey)
+        assertEquals("addon:movie:popular|signature", definition.cacheKey)
+        assertEquals("new|signature", definition.copy(key = "new").cacheKey)
+        assertEquals("addon:movie:popular|changed", definition.copy(descriptorSignature = "changed").cacheKey)
+    }
+
+    @Test
+    fun `each eligible catalog starts from the same manifest and the first eligible duplicate wins`() = runTest {
+        val url = "https://example.test/manifest.json"
+        val first = AddonCatalog(type = "movie", id = "first", name = "First")
+        val second = first.copy(id = "second", name = "Second")
+        val required = first.copy(extra = listOf(AddonExtraProperty(name = "genre", isRequired = true)))
+        val manifest = AddonManifest(
+            id = "prefix-test",
+            name = "Catalog Addon",
+            description = "Shared description",
+            version = "1.0.0",
+            resources = listOf(AddonResource(name = "meta", types = listOf("movie"))),
+            types = listOf("movie"),
+            catalogs = listOf(required, first, second, first.copy(name = "Duplicate")),
+            transportUrl = url,
+        )
+        val addon = ManagedAddon(manifestUrl = url, manifest = manifest)
+        val rows = buildHomeCatalogDefinitions(listOf(addon)).filter { it.key.startsWith("prefix-test:") }
+        assertEquals(listOf("First", "Second"), rows.map { it.catalogName })
+        for ((index, catalog) in listOf(first, second).withIndex()) {
+            val single = addon.copy(manifest = manifest.copy(catalogs = listOf(catalog)))
+            assertEquals(buildAddonCatalogRefreshSignature(listOf(single)).single(), rows[index].descriptorSignature)
+        }
+    }
 
     @Test
     fun `shows the type suffix by default`() {

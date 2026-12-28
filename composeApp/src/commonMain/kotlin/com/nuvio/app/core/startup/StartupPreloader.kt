@@ -198,7 +198,7 @@ object StartupPreloader {
                 dispatcher = Dispatchers.IO,
                 sequential = {},
                 independent = listOf(
-                    { tracePostFrameWarmup("liveTv") { step("liveTv") { LiveTvRepository.ensureLoaded() } } },
+                    { tracePostFrameWarmup("liveTv") { step("liveTv") { LiveTvRepository.preloadLocalSettings() } } },
                     { tracePostFrameWarmup("playerSettings") { step("playerSettings") { PlayerSettingsRepository.ensureLoaded() } } },
                     { tracePostFrameWarmup("p2pSettings") { step("p2pSettings") { P2pSettingsRepository.ensureLoaded() } } },
                     { tracePostFrameWarmup("servers") { step("servers") { ServerRepository.ensureLoaded() } } },

@@ -148,6 +148,31 @@ private data class StoredHomeCatalogPreference(
     val titleStyle: HomeCatalogTitleStyle? = null,
 )
 
+/**
+ * A write replaces the entire stored map. Keep its read-only view with that exact
+ * version so a late reader cannot publish an old profile's rows into a newer one.
+ * Intermediate writes during catalogue sync may never need a projection.
+ */
+private class CatalogPreferences(val stored: Map<String, StoredHomeCatalogPreference>) {
+    val projected: Map<String, HomeCatalogPreference> by lazy {
+        buildMap(stored.size) {
+            for ((key, value) in stored) {
+                put(
+                    key,
+                    HomeCatalogPreference(
+                        customTitle = value.customTitle,
+                        enabled = value.enabled,
+                        heroSourceEnabled = value.heroSourceEnabled,
+                        order = value.order,
+                        rowPlacement = HomeCatalogRowPlacement.fromStorage(value.rowPlacement),
+                        titleStyle = value.titleStyle?.normalized() ?: HomeCatalogTitleStyle.DEFAULT,
+                    ),
+                )
+            }
+        }
+    }
+}
+
 @Serializable
 private data class StoredHomeCatalogSettingsPayload(
     val heroEnabled: Boolean = true,
@@ -185,11 +210,11 @@ object HomeCatalogSettingsRepository {
     private var collectionDefinitions: List<CollectionCatalogDefinition> = emptyList()
     private var lastCatalogSync: CatalogSyncInput? = null
     private var lastCollectionSync: Pair<List<Collection>, String>? = null
-    private val preferencesRef = atomic<Map<String, StoredHomeCatalogPreference>>(emptyMap())
+    private val preferencesRef = atomic(CatalogPreferences(emptyMap()))
     private var preferences: Map<String, StoredHomeCatalogPreference>
-        get() = preferencesRef.value
+        get() = preferencesRef.value.stored
         set(value) {
-            preferencesRef.value = value
+            preferencesRef.value = CatalogPreferences(value)
         }
     private var heroEnabled = true
     private var heroStyle = HomeHeroStyle.FULL_BLEED
@@ -309,16 +334,7 @@ object HomeCatalogSettingsRepository {
             showCatalogType = showCatalogType,
             hideUnreleasedContent = hideUnreleasedContent,
             shuffleCatalogPosters = shuffleCatalogPosters,
-            preferences = preferences.mapValues { (_, value) ->
-                HomeCatalogPreference(
-                    customTitle = value.customTitle,
-                    enabled = value.enabled,
-                    heroSourceEnabled = value.heroSourceEnabled,
-                    order = value.order,
-                    rowPlacement = HomeCatalogRowPlacement.fromStorage(value.rowPlacement),
-                    titleStyle = value.titleStyle?.normalized() ?: HomeCatalogTitleStyle.DEFAULT,
-                )
-            },
+            preferences = preferencesRef.value.projected,
         )
     }
 
@@ -979,16 +995,38 @@ private data class CatalogSyncInput(
 )
 
 
-internal fun orderHomeCatalogSettingsItems(items: List<HomeCatalogSettingsItem>): List<HomeCatalogSettingsItem> {
-    val ordered = items.withIndex().sortedWith(compareBy<IndexedValue<HomeCatalogSettingsItem>> { it.value.order }.thenBy { it.index }).map { it.value }
-    val top = ordered.filter { it.rowPlacement == HomeCatalogRowPlacement.PINNED_TOP || it.isPinnedToTop }
-    val bottom = ordered.filter { it.rowPlacement == HomeCatalogRowPlacement.PINNED_BOTTOM && it !in top }
-    return top + ordered.filterNot { it in top || it in bottom } + bottom
+internal fun orderHomeCatalogSettingsItems(items: List<HomeCatalogSettingsItem>): List<HomeCatalogSettingsItem> =
+    items.inCatalogOrder { catalogRank(it.rowPlacement, it.order, it.isPinnedToTop) }
+
+internal fun orderHomeCatalogDefinitions(
+    definitions: List<HomeCatalogDefinition>,
+    snapshot: HomeCatalogSettingsSnapshot,
+): List<HomeCatalogDefinition> = definitions.inCatalogOrder { definition ->
+    val preference = snapshot.preferences[definition.key]
+    catalogRank(preference?.rowPlacement, preference?.order ?: Int.MAX_VALUE)
 }
 
-internal fun orderHomeCatalogDefinitions(definitions: List<HomeCatalogDefinition>, snapshot: HomeCatalogSettingsSnapshot): List<HomeCatalogDefinition> {
-    val ordered = definitions.withIndex().sortedWith(compareBy<IndexedValue<HomeCatalogDefinition>> { snapshot.preferences[it.value.key]?.order ?: Int.MAX_VALUE }.thenBy { it.index }).map { it.value }
-    val top = ordered.filter { snapshot.preferences[it.key]?.rowPlacement == HomeCatalogRowPlacement.PINNED_TOP }
-    val bottom = ordered.filter { snapshot.preferences[it.key]?.rowPlacement == HomeCatalogRowPlacement.PINNED_BOTTOM }
-    return top + ordered.filterNot { it in top || it in bottom } + bottom
+// Each placement occupies a disjoint range wide enough for every signed Int.
+// A collection's top pin overrides its stored placement, including a bottom pin.
+private fun catalogRank(placement: HomeCatalogRowPlacement?, order: Int, pinnedToTop: Boolean = false): Long {
+    val span = 1L shl Int.SIZE_BITS
+    return when {
+        pinnedToTop || placement == HomeCatalogRowPlacement.PINNED_TOP -> order.toLong() - span
+        placement == HomeCatalogRowPlacement.PINNED_BOTTOM -> order.toLong() + span
+        else -> order.toLong()
+    }
+}
+
+// These lists are read-only snapshots. Avoid a sorted copy on progressive
+// publications that already have the requested order. sortedWith is stable.
+private inline fun <T> List<T>.inCatalogOrder(crossinline rank: (T) -> Long): List<T> {
+    var previous = Long.MIN_VALUE
+    for (row in this) {
+        val current = rank(row)
+        if (current < previous) {
+            return sortedWith(Comparator { a, b -> rank(a).compareTo(rank(b)) })
+        }
+        previous = current
+    }
+    return this
 }

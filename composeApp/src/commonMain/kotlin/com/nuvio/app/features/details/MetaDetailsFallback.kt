@@ -88,6 +88,7 @@ internal fun mergePreferredSeriesMeta(
         description = preferred.description?.takeIf { it.isNotBlank() } ?: episodeSource.description,
         imdbId = preferred.imdbId?.takeIf { it.isNotBlank() } ?: episodeSource.imdbId,
         defaultVideoId = defaultVideoId,
+        trailers = preferred.trailers.ifEmpty { episodeSource.trailers },
         videos = episodeSource.videos,
         seasonPosters = episodeSource.seasonPosters + preferred.seasonPosters.filterValues { it.isNotBlank() },
         hasScheduledVideos = preferred.hasScheduledVideos || episodeSource.hasScheduledVideos,

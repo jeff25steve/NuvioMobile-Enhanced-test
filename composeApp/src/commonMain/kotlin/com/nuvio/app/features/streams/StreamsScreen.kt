@@ -879,13 +879,6 @@ internal fun StreamList(
     val pinnedFirst = remember { PinnedStreamGroupingCache() }
         .get(filteredGroups, pinnedSourceIds, hasSmartStreams = smartStreams != null)
 
-    val groupedSections = remember(pinnedFirst) {
-        GroupedStreamSections(
-            pinnedGroups = pinnedFirst.pinnedGroups.map { groupStreamItemsBySource(it.streams) },
-            remainingGroups = pinnedFirst.remainingGroups.map { groupStreamItemsBySource(it.streams) },
-        )
-    }
-
     val listState = rememberLazyListState()
     // As on TV, picking another addon filter starts at the top of its results. Only a change of
     // filter does it, so the position kept when coming back from the player stays.
@@ -950,11 +943,12 @@ internal fun StreamList(
             }
 
             else -> {
-                pinnedFirst.pinnedGroups.forEachIndexed { pinnedIndex, group ->
+                pinnedFirst.pinnedGroups.forEachIndexed { pinnedIndex, section ->
+                    val group = section.group
                     streamSection(
                         sectionKey = "pinned:" + streamSectionRenderKey(groupIndex = pinnedIndex, group = group),
                         group = group,
-                        sourceGroups = groupedSections.pinnedGroups[pinnedIndex],
+                        sourceGroups = section.sources,
                         showHeader = true,
                         debridEnabled = debridEnabled,
                         appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
@@ -969,11 +963,12 @@ internal fun StreamList(
                         resumeProgressFraction = resumeProgressFraction,
                     )
                 }
-                pinnedFirst.remainingGroups.forEachIndexed { groupIndex, group ->
+                pinnedFirst.remainingGroups.forEachIndexed { groupIndex, section ->
+                    val group = section.group
                     streamSection(
                         sectionKey = streamSectionRenderKey(groupIndex = groupIndex, group = group),
                         group = group,
-                        sourceGroups = groupedSections.remainingGroups[groupIndex],
+                        sourceGroups = section.sources,
                         showHeader = uiState.selectedFilter == null,
                         debridEnabled = debridEnabled,
                         appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
@@ -1115,108 +1110,6 @@ private fun LazyListScope.streamSection(
             Spacer(modifier = Modifier.height(10.dp))
         }
     }
-}
-
-internal data class PinnedFirstStreamGroups(
-    val pinnedGroups: List<AddonStreamGroup>,
-    val remainingGroups: List<AddonStreamGroup>,
-)
-
-/**
- * Reuses pinned-source projections for the same immutable groups snapshot.
- *
- * The groups list can contain a large nested stream graph, so comparing it as a Compose
- * remember key can cost more than this projection. Stream repository emissions publish a new
- * list snapshot; identity therefore provides the correct invalidation boundary.
- */
-internal class PinnedStreamGroupingCache {
-    private var sourceGroups: List<AddonStreamGroup>? = null
-    private var pinnedSourceIds: List<String> = emptyList()
-    private var hasSmartStreams: Boolean = false
-    private var cached: PinnedFirstStreamGroups? = null
-
-    fun get(
-        groups: List<AddonStreamGroup>,
-        pinnedSourceIds: List<String>,
-        hasSmartStreams: Boolean,
-    ): PinnedFirstStreamGroups {
-        if (
-            sourceGroups !== groups ||
-            this.pinnedSourceIds != pinnedSourceIds ||
-            this.hasSmartStreams != hasSmartStreams
-        ) {
-            sourceGroups = groups
-            this.pinnedSourceIds = pinnedSourceIds.toList()
-            this.hasSmartStreams = hasSmartStreams
-            cached = if (hasSmartStreams) {
-                PinnedFirstStreamGroups(emptyList(), emptyList())
-            } else {
-                splitPinnedSources(groups, pinnedSourceIds)
-            }
-        }
-
-        return checkNotNull(cached)
-    }
-}
-
-
-internal fun splitPinnedSources(
-    groups: List<AddonStreamGroup>,
-    pinnedSourceIds: List<String>,
-): PinnedFirstStreamGroups {
-    val (downloaded, nonDownloaded) = groups.partition { it.isLocalDownload }
-    if (pinnedSourceIds.isEmpty()) return PinnedFirstStreamGroups(downloaded, nonDownloaded)
-
-    val pinnedRank = HashMap<String, Int>(pinnedSourceIds.size)
-    pinnedSourceIds.forEachIndexed { index, key ->
-        if (key !in pinnedRank) pinnedRank[key] = index
-    }
-
-    val pinned = mutableListOf<Pair<Int, AddonStreamGroup>>()
-    val remaining = mutableListOf<AddonStreamGroup>()
-
-    nonDownloaded.forEach { group ->
-        val isDebridGroup = group.addonId.startsWith("debrid:")
-        val pinnedStreams = if (isDebridGroup) {
-            emptyMap()
-        } else {
-            group.streams
-                .filterNot { stream -> stream.isAddonDebridCandidate && stream.isDirectDebridStream }
-                .groupBy { stream ->
-                    PinnedStreamSourcesRepository.sourceKeyFor(
-                        addonId = group.addonId,
-                        sourceName = stream.sourceName,
-                    )
-                }
-                .filterKeys { key -> key in pinnedRank }
-        }
-
-        if (pinnedStreams.isEmpty()) {
-            remaining += group
-            return@forEach
-        }
-
-        val pinnedUrls = pinnedStreams.values.flatten().toSet()
-        pinnedStreams.forEach { (key, streams) ->
-            pinned += pinnedRank.getValue(key) to group.copy(
-                addonName = streams.firstOrNull()?.sourceName?.takeIf { it.isNotBlank() }
-                    ?: group.addonName,
-                streams = streams,
-                isLoading = false,
-                error = null,
-            )
-        }
-
-        val leftovers = group.streams.filterNot { it in pinnedUrls }
-        if (leftovers.isNotEmpty() || group.isLoading) {
-            remaining += group.copy(streams = leftovers)
-        }
-    }
-
-    return PinnedFirstStreamGroups(
-        pinnedGroups = downloaded + pinned.sortedBy { it.first }.map { it.second },
-        remainingGroups = remaining,
-    )
 }
 
 internal fun streamSectionRenderKey(

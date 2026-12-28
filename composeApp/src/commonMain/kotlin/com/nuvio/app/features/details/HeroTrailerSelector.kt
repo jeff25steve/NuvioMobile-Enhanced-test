@@ -39,6 +39,21 @@ internal suspend fun resolveHeroTrailerPlayback(
     }
 }
 
+/** Home can use an already-listed direct trailer when its preferred YouTube source is unavailable. */
+internal suspend fun resolveHomeHeroTrailerPlayback(
+    trailers: List<MetaTrailer>,
+    youTubePlaybackEnabled: Boolean,
+    resolveYouTube: suspend (String) -> TrailerPlaybackSource? = TrailerPlaybackResolver::resolveFromYouTubeUrl,
+): TrailerPlaybackSource? {
+    val preferred = selectHeroTrailer(trailers, youTubePlaybackEnabled) ?: return null
+    resolveHeroTrailerPlayback(preferred, youTubePlaybackEnabled, resolveYouTube)?.let { return it }
+
+    // Do not retry YouTube or fetch more metadata. The existing direct-only selector
+    // enforces the same URL validation and ranking, regardless of build policy.
+    val direct = selectHeroTrailer(trailers, youTubePlaybackEnabled = false) ?: return null
+    return resolveHeroTrailerPlayback(direct, youTubePlaybackEnabled = false, resolveYouTube = resolveYouTube)
+}
+
 internal fun MetaTrailer.youtubePlaybackUrl(): String =
     key.takeIf { it.startsWith("http://") || it.startsWith("https://") }
         ?: "https://www.youtube.com/watch?v=$key"

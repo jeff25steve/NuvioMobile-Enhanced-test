@@ -4,6 +4,7 @@ import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.releasedMainSeasonEpisodes
 import com.nuvio.app.features.watched.toEpisodeWatchedItem
 import com.nuvio.app.features.watched.toSeriesWatchedItem
+import com.nuvio.app.features.watched.watchedItemKey
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watching.domain.WatchingContentRef
 import kotlin.test.Test
@@ -21,6 +22,61 @@ class SeriesPlaybackResolverTest {
         videoId = "one", title = "Show", seasonNumber = 1, episodeNumber = 1,
         lastPositionMs = 10_000L, durationMs = 600_000L, lastUpdatedEpochMs = 100L,
     )
+
+    @Test
+    fun newerResumeDoesNotReadTheEpisodeCatalogueOnProgressUpdates() {
+        var reads = 0
+        val series = show.copy(videos = object : AbstractList<MetaVideo>() {
+            override val size = 1_000
+            override fun get(index: Int): MetaVideo {
+                reads++
+                return pilot.copy(id = "episode-$index", episode = index + 1)
+            }
+        })
+        val watched = listOf(show.toEpisodeWatchedItem(pilot, markedAtEpochMs = 50L))
+        val keys = (1..1_000).mapTo(hashSetOf()) { watchedItemKey("series", "show", 1, it) }
+        repeat(5) { tick ->
+            val position = 10_000L + tick
+            val action = series.seriesPrimaryAction(
+                entries = listOf(progress.copy(lastPositionMs = position)),
+                watchedItems = watched,
+                watchedKeys = keys,
+                todayIsoDate = "2026-01-01",
+                preferFurthestEpisode = tick % 2 == 0,
+            )
+            assertEquals(position, action?.resumePositionMs)
+            assertEquals("one", action?.videoId)
+        }
+        assertEquals(0, reads)
+    }
+
+    @Test
+    fun tiedMarksAndActiveRewatchesStillChooseTheCatalogueEpisode() {
+        val watched = listOf(show.toEpisodeWatchedItem(pilot, markedAtEpochMs = 100L))
+        val released = show.copy(videos = show.videos.map { it.copy(released = "2024-01-01") })
+        val tied = released.seriesPrimaryAction(listOf(progress), watched, "2026-01-01")
+        assertEquals("show:2:1", tied?.videoId)
+        val run = released.seriesPrimaryAction(
+            entries = listOf(progress),
+            watchedItems = emptyList(),
+            todayIsoDate = "2026-01-01",
+            rewatchSeasonNumber = 1,
+            rewatchEpisodeNumber = 1,
+        )
+        assertEquals("show:2:1", run?.videoId)
+    }
+
+    @Test
+    fun undatedResumeStillChecksWatchedKeysBeforeChoosingNextUp() {
+        val series = show.copy(videos = listOf(pilot))
+        val action = series.seriesPrimaryAction(
+            entries = listOf(progress.copy(lastUpdatedEpochMs = 0L)),
+            watchedItems = emptyList(),
+            watchedKeys = setOf(watchedItemKey("series", "show", 1, 1)),
+            todayIsoDate = "2026-01-01",
+        )
+        assertNull(action)
+    }
 
     @Test
     fun seriesActionReadsHistoryOnceRegardlessOfEpisodeCount() {

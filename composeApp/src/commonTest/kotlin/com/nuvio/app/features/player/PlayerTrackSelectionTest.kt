@@ -281,6 +281,89 @@ class PlayerTrackSelectionTest {
     }
 
     @Test
+    fun persistedSubtitleIdCannotSelectAnotherEpisodeLanguage() {
+        val preference = PersistedPlayerTrackPreference(
+            subtitleLanguage = "en",
+            subtitleName = "English",
+            subtitleTrackId = "track-0",
+            subtitleIsForced = false,
+        )
+        val reusedId = subtitleTrack(index = 0, language = "fr", label = "English", isForced = false)
+        val matching = subtitleTrack(index = 1, language = "eng", label = "English", isForced = false)
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(reusedId, matching), preference))
+        assertEquals(-1, findPersistedSubtitleTrackIndex(listOf(reusedId), preference))
+    }
+
+    @Test
+    fun persistedSubtitleIdCannotFlipExplicitForcedSelection() {
+        val preference = PersistedPlayerTrackPreference(
+            subtitleLanguage = "en",
+            subtitleTrackId = "track-0",
+            subtitleIsForced = true,
+        )
+        val regular = subtitleTrack(index = 0, language = "en", isForced = false)
+        val forced = subtitleTrack(index = 1, language = "en", isForced = true)
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(regular, forced), preference))
+        assertEquals(-1, findPersistedSubtitleTrackIndex(listOf(regular), preference))
+        val explicitRegular = preference.copy(subtitleTrackId = "track-1", subtitleIsForced = false)
+        assertEquals(0, findPersistedSubtitleTrackIndex(listOf(regular, forced), explicitRegular))
+        assertEquals(-1, findPersistedSubtitleTrackIndex(listOf(forced), explicitRegular))
+    }
+
+    @Test
+    fun persistedSubtitleRetainsRegionalLanguageInferredFromLabel() {
+        val preference = PersistedPlayerTrackPreference(
+            subtitleLanguage = "pt-br",
+            subtitleTrackId = "track-1",
+            subtitleIsForced = false,
+        )
+        val generic = subtitleTrack(index = 0, language = "pt", label = "Portuguese (Portugal)", isForced = false)
+        val brazil = subtitleTrack(index = 1, language = "pt", label = "Portuguese (Brazilian) pt-br", isForced = false)
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(generic, brazil), preference))
+    }
+
+    @Test
+    fun persistedSubtitleKeepsCompatibleIdAndLegacySparseMetadata() {
+        val preference = PersistedPlayerTrackPreference(
+            subtitleLanguage = "en",
+            subtitleTrackId = "track-1",
+            subtitleIsForced = false,
+        )
+        val first = subtitleTrack(index = 0, language = "en", isForced = false)
+        val sameId = subtitleTrack(index = 1, language = "eng", isForced = false)
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(first, sameId), preference))
+        val inferred = sameId.copy(language = "und", label = "English")
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(first, inferred), preference))
+        val legacy = preference.copy(subtitleLanguage = null, subtitleIsForced = null)
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(first, sameId.copy(isForced = true)), legacy))
+    }
+
+    @Test
+    fun persistedSubtitleUsesSparseExactIdOnlyWithoutPositiveLanguageAlternative() {
+        val preference = PersistedPlayerTrackPreference(
+            subtitleLanguage = " en ",
+            subtitleTrackId = "track-0",
+            subtitleIsForced = false,
+        )
+        val sparse = subtitleTrack(index = 0, language = " UND ", isForced = false)
+        val missing = sparse.copy(language = null)
+        val matching = subtitleTrack(index = 1, language = "en", isForced = false)
+        val mismatch = subtitleTrack(index = 2, language = "fr", isForced = false)
+
+        // Preserve the exact ID when the current manifest omits language completely.
+        assertEquals(0, findPersistedSubtitleTrackIndex(listOf(sparse, mismatch), preference))
+        assertEquals(0, findPersistedSubtitleTrackIndex(listOf(missing), preference))
+        // Positive language evidence takes precedence over an unknown container-local ID.
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(sparse, matching), preference))
+        assertEquals(1, findPersistedSubtitleTrackIndex(listOf(missing, matching), preference))
+        assertEquals(-1, findPersistedSubtitleTrackIndex(listOf(sparse.copy(isForced = true)), preference))
+        assertEquals(-1, findPersistedSubtitleTrackIndex(listOf(sparse.copy(id = "changed")), preference))
+        val forced = preference.copy(subtitleIsForced = true)
+        assertEquals(0, findPersistedSubtitleTrackIndex(listOf(sparse.copy(isForced = true)), forced))
+        assertEquals(-1, findPersistedSubtitleTrackIndex(listOf(sparse), forced))
+    }
+
+    @Test
     fun forcedAddonMatchIgnoresRegularTranslationAddons() {
         val regular = addonSubtitle(id = "english", language = "en")
         val forced = addonSubtitle(

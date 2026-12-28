@@ -43,7 +43,7 @@ class HlsParameterSetInitTest {
 
     @Test
     fun segmentOpeningOnAnIdrFrameHasNoParameterSets() {
-        val head = assertNotNull(HlsParameterSetInit.scanSegmentHead(segment(withParameterSets = false)))
+        val head = assertNotNull(scanSegmentHead(segment(withParameterSets = false)))
 
         assertEquals(VIDEO_PID, head.videoPid)
         assertTrue(head.reachedFirstSlice)
@@ -54,7 +54,7 @@ class HlsParameterSetInitTest {
     @Test
     fun nonIdrFirstSliceIsNotTreatedAsIndependentlyDecodable() {
         val head = assertNotNull(
-            HlsParameterSetInit.scanSegmentHead(
+            scanSegmentHead(
                 segment(withParameterSets = false, firstSliceNalType = 1)
             )
         )
@@ -65,7 +65,7 @@ class HlsParameterSetInitTest {
 
     @Test
     fun parameterSetsAheadOfTheFirstSliceAreReadWithoutStartCodeBytes() {
-        val head = assertNotNull(HlsParameterSetInit.scanSegmentHead(segment(withParameterSets = true)))
+        val head = assertNotNull(scanSegmentHead(segment(withParameterSets = true)))
 
         assertTrue(head.reachedFirstSlice)
         assertContentEquals(SPS, head.sps)
@@ -73,27 +73,56 @@ class HlsParameterSetInitTest {
     }
 
     @Test
+    fun splitStartCodesAndParameterSetsSurvivePacketBoundaries() {
+        // Cross a TS packet boundary inside the SPS, then split start codes across PES packets.
+        val longSps = SPS + ByteArray(300) { 0x11 }
+        val data = ByteArray(187) + tables() +
+            videoPes(START + longSps + byteArrayOf(0, 0), 0, 0) +
+            videoPes(byteArrayOf(0, 0, 1) + PPS + byteArrayOf(0), 0, 2) +
+            videoPes(byteArrayOf(0, 1), 0, 3) +
+            videoPes(byteArrayOf(0x65), 0, 4)
+        val head = assertNotNull(scanSegmentHead(data))
+
+        assertContentEquals(longSps, head.sps)
+        assertContentEquals(PPS, head.pps)
+        assertTrue(head.firstSliceIsIdr)
+    }
+
+    @Test
+    fun incompleteParameterSetIsNotUsedAtEndOfInput() {
+        val data = tables() + videoPes(START + SPS + START + PPS, 0, 0)
+        val head = assertNotNull(scanSegmentHead(data))
+
+        assertContentEquals(SPS, head.sps)
+        assertNull(head.pps)
+        assertFalse(head.reachedFirstSlice)
+    }
+
+    @Test
     fun streamWithoutH264VideoIsNotScanned() {
-        assertNull(HlsParameterSetInit.scanSegmentHead(ByteArray(188 * 4) { 0x47 }))
-        assertNull(HlsParameterSetInit.scanSegmentHead(ByteArray(4096)))
+        assertNull(scanSegmentHead(ByteArray(188 * 4) { 0x47 }))
+        assertNull(scanSegmentHead(ByteArray(4096)))
     }
 
     @Test
     fun segmentHeadIsSettledOnceTheFirstSliceOrANonH264StreamShows() {
-        val segment = segment(withParameterSets = true)
-        // The tables alone, then the first video packet with the SPS, PPS and the start of the IDR slice.
-        assertFalse(HlsParameterSetInit.isSegmentHeadConclusive(segment.copyOf(376)))
-        assertTrue(HlsParameterSetInit.isSegmentHeadConclusive(segment.copyOf(564)))
+        val video = ByteArrayDataSource(segment(withParameterSets = true), maxRead = 1)
+        assertTrue(assertNotNull(HlsParameterSetInit.scanSegmentHead(video)).reachedFirstSlice)
+        assertEquals(3 * 188, video.position)
 
-        // AAC only: settled as soon as the PMT is read, once enough packets show it is a transport stream.
-        assertTrue(HlsParameterSetInit.isSegmentHeadConclusive(tables(streamType = 0x0F) + tsPacket(0x1FFF, ByteArray(0))))
-        assertFalse(HlsParameterSetInit.isSegmentHeadConclusive(ByteArray(100)))
-        assertTrue(HlsParameterSetInit.isSegmentHeadConclusive(ByteArray(4096)))
+        // AAC only: settled after the PMT and the third packet's sync byte.
+        val audio = ByteArrayDataSource(tables(streamType = 0x0F) + tsPacket(0x1FFF, ByteArray(0)), maxRead = 1)
+        assertNull(HlsParameterSetInit.scanSegmentHead(audio))
+        assertEquals(2 * 188 + 1, audio.position)
+
+        val nonTs = ByteArrayDataSource(ByteArray(4096), maxRead = 1)
+        assertNull(HlsParameterSetInit.scanSegmentHead(nonTs))
+        assertEquals(3 * 188, nonTs.position)
     }
 
     @Test
     fun initSegmentCarriesTheTablesAndParameterSetsInAtLeastFivePackets() {
-        val head = assertNotNull(HlsParameterSetInit.scanSegmentHead(segment(withParameterSets = true)))
+        val head = assertNotNull(scanSegmentHead(segment(withParameterSets = true)))
         val init = assertNotNull(HlsParameterSetInit.buildInitSegment(head))
 
         assertEquals(0, init.size % 188)
@@ -105,7 +134,7 @@ class HlsParameterSetInitTest {
 
     @Test
     fun media3OutputsVideoFromASegmentWithoutParameterSetsOnceTheInitSegmentIsFed() {
-        val head = assertNotNull(HlsParameterSetInit.scanSegmentHead(segment(withParameterSets = true)))
+        val head = assertNotNull(scanSegmentHead(segment(withParameterSets = true)))
         val init = assertNotNull(HlsParameterSetInit.buildInitSegment(head))
 
         val primed = extract(init, segment(withParameterSets = false))
@@ -129,7 +158,7 @@ class HlsParameterSetInitTest {
         val rewritten = assertNotNull(
             HlsParameterSetInit.withParameterSetInit(playlist, "https://host/hls/index.m3u8?t=1") { uri ->
                 fetched += uri
-                if (uri.endsWith("seg_000.ts")) first else segment(withParameterSets = false)
+                scanSegmentHead(if (uri.endsWith("seg_000.ts")) first else segment(withParameterSets = false))
             }
         )
 
@@ -137,11 +166,11 @@ class HlsParameterSetInitTest {
         val mapLine = rewritten.lines().single { it.startsWith("#EXT-X-MAP") }
         assertTrue(rewritten.indexOf(mapLine) < rewritten.indexOf("#EXTINF"))
         val init = assertNotNull(mapLine.substringAfter("base64,").removeSuffix("\"").decodeBase64()).toByteArray()
-        val firstHead = assertNotNull(HlsParameterSetInit.scanSegmentHead(first))
+        val firstHead = assertNotNull(scanSegmentHead(first))
         assertContentEquals(HlsParameterSetInit.buildInitSegment(firstHead), init)
 
         val healthy = HlsParameterSetInit.withParameterSetInit(playlist, "https://host/hls/index.m3u8") {
-            segment(withParameterSets = true)
+            scanSegmentHead(segment(withParameterSets = true))
         }
         assertNull(healthy)
     }
@@ -154,11 +183,57 @@ class HlsParameterSetInitTest {
             "https://host/hls/index.m3u8",
         ) { uri ->
             fetched += uri
-            segment(withParameterSets = false, firstSliceNalType = 1)
+            scanSegmentHead(segment(withParameterSets = false, firstSliceNalType = 1))
         }
 
         assertNull(rewritten)
         assertEquals(listOf("https://host/hls/seg_001.ts"), fetched)
+    }
+
+    @Test
+    fun fragmentedInspectionRepairsALateIdrAndClosesBothSegments() {
+        // A large SEI precedes the first slice. A short read may return just one byte.
+        val beforeSlice = AUD + START + byteArrayOf(0x06) + ByteArray(63_600) { 0x11 }
+        val second = tables() + videoPes(beforeSlice + START + byteArrayOf(0x65), 900_000L, 0)
+        val secondSource = ByteArrayDataSource(second + ByteArray(1024), maxRead = 1)
+        val firstSource = ByteArrayDataSource(segment(withParameterSets = true), maxRead = 1)
+        val sources = ArrayDeque(listOf(secondSource, firstSource))
+        val source = HlsParameterSetInitDataSource(ByteArrayDataSource(mediaPlaylist().encodeToByteArray())) {
+            sources.removeFirst()
+        }
+
+        try {
+            val size = source.open(DataSpec.Builder().setUri("https://host/hls/index.m3u8").build())
+            val playlist = ByteArray(size.toInt())
+            assertEquals(playlist.size, source.read(playlist, 0, playlist.size))
+            assertTrue(playlist.decodeToString().contains("#EXT-X-MAP"))
+            assertEquals(second.size, secondSource.position)
+            assertEquals(3 * 188, firstSource.position)
+            assertNull(secondSource.uri)
+            assertNull(firstSource.uri)
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun brokenSyncStopsAtTheByteCapAndReadFailuresLeaveThePlaylistIntact() {
+        val playlist = mediaPlaylist().encodeToByteArray()
+        val broken = tables() + tsPacket(0x1FFF, ByteArray(0)) + ByteArray(70_000)
+        for (failAfter in listOf(null, 4096)) {
+            val probe = ByteArrayDataSource(broken, failAfter = failAfter)
+            val source = HlsParameterSetInitDataSource(ByteArrayDataSource(playlist)) { probe }
+            try {
+                val size = source.open(DataSpec.Builder().setUri("https://host/hls/index.m3u8").build())
+                val result = ByteArray(size.toInt())
+                assertEquals(result.size, source.read(result, 0, result.size))
+                assertContentEquals(playlist, result)
+                assertEquals(failAfter ?: 65_536, probe.position)
+                assertNull(probe.uri)
+            } finally {
+                source.close()
+            }
+        }
     }
 
     @Test
@@ -293,6 +368,8 @@ class HlsParameterSetInitTest {
         }
     }
 
+    private fun scanSegmentHead(bytes: ByteArray) = HlsParameterSetInit.scanSegmentHead(ByteArrayDataSource(bytes))
+
     private fun mediaPlaylist(ended: Boolean = true, extraHeader: String? = null): String = buildString {
         append("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n")
         extraHeader?.let { append(it).append('\n') }
@@ -369,8 +446,13 @@ class HlsParameterSetInitTest {
         }
     }
 
-    private class ByteArrayDataSource(private val bytes: ByteArray) : DataSource {
-        private var position = 0
+    private class ByteArrayDataSource(
+        private val bytes: ByteArray,
+        private val maxRead: Int = Int.MAX_VALUE,
+        private val failAfter: Int? = null,
+    ) : DataSource {
+        var position = 0
+            private set
         private var openedUri: Uri? = null
 
         override fun addTransferListener(transferListener: TransferListener) = Unit
@@ -383,8 +465,9 @@ class HlsParameterSetInitTest {
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             if (length == 0) return 0
+            if (position == failAfter) throw EOFException()
             if (position >= bytes.size) return C.RESULT_END_OF_INPUT
-            val count = minOf(length, bytes.size - position)
+            val count = minOf(length, bytes.size - position, maxRead)
             bytes.copyInto(buffer, offset, position, position + count)
             position += count
             return count

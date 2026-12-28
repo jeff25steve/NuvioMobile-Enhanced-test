@@ -10,6 +10,96 @@ import kotlin.test.assertTrue
 
 class LibraryReleaseCalendarTargetsTest {
     @Test
+    fun `history checks visibility per show and keeps the winning rows in stable time order`() {
+        val now = 1_800_000_000_000L
+        val repeated = List(64) { index ->
+            progressEntry("a", "Older", now - 100 + index).copy(episodeNumber = index)
+        }
+        var checks = 0
+        val targets = libraryReleaseCalendarTargetItems(
+            library = emptyList(),
+            progress = repeated + listOf(
+                progressEntry("b", "First tie", now),
+                progressEntry("a", "Second tie", now).copy(background = "banner"),
+                progressEntry("a", "Later tie", now),
+                progressEntry("c", "Overtaken", now - 1),
+            ),
+            watched = listOf(
+                WatchedItem("a", "series", "Watched tie", markedAtEpochMs = now),
+                WatchedItem("c", "tv", "Third tie", poster = "poster", markedAtEpochMs = now),
+            ),
+            nowEpochMs = now,
+            isDropped = {
+                checks++
+                false
+            },
+        )
+
+        assertEquals(listOf("First tie", "Second tie", "Third tie"), targets.map { it.name })
+        assertEquals("banner", targets[1].banner)
+        assertEquals("poster", targets[2].poster)
+        assertTrue(checks <= 6, "Expected at most two visibility checks per show, got $checks")
+    }
+
+    @Test
+    fun `a full target list skips provider work for later history unless upcoming shows need it`() {
+        val now = 1_800_000_000_000L
+        val history = List(64) { index ->
+            WatchedItem("show-$index", "series", "Show $index", markedAtEpochMs = now - index)
+        }
+        var checks = 0
+        fun select(upcoming: Set<String>) = libraryReleaseCalendarTargetItems(
+            library = List(16) { libraryItem("saved-$it", "Saved $it") },
+            progress = emptyList(),
+            watched = history,
+            nowEpochMs = now,
+            isDropped = { id ->
+                checks++
+                id == "show-0"
+            },
+            upcomingIds = upcoming,
+            limit = 1,
+            premiereLimit = 0,
+        ).map { it.id }
+
+        assertEquals(listOf("show-1"), select(emptySet()))
+        assertTrue(checks <= 4, "Expected visibility checks to stop at the cap, got $checks")
+        assertEquals(listOf("show-1", "show-63"), select(setOf("show-0", "show-63")))
+    }
+
+    @Test
+    fun `premiere exclusions still see rows beyond the history cap`() {
+        val now = 1_800_000_000_000L
+        val history = List(64) { index ->
+            if (index == 0) progressEntry("first", "First", now)
+            else progressEntry("progress", "Progress", now - index)
+        }
+        var reads = 0
+        val progress = object : AbstractList<WatchProgressEntry>() {
+            override val size = history.size
+            override fun get(index: Int): WatchProgressEntry {
+                reads++
+                return history[index]
+            }
+        }
+        val targets = libraryReleaseCalendarTargetItems(
+            library = listOf(
+                libraryItem("progress", "Progress"),
+                libraryItem("watched", "Watched"),
+                libraryItem("new", "New"),
+            ),
+            progress = progress,
+            watched = listOf(WatchedItem("watched", "movie", "Watched", season = 1, markedAtEpochMs = now - 2)),
+            nowEpochMs = now,
+            limit = 1,
+            premiereLimit = 1,
+        )
+
+        assertEquals(listOf("first", "new"), targets.map { it.id })
+        assertTrue(reads <= history.size + 2, "Premiere selection rescanned the capped history, read $reads rows")
+    }
+
+    @Test
     fun `recent progress and watched history add shows outside the saved library`() {
         val now = 1_800_000_000_000L
         val progress = progressEntry("continue-watching", "Continue watching", now - 60_000L)
@@ -256,6 +346,26 @@ class LibraryReleaseCalendarTargetsTest {
         )
 
         assertTrue(targets.isEmpty())
+    }
+
+    @Test
+    fun `the recent boundary separates active follows from older history`() {
+        val now = 1_800_000_000_000L
+        val cutoff = now - LIBRARY_RELEASE_CALENDAR_RECENT_HISTORY_MS
+        val targets = libraryReleaseCalendarTargetItems(
+            library = listOf(
+                libraryItem("done", "Done").copy(listKeys = setOf("simkl:status:completed")),
+                libraryItem("active", "Active").copy(listKeys = setOf("simkl:status:watching")),
+            ),
+            progress = listOf(
+                progressEntry("recent", "Recent", cutoff),
+                progressEntry("older", "Older", cutoff - 1),
+            ),
+            watched = listOf(WatchedItem("tied", "series", "Tied", markedAtEpochMs = cutoff)),
+            nowEpochMs = now,
+        )
+
+        assertEquals(listOf("recent", "tied", "active", "older", "done"), targets.map(LibraryItem::id))
     }
 
     @Test

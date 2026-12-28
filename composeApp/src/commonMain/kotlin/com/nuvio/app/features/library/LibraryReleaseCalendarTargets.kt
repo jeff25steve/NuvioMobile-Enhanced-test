@@ -65,44 +65,15 @@ internal fun libraryReleaseCalendarTargetItems(
             alias in droppedInLibraryAliases || isDropped(alias)
         } || item.isPausedOrDroppedForCalendar()
 
-    val history = buildList {
-        progress.asSequence()
-            .filter { it.parentMetaType.isCalendarSeriesType() && it.parentMetaId.isCalendarTrackable() }
-            .filterNot { isDropped(it.parentMetaId) }
-            .forEach { entry ->
-                add(
-                    entry.lastUpdatedEpochMs to LibraryItem(
-                        id = entry.parentMetaId,
-                        type = entry.parentMetaType,
-                        name = entry.title,
-                        poster = entry.poster,
-                        banner = entry.background,
-                        logo = entry.logo,
-                        savedAtEpochMs = entry.lastUpdatedEpochMs,
-                    ),
-                )
-            }
-        watched.asSequence()
-            .filter { it.type.isCalendarSeriesType() && it.id.isCalendarTrackable() }
-            .filterNot { isDropped(it.id) }
-            .forEach { item ->
-                add(
-                    item.markedAtEpochMs to LibraryItem(
-                        id = item.id,
-                        type = item.type,
-                        name = item.name,
-                        poster = item.poster,
-                        savedAtEpochMs = item.markedAtEpochMs,
-                    ),
-                )
-            }
-    }.filterNot { (_, item) -> isLeftOut(item) }
-        .sortedByDescending { (updatedAt, _) -> updatedAt }
-
     val targets = ArrayList<LibraryItem>()
     val followedIds = HashSet<String>()
 
+    // Upcoming shows can survive the cap. In that case even a non-upcoming candidate
+    // must still participate in alias de-duplication, exactly as it did before capping.
+    fun canFollowMore(): Boolean = targets.size < safeLimit || upcomingIds.isNotEmpty()
+
     fun follow(candidate: LibraryItem) {
+        if (!canFollowMore()) return
         val target = libraryByAlias[candidate.id] ?: candidate
         val aliases = idsByAlias[target.id].orEmpty() + aliasesFor(target)
         if (aliases.any { it in followedIds } || target.id in followedIds) return
@@ -111,19 +82,69 @@ internal fun libraryReleaseCalendarTargetItems(
         targets += target
     }
 
-    history.asSequence()
-        .filter { (updatedAt, _) -> updatedAt >= nowEpochMs - LIBRARY_RELEASE_CALENDAR_RECENT_HISTORY_MS }
-        .forEach { (_, item) -> follow(item) }
+    // Premiere eligibility uses the full history, including rows beyond the regular cap.
+    val premiereExclusions = if (library.isNotEmpty() && premiereLimit > 0) HashSet<String>() else null
+    // Both repositories publish newest-first snapshots. Merge them in that order, taking
+    // progress first on ties just like the stable sort of progress followed by watched.
+    val progressRows = progress.newestFirst(WatchProgressEntry::lastUpdatedEpochMs) { entry ->
+        if (premiereExclusions != null && entry.parentMetaType.isCalendarSeriesType()) {
+            premiereExclusions.add(entry.parentMetaId)
+        }
+    }
+    val watchedRows = watched.newestFirst(WatchedItem::markedAtEpochMs) { item ->
+        if (item.season != null) premiereExclusions?.add(item.id)
+    }
+    var nextProgress = progressRows.nextOrNull()
+    var nextWatched = watchedRows.nextOrNull()
+    val seenHistoryIds = HashSet<String>()
 
-    val followedLibrary = library.asSequence()
-        .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
-        .filterNot(::isLeftOut)
-        .sortedWith(compareBy<LibraryItem> { it.calendarFollowRank() }.thenByDescending { it.savedAtEpochMs })
-        .partition { it.calendarSimklStatus() == SimklListStatus.COMPLETED }
+    fun followHistory(since: Long) {
+        while (canFollowMore()) {
+            val entry = nextProgress
+            val item = nextWatched
+            val candidate = if (entry != null && (item == null || entry.lastUpdatedEpochMs >= item.markedAtEpochMs)) {
+                if (entry.lastUpdatedEpochMs < since) return
+                nextProgress = progressRows.nextOrNull()
+                if (!entry.parentMetaType.isCalendarSeriesType() || !entry.parentMetaId.isCalendarTrackable()) continue
+                if (!seenHistoryIds.add(entry.parentMetaId) || isDropped(entry.parentMetaId)) continue
+                LibraryItem(
+                    id = entry.parentMetaId,
+                    type = entry.parentMetaType,
+                    name = entry.title,
+                    poster = entry.poster,
+                    banner = entry.background,
+                    logo = entry.logo,
+                    savedAtEpochMs = entry.lastUpdatedEpochMs,
+                )
+            } else {
+                if (item == null || item.markedAtEpochMs < since) return
+                nextWatched = watchedRows.nextOrNull()
+                if (!item.type.isCalendarSeriesType() || !item.id.isCalendarTrackable()) continue
+                if (!seenHistoryIds.add(item.id) || isDropped(item.id)) continue
+                LibraryItem(
+                    id = item.id,
+                    type = item.type,
+                    name = item.name,
+                    poster = item.poster,
+                    savedAtEpochMs = item.markedAtEpochMs,
+                )
+            }
+            if (!isLeftOut(candidate)) follow(candidate)
+        }
+    }
 
-    followedLibrary.second.forEach(::follow)
-    history.forEach { (_, item) -> follow(item) }
-    followedLibrary.first.forEach(::follow)
+    followHistory(nowEpochMs - LIBRARY_RELEASE_CALENDAR_RECENT_HISTORY_MS)
+    if (canFollowMore()) {
+        val followedLibrary = library.asSequence()
+            .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
+            .filterNot(::isLeftOut)
+            .sortedWith(compareBy<LibraryItem> { it.calendarFollowRank() }.thenByDescending { it.savedAtEpochMs })
+            .partition { it.calendarSimklStatus() == SimklListStatus.COMPLETED }
+
+        followedLibrary.second.forEach(::follow)
+        followHistory(Long.MIN_VALUE)
+        followedLibrary.first.forEach(::follow)
+    }
 
     val selected = if (targets.size <= safeLimit) {
         targets.toMutableList()
@@ -145,18 +166,14 @@ internal fun libraryReleaseCalendarTargetItems(
         capped
     }
 
-    val progressIds = progress.asSequence()
-        .filter { it.parentMetaType.isCalendarSeriesType() }
-        .mapTo(HashSet()) { it.parentMetaId }
-    val watchedEpisodeIds = watched.asSequence()
-        .filter { it.season != null }
-        .mapTo(HashSet()) { it.id }
+    if (premiereExclusions == null) return selected
+
     val premiereCandidates = library.asSequence()
         .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
         .filterNot(::isLeftOut)
         .filter { item ->
             val related = aliasesFor(item)
-            related.none { it in progressIds || it in watchedEpisodeIds }
+            related.none { it in premiereExclusions }
         }
         .filter { item ->
             val releaseYear = item.releaseInfo?.let(calendarReleaseYearPattern::find)?.value?.toIntOrNull()
@@ -173,6 +190,24 @@ internal fun libraryReleaseCalendarTargetItems(
         .toList()
     return selected + premiereExtras
 }
+
+// Keep the selector valid for unordered inputs without copying either published snapshot.
+private inline fun <T> List<T>.newestFirst(
+    crossinline timestamp: (T) -> Long,
+    collectPremiereExclusions: (T) -> Unit,
+): Iterator<T> {
+    var previous = Long.MAX_VALUE
+    var ordered = true
+    for (row in this) {
+        collectPremiereExclusions(row)
+        val time = timestamp(row)
+        if (time > previous) ordered = false
+        previous = time
+    }
+    return if (ordered) iterator() else sortedByDescending { timestamp(it) }.iterator()
+}
+
+private fun <T> Iterator<T>.nextOrNull(): T? = if (hasNext()) next() else null
 
 internal fun libraryReleaseCalendarPremiereTargetItems(
     library: List<LibraryItem>,

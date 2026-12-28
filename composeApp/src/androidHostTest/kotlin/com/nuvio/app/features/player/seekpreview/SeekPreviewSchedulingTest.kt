@@ -34,6 +34,12 @@ class SeekPreviewSchedulingTest {
     }
 
     @Test
+    fun prefetchChecksAnArrivingFrameBeforeEvictionOrBlankSuppression() {
+        assertTrue(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L, listOf(1_000L, 31_000L)))
+        assertFalse(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L, listOf(28_000L, 31_000L)))
+    }
+
+    @Test
     fun localPreviewTargetsAreScheduledBeforeCoarseWholeTitleCoverage() {
         val targets = seekPreviewPrefetchTargets(
             anchorMs = 3_600_000L,

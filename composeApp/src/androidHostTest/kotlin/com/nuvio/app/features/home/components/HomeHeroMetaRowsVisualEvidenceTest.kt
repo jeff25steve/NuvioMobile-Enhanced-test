@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.home.HomeCatalogParser
 import com.nuvio.app.features.home.MetaPreview
 import java.io.File
 import org.junit.Rule
@@ -60,6 +61,22 @@ class HomeHeroMetaRowsVisualEvidenceTest {
         captureBefore("movie-regular")
         assertRegularRow("Movie", "Action", "1h 49m", "2026", "7.8")
         capture("movie-regular")
+    }
+
+    @Test
+    fun releasedOnlyCatalogueMovieShowsYearWithExistingFacts() {
+        val item = HomeCatalogParser.parseCatalogResponse(
+            """
+            {"metas": [{
+              "id": "visual-released-only", "type": "movie", "name": "Synthetic movie",
+              "genres": ["Action"], "runtime": "109 min", "imdbRating": "7.8",
+              "released": "2027-05-12T00:00:00.000Z"
+            }]}
+            """.trimIndent(),
+        ).items.single()
+        show(item, widthDp = 342, compact = false)
+        assertRegularRow("Movie", "Action", "1h 49m", "2027", "7.8")
+        capture("movie-released-only")
     }
 
     @Test

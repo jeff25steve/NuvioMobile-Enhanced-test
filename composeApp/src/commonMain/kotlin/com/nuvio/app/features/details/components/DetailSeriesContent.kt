@@ -98,6 +98,7 @@ import com.nuvio.app.features.details.seasonSortKey
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
@@ -316,7 +317,7 @@ fun DetailSeriesContent(
                             parentMetaId = meta.id,
                             metaType = meta.type,
                             watchedKeys = watchedKeys,
-                            fallbackImage = meta.background ?: meta.poster,
+                            fallbackImages = listOf(meta.background, meta.poster),
                             userRatingTargetFor = meta::episodeUserRatingTarget,
                             progressByVideoId = progressByVideoId,
                             episodeRatings = episodeRatings,
@@ -355,7 +356,7 @@ fun DetailSeriesContent(
                                 EpisodeListCard(
                                     video = episode,
                                     userRating = rememberUserRating(userRatingTarget),
-                                    fallbackImage = meta.background ?: meta.poster,
+                                    fallbackImages = listOf(meta.background, meta.poster),
                                     progressEntry = progressByVideoId[episodeVideoId],
                                     tmdbRating = episode.tmdbRating,
                                     imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,
@@ -466,7 +467,7 @@ internal fun DetailSeriesListEpisode(
         EpisodeListCard(
             video = episode,
             userRating = rememberUserRating(userRatingTarget),
-            fallbackImage = meta.background ?: meta.poster,
+            fallbackImages = listOf(meta.background, meta.poster),
             progressEntry = progressByVideoId[episodeVideoId],
             tmdbRating = episode.tmdbRating,
             imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,
@@ -949,7 +950,7 @@ private fun EpisodeHorizontalRow(
     parentMetaId: String,
     metaType: String,
     watchedKeys: Set<String>,
-    fallbackImage: String?,
+    fallbackImages: List<String?>,
     progressByVideoId: Map<String, WatchProgressEntry>,
     episodeRatings: Map<Pair<Int, Int>, Double>,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
@@ -1012,7 +1013,7 @@ private fun EpisodeHorizontalRow(
             EpisodeHorizontalCard(
                 video = episode,
                 userRating = rememberUserRating(userRatingTarget),
-                fallbackImage = fallbackImage,
+                fallbackImages = fallbackImages,
                 progressEntry = progressByVideoId[episodeVideoId],
                 tmdbRating = episode.tmdbRating,
                 imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,
@@ -1071,7 +1072,7 @@ internal fun DetailGlassContentCardPreview(
         ) {
             EpisodeHorizontalCard(
                 video = sample,
-                fallbackImage = null,
+                fallbackImages = emptyList(),
                 progressEntry = null,
                 tmdbRating = sample.tmdbRating,
                 imdbRating = sample.imdbRating,
@@ -1100,7 +1101,7 @@ internal fun DetailGlassContentCardPreview(
 private fun EpisodeHorizontalCard(
     video: MetaVideo,
     userRating: Int? = null,
-    fallbackImage: String?,
+    fallbackImages: List<String?>,
     progressEntry: WatchProgressEntry?,
     tmdbRating: Double?,
     imdbRating: Double?,
@@ -1133,7 +1134,7 @@ private fun EpisodeHorizontalCard(
         addonRatingLabel != null || userRating != null
     val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
     val runtimeLabel = remember(video.runtime) { video.runtime?.takeIf { it > 0 }?.let(::formatEpisodeRuntime) }
-    val episodeImage = rememberEpisodeImageState(video.thumbnail, fallbackImage)
+    val episodeImage = rememberEpisodeImageState(video.thumbnail, fallbackImages)
     val imageUrl = episodeImage.url
     val visibleProgressEntry = progressEntry?.takeIf { it.progressFraction > 0f && !it.isEffectivelyCompleted }
     val progressBarHeight = 3.dp
@@ -1185,7 +1186,7 @@ private fun EpisodeHorizontalCard(
                     .fillMaxSize()
                     .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
                 contentScale = ContentScale.Crop,
-                onError = { episodeImage.onError() },
+                onError = { episodeImage.onError(it.result.request.data, it.result.throwable) },
             )
         }
 
@@ -1720,7 +1721,7 @@ private fun TmdbEpisodeRatingBadge(
 private fun EpisodeListCard(
     video: MetaVideo,
     userRating: Int? = null,
-    fallbackImage: String?,
+    fallbackImages: List<String?>,
     progressEntry: WatchProgressEntry?,
     tmdbRating: Double?,
     imdbRating: Double?,
@@ -1800,7 +1801,7 @@ private fun EpisodeListCard(
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius)),
             ) {
-                val episodeImage = rememberEpisodeImageState(video.thumbnail, fallbackImage)
+                val episodeImage = rememberEpisodeImageState(video.thumbnail, fallbackImages)
                 val imageUrl = episodeImage.url
                 val shouldBlurArtwork = isEpisodic && blurUnwatchedEpisodes && !isWatched
                 if (imageUrl != null) {
@@ -1811,7 +1812,7 @@ private fun EpisodeListCard(
                             .fillMaxSize()
                             .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
                         contentScale = ContentScale.Crop,
-                        onError = { episodeImage.onError() },
+                        onError = { episodeImage.onError(it.result.request.data, it.result.throwable) },
                     )
                 } else {
                     Box(
@@ -2159,17 +2160,33 @@ private fun formatEpisodeRating(rating: Double): String {
 
 private class EpisodeImageState(
     val url: String?,
-    val onError: () -> Unit,
+    val onError: (Any, Throwable) -> Unit,
 )
 
+internal fun episodeArtworkCandidates(thumbnail: String?, fallbackImages: List<String?>): List<String> =
+    buildList {
+        thumbnail?.takeIf(String::isNotBlank)?.let(::add)
+        for (image in fallbackImages) {
+            if (!image.isNullOrBlank() && image !in this) add(image)
+        }
+    }
+
+internal fun nextEpisodeArtworkIndex(
+    candidates: List<String>, currentIndex: Int, failedIndex: Int, requestData: Any, error: Throwable,
+): Int = if (error !is CancellationException && currentIndex == failedIndex &&
+    candidates.getOrNull(failedIndex) == requestData
+) {
+    currentIndex + 1
+} else currentIndex
+
 @Composable
-private fun rememberEpisodeImageState(thumbnail: String?, fallbackImage: String?): EpisodeImageState {
-    val primary = thumbnail?.takeIf { it.isNotBlank() }
-    val fallback = fallbackImage?.takeIf { it.isNotBlank() }
-    var primaryFailed by remember(primary, fallback) { mutableStateOf(false) }
-    val url = if (primary != null && !primaryFailed) primary else fallback
-    return EpisodeImageState(url) {
-        if (primary != null && url == primary && fallback != null && fallback != primary) primaryFailed = true
+private fun rememberEpisodeImageState(thumbnail: String?, fallbackImages: List<String?>): EpisodeImageState {
+    val candidates = remember(thumbnail, fallbackImages) { episodeArtworkCandidates(thumbnail, fallbackImages) }
+    var candidateIndex by remember(candidates) { mutableStateOf(0) }
+    val requestedIndex = candidateIndex
+    return EpisodeImageState(candidates.getOrNull(requestedIndex)) { requestData, error ->
+        // Coil may deliver a result through an updated listener. Match its actual request data.
+        candidateIndex = nextEpisodeArtworkIndex(candidates, candidateIndex, requestedIndex, requestData, error)
     }
 }
 

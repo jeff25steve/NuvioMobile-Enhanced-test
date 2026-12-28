@@ -33,15 +33,23 @@ internal data class IndexedStreamGroup(
 internal fun reconcileIndexedStreamGroups(
     groups: List<AddonStreamGroup>,
     previous: List<IndexedStreamGroup>,
+): List<IndexedStreamGroup> = reconcileIndexedStreamGroups(groups, previous, streamGroupPositions(previous))
+
+private fun streamGroupPositions(groups: List<IndexedStreamGroup>): Map<StreamSearchGroupKey, Int> =
+    groups.indices.associateBy { groups[it].key }
+
+private fun reconcileIndexedStreamGroups(
+    groups: List<AddonStreamGroup>,
+    previous: List<IndexedStreamGroup>,
+    previousPositions: Map<StreamSearchGroupKey, Int>,
 ): List<IndexedStreamGroup> {
-    val previousByKey = previous.associateBy(IndexedStreamGroup::key)
     val occurrences = HashMap<String, Int>(groups.size)
 
     return groups.map { group ->
         val occurrence = occurrences[group.addonId] ?: 0
         occurrences[group.addonId] = occurrence + 1
         val key = StreamSearchGroupKey(group.addonId, occurrence)
-        val cached = previousByKey[key]
+        val cached = previousPositions[key]?.let { previous[it] }
 
         if (cached != null && cached.source.streams === group.streams) {
             cached.copy(source = group)
@@ -64,11 +72,6 @@ internal class StreamSearchIndex(groups: List<AddonStreamGroup>) {
     fun filter(terms: List<String>): List<AddonStreamGroup> =
         indexedGroups.map { group -> filterIndexedStreamGroup(group, terms) }
 }
-
-private data class CachedFilteredGroup(
-    val indexedStreams: List<IndexedStream>,
-    val filteredGroup: AddonStreamGroup,
-)
 
 private fun filterIndexedStreamGroup(
     group: IndexedStreamGroup,
@@ -103,100 +106,69 @@ internal inline fun filterIndexedStreamItems(
     }
 }
 
+/**
+ * A row containing a longer substring also contains each of its shorter parts.
+ * Return null if a previously excluded row could now match, an empty list for
+ * equivalent predicates, or just the terms that previous matches still need.
+ */
+internal fun additionalStreamSearchTerms(previous: List<String>?, terms: List<String>): List<String>? {
+    if (previous == null) return null
+    if (!previous.all { old -> terms.any { it.contains(old) } }) return null
+    return terms.filterNot { term -> previous.any { it.contains(term) } }
+}
+
 internal class StreamSearchIndexCache {
     private var sourceGroups: List<AddonStreamGroup>? = null
-    private var indexedGroups: List<IndexedStreamGroup>? = null
+    private var indexedGroups: List<IndexedStreamGroup> = emptyList()
     private var cachedTerms: List<String>? = null
-    private var cachedFilteredGroups: List<AddonStreamGroup>? = null
-    private var cachedFilteredGroupsByKey: Map<StreamSearchGroupKey, CachedFilteredGroup> = emptyMap()
+    private var cachedFilteredGroups: List<AddonStreamGroup> = emptyList()
 
-    /**
-     * Avoid building or retaining a search index while the search field is blank or disabled.
-     * For progressive provider snapshots, only new/replaced groups are reindexed and refiltered.
-     */
     fun filter(groups: List<AddonStreamGroup>, terms: List<String>): List<AddonStreamGroup> {
         if (terms.isEmpty()) {
             sourceGroups = null
-            indexedGroups = null
+            indexedGroups = emptyList()
             cachedTerms = null
-            cachedFilteredGroups = null
-            cachedFilteredGroupsByKey = emptyMap()
+            cachedFilteredGroups = emptyList()
             return groups
         }
 
-        if (sourceGroups !== groups) {
-            val canReuseFilteredGroups = cachedTerms == terms && cachedFilteredGroups != null
-            val previousFilteredGroups = cachedFilteredGroupsByKey
-            val nextIndexedGroups = reconcileIndexedStreamGroups(
-                groups = groups,
-                previous = indexedGroups.orEmpty(),
-            )
+        val providersChanged = sourceGroups !== groups
+        val additional = if (cachedTerms == terms) {
+            if (!providersChanged) return cachedFilteredGroups
+            emptyList()
+        } else {
+            additionalStreamSearchTerms(cachedTerms, terms)
+        }
+        if (!providersChanged && additional?.isEmpty() == true) return cachedFilteredGroups
 
-            sourceGroups = groups
-            indexedGroups = nextIndexedGroups
+        // Index and results have the same provider order. On a provider change,
+        // use one lookup table for both the search index and the earlier matches.
+        val oldPositions = if (!providersChanged) emptyMap() else streamGroupPositions(indexedGroups)
+        val current = if (!providersChanged) indexedGroups else {
+            reconcileIndexedStreamGroups(groups, indexedGroups, oldPositions)
+        }
+        val filtered = current.mapIndexed { index, group ->
+            val oldIndex = if (!providersChanged) index else oldPositions[group.key]
+            val previousMatches = if (
+                additional != null && oldIndex != null &&
+                indexedGroups[oldIndex].indexedStreams === group.indexedStreams
+            ) {
+                cachedFilteredGroups[oldIndex].streams
+            } else null
 
-            if (canReuseFilteredGroups) {
-                val nextFilteredByKey = LinkedHashMap<StreamSearchGroupKey, CachedFilteredGroup>(
-                    nextIndexedGroups.size,
-                )
-                val updatedFilteredGroups = nextIndexedGroups.map { indexedGroup ->
-                    val previous = previousFilteredGroups[indexedGroup.key]
-                    val filteredGroup = if (
-                        previous != null &&
-                        previous.indexedStreams === indexedGroup.indexedStreams
-                    ) {
-                        // The searchable streams are identical; update loading/error metadata
-                        // from the latest provider group while retaining the filtered list.
-                        indexedGroup.source.copy(streams = previous.filteredGroup.streams)
-                    } else {
-                        filterIndexedStreamGroup(indexedGroup, terms)
-                    }
-                    nextFilteredByKey[indexedGroup.key] = CachedFilteredGroup(
-                        indexedStreams = indexedGroup.indexedStreams,
-                        filteredGroup = filteredGroup,
-                    )
-                    filteredGroup
-                }
-                cachedFilteredGroupsByKey = nextFilteredByKey
-                cachedFilteredGroups = updatedFilteredGroups
-            } else {
-                cachedTerms = null
-                cachedFilteredGroups = null
-                cachedFilteredGroupsByKey = emptyMap()
+            when {
+                previousMatches == null || additional == null -> filterIndexedStreamGroup(group, terms)
+                additional.isEmpty() -> group.source.copy(streams = previousMatches)
+                // Keep the full-index path for broad results to avoid an extra reference scan.
+                previousMatches.size > group.indexedStreams.size / 2 -> filterIndexedStreamGroup(group, terms)
+                else -> filterIndexedStreamGroup(group, additional, previousMatches)
             }
         }
-
-        if (cachedTerms == terms) return checkNotNull(cachedFilteredGroups)
-
-        val currentIndexedGroups = checkNotNull(indexedGroups)
-        // If every old term is contained in at least one new term, any new match
-        // must have matched the old query. Backspace, substitutions, and changed
-        // provider snapshots fall back to the full index.
-        val canNarrow = cachedTerms?.all { old -> terms.any { it.contains(old) } } == true
-        val filteredGroups = currentIndexedGroups.map { indexedGroup ->
-            val previousMatches = if (canNarrow) {
-                cachedFilteredGroupsByKey[indexedGroup.key]
-                    ?.takeIf { it.indexedStreams === indexedGroup.indexedStreams }
-                    ?.filteredGroup?.streams
-                    // Broad previous matches do not justify an extra reference scan.
-                    ?.takeIf { it.size <= indexedGroup.indexedStreams.size / 2 }
-            } else null
-            filterIndexedStreamGroup(indexedGroup, terms, previousMatches)
-        }
-        val filteredByKey = LinkedHashMap<StreamSearchGroupKey, CachedFilteredGroup>(
-            currentIndexedGroups.size,
-        )
-        currentIndexedGroups.forEachIndexed { index, indexedGroup ->
-            filteredByKey[indexedGroup.key] = CachedFilteredGroup(
-                indexedStreams = indexedGroup.indexedStreams,
-                filteredGroup = filteredGroups[index],
-            )
-        }
-
+        sourceGroups = groups
+        indexedGroups = current
         cachedTerms = terms.toList()
-        cachedFilteredGroups = filteredGroups
-        cachedFilteredGroupsByKey = filteredByKey
-        return filteredGroups
+        cachedFilteredGroups = filtered
+        return filtered
     }
 }
 

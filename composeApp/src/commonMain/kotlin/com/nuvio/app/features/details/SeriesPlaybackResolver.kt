@@ -16,6 +16,7 @@ import com.nuvio.app.features.watching.domain.decideSeriesPrimaryAction
 import com.nuvio.app.features.watching.domain.isReleasedBy
 import com.nuvio.app.features.watching.domain.latestCompletedSeriesEpisode
 import com.nuvio.app.features.watching.domain.playLabel
+import com.nuvio.app.features.watching.domain.resumeBeforeEpisodeLookup
 import com.nuvio.app.features.watching.domain.resumeLabel
 import com.nuvio.app.features.watching.domain.shouldSurfaceNextEpisode
 import com.nuvio.app.features.watching.domain.upNextLabel
@@ -155,25 +156,11 @@ internal fun MetaDetails.seriesPrimaryAction(
     rewatchMarkedAtEpochMs: Long = 0L,
 ): SeriesPrimaryAction? {
     val content = WatchingContentRef(type = type, id = id)
-    val effectiveWatchedItems = buildList {
-        addAll(watchedItems.filter { it.type.equals(type, ignoreCase = true) && it.id.equals(id, ignoreCase = true) })
-        if (watchedKeys.isNotEmpty()) {
-            val existingKeys = mapTo(mutableSetOf()) { watchedItemKey(it.type, it.id, it.season, it.episode) }
-            videos.forEach { video ->
-                val season = video.season ?: return@forEach
-                val episode = video.episode ?: return@forEach
-                val key = watchedItemKey(type, id, season, episode)
-                if (key in existingKeys) return@forEach
-                if (WatchingState.isEpisodeWatched(watchedKeys, type, id, video)) {
-                    add(WatchedItem(id = id, type = type, season = season, episode = episode, name = "", markedAtEpochMs = 0L))
-                }
-            }
-        }
-    }
     return seriesPrimaryAction(
         content = content,
         entries = entries,
-        watchedItems = effectiveWatchedItems,
+        watchedItems = watchedItems.filter { it.type.equals(type, ignoreCase = true) && it.id.equals(id, ignoreCase = true) },
+        watchedKeys = watchedKeys,
         todayIsoDate = todayIsoDate,
         preferFurthestEpisode = preferFurthestEpisode,
         showUnairedNextUp = showUnairedNextUp,
@@ -195,6 +182,7 @@ internal fun MetaDetails.seriesPrimaryAction(
     rewatchSeasonNumber: Int? = null,
     rewatchEpisodeNumber: Int? = null,
     rewatchMarkedAtEpochMs: Long = 0L,
+    watchedKeys: Set<String> = emptySet(),
 ): SeriesPrimaryAction? {
     // Resume and rewatch accept trimmed series IDs and type aliases. Exclusions
     // use the original ID and case-insensitive type, even for an aliased catalogue.
@@ -207,14 +195,32 @@ internal fun MetaDetails.seriesPrimaryAction(
         }
         entry.toDomainProgressRecord()
     }
-    val watched = watchedItems.mapNotNull { item ->
+    val watched = watchedItems.mapNotNullTo(mutableListOf()) { item ->
         if (item.id.trim() == contentId) item.toDomainWatchedRecord() else null
+    }
+    if (rewatchSeasonNumber == null || rewatchEpisodeNumber == null) {
+        resumeBeforeEpisodeLookup(content, progress, watched)?.let { return it.toLegacySeriesPrimaryAction() }
+    }
+
+    val existingKeys = if (watchedKeys.isEmpty()) null else watchedItems.mapTo(hashSetOf()) {
+        watchedItemKey(it.type, it.id, it.season, it.episode)
+    }
+    // Even excluded seasons contribute watched markers. Collect them in catalogue
+    // order while preparing the eligible episodes for the full decision.
+    val episodes = videos.mapNotNull { video ->
+        val season = video.season
+        val episode = video.episode
+        if (existingKeys != null && season != null && episode != null &&
+            watchedItemKey(type, id, season, episode) !in existingKeys &&
+            WatchingState.isEpisodeWatched(watchedKeys, type, id, video)
+        ) {
+            watched += WatchingWatchedRecord(content, season, episode, markedAtEpochMs = 0L)
+        }
+        if (season in excludedSeasons) null else video.toDomainReleasedEpisode()
     }
     return decideSeriesPrimaryAction(
         content = content,
-        episodes = videos.mapNotNull { video ->
-            if (video.season in excludedSeasons) null else video.toDomainReleasedEpisode()
-        },
+        episodes = episodes,
         progressRecords = progress,
         watchedRecords = watched,
         todayIsoDate = todayIsoDate,
