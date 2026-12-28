@@ -44,15 +44,19 @@ class DetailOverallRatingPresentationTest {
     }
 
     @Test
-    fun activeMissingImdbUsesAddonBeforeNativeAndRawOnlyWhenNoSourceSuppliesIt() {
+    fun activeMissingImdbUsesAuthorizedAddonButNeverStandardNativeFallback() {
         val fromAddon = resolveDetailOverallRatings(raw, listOf(imdb), listOf(trakt), true, true,
             true, setOf("imdb", "trakt"), order)
         assertNull(fromAddon.nativeImdb)
         assertEquals(listOf(imdb, trakt), fromAddon.ratings)
         val fromRaw = resolveDetailOverallRatings(raw, emptyList(), listOf(trakt), true, true,
             true, setOf("imdb", "trakt"), order)
-        assertEquals("8.4", fromRaw.nativeImdb)
+        assertNull(fromRaw.nativeImdb)
         assertEquals(listOf(trakt), fromRaw.ratings)
+        val noProviderResults = resolveDetailOverallRatings(raw, emptyList(), emptyList(), true, false,
+            true, setOf("imdb"), order)
+        assertNull(noProviderResults.nativeImdb)
+        assertEquals(emptyList(), noProviderResults.ratings)
         val disabledImdb = resolveDetailOverallRatings(raw, listOf(imdb), listOf(imdb, trakt), true, true,
             true, setOf("trakt"), order)
         assertNull(disabledImdb.nativeImdb)

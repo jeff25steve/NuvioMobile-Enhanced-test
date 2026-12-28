@@ -31,17 +31,16 @@ internal fun resolveDetailOverallRatings(
     val actual = if (isMdbListActive) externalRatings.filter { allowedSource(it.source) && it.value.isFinite() }
         else emptyList()
     val actualSources = actual.mapTo(mutableSetOf()) { it.source }
-    val raw = detailImdbRatingText(rawImdb, showOverallRatings && allowedSource(imdb))
-        ?.takeUnless { imdb in actualSources }
+    // Active MDBList explicitly suppresses standard raw IMDb, even before any source returns.
+    val raw = detailImdbRatingText(rawImdb, showOverallRatings && !isMdbListActive)
     val addon = if (showOverallRatings && allowAddonRatings) {
         addonRatings.filter { rating ->
             allowedSource(rating.source) && rating.value.isFinite() && rating.source !in actualSources &&
-                (isMdbListActive || raw == null || rating.source != imdb)
+                (raw == null || rating.source != imdb)
         }.distinctBy { it.source }
     } else emptyList()
-    val native = raw?.takeUnless { isMdbListActive && addon.any { it.source == imdb } }
     return DetailOverallRatingPresentation(
-        nativeImdb = native,
+        nativeImdb = raw,
         ratings = orderRatingsForDisplay(actual + addon, order),
     )
 }

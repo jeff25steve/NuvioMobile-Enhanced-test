@@ -55,6 +55,7 @@ class DetailAddonRatingVisualTest {
         val allowAddon = mutableStateOf(false)
         val activeMdb = mutableStateOf(false)
         val showOverall = mutableStateOf(true)
+        val showOverview = mutableStateOf(true)
         val meta = MetaDetails("tt1234567", "movie", "Example film",
             releaseInfo = "2024", runtime = "105 min", imdbRating = "8.5",
             addonRatings = listOf(MetaExternalRating(PROVIDER_IMDB, 7.2),
@@ -67,14 +68,14 @@ class DetailAddonRatingVisualTest {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                     .padding(12.dp).testTag("fixture")) {
                     if (wide) {
-                        TabletDetailHero(meta, showOverview = false, showOverallRatings = showOverall.value,
+                        TabletDetailHero(meta, showOverview = showOverview.value, showOverallRatings = showOverall.value,
                             isMdbListActive = activeMdb.value, ratingOrder = order,
                             horizontalPadding = 24.dp, viewportHeight = 320.dp,
                             heroTrailerSourceUrl = null, heroTrailerReady = false, heroTrailerMuted = true,
                             onHeroTrailerMuteToggle = {}, onHeightChanged = {}, actions = null,
                             allowAddonRatings = allowAddon.value, enabledMdbRatingSources = enabled)
                     } else {
-                        Text(meta.name, style = MaterialTheme.typography.headlineSmall)
+                        Text(meta.name, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                         DetailMetaInfo(meta, showOverallRatings = showOverall.value, isMdbListActive = activeMdb.value,
                             ratingOrder = order, allowAddonRatings = allowAddon.value,
                             enabledMdbRatingSources = enabled)
@@ -92,6 +93,7 @@ class DetailAddonRatingVisualTest {
         compose.onNodeWithText("82").assertIsDisplayed()
         compose.onNodeWithText("91%").assertIsDisplayed()
         assertBefore("82", "91%")
+        assertBelow("8.5", "82")
         capture("$name-addon")
         compose.runOnIdle { activeMdb.value = true }
         compose.onNodeWithText("8.9").assertIsDisplayed()
@@ -102,12 +104,23 @@ class DetailAddonRatingVisualTest {
         compose.runOnIdle { showOverall.value = false }
         compose.onNodeWithText("8.9").assertIsDisplayed()
         compose.onNodeWithText("82").assertDoesNotExist()
+        if (wide) {
+            compose.runOnIdle { showOverview.value = false }
+            compose.onNodeWithText("8.9").assertDoesNotExist()
+            compose.onNodeWithText("2024").assertDoesNotExist()
+        }
     }
 
     private fun assertBefore(left: String, right: String) {
         val leftBounds = compose.onNodeWithText(left).fetchSemanticsNode().boundsInRoot
         val rightBounds = compose.onNodeWithText(right).fetchSemanticsNode().boundsInRoot
         assertTrue(leftBounds.left < rightBounds.left, "$left should precede $right in the selected rating order")
+    }
+
+    private fun assertBelow(upper: String, lower: String) {
+        val upperBounds = compose.onNodeWithText(upper).fetchSemanticsNode().boundsInRoot
+        val lowerBounds = compose.onNodeWithText(lower).fetchSemanticsNode().boundsInRoot
+        assertTrue(lowerBounds.top >= upperBounds.bottom, "$lower should be below $upper, not overlap it")
     }
 
     private fun capture(name: String) {

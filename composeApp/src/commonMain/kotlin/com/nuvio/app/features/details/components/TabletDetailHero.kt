@@ -407,19 +407,21 @@ fun TabletDetailHero(
                     reduceMotion = reduceMotion,
                     delayMillis = 55,
                 ) {
-                    Spacer(modifier = Modifier.height(space.s20))
-                    TabletHeroMetaRow(meta = meta, validImdbRating = overallRatings.nativeImdb)
-                    AnimatedVisibility(
-                        visible = overallRatings.ratings.isNotEmpty(),
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(space.s12))
-                            DetailRatingsRow(
-                                ratings = overallRatings.ratings,
-                                modifier = Modifier.widthIn(max = 520.dp),
-                            )
+                    Column {
+                        Spacer(modifier = Modifier.height(space.s20))
+                        TabletHeroMetaRow(meta = meta, validImdbRating = overallRatings.nativeImdb)
+                        AnimatedVisibility(
+                            visible = overallRatings.ratings.isNotEmpty(),
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(space.s12))
+                                DetailRatingsRow(
+                                    ratings = overallRatings.ratings,
+                                    modifier = Modifier.widthIn(max = 520.dp),
+                                )
+                            }
                         }
                     }
                 }
