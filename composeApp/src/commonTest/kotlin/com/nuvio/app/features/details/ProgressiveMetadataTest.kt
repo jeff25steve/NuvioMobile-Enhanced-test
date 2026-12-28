@@ -111,4 +111,42 @@ class ProgressiveMetadataTest {
             { 169 to "bad" }, { wiki }, mutableMapOf(), {})
         assertEquals("USA", result.country)
     }
+    @Test fun delayedWikiDoesNotRebuildAlreadyMergedEpisodeRepresentations() = runTest {
+        val series = base.copy(videos = listOf(MetaVideo("tt0903747:1:1", "Pilot", season = 1, episode = 1)))
+        val withEpisode = """{"id":169,"externals":{"imdb":"tt0903747"},"_embedded":{"episodes":[{"season":1,"number":1,"name":"Pilot","runtime":58,"summary":"A story"}]}}"""
+        val gate = CompletableDeferred<Unit>()
+        val updates = mutableListOf<MetaDetails>()
+        val task = async {
+            progressiveMetadata(series, TmdbSettings(), emptySequence(), { series.id }, { series },
+                { 169 to withEpisode }, { gate.await(); wiki }, mutableMapOf(), { updates.add(it) })
+        }
+        testScheduler.runCurrent()
+        val visible = updates.last()
+        assertEquals(58, visible.videos.single().runtime)
+        gate.complete(Unit)
+        val final = task.await()
+        assertEquals("USA", final.country)
+        assertSame(visible.videos, final.videos)
+        assertEquals(visible.videos, final.videos)
+    }
+
+    @Test fun changedPreferredBaseReconcilesEpisodesWithoutLosingItsPriority() = runTest {
+        val series = base.copy(videos = listOf(MetaVideo("tt0903747:1:1", "Pilot", season = 1, episode = 1)))
+        val preferred = series.copy(videos = listOf(series.videos.single().copy(runtime = 60)))
+        val withEpisode = """{"id":169,"externals":{"imdb":"tt0903747"},"_embedded":{"episodes":[{"season":1,"number":1,"name":"Pilot","runtime":58,"summary":"A story"}]}}"""
+        val gate = CompletableDeferred<Unit>()
+        val updates = mutableListOf<MetaDetails>()
+        val task = async {
+            progressiveMetadata(series, TmdbSettings(), emptySequence(), { series.id },
+                { gate.await(); preferred }, { 169 to withEpisode }, { wiki },
+                mutableMapOf(), { updates.add(it) })
+        }
+        testScheduler.runCurrent()
+        assertEquals(58, updates.last().videos.single().runtime)
+        gate.complete(Unit)
+        val final = task.await()
+        assertEquals(60, final.videos.single().runtime)
+        assertEquals("A story", final.videos.single().overview)
+        assertEquals("USA", final.country)
+    }
 }

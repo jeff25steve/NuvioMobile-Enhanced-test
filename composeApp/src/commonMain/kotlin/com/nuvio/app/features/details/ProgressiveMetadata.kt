@@ -45,6 +45,11 @@ internal suspend fun progressiveMetadata(
     val pending = mutableListOf<Deferred<*>>(identity, provider, maze, imdb, wiki)
     var visible = meta
     var local = emptyList<MetaPreview>()
+    // The show and its resolved identity are immutable within this request.
+    // Reconcile episodes once per exact preferred base, not again when only
+    // Wikidata or the local catalogue becomes ready.
+    var mazeBase: MetaDetails? = null
+    var mazeMerged = meta
     while (pending.isNotEmpty()) {
         select<Unit> { pending.forEach { task -> task.onAwait { } } }
         // Coalesce results that became ready together, including fast cache hits.
@@ -59,7 +64,11 @@ internal suspend fun progressiveMetadata(
                 local = meta.matchingPreviews(catalog, code)
             }
             if (maze !in pending) maze.await()?.let { (number, data) ->
-                next = runCatching { base.withMazeDetails(data, id, settings, number) }.getOrDefault(base)
+                if (mazeBase !== base) {
+                    mazeMerged = runCatching { base.withMazeDetails(data, id, settings, number) }.getOrDefault(base)
+                    mazeBase = base
+                }
+                next = mazeMerged
             }
             if (code != null && wiki !in pending) wiki.await()?.let { data ->
                 pictures.clear()
@@ -74,3 +83,4 @@ internal suspend fun progressiveMetadata(
     }
     visible
 }
+
