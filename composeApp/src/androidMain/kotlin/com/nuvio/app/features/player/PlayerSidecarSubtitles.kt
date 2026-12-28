@@ -321,24 +321,12 @@ internal class SidecarSubtitleController(
         }
         sidecarCursorPositionUs = positionUs
 
-        var index = sidecarCursorNextIndex
-        while (index < cues.size && cues[index].startTimeUs <= positionUs) {
-            sidecarCursorActive.add(cues[index])
-            index++
-        }
-        sidecarCursorNextIndex = index
-
-        var write = 0
-        for (read in sidecarCursorActive.indices) {
-            val entry = sidecarCursorActive[read]
-            if (sidecarEntryEndUs(entry) > positionUs) {
-                sidecarCursorActive[write] = entry
-                write++
-            }
-        }
-        while (sidecarCursorActive.size > write) {
-            sidecarCursorActive.removeAt(sidecarCursorActive.size - 1)
-        }
+        sidecarCursorNextIndex = advanceSortedSidecarEntries(
+            cues = cues,
+            activeEntries = sidecarCursorActive,
+            nextIndex = sidecarCursorNextIndex,
+            positionUs = positionUs,
+        )
         return sidecarCursorActive
     }
 
@@ -530,6 +518,37 @@ internal fun legacyActiveSidecarEntries(
     }
     active.sortBy { it.startTimeUs }
     return active
+}
+
+/**
+ * Retain only cues that can be displayed at the target. A seek may cross thousands of
+ * finished entries; do not grow the long-lived active list just to remove them again.
+ */
+internal fun advanceSortedSidecarEntries(
+    cues: List<CuesWithTiming>,
+    activeEntries: MutableList<CuesWithTiming>,
+    nextIndex: Int,
+    positionUs: Long,
+): Int {
+    var write = 0
+    for (read in activeEntries.indices) {
+        val entry = activeEntries[read]
+        if (sidecarEntryEndUs(entry) > positionUs) {
+            activeEntries[write] = entry
+            write++
+        }
+    }
+    while (activeEntries.size > write) {
+        activeEntries.removeAt(activeEntries.size - 1)
+    }
+
+    var index = nextIndex
+    while (index < cues.size && cues[index].startTimeUs <= positionUs) {
+        val entry = cues[index]
+        if (sidecarEntryEndUs(entry) > positionUs) activeEntries.add(entry)
+        index++
+    }
+    return index
 }
 
 private fun sidecarEntryEndUs(entry: CuesWithTiming): Long = when {
