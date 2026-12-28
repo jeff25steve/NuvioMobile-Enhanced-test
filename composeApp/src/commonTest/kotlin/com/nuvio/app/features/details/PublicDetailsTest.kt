@@ -154,7 +154,7 @@ class PublicDetailsTest {
     }
 
     @Test fun optOutAndUnsafeImageAreRespected() {
-        val off = settings.copy(useCredits=false, useNetworks=false, useEpisodes=false, useSeasonPosters=false, useEpisodeRatings=false)
+        val off = settings.copy(useArtwork=false, useCredits=false, useNetworks=false, useEpisodes=false, useSeasonPosters=false, useEpisodeRatings=false)
         assertEquals(base, base.withMazeDetails(maze, base.id, off))
         val bad = base.withMazeDetails(maze.replace("static.tvmaze.com", "static.tvmaze.com.evil"), base.id, settings)
         assertNull(bad.cast.single().photo)
@@ -263,7 +263,7 @@ class MazeRequestTest {
 
     @Test fun onlyRequestUsefulEmbeds() {
         assertEquals("", OpenMetadata.mazeQuery(show, artOnly))
-        assertNull(OpenMetadata.mazeQuery(show.copy(poster = "existing"), artOnly))
+        assertNull(OpenMetadata.mazeQuery(show.copy(poster = "existing", background = "existing backdrop"), artOnly))
         val ratings = artOnly.copy(useArtwork = false, useEpisodeRatings = true)
         assertNull(OpenMetadata.mazeQuery(show, ratings))
         val video = MetaVideo("one", "Geheimnisse", season = 1, episode = 1)

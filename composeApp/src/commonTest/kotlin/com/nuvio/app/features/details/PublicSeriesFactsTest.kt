@@ -38,6 +38,11 @@ class PublicSeriesFactsTest {
         assertEquals(series,series.copy(imdbId="tt0000000").withMazeDetails(show,id,noEmbeds).copy(imdbId=null))
     }
 
+    @Test fun malformedScalarShowTextDoesNotReplaceMissingFields() {
+        val malformed = """{"id":169,"externals":{"imdb":"tt0903747"},"summary":42,"status":true,"language":123}"""
+        assertEquals(series,series.withMazeDetails(malformed,id,noEmbeds))
+    }
+
     @Test fun missingBlankShowFactsRequestExistingEndpointEvenWhenNoEmbedsNeeded() {
         assertEquals("",OpenMetadata.mazeQuery(series,noEmbeds))
         assertEquals("",OpenMetadata.mazeQuery(series,noEmbeds.copy(useBasicInfo=false)))

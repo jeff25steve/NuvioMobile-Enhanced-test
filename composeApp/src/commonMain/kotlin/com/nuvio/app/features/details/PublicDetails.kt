@@ -206,11 +206,14 @@ internal fun MetaDetails.withMazeDetails(
     val premiereYear = show.text("premiered")?.takeIf { it.length == 10 }
         ?.let { runCatching { LocalDate.parse(it).year }.getOrNull() }
         ?.takeIf { it in 1000..9999 }?.toString()
+    fun showText(key: String): String? =
+        show.text(key)?.takeIf { (show[key] as? JsonPrimitive)?.isString == true }
+    val summary = show.summary()?.takeIf { (show["summary"] as? JsonPrimitive)?.isString == true }
     val updated = copy(
-        description = description.fillMissing(show.summary(), s.useBasicInfo),
+        description = description.fillMissing(summary, s.useBasicInfo),
         poster = if (s.useArtwork && poster.isNullOrBlank()) show.image() ?: poster else poster,
-        status = status.fillMissing(show.text("status"), s.useDetails),
-        language = language.fillMissing(show.text("language"), s.useDetails),
+        status = status.fillMissing(showText("status"), s.useDetails),
+        language = language.fillMissing(showText("language"), s.useDetails),
         runtime = runtime.fillMissing(typicalRuntime?.let { "$it min" }, s.useBasicInfo || s.useDetails),
         releaseInfo = releaseInfo.fillMissing(premiereYear, s.useBasicInfo),
         genres = genres.ifEmpty {
