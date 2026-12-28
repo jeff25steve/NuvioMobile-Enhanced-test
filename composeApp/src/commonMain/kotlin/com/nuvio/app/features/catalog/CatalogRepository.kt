@@ -104,6 +104,25 @@ object CatalogRepository {
         admission?.start()
     }
 
+    /** Decide against the latest admitted request, not a possibly older Compose snapshot. */
+    fun reconnect(owner: CatalogStateOwner) {
+        val admission = synchronized(admissionLock) {
+            val request = activeRequest ?: return@synchronized null
+            val current = _uiState.value
+            if (request.owner != owner || current.owner != owner) return@synchronized null
+            when (current.reconnectAction()) {
+                CatalogReconnectAction.RetryFailedPage -> preparePageLocked(request, reset = false, forceRefresh = true)
+                CatalogReconnectAction.KeepLoadingPage -> null
+                CatalogReconnectAction.RefreshCatalog -> if (request.target is CatalogTarget.Library) {
+                    prepareLibraryLocked(request)
+                } else {
+                    preparePageLocked(request, reset = true, forceRefresh = true)
+                }
+            }
+        }
+        admission?.start()
+    }
+
     fun clear() {
         val previousJob = synchronized(admissionLock) {
             loadEpoch++

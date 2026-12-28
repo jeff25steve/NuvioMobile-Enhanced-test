@@ -36,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -113,7 +112,6 @@ fun CatalogScreen(
         CatalogStateOwner(target, homeCatalogSettingsUiState.hideUnreleasedContent)
     }
     val uiState = repositoryUiState.forOwner(owner)
-    val latestUiState by rememberUpdatedState(uiState)
     val lazyKeyCache = remember {
         DuplicateSafeLazyKeysCache<MetaPreview> { item -> item.stableKey() }
     }
@@ -176,7 +174,7 @@ fun CatalogScreen(
             }
     }
 
-    LaunchedEffect(networkStatusUiState.condition, target) {
+    LaunchedEffect(networkStatusUiState.condition, owner) {
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
             NetworkCondition.ServersUnreachable,
@@ -187,14 +185,7 @@ fun CatalogScreen(
             NetworkCondition.Online -> {
                 if (!observedOfflineState) return@LaunchedEffect
                 observedOfflineState = false
-                val current = latestUiState
-                when (current.reconnectAction()) {
-                    CatalogReconnectAction.RetryFailedPage -> current.owner?.let { currentOwner ->
-                        CatalogRepository.retryPage(currentOwner, current.publicationGeneration, current.nextSkip)
-                    }
-                    CatalogReconnectAction.KeepLoadingPage -> Unit
-                    CatalogReconnectAction.RefreshCatalog -> CatalogRepository.load(target, force = true)
-                }
+                CatalogRepository.reconnect(owner)
             }
 
             NetworkCondition.Unknown,
