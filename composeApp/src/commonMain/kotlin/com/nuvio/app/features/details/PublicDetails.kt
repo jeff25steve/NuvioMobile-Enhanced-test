@@ -267,6 +267,12 @@ private fun artworkKey(kind: String, label: String) =
 internal fun MetaDetails.needsPublicGenres(s: TmdbSettings): Boolean =
     s.enabled && s.useBasicInfo && genres.isEmpty()
 
+internal fun MetaDetails.needsPublicLanguage(s: TmdbSettings): Boolean =
+    s.enabled && s.useDetails && language.isNullOrBlank()
+
+internal fun MetaDetails.needsPublicCountry(s: TmdbSettings): Boolean =
+    s.enabled && s.useDetails && country.isNullOrBlank()
+
 internal fun MetaDetails.needsPublicMovieRuntime(s: TmdbSettings): Boolean =
     s.enabled && s.useDetails && type == "movie" && runtime.isNullOrBlank()
 
@@ -386,8 +392,8 @@ internal fun MetaDetails.withWikiDetails(
         },
         productionCompanies = companies(productionCompanies, "studio", s.useProductions),
         networks = companies(networks, "network", s.useNetworks),
-        language = if (s.useDetails && language.isNullOrBlank()) names("language").joinToString().takeIf(String::isNotEmpty) ?: language else language,
-        country = if (s.useDetails && country.isNullOrBlank()) names("country").joinToString().takeIf(String::isNotEmpty) ?: country else country,
+        language = if (needsPublicLanguage(s)) names("language").joinToString().takeIf(String::isNotEmpty) ?: language else language,
+        country = if (needsPublicCountry(s)) names("country").joinToString().takeIf(String::isNotEmpty) ?: country else country,
         collectionName = series?.first ?: collectionName,
         collectionItems = series?.second ?: collectionItems,
     )

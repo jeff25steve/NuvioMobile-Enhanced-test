@@ -61,8 +61,11 @@ internal object OpenMetadata {
         return runCatching { mappedImdbId(response) }.getOrNull()
     }
 
+    // Details previously admitted requested network facts even for a populated network list.
+    // Preserve that relation/artwork opportunity without adding network-only requests.
     fun needsWiki(meta: MetaDetails, s: TmdbSettings) =
-        s.useCredits || s.useDetails || s.useProductions || (s.useNetworks && meta.networks.isEmpty()) ||
+        s.useCredits || s.useProductions || (s.useNetworks && (meta.networks.isEmpty() || s.useDetails)) ||
+            meta.needsPublicLanguage(s) || meta.needsPublicCountry(s) || meta.needsPublicMovieRuntime(s) ||
             meta.needsPublicGenres(s) || meta.needsPublicMovieRelease(s) ||
             (meta.type == "movie" && s.useCollections && meta.collectionItems.isEmpty())
 
@@ -254,7 +257,8 @@ internal object OpenMetadata {
             if (s.useProductions) add("""(wdt:P272 "studio")""")
             if (s.useNetworks) add("""(wdt:P449 "network")""")
             if (s.useCredits) add("""(wdt:P57 "director") (wdt:P58 "writer")""")
-            if (s.useDetails) add("""(wdt:P364 "language") (wdt:P495 "country")""")
+            if (meta.needsPublicLanguage(s)) add("""(wdt:P364 "language")""")
+            if (meta.needsPublicCountry(s)) add("""(wdt:P495 "country")""")
         }
         val genres = meta.needsPublicGenres(s)
         val runtime = meta.needsPublicMovieRuntime(s)
