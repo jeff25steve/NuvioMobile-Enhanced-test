@@ -31,12 +31,17 @@ internal object VodLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
         }
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-        val statusCode = loadErrorInfo.exception.httpResponseCode()
+        val failedResponse = loadErrorInfo.exception.httpResponseError()
             ?: return super.getRetryDelayMsFor(loadErrorInfo)
+        val statusCode = failedResponse.responseCode
         if (statusCode == 416) return super.getRetryDelayMsFor(loadErrorInfo)
 
         val retryAfter = if (statusCode in RETRY_AFTER_STATUS_CODES) {
-            loadErrorInfo.loadEventInfo.responseHeaders.retryAfterDelayMs()
+            // The exception retains the actual failed HTTP response. Load-event headers
+            // may be unavailable or altered by a wrapping data source (for example, our
+            // response-header overrides). Respect the actual server before that fallback.
+            failedResponse.headerFields.retryAfterDelayMs()
+                ?: loadErrorInfo.loadEventInfo.responseHeaders.retryAfterDelayMs()
         } else {
             null
         }
@@ -82,11 +87,10 @@ internal object VodLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
         return (date.time - System.currentTimeMillis()).coerceAtLeast(0L)
     }
 
-    private fun Throwable.httpResponseCode(): Int? =
+    private fun Throwable.httpResponseError(): HttpDataSource.InvalidResponseCodeException? =
         generateSequence(this) { it.cause }
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
             .firstOrNull()
-            ?.responseCode
 
     private val TRANSIENT_CLIENT_ERROR_CODES = setOf(408, 425, 429)
     private val RETRY_AFTER_STATUS_CODES = setOf(413, 429, 503)
