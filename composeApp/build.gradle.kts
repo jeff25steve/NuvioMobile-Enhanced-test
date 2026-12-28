@@ -1,4 +1,5 @@
 import com.nuvio.build.toKotlinStringLiteral
+import com.nuvio.build.CompactResourceAccessorsTask
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -650,6 +651,40 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinx.coroutines.get()}")
             implementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
+        }
+    }
+}
+
+// Qualification only; the normal source graph remains unchanged by default.
+// A separate, cacheable transform consumes the pinned Compose generator's
+// outputs, then the common source set excludes only that original directory.
+// This preserves the generator and all resource packaging tasks unchanged.
+val resourceCompactionMode = providers.gradleProperty("nuvio.resource.compaction").orElse("off").get()
+if (resourceCompactionMode != "off") {
+    require(resourceCompactionMode in setOf("encoded", "shared")) { "Unknown resource compaction mode" }
+    require(libs.versions.composeMultiplatform.get() == "1.13.0") { "Requalify resource compaction for the new Compose generator version" }
+    val originalAccessors = layout.buildDirectory.dir("generated/compose/resourceGenerator/kotlin/commonMainResourceAccessors")
+    val compactedAccessors = tasks.register<CompactResourceAccessorsTask>("compactCommonResourceAccessors") {
+        dependsOn("generateResourceAccessorsForCommonMain")
+        inputDirectory.set(originalAccessors)
+        outputDirectory.set(layout.buildDirectory.dir("generated/nuvio/compactResourceAccessors"))
+        metricsFile.set(layout.buildDirectory.file("reports/nuvio/resource-compaction.json"))
+        mode.set(resourceCompactionMode)
+    }
+    kotlin.sourceSets.named("commonMain").configure {
+        // KGP's Android compiler takes source directory roots rather than
+        // this SourceDirectorySet's file exclusion predicate. The real
+        // opt-in trial proved both roots were compiled (REDECLARATION).
+        // Snapshot all existing roots and their producer dependencies, then
+        // replace exactly the one Compose accessor root as a whole.
+        val originalRoot = originalAccessors.get().asFile.absoluteFile.normalize()
+        val roots = kotlin.srcDirs.map { it.absoluteFile.normalize() }.toSet()
+        require(originalRoot in roots) { "Expected exact Compose accessor source root before compaction" }
+        val producingTasks = kotlin.sourceDirectories.buildDependencies.getDependencies(null)
+        val retainedRoots = project.files(roots - originalRoot).builtBy(producingTasks)
+        kotlin.setSrcDirs(listOf(retainedRoots, compactedAccessors.flatMap { it.outputDirectory }))
+        require(originalRoot !in kotlin.srcDirs.map { it.absoluteFile.normalize() }) {
+            "Original Compose accessor root still present after compaction"
         }
     }
 }
