@@ -2,6 +2,7 @@ package com.nuvio.app.features.voice
 
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsState
 import kotlinx.coroutines.CancellationException
@@ -287,9 +288,9 @@ object VoiceSearchCoordinator {
 
     private var searchJob: Job? = null
     private var indexWarmupJob: Deferred<List<LocalTitleCandidate>>? = null
+    private var indexWarmupOwner: ProfileSettingsOwner? = null
     private var contextualPhraseWarmupJob: Job? = null
-    private var cachedContextualPhrasesProfileId: Int? = null
-    private var cachedContextualPhrases: List<String> = emptyList()
+    private val contextualHints = VoiceSearchContextualHintCache()
 
     fun start() {
         VoiceSearchSettingsRepository.ensureLoaded()
@@ -313,16 +314,24 @@ object VoiceSearchCoordinator {
             searchJob = null
             indexWarmupJob?.cancel()
             indexWarmupJob = null
+            indexWarmupOwner = null
             contextualPhraseWarmupJob?.cancel()
             contextualPhraseWarmupJob = null
-            cachedContextualPhrasesProfileId = null
-            cachedContextualPhrases = emptyList()
+            contextualHints.clear()
             _audioLevel.value = 0f
             _uiState.value = VoiceSearchUiState()
         }
         if (sessions.currentSessionId != null) return
 
         val sessionId = sessions.begin(profileId)
+        val hintOwner = ProfileRepository.captureProfileSettingsOwner(profileId)
+        if (hintOwner == null) contextualHints.clear()
+        if (hintOwner == null || indexWarmupOwner != hintOwner) {
+            indexWarmupJob?.cancel()
+            indexWarmupJob = null
+            contextualPhraseWarmupJob?.cancel()
+            contextualPhraseWarmupJob = null
+        }
         val warmup = reuseVoiceSearchWarmup(indexWarmupJob) {
             scope.async(Dispatchers.Default) {
                 val started = TimeSource.Monotonic.markNow()
@@ -335,6 +344,7 @@ object VoiceSearchCoordinator {
             }
         }
         indexWarmupJob = warmup
+        indexWarmupOwner = hintOwner
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, true)
@@ -342,15 +352,17 @@ object VoiceSearchCoordinator {
         // Never put disk reads, JSON decoding or phrase generation in front of microphone startup.
         // Reuse only an already-computed in-memory snapshot; a cold first session starts with no
         // hints and the newly warmed phrases are cached for the next session.
-        val immediatePhrases = cachedContextualPhrases.takeIf {
-            cachedContextualPhrasesProfileId == profileId
+        // A numeric slot can be reused by an account or reloaded with a new
+        // settings selection. Only an exact ready lease may supply old hints.
+        val immediatePhrases = hintOwner?.let { owner ->
+            ProfileRepository.runIfCurrentSettingsOwner(owner) { contextualHints.read(owner) }
         }.orEmpty()
         startPlatformVoiceSearchImmediately(sessionId, immediatePhrases) { id, phrases ->
             PlatformVoiceSearch.start(sessionId = id, contextualPhrases = phrases)
         }
 
-        if (contextualPhraseWarmupJob?.isActive != true &&
-            cachedContextualPhrasesProfileId != profileId
+        if (hintOwner != null && contextualPhraseWarmupJob?.isActive != true &&
+            !contextualHints.isCachedFor(hintOwner)
         ) {
             contextualPhraseWarmupJob = scope.launch {
                 val candidates = try {
@@ -360,7 +372,7 @@ object VoiceSearchCoordinator {
                 } catch (_: Exception) {
                     return@launch
                 }
-                if (ProfileRepository.activeProfileId != profileId) return@launch
+                if (ProfileRepository.runIfCurrentSettingsOwner(hintOwner) { true } != true) return@launch
                 val phraseBuildStarted = TimeSource.Monotonic.markNow()
                 val phrases = withContext(Dispatchers.Default) {
                     buildVoiceSearchContextualPhrases(candidates)
@@ -369,9 +381,9 @@ object VoiceSearchCoordinator {
                     "VoiceSearch/Timing",
                     "contextualPhraseBuildMs=${phraseBuildStarted.elapsedNow().inWholeMilliseconds} phrases=${phrases.size}",
                 )
-                if (ProfileRepository.activeProfileId != profileId) return@launch
-                cachedContextualPhrasesProfileId = profileId
-                cachedContextualPhrases = phrases
+                ProfileRepository.runIfCurrentSettingsOwner(hintOwner) {
+                    contextualHints.publish(hintOwner, phrases)
+                }
             }
         }
     }
@@ -382,6 +394,7 @@ object VoiceSearchCoordinator {
         searchJob = null
         indexWarmupJob?.cancel()
         indexWarmupJob = null
+        indexWarmupOwner = null
         contextualPhraseWarmupJob?.cancel()
         contextualPhraseWarmupJob = null
         _audioLevel.value = 0f
@@ -392,7 +405,10 @@ object VoiceSearchCoordinator {
         }
     }
 
-    fun onProfileChanged() = cancel()
+    fun onProfileChanged() {
+        contextualHints.clear()
+        cancel()
+    }
 
     fun receivePlatformPreparing(sessionId: Long) {
         if (!isCurrent(sessionId) ||

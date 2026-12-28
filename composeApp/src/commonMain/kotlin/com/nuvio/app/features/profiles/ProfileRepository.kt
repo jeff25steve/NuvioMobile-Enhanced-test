@@ -245,7 +245,7 @@ object ProfileRepository {
             activeProfileIndex = 1
             _state.value = ProfileState()
         }
-        VoiceSearchCoordinator.cancel()
+        VoiceSearchCoordinator.onProfileChanged()
     }
 
     suspend fun pullProfiles() {
