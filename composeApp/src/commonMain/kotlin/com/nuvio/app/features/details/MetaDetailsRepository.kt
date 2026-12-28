@@ -506,7 +506,9 @@ object MetaDetailsRepository {
             // Keep direct providers on the fast path. Only bridge a TMDB-only catalogue
             // when no installed metadata provider can handle its native identifier.
             if (manifests.isEmpty() && metaLookupId == id && savedOfflineMeta == null) {
-                val mapped = OpenMetadata.resolveTitle(type, id)
+                val mapped = OpenMetadata.resolveTitle(type, id, owner) {
+                    isCurrentLoad(owner, requestKey, requestJob)
+                }
                 if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
                 if (mapped != null) {
                     metaLookupId = mapped
@@ -1352,6 +1354,8 @@ object MetaDetailsRepository {
         meta = meta,
         requestId = fallbackItemId,
         s = TmdbSettingsRepository.snapshot(),
+        owner = owner,
+        isCurrentOwner = { isCurrentLoad(owner, requestKey, requestJob) },
         preferred = { enrichPreferredSources(meta, fallbackItemId, fallbackItemType, settings) },
     ) { partial ->
         withContext(Dispatchers.Main) {

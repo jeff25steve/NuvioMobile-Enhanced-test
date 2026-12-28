@@ -52,13 +52,24 @@ internal object OpenMetadata {
             enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null ||
                 (meta.publicTitleId(requestId) != null && meta.hasCatalogGaps(s)))
 
-    suspend fun resolveTitle(type: String, id: String): String? {
+    suspend fun resolveTitle(
+        type: String,
+        id: String,
+        owner: MetadataAccessOwner,
+        isCurrentOwner: () -> Boolean,
+    ): String? {
         val property = publicTmdbProperty(type, id) ?: return null
-        if (!enabled(TmdbSettingsRepository.snapshot())) return null
+        fun stillAllowed(): Boolean =
+            owner.isCurrent() && isCurrentOwner() && enabled(TmdbSettingsRepository.snapshot())
+        if (!stillAllowed()) return null
         val query = """SELECT DISTINCT ?code WHERE { ?item wdt:$property "${id.substringAfter(':')}"; wdt:P345 ?code. } LIMIT 2"""
-        val response = wiki.fetch("https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter())
-            ?: return null
-        return runCatching { mappedImdbId(response) }.getOrNull()
+        val response = wiki.fetch(
+            "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter(),
+            isCurrentOwner = ::stillAllowed,
+            cacheOwner = owner,
+        ) ?: return null
+        if (!stillAllowed()) return null
+        return runCatching { mappedImdbId(response) }.getOrNull()?.takeIf { stillAllowed() }
     }
 
     fun needsWiki(meta: MetaDetails, s: TmdbSettings) =
@@ -91,9 +102,27 @@ internal object OpenMetadata {
         preferred: suspend () -> MetaDetails,
         requestId: String,
         s: TmdbSettings,
+        owner: MetadataAccessOwner,
+        isCurrentOwner: () -> Boolean,
         onProgress: suspend (MetaDetails) -> Unit,
     ): MetaDetails = coroutineScope {
-        if (!supports(meta, requestId, s)) return@coroutineScope preferred()
+        fun requestCurrent(): Boolean = owner.isCurrent() && isCurrentOwner()
+        fun publicCurrent(): Boolean = requestCurrent() && enabled(TmdbSettingsRepository.snapshot())
+        suspend fun preferredWithoutPublic(): MetaDetails {
+            if (!requestCurrent()) return meta
+            val result = preferred()
+            return if (requestCurrent()) result else meta
+        }
+        if (!requestCurrent()) return@coroutineScope meta
+        if (!supports(meta, requestId, s) || !publicCurrent()) {
+            return@coroutineScope preferredWithoutPublic()
+        }
+
+        // The structured progressive provider child writes this once. Its completion is
+        // awaited before the parent reads it, so losing public permission never discards
+        // independently authorized provider enrichment or re-runs that request.
+        var preferredOnly = meta
+        fun fallback(): MetaDetails = if (requestCurrent()) preferredOnly else meta
         val pictures = mutableMapOf<Pair<String, String>, String>()
         val catalog = HomeRepository.uiState.value.sections.asSequence().flatMap { it.items }
         val query = mazeQuery(meta, s)
@@ -101,60 +130,95 @@ internal object OpenMetadata {
         val filled = progressiveMetadata(
             meta, s, catalog,
             resolve = {
-                meta.publicTitleId(requestId) ?: meta.publicTvdbTitle(requestId)
-                    ?: if (needFacts || query != null) resolveTitle(meta.type, requestId) else null
+                if (!publicCurrent()) null else {
+                    meta.publicTitleId(requestId) ?: meta.publicTvdbTitle(requestId)
+                        ?: if (needFacts || query != null) resolveTitle(meta.type, requestId, owner, ::requestCurrent) else null
+                }
             },
-            preferred = preferred,
+            preferred = { preferredWithoutPublic().also { preferredOnly = it } },
             show = { id ->
                 val lookup = mazeLookupParameter(id)
-                if (query == null || lookup == null) null else withTimeoutOrNull(5_500L) {
-                    val location = maze.fetch("$MazeHost/lookup/shows?$lookup", locationOnly = true)
-                        ?: return@withTimeoutOrNull null
-                    if (!location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
+                if (query == null || lookup == null || !publicCurrent()) null else withTimeoutOrNull(5_500L) {
+                    val location = maze.fetch(
+                        "$MazeHost/lookup/shows?$lookup",
+                        locationOnly = true,
+                        isCurrentOwner = ::publicCurrent,
+                        cacheOwner = owner,
+                    ) ?: return@withTimeoutOrNull null
+                    if (!publicCurrent() || !location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
                     val number = location.removePrefix("$MazeHost/shows/").toIntOrNull()
                         ?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
-                    maze.fetch("$MazeHost/shows/$number$query")?.let { number to it }
+                    maze.fetch(
+                        "$MazeHost/shows/$number$query",
+                        isCurrentOwner = ::publicCurrent,
+                        cacheOwner = owner,
+                    )?.takeIf { publicCurrent() }?.let { number to it }
                 }
             },
             facts = { id ->
-                if (needFacts && !id.startsWith("tvdb:")) wiki.fetch(
+                if (needFacts && !id.startsWith("tvdb:") && publicCurrent()) wiki.fetch(
                     "https://query.wikidata.org/sparql?format=json&query=" + wikiQuery(meta, id, s).encodeURLParameter(),
-                ) else null
+                    isCurrentOwner = ::publicCurrent,
+                    cacheOwner = owner,
+                )?.takeIf { publicCurrent() } else null
             },
             pictures = pictures,
-            onProgress = onProgress,
+            onProgress = { partial -> if (publicCurrent()) onProgress(partial) },
         )
+        if (!publicCurrent()) return@coroutineScope fallback()
         val details = if (s.useMoreLikeThis && filled.moreLikeThis.isEmpty()) {
             filled.withLocalRelated(catalog)
         } else filled
         val files = details.missingPictures(s, pictures)
         val galleryId = details.galleryId(s)
+        if (!publicCurrent()) return@coroutineScope fallback()
         if (files.isEmpty() && galleryId == null) return@coroutineScope details
         onProgress(details)
-        if (galleryId == null) return@coroutineScope fetchCommons(details, files)
+        if (!publicCurrent()) return@coroutineScope fallback()
+        if (galleryId == null) {
+            val result = fetchCommons(details, files, owner, ::publicCurrent)
+            return@coroutineScope if (publicCurrent()) result else fallback()
+        }
 
         // Never hold the base page or attribution up for an optional artwork request.
         val gallery = async {
-            val body = withTimeoutOrNull(2_200L) { maze.fetch("$MazeHost/shows/$galleryId/images") }
-            if (body == null) details else runCatching { details.withSeriesGallery(body, s) }.getOrDefault(details)
+            val body = if (publicCurrent()) withTimeoutOrNull(2_200L) {
+                maze.fetch(
+                    "$MazeHost/shows/$galleryId/images",
+                    isCurrentOwner = ::publicCurrent,
+                    cacheOwner = owner,
+                )
+            } else null
+            if (body == null || !publicCurrent()) details else runCatching { details.withSeriesGallery(body, s) }.getOrDefault(details)
         }
-        if (files.isEmpty()) return@coroutineScope gallery.await()
-        val portraits = async { fetchCommons(details, files) }
+        if (files.isEmpty()) {
+            val result = gallery.await()
+            return@coroutineScope if (publicCurrent()) result else fallback()
+        }
+        val portraits = async { fetchCommons(details, files, owner, ::publicCurrent) }
         val first = select {
             gallery.onAwait { it }
             portraits.onAwait { it }
         }
-        if (first != details && (!gallery.isCompleted || !portraits.isCompleted)) onProgress(first)
+        if (publicCurrent() && first != details && (!gallery.isCompleted || !portraits.isCompleted)) onProgress(first)
         val artwork = gallery.await()
-        portraits.await().copy(background = artwork.background, poster = artwork.poster)
+        val result = portraits.await().copy(background = artwork.background, poster = artwork.poster)
+        if (publicCurrent()) result else fallback()
     }
 
-    private suspend fun fetchCommons(details: MetaDetails, files: Map<Pair<String, String>, String>): MetaDetails {
+    private suspend fun fetchCommons(
+        details: MetaDetails,
+        files: Map<Pair<String, String>, String>,
+        owner: MetadataAccessOwner,
+        isCurrentOwner: () -> Boolean,
+    ): MetaDetails {
+        if (!isCurrentOwner()) return details
         val titles = files.values.distinct().joinToString("|") { "File:$it" }.encodeURLParameter()
         val url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
             "&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=250" +
             "&iiextmetadatafilter=LicenseShortName%7CAttributionRequired%7CCopyrighted%7CArtist%7CLicenseUrl&titles=$titles"
-        val response = commons.fetch(url) ?: return details
+        val response = commons.fetch(url, isCurrentOwner = isCurrentOwner, cacheOwner = owner) ?: return details
+        if (!isCurrentOwner()) return details
         return runCatching { details.withCommons(response, files) }.getOrDefault(details)
     }
 
@@ -253,15 +317,18 @@ internal object OpenMetadata {
         ): String? = withTimeoutOrNull(5_500L) {
             if (!isCurrentOwner() || !enabled(TmdbSettingsRepository.snapshot())) return@withTimeoutOrNull null
             val profile = ProfileRepository.activeProfileId
-            val scope = responses.scope(profile)
+            val scope = (if (cacheOwner == null) responses.scope(profile) else responses.scope(cacheOwner))
+                ?: return@withTimeoutOrNull null
             val key = if (locationOnly) "location:$url" else url
-            responses.get(scope, key)?.let { return@withTimeoutOrNull it }
+            fun cachedResponse(): String? = if (cacheOwner == null) responses.get(scope, key)
+                else cacheOwner.readIfCurrent { responses.get(scope, key) }
+            cachedResponse()?.let { return@withTimeoutOrNull it.takeIf { isCurrentOwner() } }
             lock.withLock {
                 // A concurrent request may have populated the cache while we waited.
                 if (!isCurrentOwner() || profile != ProfileRepository.activeProfileId ||
                     !enabled(TmdbSettingsRepository.snapshot())
                 ) return@withLock null
-                responses.get(scope, key)?.let { return@withLock it }
+                cachedResponse()?.let { return@withLock it.takeIf { isCurrentOwner() } }
                 lastStart?.let {
                     val wait = intervalMs - it.elapsedNow().inWholeMilliseconds
                     if (wait > 600L) return@withLock null

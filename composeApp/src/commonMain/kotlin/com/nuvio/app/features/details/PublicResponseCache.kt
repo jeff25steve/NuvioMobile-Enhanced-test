@@ -37,15 +37,25 @@ internal class PublicResponseCache(
 ) {
     private class Entry(val value: String, val expires: Long)
     private val lock = SynchronizedObject()
-    private var profile: Int? = null
+    // Keep an existing opaque metadata owner key, never a new account/credential field.
+    private data class ExactOwnerScope(val key: Any) {
+        override fun toString(): String = "ExactOwnerScope"
+    }
+    private var scopeIdentity: Any? = null
     private var generation = Any()
     private val entries = linkedMapOf<String, Entry>()
     private var size = 0
 
-    fun scope(profileId: Int): Any = synchronized(lock) {
-        if (profile != profileId) {
+    fun scope(profileId: Int): Any = scopeIdentity(profileId)
+
+    /** Exact owner admission and scope replacement are one short local transaction. */
+    fun scope(owner: MetadataAccessOwner): Any? =
+        owner.readIfCurrent { scopeIdentity(ExactOwnerScope(owner.key)) }
+
+    private fun scopeIdentity(identity: Any): Any = synchronized(lock) {
+        if (scopeIdentity != identity) {
             reset()
-            profile = profileId
+            scopeIdentity = identity
         }
         generation
     }
@@ -53,6 +63,7 @@ internal class PublicResponseCache(
     fun clear() = synchronized(lock) { reset() }
 
     private fun reset() {
+        scopeIdentity = null
         generation = Any()
         entries.clear()
         size = 0
