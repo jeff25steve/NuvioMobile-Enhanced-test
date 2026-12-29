@@ -6,6 +6,17 @@ use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
 use jni::sys::jlong;
 
+// Reduce JPEG loss on fine detail without increasing the keyframe decode size.
+// Higher quality makes compressed entries larger, so keep fewer in the native
+// replay cache. The separate decoded bitmap cache retains its byte limit.
+fn preview_settings() -> Settings {
+    Settings {
+        quality: 85,
+        cache: 160,
+        ..Settings::default()
+    }
+}
+
 /// Backs `Thumbnails.open`: the handle is a boxed [`Thumbnails`], which reports to `listener`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_nuvio_app_features_player_aiostreams_Thumbnails_open(
@@ -59,7 +70,7 @@ pub extern "system" fn Java_com_nuvio_app_features_player_aiostreams_Thumbnails_
                 Ok(())
             });
         };
-        Ok(Thumbnails::new(&url, options, Settings::default(), on))
+        Ok(Thumbnails::new(&url, options, preview_settings(), on))
     })();
     match opened {
         Ok(thumbnails) => Box::into_raw(Box::new(thumbnails)) as jlong,
@@ -105,5 +116,23 @@ pub extern "system" fn Java_com_nuvio_app_features_player_aiostreams_Thumbnails_
 ) {
     if handle != 0 {
         drop(unsafe { Box::from_raw(handle as *mut Thumbnails) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_previews_preserve_detail_without_increasing_decode_or_fetch_work() {
+        let baseline = Settings::default();
+        let preview = preview_settings();
+        assert!(preview.quality > baseline.quality);
+        assert!(preview.quality <= 90);
+        assert_eq!(preview.width, baseline.width);
+        assert_eq!(preview.samples, baseline.samples);
+        assert_eq!(preview.workers, baseline.workers);
+        assert_eq!(preview.fetches, baseline.fetches);
+        assert!((48..baseline.cache).contains(&preview.cache));
     }
 }

@@ -23,6 +23,43 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalCoroutinesApi::class)
 class SeekPreviewDeferredReleaseTest {
     @Test
+    fun draggingBackPrefersThePrecedingSceneOverACloserFutureKeyframe() = runTest {
+        withController { controller, source ->
+            controller.request(60_000L, 120_000L)
+            val previous = TestFrame()
+            source.emit(60_000L, previous, null)
+            controller.request(90_000L, 120_000L)
+            source.emit(90_000L, TestFrame(), null)
+
+            controller.request(89_000L, 120_000L)
+            assertSame(previous, controller.frame?.bitmap)
+            source.emit(90_000L, TestFrame(), null)
+            assertSame(previous, controller.frame?.bitmap)
+            val closer = TestFrame()
+            source.emit(88_000L, closer, null)
+            assertSame(closer, controller.frame?.bitmap)
+
+            controller.request(0L, 120_000L)
+            assertEquals(null, controller.frame)
+        }
+    }
+
+    @Test
+    fun lateFutureKeyframeCannotCancelRefinementAfterRewind() = runTest {
+        withController { controller, source ->
+            controller.request(90_000L, 120_000L)
+            source.emit(60_000L, TestFrame(), null)
+            controller.request(89_000L, 120_000L)
+            source.emit(90_000L, TestFrame(), null)
+
+            advanceTimeBy(160L)
+            runCurrent()
+            assertEquals(listOf(89_000L), source.positions)
+            assertSame(source.result, controller.frame?.bitmap)
+        }
+    }
+
+    @Test
     fun successfulReleasedDeferredPrecisionRearmsIdleReleaseExactlyOnce() = runTest {
         withController { controller, source ->
             controller.playbackBuffering = true
