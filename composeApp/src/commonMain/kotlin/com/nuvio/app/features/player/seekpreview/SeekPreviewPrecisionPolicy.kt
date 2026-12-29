@@ -170,3 +170,49 @@ internal class SeekPreviewPrecisionRequestGate(
     private fun nextGeneration(current: Long): Long =
         if (current == Long.MAX_VALUE) 1L else current + 1L
 }
+
+
+/** Precision extraction is optional work and must yield to primary playback recovery. */
+internal fun shouldRunSeekPreviewPrecision(
+    enabled: Boolean,
+    playbackBuffering: Boolean,
+    hasFeed: Boolean,
+    disposed: Boolean,
+): Boolean = enabled && !playbackBuffering && hasFeed && !disposed
+
+/** Identity-bearing intent for the latest precision request. */
+internal class SeekPreviewPrecisionTarget(
+    val positionMs: Long,
+    val immediate: Boolean,
+)
+
+/**
+ * Main-thread-owned deferred precision intent. Identity comparison prevents a late completion
+ * from an older request (even at the same timestamp) from clearing the newest request.
+ */
+internal class SeekPreviewPrecisionTargetState {
+    private var target: SeekPreviewPrecisionTarget? = null
+
+    fun remember(positionMs: Long, immediate: Boolean): SeekPreviewPrecisionTarget {
+        require(positionMs >= 0L) { "precision target must be non-negative" }
+        return SeekPreviewPrecisionTarget(positionMs, immediate).also { target = it }
+    }
+
+    fun current(): SeekPreviewPrecisionTarget? = target
+
+    fun clearIfCurrent(candidate: SeekPreviewPrecisionTarget): Boolean {
+        if (target !== candidate) return false
+        target = null
+        return true
+    }
+
+    fun clear() {
+        target = null
+    }
+}
+
+/** A native frame may cancel delayed precision work only for the target it actually replaces. */
+internal fun shouldCancelSeekPreviewResume(
+    pendingPrecisionPositionMs: Long?,
+    nativeFallbackTargetMs: Long,
+): Boolean = pendingPrecisionPositionMs == nativeFallbackTargetMs

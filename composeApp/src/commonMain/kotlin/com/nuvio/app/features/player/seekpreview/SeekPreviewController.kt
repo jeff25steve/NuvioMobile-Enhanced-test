@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.nuvio.app.core.logging.InAppLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
@@ -61,6 +62,7 @@ private const val PrefetchGapMs = 250L
 private const val PrefetchStepTimeoutMs = 20_000L
 private const val PrefetchBufferingPollMs = 500L
 private const val PrecisionScrubDebounceMs = 160L
+private const val PrecisionResumeSettleMs = 750L
 
 private const val LogTag = "Player/SeekPreview"
 
@@ -78,13 +80,19 @@ internal fun isSeekPreviewFrameCachedAtExactPosition(
 internal class SeekPreviewFrame(val positionMs: Long, val bitmap: ImageBitmap)
 
 @Stable
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class SeekPreviewController(
     private val url: String,
     private val headers: Map<String, String>,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val decodeDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val feedFactory: (
+        String, Map<String, String>, (Long, ImageBitmap?, String?) -> Unit,
+    ) -> SeekPreviewFeed? = ::openSeekPreviewFeed,
+    private val precisionFactory: (String, Map<String, String>) -> SeekPreviewPrecisionSource? =
+        ::openSeekPreviewPrecisionSource,
 ) {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
     private val requests = MutableStateFlow<Long?>(null)
 
     private val cache = SeekPreviewFrameCache(MaxCachedFrames, MaxCachedPreviewBytes, ImageBitmap::estimatedRgbaBytes)
@@ -124,6 +132,8 @@ internal class SeekPreviewController(
     private var precisionSource: SeekPreviewPrecisionSource? = null
     private var precisionJob: Job? = null
     private var precisionIdleReleaseJob: Job? = null
+    private var precisionResumeJob: Job? = null
+    private val pendingPrecisionTarget = SeekPreviewPrecisionTargetState()
     private val precisionRequestGate = SeekPreviewPrecisionRequestGate()
     private var precisionUnavailable = false
     private var precisionCacheFrame: SeekPreviewFrame? = null
@@ -131,8 +141,19 @@ internal class SeekPreviewController(
     @Volatile
     var playbackBuffering = false
         set(value) {
+            if (field == value) return
             field = value
-            if (value) cancelPrefetch() else startPrefetch()
+            if (value) {
+                cancelPrefetch()
+                precisionIdleReleaseJob?.cancel()
+                precisionResumeJob?.cancel()
+                precisionResumeJob = null
+                cancelPrecisionRefinement(keepScrubbingMode = false)
+                releasePrecisionSource()
+            } else {
+                startPrefetch()
+                resumePendingPrecisionRefinement()
+            }
         }
 
     fun setSpeculationAllowed(allowed: Boolean) {
@@ -140,11 +161,15 @@ internal class SeekPreviewController(
         speculationAllowed = allowed
         if (!allowed) {
             cancelPrefetch()
+            precisionResumeJob?.cancel()
+            precisionResumeJob = null
+            pendingPrecisionTarget.clear()
             precisionIdleReleaseJob?.cancel()
             cancelPrecisionRefinement(keepScrubbingMode = false)
             releasePrecisionSource()
         } else {
             startPrefetch()
+            if (!playbackBuffering) resumePendingPrecisionRefinement()
         }
     }
 
@@ -241,6 +266,10 @@ internal class SeekPreviewController(
             cancelPrecisionRefinement(keepScrubbingMode = false)
             if (finalTargetMs != null) {
                 schedulePrecisionRefinement(finalTargetMs, immediate = true)
+            } else {
+                pendingPrecisionTarget.clear()
+                precisionResumeJob?.cancel()
+                precisionResumeJob = null
             }
             if (hasSucceeded) startPrefetch()
             schedulePrecisionRelease()
@@ -254,7 +283,7 @@ internal class SeekPreviewController(
         if (feedFailed) return null
         if (!feedOpened) {
             feedOpened = true
-            feed = openSeekPreviewFeed(url, headers, ::onFeedThumbnail)
+            feed = feedFactory(url, headers, ::onFeedThumbnail)
             if (feed == null) feedFailed = true
             InAppLogger.info(
                 LogTag,
@@ -317,6 +346,9 @@ internal class SeekPreviewController(
             feedFallbackJob?.cancel()
             warmJob?.cancel()
             cancelPrefetch()
+            precisionResumeJob?.cancel()
+            precisionResumeJob = null
+            pendingPrecisionTarget.clear()
             cancelPrecisionRefinement(keepScrubbingMode = false)
             releasePrecisionSource()
             feedCache.clear()
@@ -357,12 +389,25 @@ internal class SeekPreviewController(
             frame = SeekPreviewFrame(positionMs, bitmap)
             if (warmUpAnchor != null) feedWarming = false
         }
-        if (scrubbing && wanted != null &&
-            isSeekPreviewCacheHitUsable(positionMs, wanted, MaxCachedPreviewDistanceMs)
+        val pendingPrecision = pendingPrecisionTarget.current()
+        val nativeFallbackTargetMs = wanted ?: pendingPrecision?.positionMs
+        if (
+            nativeFallbackTargetMs != null &&
+            isSeekPreviewCacheHitUsable(positionMs, nativeFallbackTargetMs, MaxCachedPreviewDistanceMs)
         ) {
-            // A sufficiently close native keyframe is already useful; stop an older refinement
-            // request without disabling scrubbing mode for the next pointer movement.
-            cancelPrecisionRefinement(keepScrubbingMode = true)
+            // A sufficiently close native frame also supersedes deferred precision work after
+            // the user releases the seek bar, while keeping scrubbing mode enabled during a drag.
+            val supersededPendingPrecision = pendingPrecision != null &&
+                shouldCancelSeekPreviewResume(
+                    pendingPrecisionPositionMs = pendingPrecision.positionMs,
+                    nativeFallbackTargetMs = nativeFallbackTargetMs,
+                ) &&
+                pendingPrecisionTarget.clearIfCurrent(pendingPrecision)
+            if (supersededPendingPrecision) {
+                precisionResumeJob?.cancel()
+                precisionResumeJob = null
+                cancelPrecisionRefinement(keepScrubbingMode = scrubbing)
+            }
         }
         if (!scrubbing) startPrefetch()
     }
@@ -456,10 +501,27 @@ internal class SeekPreviewController(
         seekPreviewPrefetchTargets(anchorMs, durationMs, stepMs)
 
     private fun schedulePrecisionRefinement(positionMs: Long, immediate: Boolean) {
-        if (disposed || precisionUnavailable || feed == null || !speculationAllowed) return
+        if (disposed || precisionUnavailable || feed == null || !speculationAllowed) {
+            precisionResumeJob?.cancel()
+            precisionResumeJob = null
+            pendingPrecisionTarget.clear()
+            return
+        }
+        val target = pendingPrecisionTarget.remember(positionMs, immediate)
+        precisionResumeJob?.cancel()
+        precisionResumeJob = null
+        if (!shouldRunSeekPreviewPrecision(
+                enabled = speculationAllowed,
+                playbackBuffering = playbackBuffering,
+                hasFeed = feed != null,
+                disposed = disposed,
+            )
+        ) return
+
         val displayed = frame
         if (!shouldSeekPreviewPrecisionRun(displayed?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
             cancelPrecisionRefinement(keepScrubbingMode = true)
+            pendingPrecisionTarget.clearIfCurrent(target)
             return
         }
         val cachedPrecision = precisionCacheFrame
@@ -470,6 +532,7 @@ internal class SeekPreviewController(
                 frame = cachedPrecision
             }
             cancelPrecisionRefinement(keepScrubbingMode = true)
+            pendingPrecisionTarget.clearIfCurrent(target)
             return
         }
 
@@ -482,22 +545,27 @@ internal class SeekPreviewController(
             if (
                 !precisionRequestGate.isCurrent(generation, positionMs) ||
                 disposed ||
-                !speculationAllowed ||
-                feed == null
+                !shouldRunSeekPreviewPrecision(
+                    enabled = speculationAllowed,
+                    playbackBuffering = playbackBuffering,
+                    hasFeed = feed != null,
+                    disposed = disposed,
+                )
             ) return@launch
 
             try {
-                val activeSource = precisionSource ?: openSeekPreviewPrecisionSource(url, headers)?.also {
+                val activeSource = precisionSource ?: precisionFactory(url, headers)?.also {
                     precisionSource = it
                 } ?: run {
                     precisionUnavailable = true
+                    pendingPrecisionTarget.clearIfCurrent(target)
                     return@launch
                 }
                 activeSource.setScrubbingModeEnabled(scrubbing)
                 val result = withContext(decodeDispatcher) {
                     activeSource.frameAt(positionMs, FrameMaxWidthPx, generation)
                         .takeIf { it.bitmap.hasPreviewContent() }
-                } ?: return@launch
+                }
                 if (
                     !canPublishSeekPreviewPrecisionResult(
                         generation,
@@ -508,6 +576,10 @@ internal class SeekPreviewController(
                 ) {
                     return@launch
                 }
+                // A completed blank result resolves this attempt too; keep the native
+                // fallback and never reopen precision for it after a later buffer transition.
+                pendingPrecisionTarget.clearIfCurrent(target)
+                if (result == null) return@launch
                 val precisionPositionMs = result.presentationTimeUs / 1_000L
                 val candidate = SeekPreviewFrame(precisionPositionMs, result.bitmap)
                 precisionCacheFrame = candidate
@@ -538,9 +610,30 @@ internal class SeekPreviewController(
                     }
                     is SeekPreviewPrecisionSourceFailureException -> releasePrecisionSource()
                 }
+                pendingPrecisionTarget.clearIfCurrent(target)
             } finally {
                 if (precisionRequestGate.isCurrent(generation, positionMs)) precisionJob = null
             }
+        }
+    }
+
+    private fun resumePendingPrecisionRefinement() {
+        val target = pendingPrecisionTarget.current() ?: return
+        precisionResumeJob?.cancel()
+        precisionResumeJob = scope.launch {
+            delay(PrecisionResumeSettleMs)
+            if (pendingPrecisionTarget.current() !== target) return@launch
+            if (!shouldRunSeekPreviewPrecision(
+                    enabled = speculationAllowed,
+                    playbackBuffering = playbackBuffering,
+                    hasFeed = feed != null,
+                    disposed = disposed,
+                )
+            ) return@launch
+
+            precisionResumeJob = null
+            schedulePrecisionRefinement(target.positionMs, target.immediate)
+            if (!scrubbing) schedulePrecisionRelease()
         }
     }
 
@@ -604,6 +697,9 @@ internal class SeekPreviewController(
 
     fun dispose() {
         disposed = true
+        pendingPrecisionTarget.clear()
+        precisionResumeJob?.cancel()
+        precisionResumeJob = null
         cancelPrefetch()
         precisionIdleReleaseJob?.cancel()
         cancelPrecisionRefinement(keepScrubbingMode = false)
