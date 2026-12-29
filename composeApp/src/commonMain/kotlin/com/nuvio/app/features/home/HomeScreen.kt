@@ -1110,12 +1110,13 @@ fun HomeScreen(
             Modifier
         }
 
-        var activeHeroArtworkUrl by remember { mutableStateOf<String?>(null) }
-        val onActiveHeroArtworkChange: (String?) -> Unit = remember {
-            { url -> activeHeroArtworkUrl = url }
+        val realHeroPresent = showHeroSlot && homeUiState.heroItems.isNotEmpty()
+        val artworkWashWindow = rememberHomeHeroArtworkWashWindow(realHeroPresent)
+        val onActiveHeroArtworkChange: (String?) -> Unit = remember(artworkWashWindow) {
+            artworkWashWindow::publish
         }
 
-        DynamicArtworkBackground(artworkUrl = activeHeroArtworkUrl) {
+        DynamicArtworkBackground(artworkUrl = artworkWashWindow.artworkUrl) {
             NuvioScreen(
                 modifier = Modifier
                     .fillMaxSize()
