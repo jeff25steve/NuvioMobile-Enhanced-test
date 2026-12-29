@@ -25,6 +25,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.ArtworkDominantColorCache
 import com.nuvio.app.core.ui.DynamicArtworkBackground
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundColor
 import com.nuvio.app.features.settings.ThemeSettingsRepository
@@ -134,7 +135,8 @@ class HomeHeroArtworkWashWindowTest {
             val image = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
             try {
                 // Bright saturated local art, no fake cache/palette value and no network.
-                image.eraseColor(android.graphics.Color.rgb(204, 91, 48))
+                // Warm gold is outside the pinned Palette's default red-I-line exclusion.
+                image.eraseColor(android.graphics.Color.rgb(204, 180, 48))
                 artwork.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             } finally {
                 image.recycle()
@@ -168,9 +170,31 @@ class HomeHeroArtworkWashWindowTest {
                     outgoing = checkNotNull(callback)
                     outgoing(url)
                 }
-                // Wait for the real Coil/Kmpalette result, then let the existing
-                // Compose animation settle; no fake tint or fixed sleep.
-                compose.waitUntil(timeoutMillis = 10_000) { observed.get().red > base.red + 0.15f }
+                // Observe the actual cache on the UI thread (its get updates LRU order).
+                // One bounded wait covers both extraction and the existing wash animation.
+                var paletteColor: Color? = null
+                try {
+                    compose.waitUntil(timeoutMillis = 10_000) {
+                        if (paletteColor == null) {
+                            paletteColor = compose.runOnIdle { ArtworkDominantColorCache.get(url) }
+                            paletteColor?.let { actual ->
+                                assertTrue(actual != Color.Transparent, "The real local artwork yielded no tint")
+                                assertTrue(actual.red > base.red + 0.15f, "The extracted palette lacks the expected red component: $actual")
+                            }
+                        }
+                        paletteColor != null && observed.get().red > base.red + 0.15f
+                    }
+                } catch (failure: Throwable) {
+                    // Preserve failure and its actual visual/cache state; never retry or seed it.
+                    runCatching {
+                        compose.runOnIdle {
+                            println("HERO-WASH failure: enabled=${ThemeSettingsRepository.dynamicArtworkBackgroundEnabled.value}, cached=${ArtworkDominantColorCache.get(url)}, observed=${observed.get()}")
+                        }
+                    }.exceptionOrNull()?.let(failure::addSuppressed)
+                    runCatching { captureWashPixel("failed-before-clear") }
+                        .exceptionOrNull()?.let(failure::addSuppressed)
+                    throw failure
+                }
                 compose.waitForIdle()
                 val active = captureWashPixel("active")
                 assertTrue(android.graphics.Color.red(active) > android.graphics.Color.red(base.toArgb()) + 38)
