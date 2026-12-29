@@ -113,6 +113,7 @@ import com.nuvio.app.features.cloud.providerPosterUrl
 import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.collection.CollectionSyncService
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MetadataAccessOwner
 import com.nuvio.app.features.details.captureMetadataAccessOwner
 import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
@@ -210,6 +211,8 @@ import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
+import com.nuvio.app.features.watchprogress.ResumePromptOwner
+import com.nuvio.app.features.watchprogress.rememberResumePromptItem
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
@@ -220,6 +223,7 @@ import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.features.servers.ServerRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapNotNull
@@ -903,7 +907,30 @@ internal fun MainAppContent(
             SyncManager.stopPeriodicNuvioSyncPull()
         }
     }
-    var resumePromptItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+    // Ready owner includes auth revision, profile selection revision and installed row
+    // identity, not merely a reusable numeric profile slot.
+    val resumeRuntimeActive = remember(ownsAppRuntime, appContentGeneration) { MutableStateFlow(ownsAppRuntime) }
+    DisposableEffect(resumeRuntimeActive) {
+        onDispose { resumeRuntimeActive.value = false }
+    }
+    var resumePromptLease by remember(ownsAppRuntime, appContentGeneration) {
+        mutableStateOf<MetadataAccessOwner?>(null)
+    }
+    LaunchedEffect(ownsAppRuntime, appContentGeneration) {
+        if (!ownsAppRuntime) return@LaunchedEffect
+        metadataOwnershipChanges().collectLatest {
+            resumePromptLease = captureMetadataAccessOwner()
+        }
+    }
+    val resumePromptOwner = remember(resumePromptLease?.key, appContentGeneration, resumeRuntimeActive) {
+        resumePromptLease?.let { lease ->
+            ResumePromptOwner(lease, appContentGeneration) {
+                resumeRuntimeActive.value &&
+                    (appGateController?.contentGeneration?.value ?: 0) == appContentGeneration
+            }
+        }
+    }
+    var resumePromptItem by rememberResumePromptItem(resumePromptOwner?.key)
     var lastExternalPlayerLaunch by remember { mutableStateOf<PlayerLaunch?>(null) }
     var lastExternalPlayerContentEndSeconds by remember { mutableStateOf<Double?>(null) }
     val activePlaybackProfileId = activeProfileIndex ?: ProfileRepository.activeProfileId
@@ -932,17 +959,19 @@ internal fun MainAppContent(
     }
 
     LaunchedEffect(
+        resumePromptOwner?.key,
         initialHomeReady,
         profileSwitchLoading,
-        activeProfileIndex,
         showResumePromptOnLaunch,
     ) {
-        if (!ownsAppRuntime) return@LaunchedEffect
+        val owner = resumePromptOwner ?: return@LaunchedEffect
+        if (!owner.isCurrent()) return@LaunchedEffect
         if (!initialHomeReady || profileSwitchLoading) return@LaunchedEffect
         if (resumePromptItem != null) return@LaunchedEffect
         if (currentRoute is StreamRoute || currentRoute is PlayerRoute || currentRoute is PartyRoute) return@LaunchedEffect
         if (showResumePromptOnLaunch) {
-            resumePromptItem = ResumePromptRepository.consumeResumePrompt()
+            val item = ResumePromptRepository.consumeResumePrompt(owner)
+            if (owner.isCurrent()) resumePromptItem = item
         }
     }
 
@@ -1209,11 +1238,13 @@ internal fun MainAppContent(
             resumePositionMs: Long? = null,
             resumeProgressFraction: Float? = null,
             startFromBeginning: Boolean = false,
+            isRequestCurrent: () -> Boolean = { true },
         ): Boolean {
+            if (!isRequestCurrent()) return false
             val playerSettings = PlayerSettingsRepository.uiState.value
             val playbackProfileId = activePlaybackProfileId
             fun isCloudLaunchCurrent(): Boolean =
-                ProfileRepository.activeProfileId == playbackProfileId &&
+                isRequestCurrent() && ProfileRepository.activeProfileId == playbackProfileId &&
                     CloudLibraryRepository.isPlaybackTargetCurrent(item, file)
             return when (
                 val resolved = CloudLibraryRepository.resolvePlayback(
@@ -1245,9 +1276,10 @@ internal fun MainAppContent(
                     )
                     if (playerSettings.externalPlayerEnabled) {
                         openExternalPlayback(playerLaunch, ::isCloudLaunchCurrent) { handoff ->
-                            CloudLibraryRepository.withPlaybackTargetCurrent(item, file, handoff) == true
+                            isRequestCurrent() && CloudLibraryRepository.withPlaybackTargetCurrent(item, file, handoff) == true
                         }
                     } else {
+                        if (!isRequestCurrent()) return false
                         CloudLibraryRepository.withPlaybackTargetCurrent(item, file) {
                             val launchId = PlayerLaunchStore.put(playerLaunch)
                             navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title))
@@ -1279,7 +1311,9 @@ internal fun MainAppContent(
             manualSelection: Boolean,
             startFromBeginning: Boolean,
             forceExternalPlayer: Boolean = false,
+            isRequestCurrent: () -> Boolean = { true },
         ) {
+            if (!isRequestCurrent()) return
             val playerSettings = PlayerSettingsRepository.uiState.value
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
@@ -1319,8 +1353,9 @@ internal fun MainAppContent(
                         initialPositionMs = targetResumePositionMs,
                         initialProgressFraction = targetResumeProgressFraction,
                     )
+                    if (!isRequestCurrent()) return
                     if (forceExternalPlayer || playerSettings.externalPlayerEnabled) {
-                        coroutineScope.launch { openExternalPlayback(playerLaunch) }
+                        coroutineScope.launch { openExternalPlayback(playerLaunch, isRequestCurrent) }
                         return
                     }
                     val launchId = PlayerLaunchStore.put(playerLaunch)
@@ -1336,6 +1371,7 @@ internal fun MainAppContent(
                 return
             }
 
+            if (!isRequestCurrent()) return
             val streamLaunchId = StreamLaunchStore.put(
                 StreamLaunch(
                     profileId = activePlaybackProfileId,
@@ -1591,16 +1627,23 @@ internal fun MainAppContent(
             !item.isCloudLibraryContinueWatchingItem() &&
                 playbackAvailability.canStream(item.parentMetaType, item.videoId)
 
-        val openContinueWatching: (ContinueWatchingItem, Boolean, Boolean) -> Unit = { item, manualSelection, startFromBeginning ->
+        fun openContinueWatching(
+            item: ContinueWatchingItem,
+            manualSelection: Boolean,
+            startFromBeginning: Boolean,
+            isRequestCurrent: () -> Boolean = { true },
+        ) {
+            if (!isRequestCurrent()) return
             resumePromptItem = null
             if (item.isCloudLibraryContinueWatchingItem()) {
                 coroutineScope.launch {
-                    when (
-                        val lookup = CloudLibraryRepository.findPlaybackTargetForProgressResult(
-                            contentId = item.parentMetaId,
-                            videoId = item.videoId,
-                        )
-                    ) {
+                    if (!isRequestCurrent()) return@launch
+                    val lookup = CloudLibraryRepository.findPlaybackTargetForProgressResult(
+                        contentId = item.parentMetaId,
+                        videoId = item.videoId,
+                    )
+                    if (!isRequestCurrent()) return@launch
+                    when (lookup) {
                         is CloudLibraryPlaybackTargetLookupResult.Found -> {
                             val launched = launchCloudLibraryFile(
                                 item = lookup.target.item,
@@ -1608,8 +1651,9 @@ internal fun MainAppContent(
                                 resumePositionMs = item.resumePositionMs,
                                 resumeProgressFraction = item.resumeProgressFraction,
                                 startFromBeginning = startFromBeginning,
+                                isRequestCurrent = isRequestCurrent,
                             )
-                            if (!launched) {
+                            if (!launched && isRequestCurrent()) {
                                 NuvioToastController.show(cloudLibraryPlayFailedText)
                             }
                         }
@@ -1620,12 +1664,10 @@ internal fun MainAppContent(
 
                         is CloudLibraryPlaybackTargetLookupResult.NotConnected -> {
                             val providerName = lookup.providerName?.takeIf { it.isNotBlank() }
-                            NuvioToastController.show(
-                                providerName?.let { name ->
-                                    getString(Res.string.cloud_library_play_provider_not_connected, name)
-                                }
-                                    ?: cloudLibraryPlayNotConnectedText,
-                            )
+                            val message = providerName?.let { name ->
+                                getString(Res.string.cloud_library_play_provider_not_connected, name)
+                            } ?: cloudLibraryPlayNotConnectedText
+                            if (isRequestCurrent()) NuvioToastController.show(message)
                         }
 
                         CloudLibraryPlaybackTargetLookupResult.NotFound -> {
@@ -1652,6 +1694,7 @@ internal fun MainAppContent(
                     resumeProgressFraction = item.resumeProgressFraction,
                     manualSelection = manualSelection,
                     startFromBeginning = startFromBeginning,
+                    isRequestCurrent = isRequestCurrent,
                 )
             }
         }
@@ -2654,23 +2697,28 @@ internal fun MainAppContent(
                 }
             }
 
-            NuvioFloatingPrompt(
-                visible = resumePromptItem != null,
-                imageUrl = resumePromptItem?.poster ?: resumePromptItem?.imageUrl,
-                title = resumePromptItem?.title.orEmpty(),
-                subtitle = resumePromptItem?.let { localizedContinueWatchingSubtitle(it) }.orEmpty(),
-                progressFraction = resumePromptItem?.progressFraction ?: 0f,
-                actionLabel = stringResource(Res.string.resume_prompt_action),
-                onAction = {
-                    val item = resumePromptItem ?: return@NuvioFloatingPrompt
-                    resumePromptItem = null
-                    openContinueWatching(item, false, false)
-                },
-                onDismiss = { resumePromptItem = null },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(15f),
-            )
+            key(resumePromptOwner?.key) {
+                val visibleItem = resumePromptItem.takeIf { resumePromptOwner?.isCurrent() == true }
+                NuvioFloatingPrompt(
+                    visible = visibleItem != null,
+                    imageUrl = visibleItem?.poster ?: visibleItem?.imageUrl,
+                    title = visibleItem?.title.orEmpty(),
+                    subtitle = visibleItem?.let { localizedContinueWatchingSubtitle(it) }.orEmpty(),
+                    progressFraction = visibleItem?.progressFraction ?: 0f,
+                    actionLabel = stringResource(Res.string.resume_prompt_action),
+                    onAction = {
+                        val owner = resumePromptOwner ?: return@NuvioFloatingPrompt
+                        if (!owner.isCurrent()) return@NuvioFloatingPrompt
+                        val item = resumePromptItem ?: return@NuvioFloatingPrompt
+                        resumePromptItem = null
+                        openContinueWatching(item, false, false, owner::isCurrent)
+                    },
+                    onDismiss = { resumePromptItem = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(15f),
+                )
+            }
 
             NuvioToastHost(
                 modifier = Modifier
