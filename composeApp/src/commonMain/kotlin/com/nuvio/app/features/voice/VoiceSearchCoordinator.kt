@@ -2,6 +2,8 @@ package com.nuvio.app.features.voice
 
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
+import com.nuvio.app.features.profiles.CachedProfileAssociation
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsState
 import kotlinx.coroutines.CancellationException
@@ -287,9 +289,12 @@ object VoiceSearchCoordinator {
 
     private var searchJob: Job? = null
     private var indexWarmupJob: Deferred<List<LocalTitleCandidate>>? = null
+    private var indexWarmupOwner: VoiceSearchHintOwner? = null
+    private var sessionSettingsOwner: ProfileSettingsOwner? = null
+    private var sessionAssociation: CachedProfileAssociation? = null
+    private var sessionProfileRevision: Long = -1L
     private var contextualPhraseWarmupJob: Job? = null
-    private var cachedContextualPhrasesProfileId: Int? = null
-    private var cachedContextualPhrases: List<String> = emptyList()
+    private val contextualHints = VoiceSearchContextualHintCache()
 
     fun start() {
         VoiceSearchSettingsRepository.ensureLoaded()
@@ -307,23 +312,43 @@ object VoiceSearchCoordinator {
         }
 
         val profileId = ProfileRepository.activeProfileId
+        // A background account/profile update can retire an active session even
+        // when the numeric index stays unchanged.
+        sessions.currentSessionId?.let { if (!isCurrent(it)) cancel() }
         val profileChanged = sessions.invalidateForProfile(profileId)
         if (profileChanged) {
             searchJob?.cancel()
             searchJob = null
             indexWarmupJob?.cancel()
             indexWarmupJob = null
+            indexWarmupOwner = null
             contextualPhraseWarmupJob?.cancel()
             contextualPhraseWarmupJob = null
-            cachedContextualPhrasesProfileId = null
-            cachedContextualPhrases = emptyList()
+            contextualHints.clear()
             _audioLevel.value = 0f
             _uiState.value = VoiceSearchUiState()
         }
         if (sessions.currentSessionId != null) return
 
+        val settingsOwner = ProfileRepository.captureProfileSettingsOwner(profileId)
+        val association = settingsOwner?.let(ProfileRepository::captureCachedProfileAssociation)
+        sessionSettingsOwner = settingsOwner
+        sessionAssociation = association
+        sessionProfileRevision = settingsOwner?.revision ?: ProfileRepository.profileSettingsRevocations.value
         val sessionId = sessions.begin(profileId)
-        val warmup = reuseVoiceSearchWarmup(indexWarmupJob) {
+        val hintOwner = if (settingsOwner != null && association != null) {
+            VoiceSearchHintOwner(settingsOwner, association)
+        } else null
+        if (hintOwner == null) contextualHints.clear()
+        if (hintOwner == null || indexWarmupOwner != hintOwner) {
+            indexWarmupJob?.cancel()
+            indexWarmupJob = null
+            contextualPhraseWarmupJob?.cancel()
+            contextualPhraseWarmupJob = null
+        }
+        // Recognition may start before profile settings are ready, but do not
+        // read persisted titles or let a later owner adopt that unowned result.
+        val warmup = if (hintOwner == null) null else reuseVoiceSearchWarmup(indexWarmupJob) {
             scope.async(Dispatchers.Default) {
                 val started = TimeSource.Monotonic.markNow()
                 val candidates = LocalVoiceTitleIndex.readCandidates()
@@ -335,6 +360,7 @@ object VoiceSearchCoordinator {
             }
         }
         indexWarmupJob = warmup
+        indexWarmupOwner = hintOwner
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, true)
@@ -342,15 +368,19 @@ object VoiceSearchCoordinator {
         // Never put disk reads, JSON decoding or phrase generation in front of microphone startup.
         // Reuse only an already-computed in-memory snapshot; a cold first session starts with no
         // hints and the newly warmed phrases are cached for the next session.
-        val immediatePhrases = cachedContextualPhrases.takeIf {
-            cachedContextualPhrasesProfileId == profileId
+        // A numeric slot can be reused by an account or reloaded with a new
+        // settings selection. Only an exact ready lease may supply old hints.
+        val immediatePhrases = hintOwner?.let { owner ->
+            ProfileRepository.runIfCurrentCachedProfileAssociation(owner.settingsOwner, owner.association) {
+                contextualHints.read(owner)
+            }
         }.orEmpty()
         startPlatformVoiceSearchImmediately(sessionId, immediatePhrases) { id, phrases ->
-            PlatformVoiceSearch.start(sessionId = id, contextualPhrases = phrases)
+            if (allowCurrentSessionWork(id)) PlatformVoiceSearch.start(sessionId = id, contextualPhrases = phrases)
         }
 
-        if (contextualPhraseWarmupJob?.isActive != true &&
-            cachedContextualPhrasesProfileId != profileId
+        if (hintOwner != null && warmup != null && contextualPhraseWarmupJob?.isActive != true &&
+            !contextualHints.isCachedFor(hintOwner)
         ) {
             contextualPhraseWarmupJob = scope.launch {
                 val candidates = try {
@@ -360,7 +390,7 @@ object VoiceSearchCoordinator {
                 } catch (_: Exception) {
                     return@launch
                 }
-                if (ProfileRepository.activeProfileId != profileId) return@launch
+                if (ProfileRepository.runIfCurrentCachedProfileAssociation(hintOwner.settingsOwner, hintOwner.association) { true } != true) return@launch
                 val phraseBuildStarted = TimeSource.Monotonic.markNow()
                 val phrases = withContext(Dispatchers.Default) {
                     buildVoiceSearchContextualPhrases(candidates)
@@ -369,19 +399,23 @@ object VoiceSearchCoordinator {
                     "VoiceSearch/Timing",
                     "contextualPhraseBuildMs=${phraseBuildStarted.elapsedNow().inWholeMilliseconds} phrases=${phrases.size}",
                 )
-                if (ProfileRepository.activeProfileId != profileId) return@launch
-                cachedContextualPhrasesProfileId = profileId
-                cachedContextualPhrases = phrases
+                ProfileRepository.runIfCurrentCachedProfileAssociation(hintOwner.settingsOwner, hintOwner.association) {
+                    contextualHints.publish(hintOwner, phrases)
+                }
             }
         }
     }
 
     fun cancel() {
         val sessionId = sessions.invalidate()
+        sessionSettingsOwner = null
+        sessionAssociation = null
+        sessionProfileRevision = -1L
         searchJob?.cancel()
         searchJob = null
         indexWarmupJob?.cancel()
         indexWarmupJob = null
+        indexWarmupOwner = null
         contextualPhraseWarmupJob?.cancel()
         contextualPhraseWarmupJob = null
         _audioLevel.value = 0f
@@ -392,7 +426,24 @@ object VoiceSearchCoordinator {
         }
     }
 
-    fun onProfileChanged() = cancel()
+    fun onProfileChanged() {
+        contextualHints.clear()
+        // Profile/account cleanup may originate from an IO/Default dispatcher.
+        // Serialize coordinator mutation on Main, and do not cancel a newer
+        // session that started after this owner was already retired.
+        scope.launch {
+            val active = sessions.currentSessionId
+            if (active != null) {
+                if (!isCurrent(active)) cancel()
+            } else {
+                val warmOwner = indexWarmupOwner
+                if (warmOwner == null || ProfileRepository.runIfCurrentCachedProfileAssociation(
+                        warmOwner.settingsOwner, warmOwner.association,
+                    ) { true } != true
+                ) cancel()
+            }
+        }
+    }
 
     fun receivePlatformPreparing(sessionId: Long) {
         if (!isCurrent(sessionId) ||
@@ -409,7 +460,7 @@ object VoiceSearchCoordinator {
     }
 
     fun receivePlatformLevel(sessionId: Long, level: Float) {
-        if (isCurrent(sessionId) && voiceSearchAcceptsAudioLevel(_uiState.value.phase)) {
+        if (allowCurrentSessionWork(sessionId) && voiceSearchAcceptsAudioLevel(_uiState.value.phase)) {
             _audioLevel.value = level.coerceIn(0f, 1f)
         }
     }
@@ -488,6 +539,18 @@ object VoiceSearchCoordinator {
             receivePlatformError(sessionId, VoiceSearchPlatformError.NoSpeech)
             return
         }
+        // An utterance begun without an exact ready associated owner cannot
+        // access title data or connected providers, even if a profile later
+        // becomes ready at the same numeric slot/revision. Offer normal retry.
+        if (sessionSettingsOwner == null || sessionAssociation == null) {
+            _uiState.value = VoiceSearchUiState(
+                phase = VoiceSearchPhase.Error,
+                statusMessage = VoiceSearchStatusMessage.LocalCatalogueReadFailed,
+                transcript = transcript,
+            )
+            finishSession(sessionId, preserveUiState = true)
+            return
+        }
 
         _uiState.value = VoiceSearchUiState(
             phase = VoiceSearchPhase.ProcessingFinalResult,
@@ -504,7 +567,7 @@ object VoiceSearchCoordinator {
             try {
                 VoiceSearchSettingsRepository.ensureLoaded()
                 val settings = VoiceSearchSettingsRepository.state.value
-                if (!isCurrent(sessionId)) return@launch
+                if (!allowCurrentSessionWork(sessionId)) return@launch
 
                 // Join the warm-up if the user speaks before it completes. This prevents
                 // duplicate disk reads and makes the result path deterministic. A corrupt or
@@ -513,7 +576,7 @@ object VoiceSearchCoordinator {
                 var localIndexReadFailed = false
                 val candidates = try {
                     val warmedCandidates = indexWarmupJob?.await()
-                    if (!isCurrent(sessionId)) return@launch
+                    if (!allowCurrentSessionWork(sessionId)) return@launch
                     indexWarmupJob = null
                     warmedCandidates ?: withContext(Dispatchers.Default) {
                         LocalVoiceTitleIndex.readCandidates()
@@ -525,7 +588,7 @@ object VoiceSearchCoordinator {
                     localIndexReadFailed = true
                     emptyList()
                 }
-                if (!isCurrent(sessionId)) return@launch
+                if (!allowCurrentSessionWork(sessionId)) return@launch
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.matchCancellable(
                         spokenTitles = transcripts,
@@ -535,7 +598,7 @@ object VoiceSearchCoordinator {
                         includeTvShows = settings.tvShowsEnabled,
                     )
                 }
-                if (!isCurrent(sessionId)) return@launch
+                if (!allowCurrentSessionWork(sessionId)) return@launch
                 when (match) {
                     is LocalTitleMatch.Found -> {
                         val candidate = match.candidate
@@ -592,7 +655,7 @@ object VoiceSearchCoordinator {
                                 settings = settings,
                                 onCandidates = { candidates -> appendConnectedChoices(candidates) },
                             )
-                            if (!isCurrent(sessionId)) return@launch
+                            if (!allowCurrentSessionWork(sessionId)) return@launch
                             val current = _uiState.value
                             if (current.phase == VoiceSearchPhase.ShowingChoices) {
                                 _uiState.value = current.copy(
@@ -633,7 +696,7 @@ object VoiceSearchCoordinator {
                             settings = settings,
                             onCandidates = { candidates -> appendConnectedChoices(candidates) },
                         )
-                        if (!isCurrent(sessionId)) return@launch
+                        if (!allowCurrentSessionWork(sessionId)) return@launch
                         val current = _uiState.value
                         val finalChoices = rankVoiceSearchCandidates(
                             sources = listOf(current.choices, connectedChoices),
@@ -687,7 +750,7 @@ object VoiceSearchCoordinator {
         settings: VoiceSearchSettingsState,
         onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit,
     ): List<VoiceSearchCandidate> {
-        if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
+        if (!settings.canUseConnectedSources || !allowCurrentSessionWork(sessionId)) return emptyList()
         val connectedSearchStarted = TimeSource.Monotonic.markNow()
         var firstConnectedResultLogged = false
         val candidates = withContext(Dispatchers.Default) {
@@ -697,7 +760,7 @@ object VoiceSearchCoordinator {
                 includeTvShows = settings.tvShowsEnabled,
                 onCandidates = { incoming ->
                     withContext(Dispatchers.Main.immediate) {
-                        if (isCurrent(sessionId) &&
+                        if (allowCurrentSessionWork(sessionId) &&
                             _uiState.value.phase == VoiceSearchPhase.ShowingChoices
                         ) {
                             if (!firstConnectedResultLogged && incoming.isNotEmpty()) {
@@ -717,12 +780,12 @@ object VoiceSearchCoordinator {
             "VoiceSearch/Timing",
             "connectedSearchTotalMs=${connectedSearchStarted.elapsedNow().inWholeMilliseconds} candidates=${candidates.size}",
         )
-        return candidates.takeIf { isCurrent(sessionId) }.orEmpty()
+        return candidates.takeIf { allowCurrentSessionWork(sessionId) }.orEmpty()
     }
 
     fun selectCandidate(candidate: VoiceSearchCandidate) {
         val sessionId = sessions.currentSessionId ?: return
-        if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.ShowingChoices) return
+        if (!allowCurrentSessionWork(sessionId) || _uiState.value.phase != VoiceSearchPhase.ShowingChoices) return
         val selectedFromState = _uiState.value.choices.firstOrNull { it.identity == candidate.identity } ?: return
         val selected = selectedFromState.copy(
             artworkUrl = voiceSearchHandoffArtworkUrl(
@@ -735,7 +798,7 @@ object VoiceSearchCoordinator {
         searchJob = null
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
         scope.launch {
-            if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.OpeningDetail) {
+            if (!allowCurrentSessionWork(sessionId) || _uiState.value.phase != VoiceSearchPhase.OpeningDetail) {
                 return@launch
             }
             resultChannel.send(
@@ -807,8 +870,22 @@ object VoiceSearchCoordinator {
         }
     }
 
-    private fun isCurrent(sessionId: Long): Boolean =
-        sessions.isCurrent(sessionId, ProfileRepository.activeProfileId)
+    /** Main-dispatcher gate for delayed recognition and result work. */
+    internal fun allowCurrentSessionWork(sessionId: Long): Boolean {
+        if (isCurrent(sessionId)) return true
+        if (sessions.currentSessionId == sessionId) cancel()
+        return false
+    }
+
+    private fun isCurrent(sessionId: Long): Boolean {
+        if (!sessions.isCurrent(sessionId, ProfileRepository.activeProfileId)) return false
+        val owner = sessionSettingsOwner
+        return if (owner == null) {
+            sessionProfileRevision == ProfileRepository.profileSettingsRevocations.value
+        } else {
+            ProfileRepository.runIfCurrentCachedProfileAssociation(owner, sessionAssociation) { true } == true
+        }
+    }
 
     private fun finishSession(sessionId: Long, preserveUiState: Boolean = false) {
         if (!sessions.end(sessionId)) return
