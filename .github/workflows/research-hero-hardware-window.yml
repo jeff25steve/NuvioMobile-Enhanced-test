@@ -29,18 +29,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
 
       - name: Verify isolated research source identity
         run: |
           set -euo pipefail
           original=4600a28bbcb64a254add9c1a7f44a2caf6045ede
           initial=eff88618b7da6acd6941488d4a13cc6c942951e0
-          prior=e47cace336bbf52dd08812edf389a13a3a31de3a
+          binary_paths=e47cace336bbf52dd08812edf389a13a3a31de3a
+          prior=51ae6d938b094ef978a70011de4ad1881e24007f
           test "$(git rev-parse HEAD^)" = "$prior"
-          test "$(git rev-parse HEAD~2)" = "$initial"
-          test "$(git rev-parse HEAD~3)" = "$original"
-          for commit in HEAD "$prior" "$initial"; do
+          test "$(git rev-parse HEAD~2)" = "$binary_paths"
+          test "$(git rev-parse HEAD~3)" = "$initial"
+          test "$(git rev-parse HEAD~4)" = "$original"
+          for commit in HEAD "$prior" "$binary_paths" "$initial"; do
             test "$(git rev-list --parents -n1 "$commit" | wc -w)" -eq 2
           done
           test "$(git diff --name-only "$prior" HEAD)" = .github/workflows/research-hero-hardware-window.yml
@@ -104,6 +106,38 @@ jobs:
             exit 1
           fi
           "$emulator_bin" -version | tee hardware-window-evidence/emulator-version-preflight.txt
+
+      - name: Create and independently verify one isolated API35 AVD before compiling
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}"
+          emulator_bin="$sdk_root/emulator/emulator"
+          avdmanager_bin="$sdk_root/cmdline-tools/22.0/bin/avdmanager"
+          test -x "$avdmanager_bin"
+          # Both official tools must see the SAME documented AVD directory.
+          # The previous run returned from create but had no discoverable .ini.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nuvio-hero-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_name=nuvio-hero-window
+          avd_path="$ANDROID_AVD_HOME/$avd_name.avd"
+          "$avdmanager_bin" list device | tee hardware-window-evidence/avd-devices.txt
+          grep -E 'id: [0-9]+ or "pixel_7"[[:space:]]*$' hardware-window-evidence/avd-devices.txt >/dev/null
+          # Select a real device profile to avoid the custom-profile prompt.
+          # The instrumentation step still sets exact phone density/size.
+          timeout 30s "$avdmanager_bin" create avd --name "$avd_name" \
+            --package "system-images;android-35;default;x86_64" --device pixel_7 \
+            --path "$avd_path" </dev/null 2>&1 | tee hardware-window-evidence/avd-create.txt
+          test -s "$ANDROID_AVD_HOME/$avd_name.ini"
+          test -s "$avd_path/config.ini"
+          grep -Fx "path=$avd_path" "$ANDROID_AVD_HOME/$avd_name.ini" >/dev/null
+          grep -E '^image[.]sysdir[.]1=.*system-images/android-35/default/x86_64/?[[:space:]]*$' "$avd_path/config.ini" >/dev/null
+          grep -Fx 'abi.type=x86_64' "$avd_path/config.ini" >/dev/null
+          cp "$ANDROID_AVD_HOME/$avd_name.ini" hardware-window-evidence/avd-root.ini
+          cp "$avd_path/config.ini" hardware-window-evidence/avd-config.ini
+          "$emulator_bin" -list-avds | tee hardware-window-evidence/emulator-avds.txt
+          grep -Fx "$avd_name" hardware-window-evidence/emulator-avds.txt >/dev/null
 
       - uses: actions/setup-java@v6
         with:
@@ -179,18 +213,64 @@ jobs:
           "$emulator_bin" -accel-check | tee hardware-window-evidence/acceleration.txt
           "$emulator_bin" -version | tee hardware-window-evidence/emulator-version.txt
           test "$("$adb_bin" devices | awk 'NR > 1 && NF > 0 {n++} END {print n+0}')" -eq 0
-          printf 'no\n' | "$avdmanager_bin" create avd --name nuvio-hero-window --package "system-images;android-35;default;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nuvio-hero-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          test -s "$ANDROID_AVD_HOME/nuvio-hero-window.ini"
+          test -s "$ANDROID_AVD_HOME/nuvio-hero-window.avd/config.ini"
+          "$emulator_bin" -list-avds | grep -Fx nuvio-hero-window >/dev/null
           "$emulator_bin" -avd nuvio-hero-window -port 5554 -accel on -gpu swiftshader \
             -no-window -no-audio -no-snapshot -wipe-data -no-boot-anim -memory 3072 -cores 2 \
             > hardware-window-evidence/emulator.log 2>&1 &
           emulator_pid=$!
           trap '"$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 120s "$adb_bin" -s "$ANDROID_SERIAL" wait-for-device
-          for i in $(seq 1 120); do
-            [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && break
-            sleep 2
+          assert_emulator_alive() {
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo 'Emulator exited before the expected device/boot state.' >&2
+              tail -n 100 hardware-window-evidence/emulator.log >&2
+              exit 1
+            fi
+          }
+          # Preserve the original 120s connect bound, but never wait for a
+          # device if the actual emulator process has already terminated.
+          connect_deadline=$((SECONDS + 120))
+          connected=false
+          while (( SECONDS < connect_deadline )); do
+            assert_emulator_alive
+            remaining=$((connect_deadline - SECONDS))
+            # Reserve one second for forced termination if ADB ignores TERM.
+            (( remaining > 1 )) || break
+            probe_timeout=$((remaining > 4 ? 3 : remaining - 1))
+            if timeout --kill-after=1s "${probe_timeout}s" "$adb_bin" -s "$ANDROID_SERIAL" get-state 2>/dev/null | grep -Fx device >/dev/null; then
+              connected=true
+              break
+            fi
+            (( SECONDS < connect_deadline )) || break
+            sleep 1
           done
-          [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          if [[ "$connected" != true ]]; then
+            tail -n 100 hardware-window-evidence/emulator.log >&2
+            exit 1
+          fi
+          boot_deadline=$((SECONDS + 240))
+          booted=false
+          while (( SECONDS < boot_deadline )); do
+            assert_emulator_alive
+            remaining=$((boot_deadline - SECONDS))
+            # Reserve one second for forced termination if ADB ignores TERM.
+            (( remaining > 1 )) || break
+            probe_timeout=$((remaining > 4 ? 3 : remaining - 1))
+            if timeout --kill-after=1s "${probe_timeout}s" "$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fx 1 >/dev/null; then
+              booted=true
+              break
+            fi
+            (( SECONDS < boot_deadline )) || break
+            sleep 1
+          done
+          if [[ "$booted" != true ]]; then
+            tail -n 100 hardware-window-evidence/emulator.log >&2
+            exit 1
+          fi
           "$adb_bin" devices -l | tee hardware-window-evidence/devices.txt
           test "$("$adb_bin" devices | awk 'NR > 1 && $2 == "device" {n++} END {print n+0}')" -eq 1
           [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
