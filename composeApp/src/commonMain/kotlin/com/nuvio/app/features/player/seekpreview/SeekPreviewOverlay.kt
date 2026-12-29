@@ -123,12 +123,7 @@ private fun SeekPreviewBubble(frame: SeekPreviewFrame?, positionMs: Long) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // Keep the seek target in place even when a stream cannot supply pictures.
         if (frame != null) {
-            SeekPreviewImage(
-                frame = frame,
-                approximate = !isSeekPreviewFrameWithinDistance(
-                    frame.positionMs, positionMs, MaxCachedPreviewDistanceMs,
-                ),
-            )
+            SeekPreviewImage(frame)
             Spacer(Modifier.height(6.dp))
         }
         Text(
@@ -145,7 +140,7 @@ private fun SeekPreviewBubble(frame: SeekPreviewFrame?, positionMs: Long) {
 }
 
 @Composable
-private fun SeekPreviewImage(frame: SeekPreviewFrame, approximate: Boolean) {
+private fun SeekPreviewImage(frame: SeekPreviewFrame) {
     val window = LocalWindowInfo.current
     val aspectRatio = seekPreviewDisplayAspectRatio(frame.bitmap.width, frame.bitmap.height)
     Box(
@@ -166,30 +161,5 @@ private fun SeekPreviewImage(frame: SeekPreviewFrame, approximate: Boolean) {
             filterQuality = FilterQuality.Medium,
             modifier = Modifier.matchParentSize(),
         )
-        if (approximate) ApproximateFrameTime(frame.positionMs)
-    }
-}
-
-@Composable
-internal fun ApproximateFrameTime(frameMs: Long) {
-    val style = MaterialTheme.nuvioTypeScale.labelSm.copy(fontSize = 10.sp, color = Color.White)
-    Layout(
-        modifier = Modifier
-            .padding(5.dp)
-            .background(Color.Black.copy(alpha = 0.8f), TimeShape)
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-        content = {
-            Text("≈ ${formatPlaybackTime(frameMs)}", style = style, maxLines = 1)
-            Text("≈", style = style, maxLines = 1)
-        },
-    ) { measurables, constraints ->
-        // Never truncate the time to a different, plausible-looking timestamp.
-        val full = measurables[0].measure(Constraints())
-        val label = if (full.width <= constraints.maxWidth && full.height <= constraints.maxHeight) {
-            full
-        } else {
-            measurables[1].measure(constraints)
-        }
-        layout(label.width, label.height) { label.place(0, 0) }
     }
 }

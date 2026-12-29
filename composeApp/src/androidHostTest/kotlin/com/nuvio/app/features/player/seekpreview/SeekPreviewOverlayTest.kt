@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -15,14 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlin.test.Test
@@ -39,18 +36,6 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SeekPreviewOverlayTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun largeTextUsesACompactMarkerWhenAnHourTimestampWouldClip() {
-        compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
-                MaterialTheme {
-                    Box(Modifier.size(55.dp)) { ApproximateFrameTime(3_605_000L) }
-                }
-            }
-        }
-        compose.onNodeWithText("≈").assertIsDisplayed()
-    }
 
     @Test
     fun unsupportedSourceStillShowsTheTargetAndDismissesOnRelease() {
@@ -83,7 +68,7 @@ class SeekPreviewOverlayTest {
     }
 
     @Test
-    fun narrowTrackKeepsTheWholeBubbleInBoundsAndDistinguishesDistantFrames() {
+    fun narrowTrackKeepsTheWholeBubbleInBoundsWithoutOverlayingFrameTimes() {
         lateinit var emit: (Long, ImageBitmap?, String?) -> Unit
         val controller = SeekPreviewController(
             url = "https://example.invalid/video",
@@ -127,10 +112,10 @@ class SeekPreviewOverlayTest {
             val left = compose.onNodeWithTag("fixture").fetchSemanticsNode().boundsInRoot.left
             val edge = (track.right - left).toInt() + 2
             assertTrue((0 until image.height).all { y -> image.getPixel(edge, y) == image.getPixel(0, y) })
-            compose.onNodeWithText("≈ 01:00").assertIsDisplayed()
+            compose.onNodeWithText("01:00", substring = true).assertDoesNotExist()
             compose.onNodeWithText("01:30").assertIsDisplayed()
             compose.runOnIdle { emit(89_000L, frame, null) }
-            compose.onNodeWithText("≈ 01:00").assertDoesNotExist()
+            compose.onNodeWithText("01:29", substring = true).assertDoesNotExist()
             compose.runOnIdle { target.longValue = 0L }
             compose.onNodeWithText("00:00").assertIsDisplayed()
         } finally {

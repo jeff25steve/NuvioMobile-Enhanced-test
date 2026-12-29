@@ -48,7 +48,7 @@ private const val MaxCachedPreviewBytes = 24L * 1024L * 1024L
 
 private const val MinBucketMs = 1_000L
 private const val MaxBucketMs = 2_000L
-internal const val MaxCachedPreviewDistanceMs = MaxBucketMs
+private const val MaxCachedPreviewDistanceMs = MaxBucketMs
 private const val BucketsPerTitle = 1_000L
 
 private const val MaxInitialFailures = 3
