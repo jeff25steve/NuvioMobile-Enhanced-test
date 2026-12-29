@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -97,6 +98,7 @@ actual fun HeroTrailerPlayerSurface(
     // Disposal of an old player must never clear the replacement's container state.
     var playerContainer by remember(exoPlayer) { mutableStateOf<HeroTrailerTextureContainer?>(null) }
     var hasRenderedFirstFrame by remember(exoPlayer) { mutableStateOf(false) }
+    var outputSampleEpoch by remember(exoPlayer) { mutableIntStateOf(0) }
     var letterboxZoom by remember(exoPlayer) { mutableFloatStateOf(1f) }
     val letterboxZoomState = animateFloatAsState(
         targetValue = letterboxZoom,
@@ -104,26 +106,52 @@ actual fun HeroTrailerPlayerSurface(
         label = "heroTrailerLetterboxZoom",
     )
 
+    fun isPlayerTerminal(): Boolean =
+        exoPlayer.playbackState == Player.STATE_ENDED || exoPlayer.playerError != null
+
+    fun retireOutputSampling() {
+        hasRenderedFirstFrame = false
+        // Explicit generation also cancels a stale sampler if loss and the
+        // next first-frame callback arrive before the next recomposition.
+        outputSampleEpoch++
+        // Verified same-source letterbox zoom belongs to the player, not the
+        // disposable output; retain it across surface loss/reattachment.
+    }
+
+    fun bindVideoSurface(container: HeroTrailerTextureContainer) {
+        if (!positionSession.beginOutputBinding(
+                alreadyAttached = container.isAttachedTo(exoPlayer),
+                lifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                playerTerminal = isPlayerTerminal(),
+            )
+        ) return
+        // New output may have the same size as its predecessor. Invalidate and
+        // cover the prior frame before Media3 can synchronously publish callbacks.
+        retireOutputSampling()
+        container.alpha = 0f
+        container.attachPlayer(exoPlayer)
+    }
+
     DisposableEffect(exoPlayer, lifecycleOwner) {
-        fun isPlayerTerminal(): Boolean =
-            exoPlayer.playbackState == Player.STATE_ENDED || exoPlayer.playerError != null
 
         fun revealRenderedFrame() {
             val container = playerContainer ?: return
             val outputAttached = container.isAttachedTo(exoPlayer)
+            val outputAvailable = container.textureView.isAvailable
             val lifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             val playerTerminal = isPlayerTerminal()
-            if (!positionSession.canRevealFrame(outputAttached, lifecycleStarted, playerTerminal)) return
+            if (!positionSession.canRevealFrame(outputAttached, outputAvailable, lifecycleStarted, playerTerminal)) return
             // The retained poster is still underneath the video. Keep the texture
             // transparent until the currently attached player has drawn a frame.
             container.alpha = 1f
-            if (positionSession.markReadyReported(outputAttached, lifecycleStarted, playerTerminal)) {
+            if (positionSession.markReadyReported(outputAttached, outputAvailable, lifecycleStarted, playerTerminal)) {
                 latestOnReady.value()
             }
         }
 
         fun detachVideoSurface() {
             positionSession.onOutputDetached()
+            retireOutputSampling()
             playerContainer?.let { container ->
                 if (container.isAttachedTo(exoPlayer)) {
                     container.alpha = 0f
@@ -151,9 +179,26 @@ actual fun HeroTrailerPlayerSurface(
                 }
             }
 
+            override fun onSurfaceSizeChanged(width: Int, height: Int) {
+                val container = playerContainer?.takeIf { it.isAttachedTo(exoPlayer) } ?: return
+                // Media3 owns the TextureView listener. A destroyed SurfaceTexture
+                // reports 0x0 even when the view is still attached to this player.
+                // Keep the poster visible until the replacement output's frame.
+                if (positionSession.onOutputSizeChanged(width, height)) {
+                    retireOutputSampling()
+                    container.alpha = 0f
+                }
+            }
+
             override fun onRenderedFirstFrame() {
+                val container = playerContainer ?: return
+                // Media3 1.11.1 ExoPlayerImpl filters Player.Listener callbacks
+                // by referential identity of its current video output. Its
+                // TextureView binding creates a new owned Surface per attach.
+                // Keep that output authority instead of intercepting the view's listener.
                 if (!positionSession.onRenderedFrame(
-                        outputAttached = playerContainer?.isAttachedTo(exoPlayer) == true,
+                        outputAttached = container.isAttachedTo(exoPlayer),
+                        outputAvailable = container.textureView.isAvailable,
                         playerTerminal = isPlayerTerminal(),
                     )
                 ) return
@@ -172,9 +217,11 @@ actual fun HeroTrailerPlayerSurface(
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     if (latestPlayWhenReady.value && positionSession.active && !isPlayerTerminal()) {
-                        playerContainer?.attachPlayer(exoPlayer)
-                        revealRenderedFrame()
-                        exoPlayer.play()
+                        playerContainer?.let(::bindVideoSurface)
+                        if (positionSession.active && !isPlayerTerminal()) {
+                            revealRenderedFrame()
+                            exoPlayer.play()
+                        }
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -209,8 +256,8 @@ actual fun HeroTrailerPlayerSurface(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         exoPlayer.playWhenReady = foregroundPlayback
         if (foregroundPlayback) {
-            playerContainer?.attachPlayer(exoPlayer)
-            exoPlayer.play()
+            playerContainer?.let(::bindVideoSurface)
+            if (positionSession.active && !isPlayerTerminal()) exoPlayer.play()
         } else {
             exoPlayer.pause()
         }
@@ -227,19 +274,24 @@ actual fun HeroTrailerPlayerSurface(
         }
     }
 
-    LaunchedEffect(exoPlayer, hasRenderedFirstFrame) {
-        letterboxZoom = 1f
-        if (!hasRenderedFirstFrame) return@LaunchedEffect
+    val samplingEpoch = outputSampleEpoch
+    LaunchedEffect(exoPlayer, samplingEpoch, hasRenderedFirstFrame) {
+        // The tracker only returns a non-null zoom for a positive stable bar.
+        if (!hasRenderedFirstFrame || letterboxZoom > 1f) return@LaunchedEffect
         val tracker = LetterboxTracker()
         val sampler = LetterboxSampler()
         try {
-            while (true) {
+            while (isActive && positionSession.active) {
                 delay(LetterboxDetector.SAMPLE_INTERVAL_MS)
+                if (outputSampleEpoch != samplingEpoch || !hasRenderedFirstFrame || !positionSession.active) break
                 if (LetterboxDetector.isSampleWindowOver(exoPlayer.currentPosition, exoPlayer.duration)) break
                 if (!exoPlayer.isPlaying) continue
-                val textureView = playerContainer?.textureView ?: continue
+                val textureView = playerContainer?.takeIf { it.isAttachedTo(exoPlayer) }
+                    ?.textureView?.takeIf { it.isAvailable } ?: continue
                 val bar = sampler.sample(textureView) ?: continue
-                letterboxZoom = tracker.onSample(bar) ?: continue
+                val zoom = tracker.onSample(bar) ?: continue
+                if (outputSampleEpoch != samplingEpoch || !hasRenderedFirstFrame || !positionSession.active) break
+                letterboxZoom = zoom
                 break
             }
         } finally {
@@ -259,18 +311,12 @@ actual fun HeroTrailerPlayerSurface(
                 layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                 alpha = 0f
                 playerContainer = this
-                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    attachPlayer(exoPlayer)
-                }
+                bindVideoSurface(this)
             }
         },
         update = { container ->
             playerContainer = container
-            if (playWhenReady && positionSession.active &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            ) {
-                container.attachPlayer(exoPlayer)
-            }
+            if (playWhenReady) bindVideoSurface(container)
         },
     )
 }
@@ -287,24 +333,47 @@ internal class HeroTrailerPositionSession {
     private var frameOnAttachedOutput = false
     private var readyReported = false
 
-    /** READY is not visual readiness. Only the exact rendered-frame event records pixels. */
-    fun onRenderedFrame(outputAttached: Boolean, playerTerminal: Boolean): Boolean {
-        if (!active || !outputAttached || playerTerminal) return false
+    /** Invalidate before any genuinely new binding, even if Media3 reports unchanged dimensions. */
+    fun beginOutputBinding(alreadyAttached: Boolean, lifecycleStarted: Boolean, playerTerminal: Boolean): Boolean {
+        if (!active || alreadyAttached || !lifecycleStarted || playerTerminal) return false
+        onOutputDetached()
+        return true
+    }
+
+    /** READY is not visual readiness; Media3's exact current-output frame and a real surface are required. */
+    fun onRenderedFrame(outputAttached: Boolean, outputAvailable: Boolean, playerTerminal: Boolean): Boolean {
+        if (!active || !outputAttached || !outputAvailable || playerTerminal) return false
         frameOnAttachedOutput = true
         return true
     }
 
-    fun canRevealFrame(outputAttached: Boolean, lifecycleStarted: Boolean, playerTerminal: Boolean): Boolean =
-        active && frameOnAttachedOutput && outputAttached && lifecycleStarted && !playerTerminal
+    fun canRevealFrame(
+        outputAttached: Boolean,
+        outputAvailable: Boolean,
+        lifecycleStarted: Boolean,
+        playerTerminal: Boolean,
+    ): Boolean = active && frameOnAttachedOutput && outputAttached && outputAvailable && lifecycleStarted && !playerTerminal
 
-    fun markReadyReported(outputAttached: Boolean, lifecycleStarted: Boolean, playerTerminal: Boolean): Boolean {
-        if (readyReported || !canRevealFrame(outputAttached, lifecycleStarted, playerTerminal)) return false
+    fun markReadyReported(
+        outputAttached: Boolean,
+        outputAvailable: Boolean,
+        lifecycleStarted: Boolean,
+        playerTerminal: Boolean,
+    ): Boolean {
+        if (readyReported || !canRevealFrame(outputAttached, outputAvailable, lifecycleStarted, playerTerminal)) return false
         readyReported = true
         return true
     }
 
     fun onOutputDetached() {
         frameOnAttachedOutput = false
+    }
+
+    /** Media3 uses 0x0 for no surface; LENGTH_UNSET (-1) means unknown, not detached. */
+    fun onOutputSizeChanged(width: Int, height: Int): Boolean {
+        if (width != 0 || height != 0) return false
+        onOutputDetached()
+        return true
     }
 
     fun markTerminal(): Boolean {
@@ -348,7 +417,7 @@ private class HeroTrailerTextureContainer(
     fun attachPlayer(player: ExoPlayer) {
         if (attachedPlayer === player) return
         alpha = 0f
-        attachedPlayer?.clearVideoTextureView(textureView)
+        attachedPlayer?.let(::detachPlayer)
         attachedPlayer = player
         setVideoSize(player.videoSize)
         player.setVideoTextureView(textureView)
@@ -356,8 +425,10 @@ private class HeroTrailerTextureContainer(
 
     fun detachPlayer(player: ExoPlayer) {
         if (attachedPlayer === player) {
-            player.clearVideoTextureView(textureView)
+            // Retire our reference before Media3 may synchronously dispatch
+            // an error from a surface detach timeout.
             attachedPlayer = null
+            player.clearVideoTextureView(textureView)
         }
     }
 
