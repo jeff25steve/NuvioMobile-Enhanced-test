@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   validate_pr_body:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - name: Checkout for workflow contract validation
         uses: actions/checkout@v7
