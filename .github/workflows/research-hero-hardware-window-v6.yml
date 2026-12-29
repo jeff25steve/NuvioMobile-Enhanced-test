@@ -1,0 +1,503 @@
+name: Research - Android hero hardware window proof v6
+
+on:
+  push:
+    branches:
+      - research/hero-hardware-window-v6
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: research-hero-hardware-window-v6
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hardware-window:
+    # The standard public runner is free; no larger runner, external
+    # device service, release signing, secrets or artifact/cache publication.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_SERIAL: emulator-5554
+      HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify isolated research source identity
+        run: |
+          set -euo pipefail
+          original=5d3928d9cf4ea243cfad16def1ab65dab9d7a8f5
+          test "$(git rev-parse HEAD^)" = "$original"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          diff -u <(printf '%s\n' \
+            .github/workflows/research-hero-hardware-window-v6.yml \
+            composeApp/build.gradle.kts \
+            composeApp/src/androidDeviceTest/AndroidManifest.xml \
+            composeApp/src/androidDeviceTest/kotlin/com/nuvio/app/features/home/components/HomeHeroHardwareWindowEvidenceTest.kt \
+            scripts/validate-hero-optics-hardware-admission.py \
+            scripts/tests/test-hero-optics-hardware-admission.py \
+            scripts/run-hero-optics-hardware-consumer.sh | sort) \
+            <(git diff --name-only "$original" HEAD | sort)
+          test "$(git hash-object composeApp/build.gradle.kts)" = cc705437d01a1e2056ace4cbdda52b2b79b97689
+          test "$(git hash-object composeApp/src/androidDeviceTest/AndroidManifest.xml)" = cb219427dcae6e5553866860b6e2dd6e5dcdb5fa
+          test "$(git hash-object composeApp/src/androidDeviceTest/kotlin/com/nuvio/app/features/home/components/HomeHeroHardwareWindowEvidenceTest.kt)" = cf31ef81641b04d48d4eff2e32d1cde0886a4f10
+          test "$(git hash-object scripts/validate-hero-optics-hardware-admission.py)" = 5464e32ea25bf73d776d9cdf29373b32a993144f
+          test "$(git hash-object scripts/tests/test-hero-optics-hardware-admission.py)" = 4cbdff67feb3c03929063fcf7b7a0558dbf7b71a
+          test "$(git hash-object scripts/run-hero-optics-hardware-consumer.sh)" = ec17ac74dbbc8385929bcc09bbf32548ab4ffc33
+          test -z "$(git status --porcelain=v1)"
+          # Same exact source family as the already-qualified #744 transport.
+          ui_baseline=cdc9e2d15751b3fe61d938beb92faee4953b6636
+          git fetch --no-tags --depth=1 origin "$ui_baseline"
+          test "$(git rev-parse FETCH_HEAD)" = "$ui_baseline"
+          git diff --quiet "$original" "$ui_baseline" -- \
+            tools/media3/prepare-patched-ui-for-app-build.sh tools/media3/apply-patches.sh \
+            tools/media3/resolve-aar-output-dir.sh tools/media3/patches tools/media3/manifest \
+            tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.pom \
+            .github/gradle/maven-central-mirror.init.gradle
+          python3 -B scripts/tests/test-hero-optics-hardware-admission.py
+          bash -n scripts/run-hero-optics-hardware-consumer.sh
+          git rev-parse HEAD
+          echo "HERO-HARDWARE CHECKPOINT source-ready"
+
+      - name: Admit exact existing successful public UI attribution artifact
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -E - <<'PY'
+          import json, os, urllib.request
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit("HOLD: " + message)
+          repo = "jeff25steve/NuvioMobile-Enhanced-test"
+          run_id, artifact_id, repo_id = 52241053849, 18028556790, 1400738910
+          head = "d3d617cc0ac291b59843a2ec9365af79d9545891"
+          branch = "dot/research-patched-ui-attribution-20261228"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise RuntimeError("Unexpected GitHub metadata redirect")
+          opener = urllib.request.build_opener(NoRedirect())
+          def fetch(endpoint):
+              request = urllib.request.Request(
+                  "https://api.github.com/repos/" + repo + endpoint,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28"})
+              with opener.open(request, timeout=15) as result:
+                  raw = result.read(1024 * 1024 + 1)
+                  require(len(raw) <= 1024 * 1024, "GitHub metadata exceeds bound")
+                  return json.loads(raw)
+          run = fetch(f"/actions/runs/{run_id}")
+          require(run["id"] == run_id and run["event"] == "push" and
+                  run["workflow_id"] == 471192110 and run["name"] == "Qualify patched UI attribution only",
+                  "unexpected UI qualification run/workflow")
+          require(run["head_sha"] == head and run["head_branch"] == branch, "UI qualification head mismatch")
+          require(run["repository"]["id"] == repo_id and run["head_repository"]["id"] == repo_id, "UI qualification repository mismatch")
+          require(run["status"] == "completed" and run["conclusion"] == "success" and run["run_attempt"] == 1,
+                  "UI qualification not exact successful attempt")
+          artifact = fetch(f"/actions/artifacts/{artifact_id}")
+          require(artifact["id"] == artifact_id and not artifact["expired"], "UI archive unavailable or expired")
+          require(artifact["name"] == "research-patched-ui-attribution" and artifact["size_in_bytes"] == 326609,
+                  "UI archive name/size mismatch")
+          require(artifact["digest"] == "sha256:7bd2b67c907f355a082212992c3622b0b9adf688d779c35b1cbacc22efe70d8b",
+                  "UI archive metadata digest mismatch")
+          origin = artifact["workflow_run"]
+          require(origin["id"] == run_id and origin["head_sha"] == head and origin["head_branch"] == branch,
+                  "UI archive run/head mismatch")
+          require(origin["repository_id"] == repo_id and origin["head_repository_id"] == repo_id,
+                  "UI archive repository mismatch")
+          print("PASS: exact independently qualified public UI artifact metadata")
+          PY
+      - name: Read exact existing qualified public UI archive (no publication)
+        timeout-minutes: 2
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '18028556790'
+          run-id: '52241053849'
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/hero-ui-artifact
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify closed raw archive and install exact original AAR bytes
+        run: |
+          set -euo pipefail
+          python3 -E - "$RUNNER_TEMP/hero-ui-artifact" "$RUNNER_TEMP/media3-ui.aar" <<'PY'
+          import hashlib, pathlib, sys, zipfile
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit("HOLD: " + message)
+          directory, output = map(pathlib.Path, sys.argv[1:])
+          files = list(directory.iterdir())
+          require(len(files) == 1 and files[0].is_file() and not files[0].is_symlink(), "one raw archive required")
+          require(files[0].stat().st_size == 326609, "raw archive size mismatch")
+          require(hashlib.sha256(files[0].read_bytes()).hexdigest() == "7bd2b67c907f355a082212992c3622b0b9adf688d779c35b1cbacc22efe70d8b",
+                  "raw archive digest mismatch")
+          with zipfile.ZipFile(files[0]) as archive:
+              names = ["LICENSE-AndroidX.txt", "LICENSE-Roboto-2.txt", "NOTICE.md", "SHA256SUMS", "media3-ui-1.11.1.aar"]
+              require(len(archive.infolist()) == len(names) and set(archive.namelist()) == set(names),
+                      "unexpected or duplicate raw archive member")
+              info = archive.getinfo("media3-ui-1.11.1.aar")
+              require(not info.is_dir() and info.file_size == 339229, "AAR member type/size mismatch")
+              aar = archive.read(info)
+          require(hashlib.sha256(aar).hexdigest() == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab",
+                  "AAR content digest mismatch")
+          require(hashlib.sha1(f"blob {len(aar)}\0".encode() + aar).hexdigest() == "6ca522abe745785ef62b6a06793ff1af87399c35",
+                  "AAR Git blob mismatch")
+          require(not output.exists() and not output.is_symlink(), "stale AAR transport target")
+          with output.open("xb") as target:
+              target.write(aar)
+          print("PASS: byte-exact qualified AAR matches the shared current source family")
+          PY
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          pom="${aar%.aar}.pom"
+          [[ -f "$pom" && ! -L "$pom" && "$(git hash-object "$pom")" == 357f10ed8ddb14bd8b06f42bb8bf671694286de8 ]]
+          [[ ! -e "$aar" && ! -L "$aar" ]]
+          install -m 0644 "$RUNNER_TEMP/media3-ui.aar" "$aar"
+          [[ "$(sha256sum "$aar" | awk '{ print $1 }')" = "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
+          [[ "$(git hash-object "$aar")" = "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+          echo "HERO-HARDWARE CHECKPOINT pinned-ui-ready"
+      - uses: android-actions/setup-android@v4
+        with:
+          # Match the checked setup-android@v4 tool version, which understands
+          # the public major.minor platform package names.
+          cmdline-tools-version: '15859902'
+
+      - name: Install exact app SDK 37.1, Media3 SDK 36 and API35 emulator
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          timeout --kill-after=5s 600s sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0" \
+            "platforms;android-36" "build-tools;36.0.0" \
+            "system-images;android-35;default;x86_64" "emulator"
+          mkdir -p hardware-window-evidence
+          timeout --kill-after=1s 60s sdkmanager --list_installed | tee hardware-window-evidence/sdk-packages.txt
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}"
+          for package in 'platforms;android-37.1' 'build-tools;37.0.0' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-35;default;x86_64' emulator; do
+            awk -F'|' '{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1}' hardware-window-evidence/sdk-packages.txt | grep -Fx "$package" >/dev/null
+          done
+          test -s "$sdk_root/platforms/android-37.1/android.jar"
+          test -s "$sdk_root/platforms/android-37.1/source.properties"
+          cp "$sdk_root/platforms/android-37.1/source.properties" hardware-window-evidence/platform-37.1.properties
+          test -x "$sdk_root/build-tools/37.0.0/aapt2"
+          cp "$sdk_root/build-tools/37.0.0/source.properties" hardware-window-evidence/build-tools-37.0.0.properties
+          cat "$sdk_root/emulator/source.properties" "$sdk_root/system-images/android-35/default/x86_64/source.properties"
+          echo "HERO-HARDWARE CHECKPOINT sdk-ready"
+
+      - name: Install missing official emulator host runtime and preflight native loader
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}"
+          emulator_bin="$sdk_root/emulator/emulator"
+          qemu_bin="$sdk_root/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          test -x "$emulator_bin"
+          test -x "$qemu_bin"
+          # The actual Ubuntu26.04 x86_64 QEMU loader reported libpulse.so.0
+          # missing even with -no-audio. Install only the distro-signed client
+          # runtime and its declared dependencies, not an audio daemon.
+          test "$(dpkg --print-architecture)" = amd64
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libpulse0:amd64
+          dpkg-query -W libpulse0:amd64 | tee hardware-window-evidence/libpulse-package.txt
+          ldconfig -p | awk '/libpulse[.]so[.]0/ {print; found=1} END {exit !found}' \
+            | tee hardware-window-evidence/libpulse-loader.txt
+          # The official launcher adds its own lib64/Qt/GPU directories.
+          # Scope those paths to the diagnostic ldd invocation only; actual
+          # emulator execution below still uses its supported launcher.
+          ldd "$emulator_bin" | tee hardware-window-evidence/launcher-ldd.txt
+          LD_LIBRARY_PATH="$sdk_root/emulator/lib64:$sdk_root/emulator/lib64/qt/lib:$sdk_root/emulator/lib64/gles_swiftshader:$sdk_root/emulator/lib64/vulkan" \
+            ldd "$qemu_bin" | tee hardware-window-evidence/qemu-ldd.txt
+          if grep -F 'not found' hardware-window-evidence/launcher-ldd.txt hardware-window-evidence/qemu-ldd.txt; then
+            echo 'Unresolved emulator host dependencies; stop before expensive app build.' >&2
+            exit 1
+          fi
+          "$emulator_bin" -version | tee hardware-window-evidence/emulator-version-preflight.txt
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          "$emulator_bin" -accel-check | tee hardware-window-evidence/acceleration.txt
+          echo "HERO-HARDWARE CHECKPOINT loader-kvm-ready"
+
+      - name: Create and independently verify one isolated API35 AVD before compiling
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}"
+          emulator_bin="$sdk_root/emulator/emulator"
+          avdmanager_bin="$sdk_root/cmdline-tools/22.0/bin/avdmanager"
+          test -x "$avdmanager_bin"
+          # Both official tools must see the SAME documented AVD directory.
+          # The previous run returned from create but had no discoverable .ini.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nuvio-hero-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_name=nuvio-hero-window
+          avd_path="$ANDROID_AVD_HOME/$avd_name.avd"
+          "$avdmanager_bin" list device | tee hardware-window-evidence/avd-devices.txt
+          grep -E 'id: [0-9]+ or "pixel_7"[[:space:]]*$' hardware-window-evidence/avd-devices.txt >/dev/null
+          # Select a real device profile to avoid the custom-profile prompt.
+          # The instrumentation step still sets exact phone density/size.
+          timeout 30s "$avdmanager_bin" create avd --name "$avd_name" \
+            --package "system-images;android-35;default;x86_64" --device pixel_7 \
+            --path "$avd_path" </dev/null 2>&1 | tee hardware-window-evidence/avd-create.txt
+          test -s "$ANDROID_AVD_HOME/$avd_name.ini"
+          test -s "$avd_path/config.ini"
+          grep -Fx "path=$avd_path" "$ANDROID_AVD_HOME/$avd_name.ini" >/dev/null
+          grep -E '^image[.]sysdir[.]1=.*system-images/android-35/default/x86_64/?[[:space:]]*$' "$avd_path/config.ini" >/dev/null
+          grep -Fx 'abi.type=x86_64' "$avd_path/config.ini" >/dev/null
+          cp "$ANDROID_AVD_HOME/$avd_name.ini" hardware-window-evidence/avd-root.ini
+          cp "$avd_path/config.ini" hardware-window-evidence/avd-config.ini
+          "$emulator_bin" -list-avds | tee hardware-window-evidence/emulator-avds.txt
+          grep -Fx "$avd_name" hardware-window-evidence/emulator-avds.txt >/dev/null
+          echo "HERO-HARDWARE CHECKPOINT avd-created-not-booted"
+
+      - uses: ./.github/actions/android-java27
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-disabled: true
+
+      - name: Route Maven Central through existing trusted mirror
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Prepare nonsecret runtime properties
+        run: python3 scripts/ci/prepare-host-runtime-properties.py
+
+      - name: Verify exact toolchain and standalone device-test producer task graph
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          # Same prior qualified synthetic distribution, only shared-component
+          # device test; not Android Full/Store release or minified APK proof.
+          java -XshowSettings:properties -version 2>&1 | tee hardware-window-evidence/java.txt
+          grep -Fq 'java.specification.version = 27' hardware-window-evidence/java.txt
+          grep -Fq 'java.vendor = Eclipse Adoptium' hardware-window-evidence/java.txt
+          ./gradlew --version | tee hardware-window-evidence/gradle-version.txt
+          grep -Fq 'Gradle 9.9.4' hardware-window-evidence/gradle-version.txt
+          ./gradlew :composeApp:prepareHeroHardwareDeviceManifest \
+            -Pnuvio.heroWindowEvidence=true -Pnuvio.android.distribution=playstore \
+            -Pnuvio.ios.distribution=appstore --configure-on-demand --no-configuration-cache \
+            --no-build-cache --max-workers=2 --dry-run --console=plain | tee hardware-window-evidence/manifest-dry-run.txt
+          for task in mergeAndroidDeviceTestManifest prepareHeroHardwareDeviceManifest; do
+            grep -Eq "^:composeApp:$task[[:space:]]+SKIPPED" hardware-window-evidence/manifest-dry-run.txt
+          done
+          if grep -Eiq '^:androidApp:.*[[:space:]]+SKIPPED|^:.*:(compile|dex|package|assemble|bundle|link)[^[:space:]]*[[:space:]]+SKIPPED' hardware-window-evidence/manifest-dry-run.txt; then
+            echo "HOLD: manifest preflight unexpectedly requires compilation or packaging" >&2
+            exit 1
+          fi
+          echo "HERO-HARDWARE CHECKPOINT manifest-dry-run-ready"
+          ./gradlew :composeApp:assembleAndroidDeviceTest :composeApp:locateHeroHardwareDeviceApk \
+            -Pnuvio.heroWindowEvidence=true -Pnuvio.android.distribution=playstore \
+            -Pnuvio.ios.distribution=appstore --configure-on-demand --no-configuration-cache \
+            --no-build-cache --max-workers=2 --dry-run --console=plain | tee hardware-window-evidence/dry-run.txt
+          for task in compileAndroidDeviceTest packageAndroidDeviceTest assembleAndroidDeviceTest locateHeroHardwareDeviceApk; do
+            grep -Eq "^:composeApp:$task[[:space:]]+SKIPPED" hardware-window-evidence/dry-run.txt
+          done
+          if grep -Eq '^:androidApp:.*[[:space:]]+SKIPPED' hardware-window-evidence/dry-run.txt; then
+            echo "HOLD: unexpected application build in standalone device-test producer" >&2
+            exit 1
+          fi
+          grep -Eq '^HERO-HARDWARE CHECKPOINT AGP-device-provider applicationId=com\.nuvio\.herooptics\.research component=[[:alnum:]_]+$' hardware-window-evidence/dry-run.txt
+          echo "HERO-HARDWARE CHECKPOINT producer-dry-run-ready"
+
+      - name: Produce once and admit exact test-only APK before emulator boot
+        id: producer
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          test "$(timeout --kill-after=1s 10s "${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}/platform-tools/adb" devices | awk 'NR > 1 && NF > 0 {n++} END {print n+0}')" -eq 0
+          echo "HERO-HARDWARE CHECKPOINT manifest-preflight-start"
+          timeout --kill-after=30s 240s ./gradlew :composeApp:prepareHeroHardwareDeviceManifest \
+            -Pnuvio.heroWindowEvidence=true -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            --configure-on-demand --no-configuration-cache --no-build-cache --max-workers=2 \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --stacktrace --console=plain
+          python3 scripts/validate-hero-optics-hardware-admission.py manifest --diagnose \
+            --file composeApp/build/hero-hardware-merged-manifest.xml --package com.nuvio.herooptics.research \
+            --activity com.nuvio.app.features.home.components.HomeHeroHardwareFixtureActivity
+          echo "HERO-HARDWARE CHECKPOINT manifest-preflight-admitted"
+          echo "HERO-HARDWARE CHECKPOINT producer-build-start"
+          timeout --kill-after=30s 1200s ./gradlew :composeApp:assembleAndroidDeviceTest :composeApp:locateHeroHardwareDeviceApk \
+            -Pnuvio.heroWindowEvidence=true -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            --configure-on-demand --no-configuration-cache --no-build-cache --max-workers=2 \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --stacktrace --console=plain
+          echo "HERO-HARDWARE CHECKPOINT producer-build-complete"
+          # Consume only AGP's typed device-test artifact and repeat the
+          # actual metadata checks before APK admission.
+          python3 -E - <<'PYMETA'
+          import hashlib, json, os, pathlib
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit("HOLD: " + message)
+          root = pathlib.Path("composeApp/build").resolve(strict=True)
+          package = "com.nuvio.herooptics.research"
+          report = root / "hero-hardware-apk-location.txt"
+          require(report.is_file() and not report.is_symlink() and 0 < report.stat().st_size <= 4096,
+                  "missing or invalid typed AGP artifact report")
+          lines = report.read_text(encoding="utf-8").splitlines()
+          require(len(lines) == 4 and all("=" in line for line in lines), "invalid report fields")
+          fields = dict(line.split("=", 1) for line in lines)
+          require(set(fields) == {"applicationId", "variantName", "apk", "metadata"}, "wrong report keys")
+          require(fields["applicationId"] == package and fields["variantName"], "wrong provider identity")
+          apk, path = (pathlib.Path(fields[key]) for key in ("apk", "metadata"))
+          for item in (apk, path):
+              require(item.is_absolute() and item.is_file() and not item.is_symlink(), "invalid artifact path")
+              require(item.resolve(strict=True) == item and item.is_relative_to(root), "artifact escapes build directory")
+          require(apk.parent == path.parent and apk.suffix == ".apk" and path.name == "output-metadata.json",
+                  "artifact and metadata not same output directory")
+          require(0 < path.stat().st_size <= 1024*1024, "invalid AGP output metadata size")
+          m = json.loads(path.read_text(encoding="utf-8"))
+          require(m.get("applicationId") == package and m.get("variantName") == fields["variantName"],
+                  "metadata and exact provider identity differ")
+          require(m["artifactType"]["type"] == "APK" and len(m["elements"]) == 1, "not single APK metadata")
+          entry = m["elements"][0]
+          require(entry["type"] == "SINGLE" and not entry["filters"], "not one unsplit APK")
+          name = entry["outputFile"]
+          require(pathlib.PurePath(name).name == name and path.parent / name == apk,
+                  "metadata output does not match exact APK")
+          with apk.open("rb") as f:
+              sha = hashlib.file_digest(f, "sha256").hexdigest()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"apk={apk}\nmetadata={path}\nsha={sha}\n")
+          print("HERO-HARDWARE CHECKPOINT producer-single-apk sha256=" + sha)
+          PYMETA
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}"
+          apk="$(sed -n 's/^apk=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+          "$sdk/build-tools/37.0.0/apksigner" verify --print-certs "$apk"
+          "$sdk/cmdline-tools/22.0/bin/apkanalyzer" manifest print "$apk" > hardware-window-evidence/manifest.xml
+          python3 scripts/validate-hero-optics-hardware-admission.py manifest --diagnose \
+            --file hardware-window-evidence/manifest.xml --package com.nuvio.herooptics.research \
+            --activity com.nuvio.app.features.home.components.HomeHeroHardwareFixtureActivity
+          echo "HERO-HARDWARE CHECKPOINT producer-manifest-admitted"
+          # Release build daemons before the hardware consumer; no overlapping
+          # resource-heavy Gradle/emulator work and no build in consumer.
+          timeout --kill-after=2s 30s ./gradlew --stop
+          daemon_deadline=$((SECONDS + 30))
+          while true; do
+            daemon_processes="$(jps -l)" # A failed probe must not count as no daemons.
+            if ! grep -Eq 'GradleDaemon|KotlinCompileDaemon' <<< "$daemon_processes"; then break; fi
+            (( SECONDS < daemon_deadline )) || { echo "HOLD: producer daemons still active" >&2; exit 1; }
+            sleep 1
+          done
+          echo "HERO-HARDWARE CHECKPOINT producer-daemons-stopped"
+
+      - name: Boot one disposable emulator and consume exact same-job APK
+        timeout-minutes: 12
+        env:
+          RESEARCH_APK: ${{ steps.producer.outputs.apk }}
+          RESEARCH_METADATA: ${{ steps.producer.outputs.metadata }}
+          RESEARCH_SHA: ${{ steps.producer.outputs.sha }}
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}"
+          emulator_bin="$sdk_root/emulator/emulator"
+          adb_bin="$sdk_root/platform-tools/adb"
+          avdmanager_bin="$sdk_root/cmdline-tools/22.0/bin/avdmanager"
+          # The installed emulator package is not automatically on PATH.
+          # Bind all execution to the exact SDK root and installed tool identity.
+          test -x "$emulator_bin"
+          test -x "$adb_bin"
+          test -x "$avdmanager_bin"
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          "$emulator_bin" -accel-check | tee hardware-window-evidence/acceleration.txt
+          "$emulator_bin" -version | tee hardware-window-evidence/emulator-version.txt
+          test "$(timeout --kill-after=1s 10s "$adb_bin" devices | awk 'NR > 1 && NF > 0 {n++} END {print n+0}')" -eq 0
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nuvio-hero-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          test -s "$ANDROID_AVD_HOME/nuvio-hero-window.ini"
+          test -s "$ANDROID_AVD_HOME/nuvio-hero-window.avd/config.ini"
+          "$emulator_bin" -list-avds | grep -Fx nuvio-hero-window >/dev/null
+          echo "HERO-HARDWARE CHECKPOINT emulator-launch-start"
+          "$emulator_bin" -avd nuvio-hero-window -port 5554 -accel on -gpu swiftshader \
+            -no-window -no-audio -no-snapshot -wipe-data -no-boot-anim -memory 3072 -cores 2 \
+            > hardware-window-evidence/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          assert_emulator_alive() {
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo 'Emulator exited before the expected device/boot state.' >&2
+              tail -n 100 hardware-window-evidence/emulator.log >&2
+              exit 1
+            fi
+          }
+          # Preserve the original 120s connect bound, but never wait for a
+          # device if the actual emulator process has already terminated.
+          connect_deadline=$((SECONDS + 120))
+          connected=false
+          while (( SECONDS < connect_deadline )); do
+            assert_emulator_alive
+            remaining=$((connect_deadline - SECONDS))
+            # Reserve one second for forced termination if ADB ignores TERM.
+            (( remaining > 1 )) || break
+            probe_timeout=$((remaining > 4 ? 3 : remaining - 1))
+            if timeout --kill-after=1s "${probe_timeout}s" "$adb_bin" -s "$ANDROID_SERIAL" get-state 2>/dev/null | grep -Fx device >/dev/null; then
+              connected=true
+              break
+            fi
+            (( SECONDS < connect_deadline )) || break
+            sleep 1
+          done
+          if [[ "$connected" != true ]]; then
+            tail -n 100 hardware-window-evidence/emulator.log >&2
+            exit 1
+          fi
+          echo "HERO-HARDWARE CHECKPOINT emulator-adb-connected"
+          boot_deadline=$((SECONDS + 240))
+          booted=false
+          while (( SECONDS < boot_deadline )); do
+            assert_emulator_alive
+            remaining=$((boot_deadline - SECONDS))
+            # Reserve one second for forced termination if ADB ignores TERM.
+            (( remaining > 1 )) || break
+            probe_timeout=$((remaining > 4 ? 3 : remaining - 1))
+            if timeout --kill-after=1s "${probe_timeout}s" "$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fx 1 >/dev/null; then
+              booted=true
+              break
+            fi
+            (( SECONDS < boot_deadline )) || break
+            sleep 1
+          done
+          if [[ "$booted" != true ]]; then
+            tail -n 100 hardware-window-evidence/emulator.log >&2
+            exit 1
+          fi
+          echo "HERO-HARDWARE CHECKPOINT emulator-boot-complete"
+          timeout --kill-after=1s 10s "$adb_bin" devices -l | tee hardware-window-evidence/devices.txt
+          test "$(timeout --kill-after=1s 10s "$adb_bin" devices | awk 'NR > 1 && $2 == "device" {n++} END {print n+0}')" -eq 1
+          [[ "$(timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
+          timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.fingerprint | tee hardware-window-evidence/fingerprint.txt
+          timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" shell wm size 1170x2532
+          timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" shell wm density 480
+          timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" shell wm size | tee hardware-window-evidence/size.txt
+          timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" shell wm density | tee hardware-window-evidence/density.txt
+          timeout --kill-after=1s 10s "$adb_bin" -s "$ANDROID_SERIAL" shell input keyevent 82
+          bash scripts/run-hero-optics-hardware-consumer.sh "$RESEARCH_APK" "$RESEARCH_METADATA" "$RESEARCH_SHA"
+          echo "HERO-HARDWARE CHECKPOINT completed-local-proof"
