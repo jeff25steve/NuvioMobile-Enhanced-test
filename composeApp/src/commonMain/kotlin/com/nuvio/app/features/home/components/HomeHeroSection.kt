@@ -107,6 +107,11 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.PrefetchArtworkDominantColors
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.centeredVerticalBarPadding
+import com.nuvio.app.core.ui.glass.LiquidGlassSettings
+import com.nuvio.app.core.ui.glass.LiquidGlassStyle
+import com.nuvio.app.core.ui.glass.LiquidGlassSurface
+import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
+import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
 import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.platformPhysicalTopInset
@@ -959,12 +964,33 @@ private fun HeroPageIndicator(
 ) {
     if (itemCount <= 1) return
     val selected = pagerState.settledPage % itemCount
-    // Retain identical control height, centered geometry and horizontal
-    // margin for the static hero and card layout.
+    val surface = LiquidGlassSurface.HOME_HERO_INDICATOR
+    val material = LiquidGlassSettings.surfaceOverrides.forSurface(surface).material ?: surface.defaultMaterial
+    val useGlass = isLiquidGlassSurfaceEffectivelyEnabled(
+        surface, platformSupported = isLiquidGlassAvailable(),
+    ) && LiquidGlassStyle(material = material).usesBackdrop
+    val fadeColor = LocalDynamicArtworkBackgroundColor.current
+    val themeBackground = MaterialTheme.colorScheme.background
+    val onBackground = MaterialTheme.colorScheme.onBackground
+    val stripBackdrop = if (useGlass) rememberHeroIndicatorTonalBackdrop(
+        baseColor = { fadeColor?.value ?: themeBackground },
+        onBackground = onBackground,
+    ) else null
+
+    // The bottom of the full-bleed hero already fades into the same local wash
+    // that surrounds the card hero. Draw the same small tonal strip directly
+    // into the local lens; never sample the large image, video or navigation.
+    // 16dp of horizontal margin on each side supports the lens sampling.
     Box(
         modifier = Modifier.width((maxOf(48f, heroIndicatorSpan(itemCount)) + 32f).dp).height(48.dp),
         contentAlignment = Alignment.Center,
     ) {
+        if (stripBackdrop != null) {
+            Box(
+                Modifier.matchParentSize()
+                    .heroIndicatorProceduralSource(stripBackdrop),
+            )
+        }
         AccessibleHeroPageIndicator(
             itemCount = itemCount,
             selectedIndex = selected,
@@ -985,6 +1011,7 @@ private fun HeroPageIndicator(
                 }
             },
             onFocusChanged = onFocusChanged,
+            backdrop = stripBackdrop,
             reduceMotion = reducedMotion,
         )
     }
