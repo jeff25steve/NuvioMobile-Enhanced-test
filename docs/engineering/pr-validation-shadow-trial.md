@@ -10,15 +10,15 @@
 
 Nuvio has a large Kotlin Multiplatform source tree. We are trialling declaration-level test-impact analysis to see whether it can identify a useful subset of JVM/host test classes for a change more accurately than manually maintained file/path rules.
 
-The selector is optional. Before checkout or tool installation, the workflow uses the read-only GitHub PR files API to decide whether the change can benefit from Kotlin test-impact analysis. It proceeds for changes under any module `src/` tree, Kotlin/Java/Kotlin-DSL/Gradle source files, test fixtures, native/build-logic directories, and Gradle/build configuration. This also covers new modules and source sets without needing to add each module name to the gate. Documentation-only, CI-only and unrelated changes skip the selector setup entirely.
+The selector is optional. Before checkout or tool installation, the workflow uses the read-only GitHub PR files API to decide whether the change can benefit from Kotlin test-impact analysis. It proceeds for changes under any module `src/` tree, Kotlin/Java/Kotlin-DSL/Gradle source files, test fixtures, native/build-logic directories, and Gradle/build configuration. This also covers new modules and source sets without needing to add each module name to the gate. Changes to the shadow workflow itself exercise the selector. Documentation-only, other CI-only and unrelated changes skip selector setup.
 
-If the API lookup fails, returns malformed/incomplete data, or reaches its 3,000-file response limit, the shadow analysis runs fail-open. Manual workflow dispatch also runs the selector. Top-level workflow path filters are intentionally avoided so the shadow workflow check itself is not left pending on filtered PRs.
+At 3,000 reported changes or more the selector runs without fetching the file list. If the API lookup fails, returns malformed/incomplete data, or reaches its 3,000-file response limit, the shadow analysis runs fail-open. Manual workflow dispatch also runs the selector. Top-level workflow path filters are intentionally avoided so the shadow workflow check itself is not left pending on filtered PRs.
 
 ## Safety boundary
 
 - The action is pinned to the immutable Git commit for release `v0.7.0`; it is not referenced by a moving branch or tag.
 - The CLI version is separately pinned to `v0.7.0`; the release installer verifies the downloaded archive against the published `SHA256SUMS`.
-- For relevant PRs, the analysis checks out the exact PR head with full Git history and compares against the exact PR base SHA.
+- For relevant PRs, the analysis checks out two commits of history at the exact PR head. If the event base is missing, it fetches that exact commit at depth one. The pinned CLI compares the explicit base directly to the working tree. Manual runs keep full history for merge-base discovery.
 - Analysis failures are non-blocking and reported as unavailable shadow output; scope-check failures run analysis rather than skipping it.
 - The workflow does not invoke Gradle and never runs, suppresses, or replaces required tests.
 - Existing Android host regression tests, their baseline gate, Android distribution builds, Media3 patch qualification and scheduled/integration-branch benchmark coverage remain authoritative.

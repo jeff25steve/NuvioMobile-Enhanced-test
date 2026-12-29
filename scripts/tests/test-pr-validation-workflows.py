@@ -201,7 +201,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
     def test_shadow_scope_gate_precedes_checkout_and_fails_open(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
         scope_step = workflow.index("Check whether Kotlin/build-graph changes affect tests")
-        checkout_step = workflow.index("Checkout exact PR head and full history")
+        checkout_step = workflow.index("Checkout exact shadow head")
         self.assertLess(scope_step, checkout_step)
         self.assertIn("pull-requests: read", workflow)
         self.assertIn("gh api --paginate --slurp", workflow)
@@ -220,6 +220,16 @@ class PrValidationWorkflowTests(unittest.TestCase):
             workflow.count("steps.scope.outputs.run_shadow == 'true'"),
             5,
         )
+
+    def test_shadow_checks_out_both_exact_snapshots_and_preserves_manual_history(self):
+        workflow = read(".github/workflows/pr-validation-shadow.yml")
+        checkout = workflow.split("Checkout exact shadow head", 1)[1].split("Restore incremental", 1)[0]
+        self.assertIn("fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}", checkout)
+        self.assertIn('git fetch --no-tags --depth=1 origin "$BASE"', checkout)
+        self.assertIn('git cat-file -e "$BASE^{commit}"', checkout)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$HEAD_SHA"', checkout)
+        self.assertIn('or path == ".github/workflows/pr-validation-shadow.yml"', workflow)
+        self.assertLess(workflow.index("EXPECTED_CHANGED_FILES >= 3000"), workflow.index("gh api --paginate"))
 
     def test_shadow_analysis_runs_selector_once_and_only_for_relevant_changes(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
