@@ -319,6 +319,15 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("This proposal did not skip or replace any Nuvio validation.", workflow)
         self.assertNotIn("build-affected-test-shadow-report.py", workflow)
 
+    def test_contract_lint_uses_the_event_merge_parents_only_on_integration_prs(self):
+        workflow = read(".github/workflows/pr-validation-contracts.yml")
+        self.assertIn("fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'main-build-testing' && 2 || 0 }}", workflow)
+        self.assertIn('test "$(git rev-parse HEAD^1)" = "$BASE_SHA"', workflow)
+        self.assertIn('test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"', workflow)
+        self.assertIn('range="$BASE_SHA..HEAD"', workflow)
+        self.assertIn('range="origin/main-build-testing...HEAD"', workflow)
+        self.assertIn('git diff --name-only --diff-filter=ACMRT -z "$range"', workflow)
+
     def test_ci_contract_workflow_pins_actionlint_and_checks_every_workflow(self):
         workflow = read(".github/workflows/pr-validation-contracts.yml")
         self.assertIn("actionlint v1.7.12", workflow)
