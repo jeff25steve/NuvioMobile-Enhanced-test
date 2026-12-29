@@ -48,11 +48,13 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_store_only_workflow_does_not_duplicate_shared_builds(self):
         workflow = read(".github/workflows/pr-playstore-debug-build.yml")
-        self.assertIn("ready_for_review", workflow)
-        self.assertIn("converted_to_draft", workflow)
-        self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
-        self.assertIn("run_playstore_debug", workflow)
-        self.assertIn("run_full_debug", workflow)
+        # PRs already have a trusted plan in the shared APK workflow.
+        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertNotIn("  plan:", workflow)
+        shared = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]", shared)
+        self.assertIn("run_playstore_debug: ${{ steps.validation-plan.outputs.run_playstore_debug }}", shared)
         self.assertIn(":androidApp:assemblePlaystoreDebug", workflow)
 
     def test_default_known_manual_entry_qualifies_store_without_duplicate_debug_or_host(self):
@@ -84,7 +86,8 @@ class PrValidationWorkflowTests(unittest.TestCase):
                        '--apk "playstore-debug=$apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST"',
                        'Upload APK provenance manifest'):
             self.assertIn(marker, store)
-        self.assertIn("needs: [plan, store-manual-host]", store)
+        self.assertIn("needs: store-manual-host", store)
+        self.assertIn("if: needs.store-manual-host.result != 'success'", store)
         self.assertIn("Reject failed manual host regression", store)
 
     def test_manual_benchmark_reuses_only_explicit_same_run_verified_host_aar(self):
@@ -218,7 +221,6 @@ class PrValidationWorkflowTests(unittest.TestCase):
     def test_every_pr_planner_uses_trusted_base_code(self):
         for relative_path in (
             ".github/workflows/pr-full-debug-build.yml",
-            ".github/workflows/pr-playstore-debug-build.yml",
             ".github/workflows/android-startup-benchmark-contract.yml",
             ".github/workflows/test-media3-source-patches.yml",
         ):
@@ -247,10 +249,17 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_full_workflow_runs_when_only_playstore_distribution_is_affected(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
-        self.assertIn("needs.plan.outputs.run_full_debug == 'true'", workflow)
-        self.assertIn("needs.plan.outputs.run_playstore_debug == 'true'", workflow)
-        self.assertIn("github.event.pull_request.base.ref == 'enhanced'", workflow)
-        self.assertIn("needs.plan.outputs.run_profile_variants == 'true'", workflow)
+        gate = workflow.split("\n  full-debug-build:", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("needs.plan.result != 'success'", gate)
+        self.assertIn("github.event.pull_request.draft == false", gate)
+        self.assertIn("needs.plan.outputs.run_full_debug == 'true' ||", gate)
+        self.assertIn("needs.plan.outputs.run_playstore_debug == 'true' ||", gate)
+        self.assertNotIn("base.ref", gate)
+        self.assertIn("needs.plan.outputs.run_profile_variants == 'true'", gate)
+        for label, key in (("Full", "full"), ("Play Store", "playstore")):
+            for task in ("Build", "Upload"):
+                step = workflow.split(f"      - name: {task} {label} debug APK", 1)[1].split("\n      - ", 1)[0]
+                self.assertIn(f"if: needs.plan.result == 'success' && (needs.plan.outputs.run_{key}_debug == 'true' || github.event_name == 'workflow_dispatch')", step)
 
     def test_enhanced_target_pr_uses_trusted_main_build_testing_classifier(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")

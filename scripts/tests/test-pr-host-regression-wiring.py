@@ -23,7 +23,7 @@ class PrHostRegressionWiringTests(unittest.TestCase):
         # Do not broaden to every dot/ci research or arbitrary branch.
         supported = ["main-build-testing", "fix/**", "perf/**", "quality/**",
                      "dot/fix-*", "dot/perf-*", "dot/ci-pin-android-temurin27"]
-        workflows = ("pr-full-debug-build.yml", "pr-playstore-debug-build.yml",
+        workflows = ("pr-full-debug-build.yml",
                      "android-startup-benchmark-contract.yml", "test-media3-source-patches.yml")
         fetch_commands = []
         for name in workflows:

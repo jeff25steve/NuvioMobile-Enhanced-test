@@ -1,152 +1,57 @@
 name: PR Play Store Debug Build
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**', 'dot/fix-*', 'dot/perf-*', dot/ci-pin-android-temurin27]
+  # PR Full Debug Build owns both PR distributions, including Store-only edits.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-playstore-debug-build-${{ github.event.pull_request.number || github.ref }}
+  group: pr-playstore-debug-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  plan:
-    name: Plan PR validation
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      run_full_debug: ${{ steps.validation-plan.outputs.run_full_debug }}
-      run_playstore_debug: ${{ steps.validation-plan.outputs.run_playstore_debug }}
-    steps:
-      # Always load the classifier from maintained main-build-testing, not
-      # the stacked base or candidate whose exact event diff it classifies.
-      - name: Checkout trusted base validation code
-        uses: actions/checkout@v7
-        with:
-          ref: main-build-testing
-          path: trusted
-          # Keep merge-base history and trees. The no-renames path diff needs no source blobs.
-          sparse-checkout: scripts/ci/pr-validation-plan.py
-          sparse-checkout-cone-mode: false
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Fetch PR head for the exact event diff
-        if: github.event_name == 'pull_request'
-        working-directory: trusted
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          git fetch --filter=blob:none --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
-            echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
-          }
-          # A stacked base can advance independently of its child. Fetch only
-          # a missing exact event commit, never substitute a mutable base tip.
-          # Keep the trusted main checkout unchanged and retain fail-open.
-          for sha in "$BASE_SHA" "$HEAD_SHA"; do
-            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::warning::Invalid event commit identity; the trusted planner will fail open."
-              continue
-            fi
-            if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$sha^{commit}" 2>/dev/null; then
-              git fetch --filter=blob:none --no-tags origin "$sha" || {
-                echo "::warning::Exact event commit unavailable; the trusted planner will fail open."
-              }
-            fi
-          done
-
-      # The maintained integration branch must always contain the trusted
-      # planner. Never fall back to executing planner code supplied by the PR.
-      - name: Require trusted validation planner
-        working-directory: trusted
-        run: |
-          set -euo pipefail
-          test -f scripts/ci/pr-validation-plan.py || {
-            echo "::error::Trusted PR validation planner is unavailable on main-build-testing; refusing candidate-controlled fallback."
-            exit 1
-          }
-
-      - name: Classify this PR's validation requirements
-        id: validation-plan
-        working-directory: trusted
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
-          DRAFT: ${{ github.event.pull_request.draft || false }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/pr-validation-plan.py \
-            --base-sha "$BASE_SHA" \
-            --head-sha "$HEAD_SHA" \
-            --draft "$DRAFT" \
-            --event-name "$EVENT_NAME"
-
   store-manual-host:
     name: Run fresh Android host regression for on-demand Store debug
-    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/android-host-regression.yml
     secrets: inherit
 
   playstore-debug-build:
     name: Build Play Store debug APK
-    needs: [plan, store-manual-host]
-    if: >-
-      always() &&
-      (needs.plan.result != 'success' ||
-       github.event_name == 'workflow_dispatch' ||
-       (github.event.pull_request.draft == false &&
-        needs.plan.outputs.run_playstore_debug == 'true' &&
-        needs.plan.outputs.run_full_debug != 'true'))
+    needs: store-manual-host
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
-      - name: Reject an invalid validation plan
-        if: needs.plan.result != 'success'
-        run: |
-          echo "::error::The PR validation planner failed. Refusing to report a successful Play Store build check."
-          exit 1
-
       - name: Reject failed manual host regression
-        if: github.event_name == 'workflow_dispatch' && needs.store-manual-host.result != 'success'
+        if: needs.store-manual-host.result != 'success'
         run: |
           echo "::error::Fresh Android host regression did not pass; refusing on-demand Store build."
           exit 1
 
       - name: Checkout
-        if: needs.plan.result == 'success'
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Set up Android SDK
-        if: needs.plan.result == 'success'
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK 36 for patched Media3 UI
-        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Java 21 for patched Media3 UI source build
-        if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Gradle
-        if: needs.plan.result == 'success'
         uses: gradle/actions/setup-gradle@v6
         with:
           validate-wrappers: true
@@ -154,7 +59,6 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Restore pinned Media3 UI candidate
-        if: needs.plan.result == 'success'
         id: media3-ui-cache
         uses: actions/cache/restore@v6
         with:
@@ -162,17 +66,14 @@ jobs:
           key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
 
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
-        if: needs.plan.result == 'success'
         env:
           MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Set up Java 27 for the Nuvio application build
-        if: needs.plan.result == 'success'
         uses: ./.github/actions/android-java27
 
       - name: Prepare runtime properties
-        if: needs.plan.result == 'success'
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
         run: |
@@ -207,11 +108,9 @@ jobs:
           grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
 
       - name: Set up Rust
-        if: needs.plan.result == 'success'
         uses: ./.github/actions/android-rust
 
       - name: Build Play Store debug APK
-        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -221,7 +120,7 @@ jobs:
             --max-workers=2 --stacktrace
 
       - name: Summarize Kotlin compiler phase costs
-        if: always() && needs.plan.result == 'success'
+        if: always() && needs.store-manual-host.result == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -231,7 +130,6 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify packaged diagnostics environment
-        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -241,7 +139,6 @@ jobs:
           python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
 
       - name: Upload Play Store debug APK
-        if: needs.plan.result == 'success'
         id: upload-playstore
         uses: actions/upload-artifact@v7
         with:
@@ -251,7 +148,6 @@ jobs:
           retention-days: 7
 
       - name: Generate APK provenance manifest
-        if: needs.plan.result == 'success'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
@@ -262,7 +158,6 @@ jobs:
           python3 scripts/ci/apk_provenance.py --output "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json" --apk "playstore-debug=$apk"
 
       - name: Verify generated APK provenance against built files
-        if: needs.plan.result == 'success'
         env:
           PLAYSTORE_DIGEST: ${{ steps.upload-playstore.outputs.artifact-digest }}
         run: |
@@ -272,7 +167,6 @@ jobs:
             --apk "playstore-debug=$apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST"
 
       - name: Upload APK provenance manifest
-        if: needs.plan.result == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: nuvio-apk-provenance-${{ github.run_id }}-${{ github.run_attempt }}
