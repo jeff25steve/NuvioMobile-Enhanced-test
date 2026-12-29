@@ -39,6 +39,12 @@ jobs:
           EXPECTED_CHANGED_FILES: ${{ github.event.pull_request.changed_files || '' }}
         run: |
           set -euo pipefail
+          # At the API cap the result is always fail-open. Skip up to 30 pages.
+          if [[ "$EXPECTED_CHANGED_FILES" =~ ^[0-9]+$ ]] && (( EXPECTED_CHANGED_FILES >= 3000 )); then
+            echo "run_shadow=true" >> "$GITHUB_OUTPUT"
+            echo "reason=changed-file count reached API limit" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files_json="$RUNNER_TEMP/kt-affected-pr-files.json"
           gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" > "$files_json"
@@ -76,6 +82,7 @@ jobs:
                   path.startswith(relevant_prefixes)
                   or "/src/" in f"/{path}"
                   or "/testFixtures/" in f"/{path}"
+                  or path == ".github/workflows/pr-validation-shadow.yml"
                   or path in relevant_files
                   or path.endswith(("gradle.properties", ".kt", ".java", ".kts", ".gradle"))
                   for path in files
@@ -90,14 +97,34 @@ jobs:
           print(f"reason={reason}")
           PY
 
-      - name: Checkout exact PR head and full history
+      # The pinned selector compares an explicit --base directly to the
+      # worktree. Only manual runs use its default merge-base discovery.
+      - name: Checkout exact shadow head
         if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
         uses: actions/checkout@v7
         continue-on-error: true
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
+
+      - name: Ensure the exact event base is available for comparison
+        id: snapshots
+        if: github.event_name == 'pull_request' && (steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success')
+        continue-on-error: true
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          # Single-commit PRs usually include the event base as HEAD's parent.
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            git cat-file -e "$BASE^{commit}"
+          fi
 
       - name: Restore incremental kt-affected graph
         if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
@@ -144,7 +171,7 @@ jobs:
 
       - name: Generate the affected-test proposal (shadow only)
         id: affected
-        if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
+        if: github.event_name != 'pull_request' || steps.snapshots.outcome == 'success'
         continue-on-error: true
         shell: bash
         env:
