@@ -49,6 +49,7 @@ import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -118,13 +119,19 @@ class HomeHeroFirstEffectFrameTest {
         traceRootFrames("real-surface", realDraw = true)
     }
 
+    private data class AppliedEffect(val heightPx: Float, val amountPx: Float, val hasRenderEffect: Boolean)
+
     private class Counters {
         val rootDraw = AtomicInteger()
         val coordSample = AtomicInteger()
         val canvasSample = AtomicInteger()
         val coordEffect = AtomicInteger()
         val canvasEffect = AtomicInteger()
-        fun describe() = "rootDraw=${rootDraw.get()} coordSample=${coordSample.get()} canvasSample=${canvasSample.get()} coordEffect=${coordEffect.get()} canvasEffect=${canvasEffect.get()}"
+        val coordPositiveEffect = AtomicInteger()
+        val canvasPositiveEffect = AtomicInteger()
+        val coordApplied = AtomicReference<AppliedEffect?>(null)
+        val canvasApplied = AtomicReference<AppliedEffect?>(null)
+        fun describe() = "rootDraw=${rootDraw.get()} coordSample=${coordSample.get()} canvasSample=${canvasSample.get()} coordEffect=${coordEffect.get()} canvasEffect=${canvasEffect.get()} coordPositive=${coordPositiveEffect.get()} canvasPositive=${canvasPositiveEffect.get()} coordApplied=${coordApplied.get()} canvasApplied=${canvasApplied.get()}"
     }
 
     private class CoordinateSource(private val counters: Counters) : Backdrop {
@@ -168,6 +175,10 @@ class HomeHeroFirstEffectFrameTest {
                     if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnDrawListener(listener)
                 }
             }
+            // Match the supported production modifier path: composition observes the
+            // changing value and supplies a fresh effect recipe. Reading only
+            // inside the effect observer left both effects at zero in #839.
+            val currentAmount = amount.floatValue
             key(generation.intValue) {
                 val coordinate = remember { CoordinateSource(counters) }
                 val canvas = rememberCanvasBackdrop {
@@ -187,11 +198,20 @@ class HomeHeroFirstEffectFrameTest {
                                     .drawPlainBackdrop(
                                         backdrop = source, shape = { CircleShape },
                                         effects = {
+                                            val a = currentAmount.dp.toPx()
+                                            val h = 3.dp.toPx()
                                             if (size.isSpecified) {
-                                                val a = amount.floatValue.dp.toPx()
-                                                if (a > 0) lens(3.dp.toPx(), a)
-                                                if (tag == CANVAS) counters.canvasEffect.incrementAndGet()
-                                                else counters.coordEffect.incrementAndGet()
+                                                if (a > 0) lens(h, a)
+                                                val applied = AppliedEffect(h, a, renderEffect != null)
+                                                if (tag == CANVAS) {
+                                                    counters.canvasEffect.incrementAndGet()
+                                                    counters.canvasApplied.set(applied)
+                                                    if (a > 0) counters.canvasPositiveEffect.incrementAndGet()
+                                                } else {
+                                                    counters.coordEffect.incrementAndGet()
+                                                    counters.coordApplied.set(applied)
+                                                    if (a > 0) counters.coordPositiveEffect.incrementAndGet()
+                                                }
                                             }
                                         },
                                     ),
@@ -206,6 +226,8 @@ class HomeHeroFirstEffectFrameTest {
         compose.onNodeWithTag(ROOT).assertIsDisplayed()
         if (realDraw) ShadowLooper.idleMainLooper()
         val baseline = captureRoot(prefix, "zero", counters)
+        val initialCanvasApplied = counters.canvasApplied.get()
+        val initialCoordinateApplied = counters.coordApplied.get()
         val frames = mutableListOf<Frame>()
         try {
             compose.runOnIdle { amount.floatValue = 5f }
@@ -217,6 +239,10 @@ class HomeHeroFirstEffectFrameTest {
                 ShadowLooper.idleMainLooper()
             }
             frames += captureRoot(prefix, "first-positive", counters)
+            val firstCanvasEffect = counters.canvasPositiveEffect.get()
+            val firstCoordinateEffect = counters.coordPositiveEffect.get()
+            val firstCanvasApplied = counters.canvasApplied.get()
+            val firstCoordinateApplied = counters.coordApplied.get()
             frames += captureRoot(prefix, "second-positive-same-state", counters)
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
@@ -230,6 +256,17 @@ class HomeHeroFirstEffectFrameTest {
             frames += captureRoot(prefix, "initial-positive-new-composition", counters)
 
             val failures = mutableListOf<String>()
+            val zeroRecipe = AppliedEffect(3f * unit, 0f, false)
+            val positiveRecipe = AppliedEffect(3f * unit, 5f * unit, true)
+            if (initialCanvasApplied != zeroRecipe || initialCoordinateApplied != zeroRecipe) {
+                failures += "invalid zero recipe: canvas=$initialCanvasApplied coordinate=$initialCoordinateApplied"
+            }
+            if (firstCanvasApplied != positiveRecipe || firstCoordinateApplied != positiveRecipe) {
+                failures += "first capture did not apply exact positive recipe: canvas=$firstCanvasApplied coordinate=$firstCoordinateApplied"
+            }
+            if (firstCanvasEffect <= 0 || firstCoordinateEffect <= 0) {
+                failures += "first capture did not execute both positive effect recipes: canvas=$firstCanvasEffect coordinate=$firstCoordinateEffect"
+            }
             for ((label, frame) in listOf(
                 "first" to frames[0],
                 "second" to frames[1],
@@ -240,12 +277,10 @@ class HomeHeroFirstEffectFrameTest {
                     val result = compare(baseline, frame, tag, unit)
                     println("HERO-FIRST-FRAME $prefix $label $tag $result")
                     if (!result.validZero) failures += "$tag invalid zero registration"
-                    // Diagnostic: preserve actual first-frame failures.
-                    // Stable later Canvas is an independent shader control,
-                    // not qualification of first frame or production hero.
-                    if (label == "next-frame" && tag == CANVAS && !result.warped) {
-                        failures += "later Canvas optical control did not genuinely warp retained source"
-                    }
+                    // Every captured positive frame must retain and refract its
+                    // actual source. A later successful frame is not a waiver
+                    // for the first root capture.
+                    if (!result.warped) failures += "$label $tag did not genuinely warp retained source"
                 }
             }
             if (realDraw && counters.rootDraw.get() <= 0) failures += "no actual root draw traversal was observed"
