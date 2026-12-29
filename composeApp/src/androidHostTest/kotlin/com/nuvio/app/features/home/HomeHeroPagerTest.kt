@@ -6,19 +6,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.app.features.home.components.HomeHeroSection
 import com.nuvio.app.features.home.components.observeHomeHeroTouch
 import org.junit.Rule
@@ -108,6 +115,35 @@ class HomeHeroPagerTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp")
+    fun cancelledHorizontalDragRestoresOriginalPageAndRestartsFullDwell() {
+        showHero()
+        compose.mainClock.advanceTimeBy(7_500L)
+        val hero = compose.onNodeWithTag("hero")
+        hero.performTouchInput {
+            down(Offset(width * 0.8f, height * 0.2f))
+            // A real release here would pass the page-change threshold.
+            moveTo(Offset(width * 0.2f, height * 0.2f))
+        }
+        commitPointerFrame()
+        hero.performTouchInput { cancel() }
+        commitPointerFrame()
+
+        // Allow any requested snap/remeasure, and keep the original page
+        // visible without allowing a full auto-cycle dwell to elapse.
+        compose.mainClock.advanceTimeBy(1_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.onAllNodes(hasText("Hero 1")).assertCountEquals(0)
+        val dots = compose.onNodeWithContentDescription("Featured titles")
+        dots.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 of 8"))
+
+        compose.mainClock.advanceTimeBy(5_500L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_500L)
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
     fun quickTitleTapStillOpensTheItemAndRearmsTheDwell() {
         var clicked: String? = null
         showHero(onItemClick = { clicked = it.id })
@@ -118,6 +154,75 @@ class HomeHeroPagerTest {
         compose.onNodeWithText("Hero 0").assertIsDisplayed()
         compose.mainClock.advanceTimeBy(2_000L)
         compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp")
+    fun cardIndicatorHoldAndCurrentDotTapRestartFullDwell() {
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroSection(
+                    items = items, heroStyle = HomeHeroStyle.CARD,
+                    modifier = Modifier.width(390.dp).testTag("hero"),
+                    trailerPlaybackEnabled = false,
+                )
+            }
+        }
+        val dots = compose.onNodeWithContentDescription("Featured titles")
+        fun assertSelected(position: Int) {
+            dots.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "$position of 8"))
+        }
+        assertSelected(1)
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(7_500L)
+        // Hold the selected pill and a second finger on the sibling artwork;
+        // the one enclosing observer must keep the original dwell paused
+        // until both are released, regardless of which child received input.
+        val hero = compose.onNodeWithTag("hero")
+        val heroBounds = hero.fetchSemanticsNode().boundsInRoot
+        val dotBounds = dots.fetchSemanticsNode().boundsInRoot
+        val firstDot = Offset(
+            dotBounds.left - heroBounds.left + dotBounds.width * 0.08f,
+            dotBounds.center.y - heroBounds.top,
+        )
+        hero.performTouchInput {
+            down(0, firstDot)
+            down(1, Offset(width * 0.5f, height * 0.25f))
+        }
+        commitPointerFrame()
+        compose.mainClock.advanceTimeBy(10_000L)
+        assertSelected(1)
+        hero.performTouchInput { up(1) }
+        commitPointerFrame()
+        compose.mainClock.advanceTimeBy(10_000L)
+        assertSelected(1)
+        hero.performTouchInput { up(0) }
+        commitPointerFrame()
+        compose.mainClock.advanceTimeBy(7_000L)
+        assertSelected(1)
+
+        // Tap the already selected dot, which does not change the page but
+        // must independently renew the full dwell interval.
+        dots.performTouchInput { click(Offset(width * 0.08f, height * 0.5f)) }
+        commitPointerFrame()
+        compose.mainClock.advanceTimeBy(7_000L)
+        assertSelected(1)
+        compose.mainClock.advanceTimeBy(2_000L)
+        assertSelected(2)
+    }
+
+    @Test
+    fun rightToLeftPhysicalSwipeAdvancesAndReversesLogicalPages() {
+        showHero(layoutDirection = LayoutDirection.Rtl)
+        swipeRight()
+        compose.mainClock.advanceTimeBy(2_000L)
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+
+        compose.onNodeWithTag("hero").performTouchInput {
+            swipe(Offset(width * 0.7f, height * 0.3f), Offset(width * 0.3f, height * 0.3f))
+        }
+        compose.mainClock.advanceTimeBy(2_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
     }
 
     @Test
@@ -167,14 +272,19 @@ class HomeHeroPagerTest {
         compose.waitForIdle()
     }
 
-    private fun showHero(onItemClick: ((MetaPreview) -> Unit)? = null) {
+    private fun showHero(
+        onItemClick: ((MetaPreview) -> Unit)? = null,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    ) {
         compose.setContent {
-            MaterialTheme {
-                HomeHeroSection(
-                    items = items,
-                    modifier = Modifier.width(390.dp).testTag("hero"),
-                    onItemClick = onItemClick,
-                )
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                MaterialTheme {
+                    HomeHeroSection(
+                        items = items,
+                        modifier = Modifier.width(390.dp).testTag("hero"),
+                        onItemClick = onItemClick,
+                    )
+                }
             }
         }
         compose.onNodeWithText("Hero 0").assertIsDisplayed()

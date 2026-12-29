@@ -8,6 +8,9 @@ internal data class HomeHeroTouchDwell(
     fun withTouch(touching: Boolean): HomeHeroTouchDwell =
         if (this.touching == touching) this else HomeHeroTouchDwell(touching, generation + 1L)
 
+    /** Renew dwell for a direct indicator selection, including non-touch accessibility actions. */
+    fun restart(): HomeHeroTouchDwell = copy(generation = generation + 1L)
+
     fun canAdvance(scheduledGeneration: Long): Boolean =
         !touching && generation == scheduledGeneration
 }
