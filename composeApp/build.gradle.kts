@@ -424,6 +424,14 @@ kotlin {
         minSdk = libs.versions.android.minSdk.get().toInt()
         androidResources.enable = true
         withHostTest { isIncludeAndroidResources = true }
+        // Detached research only; normal host and app APK tasks never opt in.
+        if (providers.gradleProperty("nuvio.heroWindowEvidence").orNull == "true") {
+            withDeviceTest {
+                applicationId = "com.nuvio.herooptics.research"
+                instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+                execution = "HOST"
+            }
+        }
 
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
@@ -603,6 +611,17 @@ kotlin {
             }
             if (androidDistribution == "full") {
                 kotlin.srcDir(project.file("src/androidFullHostTest/kotlin"))
+            }
+        }
+        if (providers.gradleProperty("nuvio.heroWindowEvidence").orNull == "true") {
+            getByName("androidDeviceTest") {
+                dependencies {
+                    implementation(libs.kotlin.testJunit)
+                    implementation(libs.androidx.test.runner)
+                    implementation(libs.androidx.test.core)
+                    implementation(libs.androidx.testExt.junit)
+                    implementation(libs.androidx.activity.compose)
+                }
             }
         }
         commonMain.dependencies {
