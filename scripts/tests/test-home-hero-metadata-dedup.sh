@@ -3,13 +3,15 @@ set -eu
 
 ROOT_DIR="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
 META_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeHeroMetaRepository.kt"
+RELEASE_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeHeroReleaseInfo.kt"
 HERO_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt"
 HOME_SCREEN_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt"
 HERO_COMPONENT_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt"
 UNIT_TEST_SOURCE="$ROOT_DIR/composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeHeroMetaRepositoryTest.kt"
+RELEASE_TEST_SOURCE="$ROOT_DIR/composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeHeroReleaseInfoTest.kt"
 PERFORMANCE_REVIEW="$ROOT_DIR/docs/engineering/android-startup-critical-path-review.md"
 
-for source in "$META_SOURCE" "$HERO_SOURCE" "$HOME_SCREEN_SOURCE" "$HERO_COMPONENT_SOURCE" "$UNIT_TEST_SOURCE" "$PERFORMANCE_REVIEW"; do
+for source in "$META_SOURCE" "$RELEASE_SOURCE" "$HERO_SOURCE" "$HOME_SCREEN_SOURCE" "$HERO_COMPONENT_SOURCE" "$UNIT_TEST_SOURCE" "$RELEASE_TEST_SOURCE" "$PERFORMANCE_REVIEW"; do
   [ -s "$source" ] || {
     echo "FAIL: Home hero metadata source is missing or empty: $source" >&2
     exit 1
@@ -41,10 +43,36 @@ grep -Fq 'description = description?.takeIf { it.isNotBlank() }' "$META_SOURCE" 
   fail "The shared hero mapper must preserve a non-empty catalogue synopsis."
 grep -Fq 'details?.description?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
   fail "The shared hero mapper must fill a missing synopsis from metadata."
-grep -Fq 'releaseInfo = releaseInfo?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
-  fail "The shared hero mapper must preserve meaningful catalogue release information."
-grep -Fq '?: details?.releaseInfo?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
-  fail "The shared hero mapper must fill a blank catalogue release from meaningful details."
+# The mapper delegates release presentation to the single exact resolver.
+# Retain the former catalogue-first/details-fallback contract inside that
+# resolver; its new terminal-year logic may enrich only an unambiguous year.
+hero_meta_mapper="$(awk '
+  /^internal fun MetaPreview.withHeroMeta\(/ { capturing = 1 }
+  capturing && /^}/ { print; exit }
+  capturing { print }
+' "$META_SOURCE")"
+[ -n "$hero_meta_mapper" ] || fail "Could not extract the shared hero mapper."
+printf '%s\n' "$hero_meta_mapper" | grep -Fq 'releaseInfo = homeHeroReleaseInfoWithDetails(meta),' ||
+  fail "The shared hero mapper must use its single release-info resolver."
+hero_release_resolver="$(awk '
+  /^internal fun MetaPreview.homeHeroReleaseInfoWithDetails\(/ { capturing = 1 }
+  capturing && /^}/ { print; exit }
+  capturing { print }
+' "$RELEASE_SOURCE")"
+[ -n "$hero_release_resolver" ] || fail "Could not extract the shared hero release-info resolver."
+printf '%s\n' "$hero_release_resolver" | awk '
+  index($0, "val existing = releaseInfo?.takeIf { it.isNotBlank() }") { catalogue = NR; catalogues++ }
+  index($0, "?: details?.releaseInfo?.takeIf { it.isNotBlank() }") { details = NR; fallbacks++ }
+  END { exit !(catalogues == 1 && fallbacks == 1 && details == catalogue + 1) }
+' || fail "The shared hero release resolver must preserve meaningful catalogue information before filling a blank release from details."
+printf '%s\n' "$hero_release_resolver" | grep -Fq 'val startYear = (existing?.trim() ?: homeHeroReleaseInfo()).exactHeroReleaseYear() ?: return existing' ||
+  fail "The release resolver must preserve explicit spans, ongoing labels and dates."
+printf '%s\n' "$hero_release_resolver" | grep -Fq 'if (catalogueStart != null && catalogueStart != startYear) return existing' ||
+  fail "The release resolver must not invent a range from conflicting catalogue years."
+grep -Fq 'known ended series use authorized last air year without replacing an explicit catalogue span' "$RELEASE_TEST_SOURCE" ||
+  fail "The hero release resolver requires an executable ended-series span regression."
+grep -Fq 'ambiguous or inconsistent ended years never invent a range' "$RELEASE_TEST_SOURCE" ||
+  fail "The hero release resolver requires an executable inconsistent-date regression."
 grep -Fq 'blank catalog release falls back to actual detail release' "$UNIT_TEST_SOURCE" ||
   fail "The hero mapper requires an executable blank release regression."
 grep -Fq 'blank-only detail genre list cannot erase catalog genres' "$UNIT_TEST_SOURCE" ||
