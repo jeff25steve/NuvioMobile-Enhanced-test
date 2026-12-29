@@ -56,8 +56,6 @@ actual fun HeroTrailerPlayerSurface(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var playerContainer by remember { mutableStateOf<HeroTrailerTextureContainer?>(null) }
-
     val dataSourceFactory = remember(context) {
         PlatformPlaybackDataSourceFactory.create(
             context = context,
@@ -96,6 +94,8 @@ actual fun HeroTrailerPlayerSurface(
     val latestOnError = key(exoPlayer) { rememberUpdatedState(onError) }
     val latestOnPositionUpdate = key(exoPlayer) { rememberUpdatedState(onPositionUpdate) }
     val positionSession = remember(exoPlayer) { HeroTrailerPositionSession() }
+    // Disposal of an old player must never clear the replacement's container state.
+    var playerContainer by remember(exoPlayer) { mutableStateOf<HeroTrailerTextureContainer?>(null) }
     var hasRenderedFirstFrame by remember(exoPlayer) { mutableStateOf(false) }
     var letterboxZoom by remember(exoPlayer) { mutableFloatStateOf(1f) }
     val letterboxZoomState = animateFloatAsState(
@@ -105,22 +105,37 @@ actual fun HeroTrailerPlayerSurface(
     )
 
     DisposableEffect(exoPlayer, lifecycleOwner) {
+        fun isPlayerTerminal(): Boolean =
+            exoPlayer.playbackState == Player.STATE_ENDED || exoPlayer.playerError != null
+
+        fun revealRenderedFrame() {
+            val container = playerContainer ?: return
+            val outputAttached = container.isAttachedTo(exoPlayer)
+            val lifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            val playerTerminal = isPlayerTerminal()
+            if (!positionSession.canRevealFrame(outputAttached, lifecycleStarted, playerTerminal)) return
+            // The retained poster is still underneath the video. Keep the texture
+            // transparent until the currently attached player has drawn a frame.
+            container.alpha = 1f
+            if (positionSession.markReadyReported(outputAttached, lifecycleStarted, playerTerminal)) {
+                latestOnReady.value()
+            }
+        }
+
         fun detachVideoSurface() {
-            playerContainer?.detachPlayer(exoPlayer)
-            playerContainer?.alpha = 0f
+            positionSession.onOutputDetached()
+            playerContainer?.let { container ->
+                if (container.isAttachedTo(exoPlayer)) {
+                    container.alpha = 0f
+                    container.detachPlayer(exoPlayer)
+                }
+            }
         }
 
         val listener = object : Player.Listener {
-            private var readyReported = false
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
-                    Player.STATE_READY -> {
-                        if (!readyReported && positionSession.active) {
-                            readyReported = true
-                            latestOnReady.value()
-                        }
-                    }
                     Player.STATE_ENDED -> {
                         if (positionSession.markTerminal()) {
                             latestOnEnded.value()
@@ -131,11 +146,19 @@ actual fun HeroTrailerPlayerSurface(
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                playerContainer?.setVideoSize(videoSize)
+                if (positionSession.active && !isPlayerTerminal()) {
+                    playerContainer?.takeIf { it.isAttachedTo(exoPlayer) }?.setVideoSize(videoSize)
+                }
             }
 
             override fun onRenderedFirstFrame() {
+                if (!positionSession.onRenderedFrame(
+                        outputAttached = playerContainer?.isAttachedTo(exoPlayer) == true,
+                        playerTerminal = isPlayerTerminal(),
+                    )
+                ) return
                 hasRenderedFirstFrame = true
+                revealRenderedFrame()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -148,9 +171,9 @@ actual fun HeroTrailerPlayerSurface(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
-                    if (latestPlayWhenReady.value && exoPlayer.playbackState != Player.STATE_ENDED) {
+                    if (latestPlayWhenReady.value && positionSession.active && !isPlayerTerminal()) {
                         playerContainer?.attachPlayer(exoPlayer)
-                        playerContainer?.alpha = 1f
+                        revealRenderedFrame()
                         exoPlayer.play()
                     }
                 }
@@ -179,13 +202,14 @@ actual fun HeroTrailerPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer, playWhenReady) {
-        if (exoPlayer.playbackState == Player.STATE_ENDED) {
+        if (!positionSession.active || exoPlayer.playbackState == Player.STATE_ENDED || exoPlayer.playerError != null) {
             return@LaunchedEffect
         }
-        exoPlayer.playWhenReady = playWhenReady
-        if (playWhenReady) {
+        val foregroundPlayback = playWhenReady &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        exoPlayer.playWhenReady = foregroundPlayback
+        if (foregroundPlayback) {
             playerContainer?.attachPlayer(exoPlayer)
-            playerContainer?.alpha = 1f
             exoPlayer.play()
         } else {
             exoPlayer.pause()
@@ -233,13 +257,18 @@ actual fun HeroTrailerPlayerSurface(
         factory = { viewContext ->
             HeroTrailerTextureContainer(viewContext).apply {
                 layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-                attachPlayer(exoPlayer)
+                alpha = 0f
                 playerContainer = this
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    attachPlayer(exoPlayer)
+                }
             }
         },
         update = { container ->
             playerContainer = container
-            if (playWhenReady) {
+            if (playWhenReady && positionSession.active &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
                 container.attachPlayer(exoPlayer)
             }
         },
@@ -255,6 +284,28 @@ actual fun HeroTrailerPlayerSurface(
 internal class HeroTrailerPositionSession {
     var active: Boolean = true
         private set
+    private var frameOnAttachedOutput = false
+    private var readyReported = false
+
+    /** READY is not visual readiness. Only the exact rendered-frame event records pixels. */
+    fun onRenderedFrame(outputAttached: Boolean, playerTerminal: Boolean): Boolean {
+        if (!active || !outputAttached || playerTerminal) return false
+        frameOnAttachedOutput = true
+        return true
+    }
+
+    fun canRevealFrame(outputAttached: Boolean, lifecycleStarted: Boolean, playerTerminal: Boolean): Boolean =
+        active && frameOnAttachedOutput && outputAttached && lifecycleStarted && !playerTerminal
+
+    fun markReadyReported(outputAttached: Boolean, lifecycleStarted: Boolean, playerTerminal: Boolean): Boolean {
+        if (readyReported || !canRevealFrame(outputAttached, lifecycleStarted, playerTerminal)) return false
+        readyReported = true
+        return true
+    }
+
+    fun onOutputDetached() {
+        frameOnAttachedOutput = false
+    }
 
     fun markTerminal(): Boolean {
         if (!active) return false
@@ -292,10 +343,14 @@ private class HeroTrailerTextureContainer(
         textureView.isClickable = false
     }
 
+    fun isAttachedTo(player: ExoPlayer): Boolean = attachedPlayer === player
+
     fun attachPlayer(player: ExoPlayer) {
         if (attachedPlayer === player) return
+        alpha = 0f
         attachedPlayer?.clearVideoTextureView(textureView)
         attachedPlayer = player
+        setVideoSize(player.videoSize)
         player.setVideoTextureView(textureView)
     }
 
