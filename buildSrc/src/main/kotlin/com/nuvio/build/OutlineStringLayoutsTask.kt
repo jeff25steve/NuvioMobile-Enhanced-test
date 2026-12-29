@@ -18,6 +18,9 @@ abstract class OutlineStringLayoutsTask : DefaultTask() {
     @get:Input
     abstract val indexed: Property<Boolean>
 
+    @get:Input
+    abstract val packed: Property<Boolean>
+
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val original: DirectoryProperty
@@ -40,10 +43,11 @@ abstract class OutlineStringLayoutsTask : DefaultTask() {
             into(output)
         }
         val useIndex = indexed.get()
+        val usePacked = packed.get()
         val page = Regex("""String[0-9]+\.commonMain\.kt""")
         output.walkTopDown().filter { it.isFile && page.matches(it.name) }.forEach { file ->
             val source = file.readText()
-            val outlined = outlineStringLayouts(source, useIndex)
+            val outlined = outlineStringLayouts(source, useIndex, usePacked)
             if (outlined != source) file.writeText(outlined)
         }
     }

@@ -659,14 +659,17 @@ kotlin {
 // explicitly testing the pinned Compose generator in an Android build.
 val stringLayouts = providers.gradleProperty("nuvio.android.stringLayouts").orElse("false").get()
 if (stringLayouts != "false") {
-    require(stringLayouts == "true" || stringLayouts == "indexed") { "Use false, true or indexed for string layouts" }
+    require(stringLayouts in setOf("true", "indexed", "packed")) {
+        "Use false, true, indexed or packed for string layouts"
+    }
     require(configuredAndroidDistribution != null) { "Select an Android distribution for string layout trials" }
     require(libs.versions.composeMultiplatform.get() == "1.13.0") { "Recheck the Compose accessor format" }
     val accessors = layout.buildDirectory.dir("generated/compose/resourceGenerator/kotlin/commonMainResourceAccessors")
     val outlined = tasks.register<OutlineStringLayoutsTask>("outlineAndroidStringLayouts") {
         dependsOn("generateResourceAccessorsForCommonMain")
         original.set(accessors)
-        indexed.set(stringLayouts == "indexed")
+        indexed.set(stringLayouts != "true")
+        packed.set(stringLayouts == "packed")
         destination.set(layout.buildDirectory.dir("generated/nuvio/layoutAccessors"))
     }
     kotlin.sourceSets.named("commonMain").configure {
@@ -678,6 +681,7 @@ if (stringLayouts != "false") {
         val producers = kotlin.sourceDirectories.buildDependencies.getDependencies(null)
         val retained = project.files(roots - originalRoot).builtBy(producers)
         kotlin.setSrcDirs(listOf(retained, outlined.flatMap { it.destination }))
+        if (stringLayouts == "packed") kotlin.srcDir("src/packedStrings/kotlin")
         check(originalRoot !in kotlin.srcDirs.map { it.absoluteFile.normalize() })
     }
 }

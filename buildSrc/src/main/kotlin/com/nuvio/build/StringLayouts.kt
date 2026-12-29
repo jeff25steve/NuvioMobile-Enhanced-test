@@ -13,6 +13,7 @@ private data class Call(val start: Int, val id: String, val key: String, val ran
 // hold 24,300 possible offset deltas times 2,700 possible lengths.
 private const val FIRST = 37
 private const val RADIX = 90
+private const val SHORT_SIZES = 128
 private const val SIZES = 2700
 private const val DELTAS = RADIX * RADIX * RADIX * RADIX / SIZES
 
@@ -24,7 +25,7 @@ private data class Column(val index: Int, var minimum: Int)
 private data class Address(val order: Int, val start: Int)
 private data class Page(val columns: Map<String, Column>, val data: String, val addresses: Map<Int, Address>)
 
-private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String>): Page? {
+private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String>, packed: Boolean): Page? {
     val columns = linkedMapOf<String, Column>()
     val rows = linkedMapOf<List<String>, List<Pair<Call, List<Int>>>>()
     var units = 0
@@ -66,14 +67,26 @@ private fun indexPage(layouts: Map<List<String>, List<Call>>, lines: List<String
         data.append((FIRST + paths.size).toChar())
         for (path in paths) data.writePair(path.index)
         for ((call, ranges) in calls) {
-            addresses[call.start] = Address(order, data.length)
+            // The low bit of the order address tags a whole row. Even the
+            // largest tagged address (2 * 65535 + 1) fits three digits.
+            val short = packed && paths.indices.all { i ->
+                val delta = ranges[2 * i] - paths[i].minimum
+                val size = ranges[2 * i + 1]
+                size < SHORT_SIZES && delta.toLong() * SHORT_SIZES + size < RADIX * RADIX * RADIX
+            }
+            val tag = if (packed) 2 * order + (if (short) 1 else 0) else order
+            addresses[call.start] = Address(tag, data.length)
             for ((i, path) in paths.withIndex()) {
                 val delta = ranges[2 * i] - path.minimum
                 val length = ranges[2 * i + 1]
                 if (delta >= DELTAS || length >= SIZES) return null
-                val range = delta * SIZES + length
-                data.writePair(range / (RADIX * RADIX))
-                data.writePair(range % (RADIX * RADIX))
+                if (short) {
+                    data.writeTriple(delta * SHORT_SIZES + length)
+                } else {
+                    val range = delta * SIZES + length
+                    data.writePair(range / (RADIX * RADIX))
+                    data.writePair(range % (RADIX * RADIX))
+                }
             }
         }
     }
@@ -101,6 +114,7 @@ private fun compactCollector(
     layouts: Map<List<String>, List<Call>>,
     lines: MutableList<String>,
     omitted: BooleanArray,
+    packed: Boolean,
 ): Slots? {
     val calls = layouts.values.flatten().sortedBy { it.start }
     if (calls.size !in 1..100 || calls.size != page.addresses.size) return null
@@ -145,7 +159,8 @@ private fun compactCollector(
     }
     if (!consume("}") || cursor != lines.lastIndex) return null
 
-    lines[first] = "private val pageEntries = Array(${calls.size}) { pageString(it) }\n\n" + lines[first]
+    val factory = if (packed) "entry" else "pageString"
+    lines[first] = "private val pageEntries = Array(${calls.size}) { $factory(it) }\n\n" + lines[first]
     lines[body] = """  for (entry in pageEntries) {
     val resource = entry.value
     map.put(resource.key, resource)
@@ -154,7 +169,7 @@ private fun compactCollector(
     return Slots(slots, index.toString(), keys.toString())
 }
 
-private fun StringBuilder.appendInitializer(slots: Slots?) {
+private fun StringBuilder.appendInitializer(slots: Slots?, packed: Boolean) {
     if (slots == null) {
         appendLine("private fun pageString(key: String, order: Int, start: Int): Lazy<StringResource> = lazy {")
         return
@@ -162,16 +177,37 @@ private fun StringBuilder.appendInitializer(slots: Slots?) {
     val pairBias = FIRST * (RADIX + 1)
     val tripleBias = pairBias * RADIX + FIRST
     val literal = "\"\"\"${slots.index}\"\"\""
-    appendLine("""private fun pageString(slot: Int): Lazy<StringResource> = lazy {
-    val index = $literal
+    if (packed) {
+        // One holder instead of a Lazy plus a captured lambda for every key.
+        // Publish only after a successful decode. A failed read can retry.
+        appendLine("""private fun entry(slot: Int): Lazy<StringResource> = object : Lazy<StringResource> {
+    @kotlin.concurrent.Volatile private var cached: StringResource? = null
+    override fun isInitialized() = cached != null
+    override val value: StringResource
+        get() = cached ?: initialize()
+
+    @kotlin.jvm.Synchronized
+    private fun initialize(): StringResource = cached ?: pageString(slot).also { cached = it }
+}
+
+private fun pageString(slot: Int): StringResource {""")
+    } else {
+        appendLine("private fun pageString(slot: Int): Lazy<StringResource> = lazy {")
+    }
+    val tag = if (packed) "packed" else "order"
+    appendLine("""    val index = $literal
     val keys = "${slots.keys}"
     val i = 8 * slot
     val key = keys.substring(index[i].code * $RADIX + index[i + 1].code - $pairBias, index[i + 8].code * $RADIX + index[i + 9].code - $pairBias)
-    val order = (index[i + 2].code * $RADIX + index[i + 3].code) * $RADIX + index[i + 4].code - $tripleBias
-    val start = (index[i + 5].code * $RADIX + index[i + 6].code) * $RADIX + index[i + 7].code - $tripleBias""")
+    val $tag = (index[i + 2].code * $RADIX + index[i + 3].code) * $RADIX + index[i + 4].code - $tripleBias""")
+    if (packed) {
+        appendLine("    val order = packed / 2")
+        appendLine("    val width = 4 - packed % 2")
+    }
+    appendLine("""    val start = (index[i + 5].code * $RADIX + index[i + 6].code) * $RADIX + index[i + 7].code - $tripleBias""")
 }
 
-private fun StringBuilder.appendPage(page: Page, slots: Slots?) {
+private fun StringBuilder.appendPage(page: Page, slots: Slots?, packed: Boolean) {
     // The pinned item grammar ends in a quoted asset path containing no commas.
     val cases = linkedMapOf<String, MutableList<Int>>()
     val locales = linkedMapOf<String, String>()
@@ -198,10 +234,16 @@ private fun StringBuilder.appendPage(page: Page, slots: Slots?) {
     val literal = "\"\"\"${page.data}\"\"\""
     val offsets = page.columns.values.joinToString { it.minimum.toString() }
     appendLine().appendLine("private val pageOffsets = intArrayOf($offsets)")
-    appendLine("""
-private fun pageItem(data: String, tag: Int, pos: Int): ResourceItem {
-    val range = ((data[pos].code * $RADIX + data[pos + 1].code) * $RADIX + data[pos + 2].code) * $RADIX + data[pos + 3].code - $bias
-    val index = data[tag].code * $RADIX + data[tag + 1].code - ${FIRST * (RADIX + 1)}
+    val widthArg = if (packed) ", width: Int" else ""
+    appendLine().appendLine("private fun pageItem(data: String, tag: Int, pos: Int$widthArg): ResourceItem {")
+    if (packed) {
+        val tripleBias = FIRST * (RADIX * RADIX + RADIX + 1)
+        appendLine("""    val prefix = (data[pos].code * $RADIX + data[pos + 1].code) * $RADIX + data[pos + 2].code - $tripleBias
+    val range = if (width == 3) (prefix / $SHORT_SIZES) * $SIZES + prefix % $SHORT_SIZES else prefix * $RADIX + data[pos + 3].code - $FIRST""")
+    } else {
+        appendLine("""    val range = ((data[pos].code * $RADIX + data[pos + 1].code) * $RADIX + data[pos + 2].code) * $RADIX + data[pos + 3].code - $bias""")
+    }
+    appendLine("""    val index = data[tag].code * $RADIX + data[tag + 1].code - ${FIRST * (RADIX + 1)}
     val qualifiers = when (index) {""")
     for ((source, indices) in cases) appendLine("        ${indices.joinToString()} -> $source")
     // A String array forces a large filled-new-array/range at class initialization.
@@ -216,10 +258,18 @@ private fun pageItem(data: String, tag: Int, pos: Int): ResourceItem {
     return ResourceItem(qualifiers, path, (pageOffsets[index] + range / $SIZES).toLong(), (range % $SIZES).toLong())
 }
 """)
-    appendInitializer(slots)
+    appendInitializer(slots, packed)
     appendLine("""    val data = $literal
-    val count = data[order].code - $FIRST
-    val items = if (count == 1) setOf(pageItem(data, order + 1, start)) else {
+    val count = data[order].code - $FIRST""")
+    if (packed) {
+        appendLine("""    val items = if (count == 1) setOf(pageItem(data, order + 1, start, width)) else {
+        PageItems(Array(count) { i -> pageItem(data, order + 1 + 2 * i, start + width * i, width) })
+    }
+    return StringResource("string:${'$'}key", key, items)
+}""")
+        return
+    }
+    appendLine("""    val items = if (count == 1) setOf(pageItem(data, order + 1, start)) else {
         val result = LinkedHashSet<ResourceItem>(count * 4 / 3 + 1)
         for (i in 0 until count) result.add(pageItem(data, order + 1 + 2 * i, start + 4 * i))
         result
@@ -233,7 +283,7 @@ private fun pageItem(data: String, tag: Int, pos: Int): ResourceItem {
  * The layout key includes every path, qualifier and position in source order.
  * Indexed mode shares one lazy initializer per file and retains per-item compound sets.
  */
-internal fun outlineStringLayouts(source: String, indexed: Boolean = false): String {
+internal fun outlineStringLayouts(source: String, indexed: Boolean = false, packed: Boolean = false): String {
     if (!source.endsWith('\n') || '\r' in source) return source
     if ("private fun layout" in source || "private fun pageString" in source) return source
     val lines = source.split('\n').toMutableList()
@@ -259,9 +309,15 @@ internal fun outlineStringLayouts(source: String, indexed: Boolean = false): Str
     val omitted = BooleanArray(lines.size)
     val helpers = StringBuilder()
     var helperCount = 0
-    val page = if (indexed) indexPage(layouts, lines) else null
-    val slots = page?.let { compactCollector(it, layouts, lines, omitted) }
-    if (page != null) helpers.appendPage(page, slots)
+    // Distinct paths prove distinct ResourceItems for the array-backed set.
+    // Keep setOf semantics if a future generator repeats or aliases a path.
+    val usePacked = indexed && packed && layouts.keys.all { layout ->
+        layout.distinctBy { it.substringAfterLast(", ") }.size == layout.size
+    }
+    val page = if (indexed) indexPage(layouts, lines, usePacked) else null
+    val slots = page?.let { compactCollector(it, layouts, lines, omitted, usePacked) }
+    if (usePacked && slots == null) return outlineStringLayouts(source, indexed = true)
+    if (page != null) helpers.appendPage(page, slots, usePacked)
     for ((layout, calls) in layouts) {
         val inPage = page != null && calls.first().start in page.addresses
         if (!inPage && (calls.size < 3 || layout.size < 3)) continue
