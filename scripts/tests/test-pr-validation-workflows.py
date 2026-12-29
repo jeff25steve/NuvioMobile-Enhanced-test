@@ -418,7 +418,9 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn('test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"', workflow)
         self.assertIn('range="$BASE_SHA..HEAD"', workflow)
         self.assertIn('range="origin/main-build-testing...HEAD"', workflow)
-        self.assertIn('git diff --name-only --diff-filter=ACMRT -z "$range"', workflow)
+        self.assertIn("filter: ${{ (github.event_name != 'pull_request' || github.base_ref != 'main-build-testing') && 'blob:none' || '' }}", workflow)
+        self.assertIn('git fetch --filter=blob:none --no-tags origin main-build-testing:', workflow)
+        self.assertIn('git diff --name-only --diff-filter=ACMRT --no-renames -z "$range"', workflow)
 
     def test_ci_contract_workflow_pins_actionlint_and_checks_every_workflow(self):
         workflow = read(".github/workflows/pr-validation-contracts.yml")
