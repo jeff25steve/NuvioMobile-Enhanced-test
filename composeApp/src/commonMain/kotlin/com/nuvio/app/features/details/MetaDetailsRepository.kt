@@ -348,6 +348,7 @@ object MetaDetailsRepository {
                                 manifests,
                                 type,
                                 tmdbEnrichmentFallbackItemId(id, metaLookupId),
+                                isCurrent = { isCurrentLoad(owner, requestKey, requestJob) },
                             )
                         }.getOrNull()
                     }
@@ -528,7 +529,7 @@ object MetaDetailsRepository {
                 }
             }
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
-            val attemptedPreferredProviderKey = preferredMetaProviderKey
+            var attemptedPreferredProviderKey = preferredMetaProviderKey
                 ?.trim()
                 ?.takeIf { preferredKey -> manifests.any { it.manifest.voiceSearchProviderKey() == preferredKey } }
 
@@ -562,12 +563,16 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
-            val enrichmentItemId = tmdbEnrichmentFallbackItemId(id, metaLookupId)
-            val result = withContext(Dispatchers.Default) {
+            suspend fun fetchCandidates(
+                candidates: List<MetaDetailsManifestCandidate>,
+                resolvedId: String,
+            ): FetchedMetaDetails? = withContext(Dispatchers.Default) {
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@withContext null
                 fetchFirstAvailableMeta(
-                    manifests,
+                    candidates,
                     type,
-                    enrichmentItemId,
+                    tmdbEnrichmentFallbackItemId(id, resolvedId),
+                    isCurrent = { isCurrentLoad(owner, requestKey, requestJob) },
                 ) { provisionalMeta ->
                     withContext(Dispatchers.Main) {
                         if (isCurrentLoad(owner, requestKey, requestJob)) {
@@ -579,7 +584,38 @@ object MetaDetailsRepository {
                     }
                 }
             }
+            var result = fetchCandidates(manifests, metaLookupId)
             if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
+            if (result == null) {
+                val recovered = recoverFailedNativeMeta(
+                    originalId = id,
+                    lookupId = metaLookupId,
+                    savedOffline = savedOfflineMeta != null,
+                    attempted = manifests,
+                    isCurrent = { isCurrentLoad(owner, requestKey, requestJob) },
+                    resolve = {
+                        OpenMetadata.resolveTitle(type, id, owner) {
+                            isCurrentLoad(owner, requestKey, requestJob)
+                        }
+                    },
+                    find = { mapped ->
+                        findReadyMetaManifestCandidates(
+                            type, id, mapped, preferredMetaProviderKey, catalogMetaProviderKey,
+                        )
+                    },
+                    fetch = { candidates, mapped -> fetchCandidates(candidates, mapped) },
+                )
+                if (!isCurrentLoad(owner, requestKey, requestJob)) return@launchActiveLoad
+                if (recovered != null) {
+                    metaLookupId = recovered.resolvedId
+                    result = recovered.result
+                    if (attemptedPreferredProviderKey == null) {
+                        attemptedPreferredProviderKey = preferredMetaProviderKey
+                            ?.trim()
+                            ?.takeIf { key -> recovered.candidates.any { it.manifest.voiceSearchProviderKey() == key } }
+                    }
+                }
+            }
             if (result != null) {
                 val preferredRefreshState = attemptedPreferredProviderKey
                     ?.takeIf { it != (result.source as? MetaDetailsSource.Addon)?.providerKey }
@@ -1130,10 +1166,13 @@ object MetaDetailsRepository {
         manifests: List<MetaDetailsManifestCandidate>,
         type: String,
         enrichmentItemId: String,
+        isCurrent: () -> Boolean,
         onProvisionalMeta: suspend (MetaDetails) -> Unit = {},
     ): FetchedMetaDetails? = coroutineScope {
+        if (!isCurrent()) return@coroutineScope null
         TmdbSettingsRepository.ensureLoaded()
         val tmdbWarmup = async {
+            if (!isCurrent()) return@async
             runCatching {
                 TmdbMetadataService.prefetchEnrichment(
                     type = type,
@@ -1145,6 +1184,7 @@ object MetaDetailsRepository {
         val attempts = manifests.map { candidate ->
             async {
                 withTimeoutOrNull(ADDON_META_TIMEOUT_MS) {
+                    if (!isCurrent()) return@withTimeoutOrNull null
                     fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
                 }
             }
@@ -1160,7 +1200,7 @@ object MetaDetailsRepository {
         } finally {
             attempts.forEach { it.cancel() }
         }
-        val selected = resolved ?: run {
+        val selected = resolved?.takeIf { isCurrent() } ?: run {
             tmdbWarmup.cancel()
             return@coroutineScope null
         }
@@ -1171,8 +1211,10 @@ object MetaDetailsRepository {
             enrichmentItemId,
             includeMdbList = false,
             tmdbWarmup = tmdbWarmup,
+            isCurrent = isCurrent,
         )
         tmdbWarmup.cancel()
+        if (!isCurrent()) return@coroutineScope null
         FetchedMetaDetails(
             meta = enriched,
             source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
@@ -1225,11 +1267,14 @@ object MetaDetailsRepository {
         id: String,
         includeMdbList: Boolean,
         tmdbWarmup: Deferred<*>? = null,
+        isCurrent: () -> Boolean = { true },
     ): MetaDetails {
+        if (!isCurrent()) return result
         TmdbSettingsRepository.ensureLoaded()
         val tmdbEnriched = runCatching {
             withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
                 tmdbWarmup?.await()
+                if (!isCurrent()) return@withTimeoutOrNull result
                 TmdbMetadataService.enrichMeta(
                     meta = result,
                     fallbackItemId = id,
