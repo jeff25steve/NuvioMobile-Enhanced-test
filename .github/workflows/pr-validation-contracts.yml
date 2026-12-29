@@ -127,11 +127,12 @@ jobs:
           # ordinary steps in a temporary copy. Parse the original YAML below.
           for i in "${!workflow_files[@]}"; do
             file="${workflow_files[i]}"
-            if [[ "$file" == .github/workflows/pr-full-debug-build.yml ]]; then
-              lint_copy="$RUNNER_TEMP/pr-full-debug-build.yml"
+            if [[ "$file" == .github/workflows/pr-full-debug-build.yml ||
+                  "$file" == .github/workflows/android-startup-benchmark-contract.yml ]]; then
+              lint_copy="$RUNNER_TEMP/${file##*/}"
               awk '
                 /^      - parallel:$/ { group = 1; print ""; next }
-                /^      - / { group = 0 }
+                group && NF && !/^          / { group = 0 }
                 group { sub(/^    /, "") }
                 { print }
               ' "$file" > "$lint_copy"
