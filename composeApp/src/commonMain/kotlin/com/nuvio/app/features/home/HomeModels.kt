@@ -42,6 +42,8 @@ data class MetaPreview(
     val detailArtworkUrl: String? = null,
     /** Alternate artwork URLs supplied to the Home card's built-in fallback request. */
     val detailArtworkFallbackUrls: List<String> = emptyList(),
+    /** Transient, consented Home presentation only; never saved or forwarded on navigation. */
+    val homeHeroAddonRatings: List<MetaExternalRating> = emptyList(),
 )
 
 internal fun metaPreviewStableKey(type: String, id: String): String = "$type:$id"

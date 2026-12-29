@@ -10,12 +10,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.details.OpenMetadata
+import com.nuvio.app.features.details.components.DetailOverallRatingPresentation
+import com.nuvio.app.features.details.components.detailImdbRatingText
+import com.nuvio.app.features.details.components.resolveDetailOverallRatings
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.mdblist.orderRatingsForDisplay
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -158,6 +164,7 @@ internal object HomeHeroMetaRepository {
 internal fun MetaPreview.withHeroMeta(
     meta: HomeHeroMeta,
     useOriginalTitle: Boolean,
+    allowedAddonRatingSources: Set<String> = emptySet(),
 ): MetaPreview {
     val details = meta.details
     return copy(
@@ -179,7 +186,66 @@ internal fun MetaPreview.withHeroMeta(
         ageRating = details?.ageRating?.takeIf { it.isNotBlank() } ?: ageRating,
         language = details?.language?.takeIf { it.isNotBlank() } ?: language,
         externalRatings = meta.ratings,
+        homeHeroAddonRatings = details?.takeIf {
+            !meta.detailsFromOffline && it.id == id && it.type == type
+        }?.addonRatings?.filter { it.source in allowedAddonRatingSources }.orEmpty(),
     )
+}
+
+/** Mirror Details' keyless/basic-info consent and active source selection without a new fetch. */
+internal fun allowedHomeHeroAddonRatingSources(
+    useBasicInfo: Boolean,
+    privateViewingEnabled: Boolean,
+    openMetadataEnabled: Boolean,
+    showOverallRatings: Boolean,
+    showMdbListRatings: Boolean,
+    enabledMdbSources: Set<String>,
+): Set<String> {
+    if (!useBasicInfo || privateViewingEnabled || !openMetadataEnabled || !showOverallRatings) {
+        return emptySet()
+    }
+    val knownSources = MdbListMetadataService.PROVIDER_PRIORITY_ORDER.toSet()
+    return if (showMdbListRatings) knownSources.intersect(enabledMdbSources) else knownSources
+}
+
+/** Use the same source-aware merge as Details; Home keeps its raw IMDb when MDBList is empty. */
+internal fun resolveHomeHeroRatings(
+    item: MetaPreview,
+    showImdbRating: Boolean,
+    showMdbListRatings: Boolean,
+    ratingOrder: List<String>,
+): DetailOverallRatingPresentation {
+    val actualMdbRatings = if (showMdbListRatings) item.externalRatings else emptyList()
+    // No new addon presentation: preserve the old Home input/order exactly.
+    if (!showImdbRating || item.homeHeroAddonRatings.isEmpty()) {
+        return DetailOverallRatingPresentation(
+            nativeImdb = detailImdbRatingText(item.imdbRating, showImdbRating && actualMdbRatings.isEmpty()),
+            ratings = actualMdbRatings,
+        )
+    }
+    val knownSources = MdbListMetadataService.PROVIDER_PRIORITY_ORDER.toSet()
+    val resolved = resolveDetailOverallRatings(
+        rawImdb = item.imdbRating,
+        addonRatings = item.homeHeroAddonRatings,
+        externalRatings = actualMdbRatings,
+        showOverallRatings = showImdbRating,
+        allowAddonRatings = item.homeHeroAddonRatings.isNotEmpty(),
+        isMdbListActive = actualMdbRatings.isNotEmpty(),
+        enabledMdbSources = knownSources,
+        order = ratingOrder,
+    )
+    // Keep the exact existing visible MDBList cohort, before admitting any
+    // extra addon source. A higher-priority addon must not displace a
+    // previously visible actual score. The standalone IMDb fact uses one
+    // of the same three slots, so added sources cannot crowd the hero.
+    val actualCohort = orderRatingsForDisplay(actualMdbRatings, ratingOrder, HOME_HERO_RATING_LIMIT)
+        .filter { it.source in knownSources && it.value.isFinite() }
+    val actualSources = actualMdbRatings.filter { it.source in knownSources && it.value.isFinite() }
+        .mapTo(mutableSetOf()) { it.source }
+    val remaining = (HOME_HERO_RATING_LIMIT - actualCohort.size -
+        if (resolved.nativeImdb != null) 1 else 0).coerceAtLeast(0)
+    val addonCohort = resolved.ratings.filter { it.source !in actualSources }.take(remaining)
+    return resolved.copy(ratings = orderRatingsForDisplay(actualCohort + addonCohort, ratingOrder))
 }
 
 // Only the fully matched zero-duration formats are placeholders. The shared display parser
@@ -243,6 +309,10 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
         TmdbSettingsRepository.ensureLoaded()
         TmdbSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val playerSettings by remember {
+        PlayerSettingsRepository.ensureLoaded()
+        PlayerSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
     val snapshot by HomeHeroMetaRepository.metas.collectAsStateWithLifecycle()
     val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()
     val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()
@@ -252,9 +322,18 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
     val useOriginalTitle = tmdbSettings.enabled &&
         tmdbSettings.titleLanguage == TmdbTitleLanguage.ORIGINAL
 
-    val heroItems = remember(items, metas, useOriginalTitle) {
+    val allowedAddonSources = allowedHomeHeroAddonRatingSources(
+        useBasicInfo = tmdbSettings.useBasicInfo,
+        privateViewingEnabled = playerSettings.privateViewingEnabled,
+        openMetadataEnabled = OpenMetadata.enabled(tmdbSettings),
+        showOverallRatings = metaScreenSettings.showOverallRatings,
+        showMdbListRatings = showMdbListRatings,
+        enabledMdbSources = mdbListSettings.enabledProvidersInPriorityOrder().toSet(),
+    )
+    val heroItems = remember(items, metas, useOriginalTitle, allowedAddonSources) {
         items.map { item ->
-            metas[item.stableKey()]?.let { meta -> item.withHeroMeta(meta, useOriginalTitle) } ?: item
+            metas[item.stableKey()]?.let { meta -> item.withHeroMeta(meta, useOriginalTitle, allowedAddonSources) }
+                ?: if (item.homeHeroAddonRatings.isEmpty()) item else item.copy(homeHeroAddonRatings = emptyList())
         }
     }
     return HomeHeroState(
@@ -265,6 +344,7 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
     )
 }
 
+internal const val HOME_HERO_RATING_LIMIT = 3
 private const val HOME_HERO_METADATA_LIMIT = 8
 private const val DETAILS_FETCH_CONCURRENCY = 4
 private const val RATINGS_TIMEOUT_MS = 5_000L

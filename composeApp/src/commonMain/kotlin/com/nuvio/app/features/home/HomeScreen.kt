@@ -995,7 +995,7 @@ fun HomeScreen(
     val onHeroPosterClick = onPosterClick?.let { click ->
         { preview: MetaPreview ->
             val providerKey = sections.heroDetailsProviderKey(preview)
-            click(preview.withCatalogDetailsProviderKey(providerKey, overwriteExisting = true))
+            click(preview.copy(homeHeroAddonRatings = emptyList()).withCatalogDetailsProviderKey(providerKey, overwriteExisting = true))
         }
     }
     val enabledHomeItems = remember(homeSettingsUiState.items) {
