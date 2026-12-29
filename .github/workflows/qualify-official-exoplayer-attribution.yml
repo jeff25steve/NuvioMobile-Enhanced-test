@@ -1,0 +1,119 @@
+name: Qualify official ExoPlayer attribution-only publication
+
+# A separate research qualification. No production repository override, remote
+# package publication, restored build outputs, app secrets or signing keys.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main-build-testing]
+    paths:
+      - '.github/workflows/qualify-official-exoplayer-attribution.yml'
+      - 'tools/media3/official-exoplayer-attribution-research/**'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: official-exoplayer-attribution-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    name: Cold attribution-only Maven publication and exact runtime comparison
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Require exact candidate checkout
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EVENT_HEAD"
+      - uses: actions/checkout@v7
+        with:
+          repository: androidx/media
+          ref: 8c6678b657ede1e7883fc164ef73ed483c7796c3
+          path: official-media3-source
+          persist-credentials: false
+      - name: Admit exact previously qualified immutable research Maven artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "jeff25steve/NuvioMobile-Enhanced-test"
+          root="$RUNNER_TEMP/official-exoplayer-attribution-input"
+          mkdir -p "$root"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          # The ephemeral token is used only on the GitHub API. Curl does not pass
+          # this authorization to a cross-origin redirect without --location-trusted.
+          curl --fail --silent --show-error --proto '=https' --max-time 60 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/runs/52221380922" -o "$root/run.json"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/artifacts/18019469578" -o "$root/artifact.json"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/artifacts/18019469578/zip" -o "$root/candidate.zip"
+          python3 tools/media3/official-exoplayer-attribution-research/verify-qualified-artifact.py \
+            "$root/run.json" "$root/artifact.json" "$root/candidate.zip" "$root/qualified"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK components
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Require an unused Gradle home
+        shell: bash
+        run: |
+          set -euo pipefail
+          fresh="$RUNNER_TEMP/official-exoplayer-attribution-gradle"
+          test ! -e "$fresh"
+          mkdir "$fresh"
+          echo "GRADLE_USER_HOME=$fresh" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Install reviewed public repository mirror and record toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  .github/gradle/maven-central-mirror.init.gradle" | sha256sum -c -
+          cp .github/gradle/maven-central-mirror.init.gradle "$GRADLE_USER_HOME/init.d/"
+          java -version
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          sha256sum "$ANDROID_HOME/platforms/android-36/android.jar" "$ANDROID_HOME/build-tools/36.0.0/source.properties"
+      - name: Verify the exact-byte comparison contract
+        run: python3 tools/media3/official-exoplayer-attribution-research/test-verify-attribution.py
+      - name: Cold rebuild with exact header notices and compare against prior publication
+        shell: bash
+        run: bash tools/media3/official-exoplayer-attribution-research/rebuild.sh official-media3-source "$RUNNER_TEMP/official-exoplayer-attribution" "$RUNNER_TEMP/official-exoplayer-attribution-input/qualified/repository"
+      - name: Retain rebuild diagnostics whether exact or rejected
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-attribution-evidence
+          path: |
+            ${{ runner.temp }}/official-exoplayer-attribution/rebuild.log
+            ${{ runner.temp }}/official-exoplayer-attribution/toolchain.txt
+            ${{ runner.temp }}/official-exoplayer-attribution/attribution-only.json
+            ${{ runner.temp }}/official-exoplayer-attribution/functional-source.sha256
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Retain exactly four independently verified Maven candidate files with attribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-exoplayer-attribution-qualified-maven
+          path: ${{ runner.temp }}/official-exoplayer-attribution/candidate/
+          if-no-files-found: error
+          retention-days: 7
