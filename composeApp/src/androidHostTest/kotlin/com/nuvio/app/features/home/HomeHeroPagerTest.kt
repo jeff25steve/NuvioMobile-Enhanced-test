@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp")
@@ -267,6 +270,58 @@ class HomeHeroPagerTest {
     }
 
     /** Commit pointer-triggered recomposition before measuring the next dwell on the paused clock. */
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp")
+    fun washArtworkFollowsVisibleTitleDuringAnimatedIndicatorSelection() {
+        // Distinct local-only artwork identities; no external image provider or palette sampling.
+        // This verifies the active URL published to DynamicArtworkBackground, not its pixels.
+        val firstUrl = "file:///android_asset/nuvio-test-hero-wash-first.png"
+        val secondUrl = "file:///android_asset/nuvio-test-hero-wash-second.png"
+        val first = MetaPreview(id = "wash-first", type = "movie", name = "Warm title", poster = firstUrl, banner = firstUrl)
+        val second = MetaPreview(id = "wash-second", type = "movie", name = "Cool title", poster = secondUrl, banner = secondUrl)
+        var published: String? = null
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroSection(
+                    items = listOf(first, second),
+                    modifier = Modifier.width(390.dp).testTag("hero"),
+                    trailerPlaybackEnabled = false,
+                    onActiveArtworkChange = { published = it },
+                )
+            }
+        }
+        compose.onNodeWithText(first.name).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(firstUrl, published) }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Featured titles")
+                .performSemanticsAction(SemanticsActions.SetProgress) { select ->
+                    assertTrue(select(1f))
+                }
+            var outgoingFrames = 0
+            var incomingFrames = 0
+            repeat(60) {
+                commitPointerFrame()
+                val outgoing = compose.onAllNodes(hasText(first.name)).fetchSemanticsNodes().isNotEmpty()
+                val incoming = compose.onAllNodes(hasText(second.name)).fetchSemanticsNodes().isNotEmpty()
+                assertTrue(outgoing xor incoming, "Exactly one title owns each animation frame")
+                val expected = if (outgoing) {
+                    outgoingFrames++
+                    firstUrl
+                } else {
+                    incomingFrames++
+                    secondUrl
+                }
+                compose.runOnIdle { assertEquals(expected, published, "Published wash must follow the visible title") }
+            }
+            assertTrue(outgoingFrames > 0, "Exercise animation frames before the selected title changes")
+            assertTrue(incomingFrames > 0, "Exercise the incoming title after the page changes")
+            compose.onNodeWithText(second.name).assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun commitPointerFrame() {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()

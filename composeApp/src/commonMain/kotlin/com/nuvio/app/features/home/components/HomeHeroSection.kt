@@ -408,7 +408,9 @@ internal fun HomeHeroSection(
             }
             val currentItem = items[currentPage % items.size]
 
-            val activeArtworkUrl = heroArtworkUrl(items[pagerState.targetPage % items.size], effectiveArtworkSource)
+            // The wash follows the same current page as the sole title and its action.
+            // Lookahead remains in palette prefetch, not in the visible wash owner.
+            val activeArtworkUrl = heroArtworkUrl(currentItem, effectiveArtworkSource)
             LaunchedEffect(onActiveArtworkChange, activeArtworkUrl) {
                 onActiveArtworkChange?.invoke(activeArtworkUrl)
             }
