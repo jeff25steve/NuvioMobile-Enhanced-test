@@ -105,6 +105,17 @@ class PrValidationWorkflowTests(unittest.TestCase):
             self.assertIn("github.event_name == 'push'", condition)
             self.assertNotIn("workflow_dispatch", condition)
 
+    def test_phone_and_result_contracts_are_independent_required_steps(self):
+        workflow = read(".github/workflows/android-startup-benchmark-contract.yml")
+        contract = workflow.split("\n  contracts:", 1)[1].split("\n  host-regression:", 1)[0]
+        group = contract.split("\n      - parallel:\n", 1)[1]
+        phone, results = group.split("          - name: ")[1:]
+        self.assertIn("sh scripts/tests/test-nuvio-phone-benchmark.sh", phone)
+        self.assertIn("sh scripts/tests/test-android-benchmark-bundle-assembly.sh", results)
+        self.assertIn("bash scripts/tests/test-android-macrobenchmark-result-collection.sh", results)
+        self.assertIn("set -euo pipefail", results)
+        self.assertNotIn("continue-on-error", group)
+
     def test_startup_contract_and_host_regression_are_independent_lanes(self):
         workflow = read(".github/workflows/android-startup-benchmark-contract.yml")
         self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
