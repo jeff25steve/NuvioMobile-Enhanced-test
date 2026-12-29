@@ -1,14 +1,20 @@
 package com.nuvio.app.features.debrid
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -89,5 +95,78 @@ class OwnerScopedDebridResolveCacheTest {
         finish.complete(Unit)
         assertNull(cache.cached(grant, "same"))
         assertNull(cache.cached(owner.grant(), "same"))
+    }
+
+    @Test
+    fun creatorCancellationKeepsJoinedFlightAndSuccessUntilWorkerCompletion() = runTest {
+        val owner = SyntheticScope()
+        val cache = OwnerScopedDebridResolveCache<String, String>(backgroundScope) { 0L }
+        val grant = owner.grant()
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val result = DirectDebridResolveResult.Success("fixture:shared", null, 1)
+        var calls = 0
+        val creator = async {
+            cache.resolve(grant, "shared") {
+                calls++
+                started.complete(Unit)
+                finish.await()
+                result
+            }
+        }
+        started.await()
+        val joined = async(start = CoroutineStart.UNDISPATCHED) {
+            cache.resolve(grant, "shared") { error("joined caller started another provider") }
+        }
+        creator.cancelAndJoin()
+        val third = async(start = CoroutineStart.UNDISPATCHED) {
+            cache.resolve(grant, "shared") { calls++; DirectDebridResolveResult.Error }
+        }
+        finish.complete(Unit)
+        assertEquals(result, joined.await())
+        assertEquals(result, third.await())
+        assertEquals(1, calls)
+        assertEquals(result, cache.cached(grant, "shared"))
+    }
+
+    @Test
+    fun cancelledProducerScopeNeverStartsProviderOrPublishesResult() = runTest {
+        val owner = SyntheticScope()
+        val cancelled = Job().apply { cancel() }
+        val scope = CoroutineScope(cancelled + StandardTestDispatcher(testScheduler))
+        val cache = OwnerScopedDebridResolveCache<String, String>(scope) { 0L }
+        val grant = owner.grant()
+        repeat(2) {
+            assertFailsWith<CancellationException> {
+                cache.resolve(grant, "same") { error("cancelled worker started provider") }
+            }
+        }
+        assertNull(cache.cached(grant, "same"))
+    }
+
+    @Test
+    fun failureRetryAndCacheExpiryRefreshAndRecencyStayBounded() = runTest {
+        val owner = SyntheticScope()
+        var now = 0L
+        val cache = OwnerScopedDebridResolveCache<String, String>(backgroundScope) { now }
+        val grant = owner.grant()
+        val first = DirectDebridResolveResult.Success("fixture:first", null, 1)
+        var attempts = 0
+        assertEquals(DirectDebridResolveResult.Error, cache.resolve(grant, "first") {
+            attempts++
+            DirectDebridResolveResult.Error
+        })
+        assertNull(cache.cached(grant, "first"))
+        assertEquals(first, cache.resolve(grant, "first") { attempts++; first })
+        assertEquals(2, attempts)
+        val refreshed = DirectDebridResolveResult.Success("fixture:refreshed", null, 2)
+        assertEquals(refreshed, cache.resolve(grant, "first", forceRefresh = true) { refreshed })
+        repeat(255) { cache.resolve(grant, "key-$it") { first } }
+        assertEquals(refreshed, cache.cached(grant, "first"))
+        cache.resolve(grant, "newest") { first }
+        assertNull(cache.cached(grant, "key-0"))
+        assertEquals(refreshed, cache.cached(grant, "first"))
+        now = 15L * 60L * 1000L + 1L
+        assertNull(cache.cached(grant, "first"))
     }
 }
