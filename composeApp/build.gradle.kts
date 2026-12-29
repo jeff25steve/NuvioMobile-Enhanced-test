@@ -1,3 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.BuiltArtifactsLoader
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
+import com.android.build.api.variant.VariantOutputConfiguration
 import com.nuvio.build.OutlineStringLayoutsTask
 import com.nuvio.build.toKotlinStringLiteral
 import org.gradle.api.DefaultTask
@@ -5,7 +9,12 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
@@ -19,6 +28,97 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+
+/** Explicit research only: bind the nested device-test producer through AGP's public artifact API. */
+abstract class PrepareHeroHardwareDeviceManifestTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val mergedManifest: RegularFileProperty
+
+    @get:OutputFile
+    abstract val evidenceFile: RegularFileProperty
+
+    @TaskAction
+    fun prepare() {
+        val input = mergedManifest.get().asFile
+        check(input.isFile && !Files.isSymbolicLink(input.toPath())) {
+            "HOLD: missing/indirect nested device-test merged manifest"
+        }
+        val limit = 2 * 1024 * 1024
+        val bytes = input.inputStream().use { it.readNBytes(limit + 1) }
+        check(bytes.isNotEmpty() && bytes.size <= limit) { "HOLD: invalid merged manifest evidence size" }
+        val output = evidenceFile.get().asFile
+        check(!Files.isSymbolicLink(output.toPath())) { "HOLD: indirect manifest evidence output" }
+        output.parentFile.mkdirs()
+        output.writeBytes(bytes)
+        logger.lifecycle("HERO-HARDWARE CHECKPOINT AGP-device-merged-manifest bytes=${bytes.size}")
+    }
+}
+
+abstract class LocateHeroHardwareDeviceApkTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apkDirectory: DirectoryProperty
+
+    @get:Internal
+    abstract val artifactsLoader: Property<BuiltArtifactsLoader>
+
+    @get:Input
+    abstract val expectedComponentName: Property<String>
+
+    @get:Input
+    abstract val expectedApplicationId: Property<String>
+
+    @get:OutputFile
+    abstract val reportFile: RegularFileProperty
+
+    @TaskAction
+    fun locate() {
+        val expected = "com.nuvio.herooptics.research"
+        check(expectedApplicationId.get() == expected) { "HOLD: unexpected device-test applicationId provider" }
+        val directory = apkDirectory.get()
+        val folder = directory.asFile
+        check(folder.isDirectory && !Files.isSymbolicLink(folder.toPath())) { "HOLD: missing/indirect APK artifact directory" }
+
+        // Use the AGP loader tied to this exact nested device-test component,
+        // never guess a filename, scan build outputs, or select by timestamp.
+        val built = checkNotNull(artifactsLoader.get().load(directory)) { "HOLD: missing AGP built artifact metadata" }
+        check(built.artifactType == SingleArtifact.APK &&
+            built.applicationId == expected &&
+            built.variantName == expectedComponentName.get()
+        ) { "HOLD: unexpected nested device-test artifact identity: ${built.applicationId}/${built.variantName}" }
+        val element = built.elements.singleOrNull() ?: error("HOLD: expected a single self-instrumenting APK output")
+        check(element.outputType == VariantOutputConfiguration.OutputType.SINGLE && element.filters.isEmpty()) {
+            "HOLD: split or non-single device-test APK"
+        }
+
+        // AGP 9.5.3 PackageApplication places the final metadata beside
+        // SingleArtifact.APK, and its loader resolves outputFile to that directory.
+        val metadata = folder.resolve("output-metadata.json")
+        val apk = File(element.outputFile)
+        check(metadata.isFile && !Files.isSymbolicLink(metadata.toPath()) &&
+            apk.isFile && !Files.isSymbolicLink(apk.toPath()) &&
+            apk.canonicalFile.parentFile == folder.canonicalFile &&
+            metadata.canonicalFile.parentFile == folder.canonicalFile &&
+            apk.extension == "apk"
+        ) { "HOLD: device-test artifact paths do not identify one direct APK and its metadata" }
+
+        val report = reportFile.get().asFile
+        check(!Files.isSymbolicLink(report.toPath())) { "HOLD: indirect research report output" }
+        val fields = linkedMapOf(
+            "applicationId" to built.applicationId,
+            "variantName" to built.variantName,
+            "apk" to apk.canonicalPath,
+            "metadata" to metadata.canonicalPath,
+        )
+        check(fields.values.all { value -> value.none { it == '\n' || it == '\r' } }) {
+            "HOLD: invalid research report field"
+        }
+        report.parentFile.mkdirs()
+        report.writeText(fields.entries.joinToString("\n", postfix = "\n") { "${it.key}=${it.value}" })
+        logger.lifecycle("HERO-HARDWARE CHECKPOINT AGP-device-artifact applicationId=${built.applicationId} component=${built.variantName}")
+    }
+}
 
 abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:OutputDirectory
@@ -424,6 +524,16 @@ kotlin {
         minSdk = libs.versions.android.minSdk.get().toInt()
         androidResources.enable = true
         withHostTest { isIncludeAndroidResources = true }
+        // Detached research only; normal host and app APK tasks never opt in.
+        if (providers.gradleProperty("nuvio.heroWindowEvidence").orNull == "true") {
+            // AGP 9.5.3 KMP derives device-test applicationId from testNamespace;
+            // the withDeviceTest applicationId setter is not consumed on that path.
+            testNamespace = "com.nuvio.herooptics.research"
+            withDeviceTest {
+                instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+                execution = "HOST"
+            }
+        }
 
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
@@ -605,6 +715,17 @@ kotlin {
                 kotlin.srcDir(project.file("src/androidFullHostTest/kotlin"))
             }
         }
+        if (providers.gradleProperty("nuvio.heroWindowEvidence").orNull == "true") {
+            getByName("androidDeviceTest") {
+                dependencies {
+                    implementation(libs.kotlin.testJunit)
+                    implementation(libs.androidx.test.runner)
+                    implementation(libs.androidx.test.core)
+                    implementation(libs.androidx.testExt.junit)
+                    implementation(libs.androidx.activity.compose)
+                }
+            }
+        }
         commonMain.dependencies {
             implementation("io.coil-kt.coil3:coil-compose:${libs.versions.coil.get()}") {
                 exclude(group = "org.jetbrains.skiko", module = "skiko")
@@ -683,6 +804,36 @@ if (stringLayouts != "false") {
         kotlin.setSrcDirs(listOf(retained, outlined.flatMap { it.destination }))
         if (stringLayouts == "packed") kotlin.srcDir("src/packedStrings/kotlin")
         check(originalRoot !in kotlin.srcDirs.map { it.absoluteFile.normalize() })
+    }
+}
+
+// No normal host/APK build creates this research task or changes testNamespace.
+if (providers.gradleProperty("nuvio.heroWindowEvidence").orNull == "true") {
+    extensions.configure<KotlinMultiplatformAndroidComponentsExtension> {
+        onVariants(selector().all()) { variant ->
+            val device = variant.deviceTests.values.singleOrNull()
+                ?: error("HOLD: expected exactly one nested KMP device-test component")
+            // The pinned implementation's provider is derived from testNamespace,
+            // so this fails during the cheap dry-run rather than after compilation.
+            check(device.applicationId.get() == "com.nuvio.herooptics.research") {
+                "HOLD: KMP device-test applicationId is ${device.applicationId.get()}"
+            }
+            logger.lifecycle("HERO-HARDWARE CHECKPOINT AGP-device-provider applicationId=${device.applicationId.get()} component=${device.name}")
+            tasks.register<PrepareHeroHardwareDeviceManifestTask>("prepareHeroHardwareDeviceManifest") {
+                mergedManifest.set(device.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+                evidenceFile.set(layout.buildDirectory.file("hero-hardware-merged-manifest.xml"))
+                outputs.upToDateWhen { false }
+            }
+            tasks.register<LocateHeroHardwareDeviceApkTask>("locateHeroHardwareDeviceApk") {
+                apkDirectory.set(device.artifacts.get(SingleArtifact.APK))
+                artifactsLoader.set(device.artifacts.getBuiltArtifactsLoader())
+                expectedComponentName.set(device.name)
+                expectedApplicationId.set(device.applicationId)
+                reportFile.set(layout.buildDirectory.file("hero-hardware-apk-location.txt"))
+                // Always inspect the current producer; no cached admission report.
+                outputs.upToDateWhen { false }
+            }
+        }
     }
 }
 
