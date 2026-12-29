@@ -16,6 +16,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/
+            /scripts/tests/test-android-pr-checkout-security.sh
 
       - name: Enforce Android PR checkout credential contract
         run: bash scripts/tests/test-android-pr-checkout-security.sh

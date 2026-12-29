@@ -131,6 +131,9 @@ import com.nuvio.app.features.details.components.hasEpisodeRatingMap
 import com.nuvio.app.features.details.components.CinematicHeaderBackdrop
 import com.nuvio.app.features.details.components.DetailFloatingHeader
 import com.nuvio.app.features.details.components.DetailHero
+import com.nuvio.app.features.details.components.DetailHeroTrailerPresentation
+import com.nuvio.app.features.details.components.DetailHeroTrailerMount
+import com.nuvio.app.features.details.components.detailHeroTrailerControlsReady
 import com.nuvio.app.features.details.components.DetailMetaInfo
 import com.nuvio.app.withCatalogDetailsProviderKey
 import com.nuvio.app.withPreferredDetailsProvider
@@ -159,6 +162,7 @@ import com.nuvio.app.features.library.executeTrackingMembershipOperation
 import com.nuvio.app.features.library.showTrackingMembershipRewriteFeedback
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.library.toggleLibraryWithFeedback
+import com.nuvio.app.features.player.MiniPlayerController
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.shuffle.EpisodeShuffleRepository
 import com.nuvio.app.features.shuffle.EpisodeShuffleSheet
@@ -906,8 +910,9 @@ fun MetaDetailsScreen(
                 val heroTrailerPlaybackEnabled = AppFeaturePolicy.heroTrailerPlaybackSupported &&
                     inAppTrailerPlaybackEnabled &&
                     metaScreenSettingsUiState.heroTrailerPlayback
-                var heroTrailerPlaybackSource by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf<TrailerPlaybackSource?>(null) }
-                var heroTrailerReady by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf(false) }
+                var heroTrailerPresentation by remember(meta.id, heroTrailerCandidate?.id) {
+                    mutableStateOf<DetailHeroTrailerPresentation?>(null)
+                }
                 var heroTrailerFinished by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf(false) }
                 val heroTrailerMuted by HeroTrailerAudioState
                     .muted(HeroTrailerSurface.Details)
@@ -930,8 +935,7 @@ fun MetaDetailsScreen(
                     deferredMetaWorkAllowed,
                     heroTrailerStartDelaySeconds,
                 ) {
-                    heroTrailerPlaybackSource = null
-                    heroTrailerReady = false
+                    heroTrailerPresentation = null
                     heroTrailerFinished = false
                     if (!deferredMetaWorkAllowed || !heroTrailerPlaybackEnabled || heroTrailerCandidate == null) {
                         return@LaunchedEffect
@@ -946,12 +950,14 @@ fun MetaDetailsScreen(
                     if (source == null) {
                         heroTrailerFinished = true
                     } else {
-                        heroTrailerPlaybackSource = source
+                        if (!isLeavingDetails && !heroTrailerFinished) {
+                            heroTrailerPresentation = DetailHeroTrailerPresentation(source)
+                        }
                     }
                 }
                 val stopHeroTrailerForNavigation: () -> Unit = {
                     isLeavingDetails = true
-                    heroTrailerReady = false
+                    heroTrailerPresentation = null
                     heroTrailerFinished = true
                 }
                 val onBackFromDetails: () -> Unit = {
@@ -1331,16 +1337,24 @@ fun MetaDetailsScreen(
                             (listState.firstVisibleItemIndex > 0 || detailScrollOffsetPx() > thresholdPx)
                     }
                 }
-                val heroTrailerSourceUrl = heroTrailerPlaybackSource
+                val displayedHeroTrailer = heroTrailerPresentation
+                val heroTrailerSourceUrl = displayedHeroTrailer?.source
                     ?.videoUrl
                     ?.takeIf { it.isNotBlank() && heroTrailerPlaybackEnabled && !heroTrailerFinished && !isLeavingDetails }
-                val heroTrailerSourceAudioUrl = heroTrailerPlaybackSource
+                val heroTrailerSourceAudioUrl = displayedHeroTrailer?.source
                     ?.audioUrl
                     ?.takeIf { heroTrailerSourceUrl != null && it.isNotBlank() }
 
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val colorScheme = MaterialTheme.colorScheme
                     val useTabletLayout = minOf(maxWidth, maxHeight) >= 600.dp
+                    val miniPlayerActive = MiniPlayerController.isActive
+                    val mountedHeroTrailer = remember(displayedHeroTrailer, useTabletLayout, miniPlayerActive, heroTrailerSourceUrl) {
+                        displayedHeroTrailer?.takeIf { heroTrailerSourceUrl != null && !miniPlayerActive }
+                            ?.let(::DetailHeroTrailerMount)
+                    }
+                    val latestMountedHeroTrailer = rememberUpdatedState(mountedHeroTrailer)
+                    var heroTrailerReady by remember(mountedHeroTrailer) { mutableStateOf(false) }
                     val screenHeight = maxHeight
                     val isTablet = useTabletLayout || maxWidth >= 720.dp
                     val tabletViewportHeight = maxHeight
@@ -1389,15 +1403,29 @@ fun MetaDetailsScreen(
                         heroBackdropPainter = painter
                         heroContentArtworkResolved = true
                     }
-                    val onHeroTrailerReady: () -> Unit = {
-                        if (!heroTrailerFinished) {
-                            heroTrailerReady = true
+                    val onHeroTrailerOutputReadyChanged: (Boolean) -> Unit = { ready ->
+                        if (!heroTrailerFinished && !isLeavingDetails) {
+                            mountedHeroTrailer?.publishReady(
+                                latestMountedHeroTrailer.value, heroTrailerPresentation, ready,
+                            ) { heroTrailerReady = it }
                         }
                     }
+                    val onHeroTrailerReady: () -> Unit = { onHeroTrailerOutputReadyChanged(true) }
                     val onHeroTrailerFinished: () -> Unit = {
-                        heroTrailerReady = false
-                        heroTrailerFinished = true
+                        if (!heroTrailerFinished &&
+                            mountedHeroTrailer?.publishReady(
+                                latestMountedHeroTrailer.value, heroTrailerPresentation, false,
+                            ) { heroTrailerReady = it } == true
+                        ) {
+                            heroTrailerFinished = true
+                        }
                     }
+                    val heroTrailerControlsReady = detailHeroTrailerControlsReady(
+                        outputReady = heroTrailerReady,
+                        sourcePresent = heroTrailerSourceUrl != null,
+                        playbackAllowed = heroTrailerPlayWhenReady(),
+                        miniPlayerActive = miniPlayerActive,
+                    )
                     val isSectionEnabled = { key: MetaScreenSectionKey ->
                         metaScreenSettingsUiState.items.any { it.key == key && it.enabled }
                     }
@@ -1435,6 +1463,8 @@ fun MetaDetailsScreen(
                                             onBackdropLoaded = onBackdropLoaded,
                                             onHeroTrailerReady = onHeroTrailerReady,
                                             onHeroTrailerFinished = onHeroTrailerFinished,
+                                            heroTrailerPresentationKey = mountedHeroTrailer,
+                                            onHeroTrailerOutputReadyChanged = onHeroTrailerOutputReadyChanged,
                                             onArtworkResolved = { heroContentArtworkResolved = true },
                                             onInitialArtworkError = onInitialArtworkError,
                                         )
@@ -1477,6 +1507,7 @@ fun MetaDetailsScreen(
                                                 viewportHeight = tabletViewportHeight,
                                                 heroTrailerSourceUrl = heroTrailerSourceUrl,
                                                 heroTrailerReady = heroTrailerReady,
+                                                heroTrailerControlsReady = heroTrailerControlsReady,
                                                 heroTrailerMuted = heroTrailerMuted,
                                                 onHeroTrailerMuteToggle = { HeroTrailerAudioState.toggleMuted(HeroTrailerSurface.Details) },
                                                 onHeightChanged = { heroHeightPx.intValue = it },
@@ -1528,6 +1559,9 @@ fun MetaDetailsScreen(
                                                 onHeroTrailerReady = onHeroTrailerReady,
                                                 onHeroTrailerEnded = onHeroTrailerFinished,
                                                 onHeroTrailerError = onHeroTrailerFinished,
+                                                heroTrailerPresentationKey = mountedHeroTrailer,
+                                                heroTrailerControlsReady = heroTrailerControlsReady,
+                                                onHeroTrailerOutputReadyChanged = onHeroTrailerOutputReadyChanged,
                                                 onInitialArtworkError = onInitialArtworkError,
                                             )
                                         }

@@ -302,8 +302,17 @@ internal fun BackdropFocusState.revealAlpha(): Float {
  * until the image is analyzed, then animates towards the focused framing.
  */
 @Composable
-internal fun BackdropFocusState.focusedAlignment(fallback: Alignment): Alignment {
+internal fun BackdropFocusState.focusedAlignment(
+    fallback: Alignment,
+    animate: Boolean = true,
+): Alignment {
     val currentProfile = profile ?: return fallback
+    if (!animate) {
+        // Reuse the identical final saliency framing without scheduling a pan.
+        return remember(currentProfile, fallback) {
+            FocusedBackdropAlignment(currentProfile, 1f, fallback)
+        }
+    }
     val strength = remember(currentProfile) { Animatable(if (wasCached) 1f else 0f) }
     LaunchedEffect(currentProfile) {
         strength.animateTo(1f, tween(durationMillis = 450))

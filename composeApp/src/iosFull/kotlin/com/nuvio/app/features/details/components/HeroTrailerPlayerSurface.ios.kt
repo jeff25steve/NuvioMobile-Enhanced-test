@@ -32,6 +32,7 @@ actual fun HeroTrailerPlayerSurface(
     onEnded: () -> Unit,
     onError: () -> Unit,
     onPositionUpdate: (Long) -> Unit,
+    onOutputReadyChanged: (Boolean) -> Unit,
 ) {
     val latestOnReady = rememberUpdatedState(onReady)
     val latestOnEnded = rememberUpdatedState(onEnded)
