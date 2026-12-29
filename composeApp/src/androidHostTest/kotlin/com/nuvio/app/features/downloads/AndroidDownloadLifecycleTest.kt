@@ -28,6 +28,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -239,7 +240,9 @@ class AndroidDownloadLifecycleTest {
     @Test
     fun cancellingWorkerAfterUserPauseKeepsPausedStateAndPartialBytes(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context)
+        // The worker reads a lazily loaded in-memory store. A second scheduler
+        // can write to disk without updating the worker's active generation.
+        val scheduler = DownloadsPlatformDownloader.scheduler(context)
         // Send one real response byte, then hold the connection open until the test
         // releases it. This makes the pause point independent of server throttle timing.
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -277,6 +280,7 @@ class AndroidDownloadLifecycleTest {
                 }
                 .build()
 
+            assertSame(scheduler, DownloadsPlatformDownloader.scheduler(worker.applicationContext))
             val running = async(Dispatchers.Default) { worker.doWork() }
             try {
                 withTimeout(5_000L) { prefixSent.await() }

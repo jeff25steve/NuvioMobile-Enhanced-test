@@ -21,14 +21,17 @@ class HomeHeroSectionTest {
     }
 
     @Test
-    fun titleRemainsReadableUntilHandoffAndNeverOverprintsItsNeighbour() {
-        assertEquals(1f, heroTitleOpacity(0f))
-        assertTrue(heroTitleOpacity(0.25f) > 0.75f)
-        assertEquals(0f, heroTitleOpacity(0.5f))
-        for (step in 0..100) {
-            val position = step / 100f
-            assertEquals(0f, heroTitleOpacity(position) * heroTitleOpacity(position - 1f))
-            assertEquals(heroTitleOpacity(position), heroTitleOpacity(-position))
+    fun titleRemainsOpaqueForTheSelectedOwnerAndNeverOverprintsItsNeighbour() {
+        assertEquals(1f, heroTitleOpacity(active = true))
+        assertEquals(0f, heroTitleOpacity(active = false))
+        // Pager selection and title action use this same currentPage owner.
+        // On either side of the midpoint, exactly one title remains opaque,
+        // never the old zero-plus-zero handoff or a two-title crossfade.
+        for (currentPage in 0..1) {
+            val first = heroTitleOpacity(active = currentPage == 0)
+            val second = heroTitleOpacity(active = currentPage == 1)
+            assertEquals(1f, first + second)
+            assertEquals(0f, first * second)
         }
     }
 
