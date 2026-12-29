@@ -54,6 +54,7 @@ actual fun HeroTrailerPlayerSurface(
     onEnded: () -> Unit,
     onError: () -> Unit,
     onPositionUpdate: (Long) -> Unit,
+    onOutputReadyChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -94,6 +95,7 @@ actual fun HeroTrailerPlayerSurface(
     val latestOnEnded = key(exoPlayer) { rememberUpdatedState(onEnded) }
     val latestOnError = key(exoPlayer) { rememberUpdatedState(onError) }
     val latestOnPositionUpdate = key(exoPlayer) { rememberUpdatedState(onPositionUpdate) }
+    val latestOnOutputReadyChanged = key(exoPlayer) { rememberUpdatedState(onOutputReadyChanged) }
     val positionSession = remember(exoPlayer) { HeroTrailerPositionSession() }
     // Disposal of an old player must never clear the replacement's container state.
     var playerContainer by remember(exoPlayer) { mutableStateOf<HeroTrailerTextureContainer?>(null) }
@@ -118,6 +120,10 @@ actual fun HeroTrailerPlayerSurface(
         // disposable output; retain it across surface loss/reattachment.
     }
 
+    fun notifyOutputHidden() {
+        if (positionSession.markOutputHidden()) latestOnOutputReadyChanged.value(false)
+    }
+
     fun bindVideoSurface(container: HeroTrailerTextureContainer) {
         if (!positionSession.beginOutputBinding(
                 alreadyAttached = container.isAttachedTo(exoPlayer),
@@ -129,6 +135,7 @@ actual fun HeroTrailerPlayerSurface(
         // cover the prior frame before Media3 can synchronously publish callbacks.
         retireOutputSampling()
         container.alpha = 0f
+        notifyOutputHidden()
         container.attachPlayer(exoPlayer)
     }
 
@@ -144,6 +151,9 @@ actual fun HeroTrailerPlayerSurface(
             // The retained poster is still underneath the video. Keep the texture
             // transparent until the currently attached player has drawn a frame.
             container.alpha = 1f
+            if (positionSession.markOutputVisible(outputAttached, outputAvailable, lifecycleStarted, playerTerminal)) {
+                latestOnOutputReadyChanged.value(true)
+            }
             if (positionSession.markReadyReported(outputAttached, outputAvailable, lifecycleStarted, playerTerminal)) {
                 latestOnReady.value()
             }
@@ -152,12 +162,10 @@ actual fun HeroTrailerPlayerSurface(
         fun detachVideoSurface() {
             positionSession.onOutputDetached()
             retireOutputSampling()
-            playerContainer?.let { container ->
-                if (container.isAttachedTo(exoPlayer)) {
-                    container.alpha = 0f
-                    container.detachPlayer(exoPlayer)
-                }
-            }
+            val container = playerContainer?.takeIf { it.isAttachedTo(exoPlayer) }
+            container?.alpha = 0f
+            notifyOutputHidden()
+            container?.detachPlayer(exoPlayer)
         }
 
         val listener = object : Player.Listener {
@@ -166,6 +174,7 @@ actual fun HeroTrailerPlayerSurface(
                 when (playbackState) {
                     Player.STATE_ENDED -> {
                         if (positionSession.markTerminal()) {
+                            notifyOutputHidden()
                             latestOnEnded.value()
                         }
                     }
@@ -187,6 +196,7 @@ actual fun HeroTrailerPlayerSurface(
                 if (positionSession.onOutputSizeChanged(width, height)) {
                     retireOutputSampling()
                     container.alpha = 0f
+                    notifyOutputHidden()
                 }
             }
 
@@ -332,6 +342,7 @@ internal class HeroTrailerPositionSession {
         private set
     private var frameOnAttachedOutput = false
     private var readyReported = false
+    private var outputVisible = false
 
     /** Invalidate before any genuinely new binding, even if Media3 reports unchanged dimensions. */
     fun beginOutputBinding(alreadyAttached: Boolean, lifecycleStarted: Boolean, playerTerminal: Boolean): Boolean {
@@ -362,6 +373,24 @@ internal class HeroTrailerPositionSession {
     ): Boolean {
         if (readyReported || !canRevealFrame(outputAttached, outputAvailable, lifecycleStarted, playerTerminal)) return false
         readyReported = true
+        return true
+    }
+
+    /** Current live-output readiness is separate from the legacy once-per-player notification. */
+    fun markOutputVisible(
+        outputAttached: Boolean,
+        outputAvailable: Boolean,
+        lifecycleStarted: Boolean,
+        playerTerminal: Boolean,
+    ): Boolean {
+        if (outputVisible || !canRevealFrame(outputAttached, outputAvailable, lifecycleStarted, playerTerminal)) return false
+        outputVisible = true
+        return true
+    }
+
+    fun markOutputHidden(): Boolean {
+        if (!outputVisible) return false
+        outputVisible = false
         return true
     }
 

@@ -39,12 +39,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -77,6 +80,8 @@ import nuvio.composeapp.generated.resources.detail_logo_content_description
 import nuvio.composeapp.generated.resources.details_season_count
 import nuvio.composeapp.generated.resources.details_director
 import nuvio.composeapp.generated.resources.details_writer
+import nuvio.composeapp.generated.resources.details_hero_trailer_mute
+import nuvio.composeapp.generated.resources.details_hero_trailer_unmute
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
@@ -100,6 +105,8 @@ fun TabletDetailBackdrop(
     initialArtworkUrl: String? = null,
     onArtworkResolved: () -> Unit = {},
     onInitialArtworkError: (String?) -> Unit = {},
+    heroTrailerPresentationKey: Any? = null,
+    onHeroTrailerOutputReadyChanged: (Boolean) -> Unit = {},
 ) {
     val backgroundColor = heroGradientColor ?: MaterialTheme.colorScheme.background
     val scrollProgress = {
@@ -131,6 +138,8 @@ fun TabletDetailBackdrop(
             onBackdropLoaded = onBackdropLoaded,
             onHeroTrailerReady = onHeroTrailerReady,
             onHeroTrailerFinished = onHeroTrailerFinished,
+            heroTrailerPresentationKey = heroTrailerPresentationKey,
+            onHeroTrailerOutputReadyChanged = onHeroTrailerOutputReadyChanged,
             initialArtworkUrl = initialArtworkUrl,
             onArtworkResolved = onArtworkResolved,
             onInitialArtworkError = onInitialArtworkError,
@@ -161,6 +170,8 @@ private fun BackdropArtwork(
     initialArtworkUrl: String? = null,
     onArtworkResolved: () -> Unit = {},
     onInitialArtworkError: (String?) -> Unit = {},
+    heroTrailerPresentationKey: Any? = null,
+    onHeroTrailerOutputReadyChanged: (Boolean) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val opacity = NuvioTokens.Opacity
@@ -249,18 +260,21 @@ private fun BackdropArtwork(
         }
 
         if (heroTrailerSourceUrl != null && !MiniPlayerController.isActive) {
-            HeroTrailerPlayerSurface(
-                sourceUrl = heroTrailerSourceUrl,
-                sourceAudioUrl = heroTrailerSourceAudioUrl,
-                playWhenReady = heroTrailerPlayWhenReady(),
-                muted = heroTrailerMuted,
-                modifier = artworkModifier.graphicsLayer {
-                    alpha = trailerAlpha
-                },
-                onReady = onHeroTrailerReady,
-                onEnded = onHeroTrailerFinished,
-                onError = onHeroTrailerFinished,
-            )
+            key(heroTrailerPresentationKey, heroTrailerSourceUrl, heroTrailerSourceAudioUrl) {
+                HeroTrailerPlayerSurface(
+                    sourceUrl = heroTrailerSourceUrl,
+                    sourceAudioUrl = heroTrailerSourceAudioUrl,
+                    playWhenReady = heroTrailerPlayWhenReady(),
+                    muted = heroTrailerMuted,
+                    modifier = artworkModifier.graphicsLayer {
+                        alpha = trailerAlpha
+                    },
+                    onReady = onHeroTrailerReady,
+                    onEnded = onHeroTrailerFinished,
+                    onError = onHeroTrailerFinished,
+                    onOutputReadyChanged = onHeroTrailerOutputReadyChanged,
+                )
+            }
         }
 
         if (!cinematic) Box(
@@ -332,6 +346,7 @@ fun TabletDetailHero(
     contentRevealed: Boolean = true,
     allowAddonRatings: Boolean = false,
     enabledMdbRatingSources: Set<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER.toSet(),
+    heroTrailerControlsReady: Boolean = heroTrailerReady,
 ) {
     val overallRatings = remember(meta.imdbRating, meta.addonRatings, meta.externalRatings, showOverallRatings,
         allowAddonRatings, isMdbListActive, enabledMdbRatingSources, ratingOrder) {
@@ -494,7 +509,11 @@ fun TabletDetailHero(
             }
         }
 
-        if (heroTrailerSourceUrl != null) {
+        if (heroTrailerSourceUrl != null && heroTrailerControlsReady && !MiniPlayerController.isActive) {
+            val muteActionLabel = stringResource(
+                if (heroTrailerMuted) Res.string.details_hero_trailer_unmute
+                else Res.string.details_hero_trailer_mute,
+            )
             val useNativeNavigation = LocalUseNativeNavigation.current
             val nativeBarAnchor = if (useNativeNavigation) platformNativeBarButtonAnchor() else null
             val muteTopPadding = when {
@@ -505,8 +524,8 @@ fun TabletDetailHero(
             val muteEndPadding = nativeBarAnchor?.let { it.trailingCenterX - 20.dp } ?: horizontalPadding
             Surface(
                 onClick = onHeroTrailerMuteToggle,
-                enabled = heroTrailerReady,
                 modifier = Modifier
+                    .semantics { contentDescription = muteActionLabel }
                     .align(Alignment.TopEnd)
                     .padding(if (nativeBarAnchor != null) PaddingValues() else LocalVerticalBarPadding.current)
                     .padding(
