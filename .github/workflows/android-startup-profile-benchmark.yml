@@ -26,6 +26,12 @@ on:
       - 'tools/media3/repository/**'
       - 'build.gradle.kts'
       - 'scripts/**'
+      # These exact tests run in PR Validation Contracts. They do not feed
+      # the phone bundle, host suite or benchmark preflight. Leave a prior
+      # build running when only PR contracts change.
+      - '!scripts/tests/test-pr-host-regression-wiring.py'
+      - '!scripts/tests/test-pr-validation-plan.py'
+      - '!scripts/tests/test-pr-validation-workflows.py'
   workflow_dispatch:
     inputs:
       scope:

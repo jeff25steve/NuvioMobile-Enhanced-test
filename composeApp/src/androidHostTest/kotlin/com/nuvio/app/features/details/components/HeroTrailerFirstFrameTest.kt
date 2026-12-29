@@ -129,4 +129,29 @@ class HeroTrailerFirstFrameTest {
         assertFalse(session.beginOutputBinding(alreadyAttached = false, lifecycleStarted = true, playerTerminal = false))
     }
 
+    @Test
+    fun outputVisibilityReportsEachRealRevealAndLossButLegacyReadyOnlyOnce() {
+        val session = HeroTrailerPositionSession()
+        assertFalse(session.markOutputHidden())
+        assertFalse(session.markOutputVisible(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+        assertTrue(session.onRenderedFrame(outputAttached = true, outputAvailable = true, playerTerminal = false))
+        assertFalse(session.markOutputVisible(outputAttached = true, outputAvailable = false, lifecycleStarted = true, playerTerminal = false))
+        assertFalse(session.markOutputVisible(outputAttached = true, outputAvailable = true, lifecycleStarted = false, playerTerminal = false))
+        assertTrue(session.markOutputVisible(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+        assertTrue(session.markReadyReported(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+        assertFalse(session.markOutputVisible(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+
+        session.onOutputDetached()
+        assertTrue(session.markOutputHidden())
+        assertFalse(session.markOutputHidden())
+        assertFalse(session.markOutputVisible(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+        assertTrue(session.onRenderedFrame(outputAttached = true, outputAvailable = true, playerTerminal = false))
+        assertTrue(session.markOutputVisible(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+        assertFalse(session.markReadyReported(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+        assertTrue(session.markTerminal())
+        assertTrue(session.markOutputHidden())
+        assertFalse(session.markOutputHidden())
+        assertFalse(session.markOutputVisible(outputAttached = true, outputAvailable = true, lifecycleStarted = true, playerTerminal = false))
+    }
+
 }

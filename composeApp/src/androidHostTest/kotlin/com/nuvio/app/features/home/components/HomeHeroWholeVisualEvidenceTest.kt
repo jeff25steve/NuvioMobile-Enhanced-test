@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
@@ -50,6 +51,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -275,36 +277,82 @@ class HomeHeroWholeVisualEvidenceTest {
             capture("phone320-font200-combined-carousel", first, artworkAlreadyDecoded = true)
         }.exceptionOrNull()
         try {
-            compose.mainClock.autoAdvance = false
-            val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
-            val title = assertFullHeroText(first.name, hero, measurer)
+            val initialHero = compose.onNodeWithTag(HERO).fetchSemanticsNode()
+            val viewport = compose.onNodeWithTag(FIXTURE).fetchSemanticsNode().boundsInRoot
+            val needsScroll = initialHero.size.height > viewport.height + 1f
+            // A taller hero remains one coherent scrollable Home item. Test
+            // every node fully visible via the real LazyColumn rather than
+            // forcing the entire accessible composition into one viewport.
+            compose.mainClock.autoAdvance = needsScroll
+            val hero = if (needsScroll) Rect(
+                0f, 0f, initialHero.size.width.toFloat(), initialHero.size.height.toFloat(),
+            ) else initialHero.boundsInRoot
+            val title = assertFullHeroText(first.name, hero, measurer, scroll = needsScroll)
             assertTrue(title.top >= hero.top + statusInsetPx - 1f,
                 "Accessible title overlaps the actual status inset")
-            val dots = compose.onNodeWithContentDescription(carouselLabel).assertIsDisplayed()
+            val dotsInteraction = compose.onNodeWithContentDescription(carouselLabel)
+            if (needsScroll) dotsInteraction.performScrollTo()
+            val dotsNode = dotsInteraction.assertIsDisplayed()
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, selectedLabel))
-                .fetchSemanticsNode().boundsInRoot
+                .fetchSemanticsNode()
+            val dotHeight = with(compose.density) { 48.dp.toPx() }
+            assertEquals(dotHeight, dotsNode.size.height.toFloat(), 1f, "Pagination must retain its full 48dp target")
+            assertEquals(dotsNode.size.height.toFloat(), dotsNode.boundsInRoot.height, 1f, "Pagination clipped vertically")
+            val dots = if (needsScroll) logicalHeroBounds(dotsNode) else dotsNode.boundsInRoot
             assertInside(dots, hero, carouselLabel)
+            if (needsScroll) reportCombinedFrame("scrolled-pagination", first)
             val primaryAndSecondary = listOf(
                 "Séries", "Documentaire", "45 min", "2026", "TV-MA",
                 "EN POST-PRODUCTION", "FR",
             )
-            val metadata = primaryAndSecondary.map { assertFullHeroText(it, hero, measurer) } +
-                listOf("8.1", "100%", "99%").map { assertFullHeroText(it, hero, measurer, singleLine = true) }
+            val metadata = primaryAndSecondary.map { assertFullHeroText(it, hero, measurer, scroll = needsScroll) } +
+                listOf("8.1", "100%", "99%").map { assertFullHeroText(it, hero, measurer, singleLine = true, scroll = needsScroll) }
             val ratingSources = listOf("IMDb", "Rotten Tomatoes", audienceLabel).map { source ->
-                val node = compose.onNode(hasContentDescription(source) or hasText(source))
-                    .assertIsDisplayed().fetchSemanticsNode()
-                assertInside(node.boundsInRoot, hero, source)
+                val interaction = compose.onNode(hasContentDescription(source) or hasText(source))
+                if (needsScroll) interaction.performScrollTo()
+                val node = interaction.assertIsDisplayed().fetchSemanticsNode()
+                val bounds = if (needsScroll) logicalHeroBounds(node) else node.boundsInRoot
+                assertInside(bounds, hero, source)
                 assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f, "$source clipped horizontally")
                 assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$source clipped vertically")
-                node.boundsInRoot
+                bounds
             }
             (metadata + ratingSources).forEach { fact ->
                 assertTrue(fact.top >= title.bottom - 1f && fact.bottom <= dots.top + 1f,
                     "Title, metadata, or pagination overlap at accessibility scale: $title / $fact / $dots")
             }
+            val allFacts = metadata + ratingSources
+            allFacts.forEachIndexed { index, firstFact ->
+                allFacts.drop(index + 1).forEach { secondFact ->
+                    val overlapWidth = minOf(firstFact.right, secondFact.right) - maxOf(firstFact.left, secondFact.left)
+                    val overlapHeight = minOf(firstFact.bottom, secondFact.bottom) - maxOf(firstFact.top, secondFact.top)
+                    assertTrue(overlapWidth <= 1f || overlapHeight <= 1f,
+                        "Two actual metadata nodes overlap: $firstFact / $secondFact")
+                }
+            }
             compose.onNodeWithText("7.8").assertDoesNotExist()
             compose.onNodeWithText(second.name).assertDoesNotExist()
+            if (needsScroll) compose.onNode((hasText(first.name) or hasContentDescription(first.name)) and hasClickAction()).performScrollTo()
             assertTitleOpens(first)
+
+            // The selected title and its adjacent short neighbour are both
+            // naturally measured once. Switching between them must not pump
+            // the hero height (and therefore the artwork/decode size).
+            compose.mainClock.autoAdvance = true
+            for ((index, requested) in listOf(1 to second, 0 to first)) {
+                val selector = compose.onNodeWithContentDescription(carouselLabel)
+                if (needsScroll) selector.performScrollTo()
+                selector.performSemanticsAction(SemanticsActions.SetProgress) { action ->
+                    assertTrue(action(index.toFloat()))
+                }
+                compose.mainClock.advanceTimeBy(1_000L)
+                compose.waitForIdle()
+                val action = compose.onNode((hasText(requested.name) or hasContentDescription(requested.name)) and hasClickAction())
+                if (needsScroll) action.performScrollTo()
+                action.assertIsDisplayed()
+                assertEquals(initialHero.size.height, compose.onNodeWithTag(HERO).fetchSemanticsNode().size.height,
+                    "Adjacent selection changed the naturally reserved hero height")
+            }
 
             // At extreme accessible text, reaching the shelf by normal Home-like
             // scrolling is sufficient; do not demand an impossible first-card
@@ -456,16 +504,25 @@ class HomeHeroWholeVisualEvidenceTest {
         hero: Rect,
         measurer: TextMeasurer,
         singleLine: Boolean = false,
+        scroll: Boolean = false,
     ): Rect {
-        val interaction = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-        val node = interaction.fetchSemanticsNode()
-        assertInside(node.boundsInRoot, hero, label)
+        val interaction = compose.onNodeWithText(label, useUnmergedTree = true)
+        if (scroll) interaction.performScrollTo()
+        val node = interaction.assertIsDisplayed().fetchSemanticsNode()
+        val bounds = if (scroll) logicalHeroBounds(node) else node.boundsInRoot
+        assertInside(bounds, hero, label)
         assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f, "$label clipped horizontally")
         assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$label clipped vertically")
         val layouts = mutableListOf<TextLayoutResult>()
         interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
-        val input = layouts.single().layoutInput
+        val actualLayout = layouts.single()
+        val input = actualLayout.layoutInput
         assertEquals(label, input.text.text)
+        println("HERO-WIDE-RESERVE layout label=$label bounds=${node.boundsInRoot} nodeSize=${node.size} " +
+            "actualSize=${actualLayout.size} constraints=${input.constraints} font=${input.style.fontSize} " +
+            "paragraph=${actualLayout.multiParagraph.width}x${actualLayout.multiParagraph.height} " +
+            "overflow=${actualLayout.didOverflowWidth}/${actualLayout.didOverflowHeight} " +
+            "lines=${(0 until actualLayout.lineCount).map { actualLayout.getLineEnd(it, visibleEnd = true) to actualLayout.isLineEllipsized(it) }}")
         val text = compose.runOnIdle {
             measurer.measure(
                 text = input.text, style = input.style, overflow = input.overflow,
@@ -475,6 +532,10 @@ class HomeHeroWholeVisualEvidenceTest {
                 fontFamilyResolver = input.fontFamilyResolver, skipCache = true,
             )
         }
+        println("HERO-WIDE-RESERVE remeasure label=$label size=${text.size} " +
+            "paragraph=${text.multiParagraph.width}x${text.multiParagraph.height} " +
+            "overflow=${text.didOverflowWidth}/${text.didOverflowHeight} " +
+            "lines=${(0 until text.lineCount).map { text.getLineEnd(it, visibleEnd = true) to text.isLineEllipsized(it) }}")
         assertTrue(!text.didOverflowWidth && !text.didOverflowHeight, "Hidden text at full hero: $label")
         assertTrue(text.lineCount > 0 && (0 until text.lineCount).none(text::isLineEllipsized), "Ellipsized $label")
         assertEquals(label.length, text.getLineEnd(text.lineCount - 1, visibleEnd = true), "Incomplete $label")
@@ -484,7 +545,15 @@ class HomeHeroWholeVisualEvidenceTest {
                 "$label line outside rendered pixel bounds")
         }
         if (singleLine) assertEquals(1, text.lineCount, "Rating value split across lines: $label")
-        return node.boundsInRoot
+        return bounds
+    }
+
+    /** Logical coordinates remain comparable even when the real hero scrolls. */
+    private fun logicalHeroBounds(node: SemanticsNode): Rect {
+        val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode()
+        val x = node.positionInRoot.x - hero.positionInRoot.x
+        val y = node.positionInRoot.y - hero.positionInRoot.y
+        return Rect(x, y, x + node.size.width, y + node.size.height)
     }
 
     private fun series(title: String) = MetaPreview(
@@ -648,11 +717,15 @@ class HomeHeroWholeVisualEvidenceTest {
         // A decoded synthetic artwork has strong chroma in the upper frame;
         // fail evidence capture rather than silently save a blank loading state.
         val hasExpectedChroma = {
+            val logicalHeight = compose.onNodeWithTag(HERO).fetchSemanticsNode().size.height
             val bitmap = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
             try {
                 listOf(0.18f, 0.35f, 0.65f, 0.82f).any { x ->
                     listOf(0.15f, 0.24f).any { y ->
-                        val pixel = bitmap.getPixel((bitmap.width * x).toInt(), (bitmap.height * y).toInt())
+                        val sampleY = (logicalHeight * y).toInt()
+                        assertTrue(sampleY in 0 until bitmap.height,
+                            "Actual top capture must include the same logical hero sample row")
+                        val pixel = bitmap.getPixel((bitmap.width * x).toInt(), sampleY)
                         val channels = listOf(AndroidColor.red(pixel), AndroidColor.green(pixel), AndroidColor.blue(pixel))
                         channels.max() - channels.min() > 55
                     }
@@ -687,12 +760,15 @@ class HomeHeroWholeVisualEvidenceTest {
         // but reject an empty region larger than one third of the entire hero
         // between its last visible scene color and the title slot.
         // This is a local synthetic-artwork predicate, never a real-media heuristic.
-        val heroBounds = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
+        val heroNode = compose.onNodeWithTag(HERO).fetchSemanticsNode()
+        val heroBounds = heroNode.boundsInRoot
+        val logicalHeight = heroNode.size.height
         val title = compose.onNode((hasText(item.name) or hasContentDescription(item.name)) and hasClickAction())
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val visual = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
         try {
-            val titleTop = (title.top - heroBounds.top).toInt().coerceIn(0, visual.height)
+            val titleTop = (title.top - heroBounds.top).toInt()
+            assertTrue(titleTop in 0..visual.height, "Actual top capture must include the artwork-to-title region")
             var lastSceneColor = -1
             var longestInternalGap = 0
             for (y in 0 until titleTop) {
@@ -708,10 +784,10 @@ class HomeHeroWholeVisualEvidenceTest {
             assertTrue(lastSceneColor >= 0, "Synthetic scene must be visibly colored before the title")
             // A colored continuation separated from the known bright scene by
             // a large blank seam is not a continuous composition.
-            assertTrue(longestInternalGap <= visual.height / 10 + 1,
-                "Detached synthetic artwork continuation: ${longestInternalGap}px internal gap of ${visual.height}px hero")
-            assertTrue(titleTop - lastSceneColor <= visual.height / 3 + 1,
-                "Excessive blank artwork-to-title region: ${titleTop - lastSceneColor}px of ${visual.height}px hero")
+            assertTrue(longestInternalGap <= logicalHeight / 10 + 1,
+                "Detached synthetic artwork continuation: ${longestInternalGap}px internal gap of ${logicalHeight}px hero")
+            assertTrue(titleTop - lastSceneColor <= logicalHeight / 3 + 1,
+                "Excessive blank artwork-to-title region: ${titleTop - lastSceneColor}px of ${logicalHeight}px hero")
             if (checkSoftSceneSeam) {
                 val xs = listOf(0.18f, 0.35f, 0.65f, 0.82f).map { (visual.width * it).toInt() }
                 var largestRowJump = 0f

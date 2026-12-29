@@ -48,11 +48,13 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_store_only_workflow_does_not_duplicate_shared_builds(self):
         workflow = read(".github/workflows/pr-playstore-debug-build.yml")
-        self.assertIn("ready_for_review", workflow)
-        self.assertIn("converted_to_draft", workflow)
-        self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
-        self.assertIn("run_playstore_debug", workflow)
-        self.assertIn("run_full_debug", workflow)
+        # PRs already have a trusted plan in the shared APK workflow.
+        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertNotIn("  plan:", workflow)
+        shared = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]", shared)
+        self.assertIn("run_playstore_debug: ${{ steps.validation-plan.outputs.run_playstore_debug }}", shared)
         self.assertIn(":androidApp:assemblePlaystoreDebug", workflow)
 
     def test_default_known_manual_entry_qualifies_store_without_duplicate_debug_or_host(self):
@@ -84,7 +86,8 @@ class PrValidationWorkflowTests(unittest.TestCase):
                        '--apk "playstore-debug=$apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST"',
                        'Upload APK provenance manifest'):
             self.assertIn(marker, store)
-        self.assertIn("needs: [plan, store-manual-host]", store)
+        self.assertIn("needs: store-manual-host", store)
+        self.assertIn("if: needs.store-manual-host.result != 'success'", store)
         self.assertIn("Reject failed manual host regression", store)
 
     def test_manual_benchmark_reuses_only_explicit_same_run_verified_host_aar(self):
@@ -101,6 +104,17 @@ class PrValidationWorkflowTests(unittest.TestCase):
         for condition in caches:
             self.assertIn("github.event_name == 'push'", condition)
             self.assertNotIn("workflow_dispatch", condition)
+
+    def test_phone_and_result_contracts_are_independent_required_steps(self):
+        workflow = read(".github/workflows/android-startup-benchmark-contract.yml")
+        contract = workflow.split("\n  contracts:", 1)[1].split("\n  host-regression:", 1)[0]
+        group = contract.split("\n      - parallel:\n", 1)[1]
+        phone, results = group.split("          - name: ")[1:]
+        self.assertIn("sh scripts/tests/test-nuvio-phone-benchmark.sh", phone)
+        self.assertIn("sh scripts/tests/test-android-benchmark-bundle-assembly.sh", results)
+        self.assertIn("bash scripts/tests/test-android-macrobenchmark-result-collection.sh", results)
+        self.assertIn("set -euo pipefail", results)
+        self.assertNotIn("continue-on-error", group)
 
     def test_startup_contract_and_host_regression_are_independent_lanes(self):
         workflow = read(".github/workflows/android-startup-benchmark-contract.yml")
@@ -218,7 +232,6 @@ class PrValidationWorkflowTests(unittest.TestCase):
     def test_every_pr_planner_uses_trusted_base_code(self):
         for relative_path in (
             ".github/workflows/pr-full-debug-build.yml",
-            ".github/workflows/pr-playstore-debug-build.yml",
             ".github/workflows/android-startup-benchmark-contract.yml",
             ".github/workflows/test-media3-source-patches.yml",
         ):
@@ -247,10 +260,17 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_full_workflow_runs_when_only_playstore_distribution_is_affected(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
-        self.assertIn("needs.plan.outputs.run_full_debug == 'true'", workflow)
-        self.assertIn("needs.plan.outputs.run_playstore_debug == 'true'", workflow)
-        self.assertIn("github.event.pull_request.base.ref == 'enhanced'", workflow)
-        self.assertIn("needs.plan.outputs.run_profile_variants == 'true'", workflow)
+        gate = workflow.split("\n  full-debug-build:", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("needs.plan.result != 'success'", gate)
+        self.assertIn("github.event.pull_request.draft == false", gate)
+        self.assertIn("needs.plan.outputs.run_full_debug == 'true' ||", gate)
+        self.assertIn("needs.plan.outputs.run_playstore_debug == 'true' ||", gate)
+        self.assertNotIn("base.ref", gate)
+        self.assertIn("needs.plan.outputs.run_profile_variants == 'true'", gate)
+        for label, key in (("Full", "full"), ("Play Store", "playstore")):
+            for task in ("Build", "Upload"):
+                step = workflow.split(f"      - name: {task} {label} debug APK", 1)[1].split("\n      - ", 1)[0]
+                self.assertIn(f"if: needs.plan.result == 'success' && (needs.plan.outputs.run_{key}_debug == 'true' || github.event_name == 'workflow_dispatch')", step)
 
     def test_enhanced_target_pr_uses_trusted_main_build_testing_classifier(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
@@ -314,6 +334,16 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("uses: actions/cache@v6", workflow)
         self.assertIn("uses: actions/upload-artifact@v7", workflow)
         self.assertIn("name: Explain shadow-analysis result", workflow)
+
+    def test_template_checkout_includes_the_credential_checker_and_all_workflows(self):
+        template = read(".github/workflows/pr-template-check.yml")
+        checkout = template.split("uses: actions/checkout@v7", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("persist-credentials: false", checkout)
+        self.assertIn("sparse-checkout-cone-mode: false", checkout)
+        paths = checkout.split("sparse-checkout: |", 1)[1].split()
+        self.assertIn("/.github/workflows/", paths)
+        self.assertIn("/scripts/tests/test-android-pr-checkout-security.sh", paths)
+        self.assertIn("run: bash scripts/tests/test-android-pr-checkout-security.sh", template)
 
     def test_ci_workflows_use_current_checkout_major(self):
         for relative_path in (
@@ -388,7 +418,9 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn('test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"', workflow)
         self.assertIn('range="$BASE_SHA..HEAD"', workflow)
         self.assertIn('range="origin/main-build-testing...HEAD"', workflow)
-        self.assertIn('git diff --name-only --diff-filter=ACMRT -z "$range"', workflow)
+        self.assertIn("filter: ${{ (github.event_name != 'pull_request' || github.base_ref != 'main-build-testing') && 'blob:none' || '' }}", workflow)
+        self.assertIn('git fetch --filter=blob:none --no-tags origin main-build-testing:', workflow)
+        self.assertIn('git diff --name-only --diff-filter=ACMRT --no-renames -z "$range"', workflow)
 
     def test_ci_contract_workflow_pins_actionlint_and_checks_every_workflow(self):
         workflow = read(".github/workflows/pr-validation-contracts.yml")
@@ -427,6 +459,36 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("git push", workflow)
         self.assertIn("Upload the complete verified custom AAR family and provenance", workflow)
 
+
+    def test_benchmark_push_excludes_only_pr_contract_tests(self):
+        benchmark = read(".github/workflows/android-startup-profile-benchmark.yml")
+        push = benchmark.split("  push:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        paths = re.findall(r"^      - '([^']+)'$", push.split("    paths:\n", 1)[1], re.M)
+        pr = read(".github/workflows/pr-validation-contracts.yml")
+        isolated = {
+            "scripts/tests/test-pr-host-regression-wiring.py",
+            "scripts/tests/test-pr-validation-plan.py",
+            "scripts/tests/test-pr-validation-workflows.py",
+        }
+        self.assertEqual({p[1:] for p in paths if p.startswith("!")}, isolated)
+
+        # The positive rules here are exact paths or directory/** prefixes.
+        # GitHub applies exclusions in order per file, then accepts any match.
+        def included(path):
+            result = False
+            for pattern in paths:
+                rule = pattern.removeprefix("!")
+                if path == rule or (rule.endswith("/**") and path.startswith(rule[:-2])):
+                    result = not pattern.startswith("!")
+            return result
+
+        for test in isolated:
+            self.assertIn(f"python3 {test}", pr)
+            self.assertFalse(included(test))
+            for other in ("androidApp/build.gradle.kts", "composeApp/src/commonMain/App.kt",
+                          "scripts/tests/test-nuvio-phone-benchmark.sh", "scripts/ci/benchmark-push-plan.py",
+                          "scripts/tests/test-pr-validation-workflows.py.bak", "gradle.properties"):
+                self.assertTrue(any(map(included, (test, other))), other)
 
     def test_android_gradle_launcher_and_media3_are_separate(self):
         for workflow_name in ("pr-full-debug-build", "pr-playstore-debug-build",
