@@ -78,8 +78,10 @@ if awk '
 fi
 grep -Fq 'val useOriginalTitle = tmdbSettings.enabled &&' "$META_SOURCE" ||
   fail "Original-title presentation must still observe the current TMDB language preference."
-grep -Fq 'remember(items, metas, useOriginalTitle)' "$META_SOURCE" ||
-  fail "Changing title language must remap the hero presentation from cached metadata."
+grep -Fq 'remember(items, metas, useOriginalTitle, allowedAddonSources)' "$META_SOURCE" ||
+  fail "Changing title language or consented add-on rating sources must remap the hero presentation from cached metadata."
+grep -Fq 'item.withHeroMeta(meta, useOriginalTitle, allowedAddonSources)' "$META_SOURCE" ||
+  fail "The hero presentation must apply the current title-language and add-on source consent to cached metadata."
 
 # HeroContentBlock is presentation-only; the sole remaining detail fetch in the carousel
 # belongs to the explicitly enabled trailer-resolution path.
