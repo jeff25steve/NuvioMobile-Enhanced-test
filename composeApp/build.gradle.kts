@@ -424,6 +424,13 @@ kotlin {
         minSdk = libs.versions.android.minSdk.get().toInt()
         androidResources.enable = true
         withHostTest { isIncludeAndroidResources = true }
+        // Explicit research only; normal host and APK builds keep the component disabled.
+        if (providers.gradleProperty("nuvio.heroWindowEvidence").orNull == "true") {
+            withDeviceTest {
+                instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+                execution = "HOST"
+            }
+        }
 
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
@@ -603,6 +610,18 @@ kotlin {
             }
             if (androidDistribution == "full") {
                 kotlin.srcDir(project.file("src/androidFullHostTest/kotlin"))
+            }
+        }
+        if (providers.gradleProperty("nuvio.heroWindowEvidence").orNull == "true") {
+            getByName("androidDeviceTest") {
+                dependencies {
+                    implementation(libs.kotlin.testJunit)
+                    implementation(libs.androidx.test.runner)
+                    implementation(libs.androidx.test.core)
+                    implementation(libs.androidx.testExt.junit)
+                    implementation(libs.androidx.activity.compose)
+                    implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeLibraries.get()}")
+                }
             }
         }
         commonMain.dependencies {

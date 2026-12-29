@@ -1,0 +1,218 @@
+name: Research - Android hero hardware window proof
+
+on:
+  push:
+    branches:
+      - research/hero-hardware-window-proof
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-hero-hardware-window-proof
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hardware-window:
+    # Standard public-repository Linux runner: no larger runner, external
+    # device farm, release signing, secrets or production cache publication.
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ANDROID_SERIAL: emulator-5554
+      HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify isolated research source identity
+        run: |
+          set -euo pipefail
+          original=4600a28bbcb64a254add9c1a7f44a2caf6045ede
+          test "$(git rev-parse HEAD^)" = "$original"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          diff -u <(printf '%s\n' \
+            .github/workflows/research-hero-hardware-window.yml \
+            composeApp/build.gradle.kts \
+            composeApp/src/androidDeviceTest/kotlin/com/nuvio/app/features/home/components/HomeHeroHardwareWindowEvidenceTest.kt | sort) \
+            <(git diff --name-only "$original" HEAD | sort)
+          git rev-parse HEAD
+          git status --porcelain=v1 | grep -q '^' && exit 1 || true
+
+      - uses: android-actions/setup-android@v4
+        with:
+          # Match the checked setup-android@v4 tool version, which understands
+          # the public major.minor platform package names.
+          cmdline-tools-version: '15859902'
+
+      - name: Install exact app SDK 37.1, Media3 SDK 36 and API35 emulator
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0" \
+            "platforms;android-36" "build-tools;36.0.0" \
+            "system-images;android-35;default;x86_64" "emulator"
+          mkdir -p hardware-window-evidence
+          sdkmanager --list_installed > hardware-window-evidence/sdk-packages.txt
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK setup did not set a root}}"
+          for package in 'platforms;android-37.1' 'build-tools;37.0.0' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-35;default;x86_64' emulator; do
+            awk -F'|' '{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1}' hardware-window-evidence/sdk-packages.txt | grep -Fx "$package" >/dev/null
+          done
+          test -s "$sdk_root/platforms/android-37.1/android.jar"
+          test -s "$sdk_root/platforms/android-37.1/source.properties"
+          cp "$sdk_root/platforms/android-37.1/source.properties" hardware-window-evidence/platform-37.1.properties
+          test -x "$sdk_root/build-tools/37.0.0/aapt2"
+          cp "$sdk_root/build-tools/37.0.0/source.properties" hardware-window-evidence/build-tools-37.0.0.properties
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-disabled: true
+
+      - name: Route Maven Central through existing trusted mirror
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Restore only the public UI AAR transport
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Verify pinned patched Media3 UI bytes
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: |
+          set -euo pipefail
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          [[ -f "$aar" && ! -L "$aar" && -s "$aar" ]]
+          [[ "$(sha256sum "$aar" | awk '{ print $1 }')" = "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
+          [[ "$(git hash-object "$aar")" = "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+
+      - uses: ./.github/actions/android-java27
+
+      - name: Prepare nonsecret runtime properties
+        run: python3 scripts/ci/prepare-host-runtime-properties.py
+
+      - name: Verify exact toolchain and device test task graph
+        run: |
+          set -euo pipefail
+          mkdir -p hardware-window-evidence
+          java -XshowSettings:properties -version 2>&1 | tee hardware-window-evidence/java.txt
+          grep -Fq 'java.specification.version = 27' hardware-window-evidence/java.txt
+          grep -Fq 'java.vendor = Eclipse Adoptium' hardware-window-evidence/java.txt
+          ./gradlew --version | tee hardware-window-evidence/gradle-version.txt
+          grep -Fq 'Gradle 9.9.4' hardware-window-evidence/gradle-version.txt
+          ./gradlew :composeApp:connectedAndroidDeviceTest \
+            -Pnuvio.heroWindowEvidence=true -Pnuvio.android.distribution=playstore \
+            -Pnuvio.ios.distribution=appstore --configure-on-demand --no-configuration-cache \
+            --no-build-cache --max-workers=2 --dry-run --console=plain | tee hardware-window-evidence/dry-run.txt
+          grep -Eq '^:composeApp:connectedAndroidDeviceTest[[:space:]]+SKIPPED' hardware-window-evidence/dry-run.txt
+
+      - name: Run one isolated standard-runner hardware-window experiment
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          emulator -accel-check | tee hardware-window-evidence/acceleration.txt
+          emulator -version | tee hardware-window-evidence/emulator-version.txt
+          printf 'no\n' | avdmanager create avd --name nuvio-hero-window --package "system-images;android-35;default;x86_64"
+          emulator -avd nuvio-hero-window -port 5554 -accel on -gpu swiftshader \
+            -no-window -no-audio -no-snapshot -wipe-data -no-boot-anim -memory 3072 -cores 2 \
+            > hardware-window-evidence/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 120s adb -s "$ANDROID_SERIAL" wait-for-device
+          for i in $(seq 1 120); do
+            [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && break
+            sleep 2
+          done
+          [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          adb devices -l | tee hardware-window-evidence/devices.txt
+          test "$(adb devices | awk 'NR > 1 && $2 == "device" {n++} END {print n+0}')" -eq 1
+          [[ "$(adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
+          adb -s "$ANDROID_SERIAL" shell getprop ro.build.fingerprint > hardware-window-evidence/fingerprint.txt
+          adb -s "$ANDROID_SERIAL" shell wm size 1170x2532
+          adb -s "$ANDROID_SERIAL" shell wm density 480
+          adb -s "$ANDROID_SERIAL" shell wm size | tee hardware-window-evidence/size.txt
+          adb -s "$ANDROID_SERIAL" shell wm density | tee hardware-window-evidence/density.txt
+          adb -s "$ANDROID_SERIAL" shell input keyevent 82
+          ./gradlew :composeApp:connectedAndroidDeviceTest \
+            -Pnuvio.heroWindowEvidence=true -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            '-Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.app.features.home.components.HomeHeroHardwareWindowEvidenceTest#firstSubmittedHardwareFramesRetainAndRefractBothSources' \
+            --configure-on-demand --no-configuration-cache --no-build-cache --max-workers=2 \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --stacktrace --console=plain 2>&1 | tee hardware-window-evidence/gradle.log
+
+      - name: Collect only synthetic test reports and exact frame files
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p hardware-window-evidence
+          python3 - <<'PY'
+          import pathlib, shutil, xml.etree.ElementTree as ET
+          root = pathlib.Path("composeApp/build/outputs")
+          out = pathlib.Path("hardware-window-evidence")
+          expected = {"zero.png", "first-positive.png", "next-real-frame.png",
+                      "max-zero.png", "max-positive.png", "positive-to-positive.png",
+                      "initial-positive-new-mount.png"}
+          cases = []
+          frames = {}
+          classname = "com.nuvio.app.features.home.components.HomeHeroHardwareWindowEvidenceTest"
+          name = "firstSubmittedHardwareFramesRetainAndRefractBothSources"
+          for path in root.rglob("*.xml"):
+              try: report = ET.parse(path)
+              except ET.ParseError: continue
+              records = [case for case in report.iter("testcase") if case.get("classname") == classname and case.get("name") == name]
+              if records:
+                  target = out / "junit" / path.relative_to(root)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(path,target)
+                  cases.extend(records)
+          for path in root.rglob("hero-window-evidence/*.png"):
+              if path.name not in expected or path.name in frames:
+                  raise SystemExit("Unexpected or duplicate frame: " + str(path))
+              frames[path.name] = path
+              target = out / "frames" / path.name
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(path,target)
+          print("Actual focused cases:", len(cases), "actual raw frames:", sorted(frames))
+          if len(cases) != 1 or set(frames) != expected:
+              raise SystemExit("Missing or duplicated exact test/frame evidence")
+          if any(cases[0].find(tag) is not None for tag in ("failure","error","skipped")):
+              raise SystemExit("Actual focused hardware-window test failed")
+          PY
+
+      - name: Checksum synthetic evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p hardware-window-evidence
+          find hardware-window-evidence -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > hardware-window-evidence/SHA256SUMS
+          sha256sum --check --strict hardware-window-evidence/SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: research-hero-hardware-window-${{ github.sha }}-${{ github.run_attempt }}
+          path: hardware-window-evidence/
+          if-no-files-found: error
+          retention-days: 7
