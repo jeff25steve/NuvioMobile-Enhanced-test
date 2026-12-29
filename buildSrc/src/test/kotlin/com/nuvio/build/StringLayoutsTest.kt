@@ -237,4 +237,70 @@ class StringLayoutsTest {
         val far = entry(1) + entry(2, languages.reversed()).replace("202, 22", "24400, 22")
         assertEquals(far, indexed(far))
     }
+
+    private fun collected() = buildString {
+        appendLine(entry(1))
+        appendLine(entry(2, languages.reversed()).replace("by lazy {", "by\n    lazy {"))
+        appendLine(entry(3))
+        appendLine("@InternalResourceApi")
+        appendLine("internal fun _collectCommonMainString0Resources(map: MutableMap<String, StringResource>) {")
+        for (n in 1..3) appendLine("  map.put(\"key$n\", Res.string.key$n)")
+        appendLine("}")
+    }
+
+    @Test
+    fun collectorAndDelegatesShareSlotsInDeclarationOrderAcrossLayouts() {
+        val source = collected()
+        val output = indexed(source)
+        assertTrue("private val pageEntries = Array(3) { pageString(it) }" in output)
+        assertTrue("by pageEntries[0]" in output)
+        assertTrue("by\n    pageEntries[1]" in output)
+        assertTrue("by pageEntries[2]" in output)
+        assertTrue("val keys = \"key1key2key3\"" in output)
+        assertTrue("map.put(resource.key, resource)" in output)
+        assertEquals(1, output.lines().count { "map.put(" in it })
+        assertTrue("""private val qualifiers0 = arrayOf(LanguageQualifier("zh"), ScriptQualifier("Hant"), )""" in output)
+        assertTrue("2 -> qualifiers0.toSet()" in output)
+        val table = output.substringAfter("val index = \"\"\"").substringBefore("\"\"\"")
+        fun read(pos: Int, size: Int) = table.substring(pos, pos + size).fold(0) { n, c -> n * 90 + (c - '%') }
+        assertEquals(26, table.length)
+        assertEquals(listOf(0, 4, 8, 12), (0..3).map { read(8 * it, 2) })
+        assertEquals(listOf(0, 31, 0), (0..2).map { read(8 * it + 2, 3) })
+        assertEquals(listOf(7, 38, 19), (0..2).map { read(8 * it + 5, 3) })
+        assertEquals(output, indexed(output))
+        assertTrue("pageEntries" !in outlineStringLayouts(source))
+    }
+
+    @Test
+    fun acceptsEachObservedWrapButRejectsChangesToTheDelegate() {
+        val source = collected()
+        val declaration = "key1: StringResource by lazy {"
+        for (split in listOf("key1:", "key1: StringResource", "key1: StringResource by")) {
+            val wrapped = declaration.replace("$split ", "$split\n    ")
+            assertTrue("pageEntries[0]" in indexed(source.replace(declaration, wrapped)))
+        }
+        assertTrue("pageEntries" !in indexed(source.replace(declaration, "key1: StringResource by lazy(lock) {")))
+    }
+
+    @Test
+    fun onlyCompactCompleteMatchingCollectorsAndRepresentableKeys() {
+        val source = collected()
+        val put = """  map.put("key1", Res.string.key1)"""
+        for (other in listOf(
+            source.replace(put, ""),
+            source.replace(put, "$put\n$put"),
+            source.replace(put, put.replace("key1", "key3")),
+            source.replace("val Res.string.key2", "val Res.string.renamed"),
+            source.replace("@InternalResourceApi", "doSomething()\n@InternalResourceApi"),
+            source.replace("string:key2", "string:alias"),
+            source.replace("key1", "x".repeat(8100 - 8)),
+        )) {
+            val result = indexed(other)
+            assertTrue("pageEntries" !in result)
+            assertTrue(other.substringAfter("@InternalResourceApi") in result)
+        }
+        val boundary = indexed(source.replace("key1", "x".repeat(8099 - 8)))
+        assertTrue("pageEntries" in boundary)
+        assertTrue(boundary.substringAfter("val index = \"\"\"").substringBefore("\"\"\"").endsWith("~~"))
+    }
 }
