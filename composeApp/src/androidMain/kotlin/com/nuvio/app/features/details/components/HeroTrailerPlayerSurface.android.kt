@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
@@ -55,11 +56,6 @@ actual fun HeroTrailerPlayerSurface(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
-    val latestOnReady = rememberUpdatedState(onReady)
-    val latestOnEnded = rememberUpdatedState(onEnded)
-    val latestOnError = rememberUpdatedState(onError)
-    val latestOnPositionUpdate = rememberUpdatedState(onPositionUpdate)
     var playerContainer by remember { mutableStateOf<HeroTrailerTextureContainer?>(null) }
 
     val dataSourceFactory = remember(context) {
@@ -70,7 +66,7 @@ actual fun HeroTrailerPlayerSurface(
             useYoutubeChunkedPlayback = true,
         )
     }
-    val exoPlayer = remember(sourceUrl, sourceAudioUrl, dataSourceFactory) {
+    val exoPlayer = remember(sourceUrl, sourceAudioUrl, dataSourceFactory, lifecycleOwner) {
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -92,6 +88,14 @@ actual fun HeroTrailerPlayerSurface(
                 prepare()
             }
     }
+    // Keep callbacks local to the exact player/source lease. The outgoing player
+    // must not write through callbacks installed for its replacement.
+    val latestPlayWhenReady = key(exoPlayer) { rememberUpdatedState(playWhenReady) }
+    val latestOnReady = key(exoPlayer) { rememberUpdatedState(onReady) }
+    val latestOnEnded = key(exoPlayer) { rememberUpdatedState(onEnded) }
+    val latestOnError = key(exoPlayer) { rememberUpdatedState(onError) }
+    val latestOnPositionUpdate = key(exoPlayer) { rememberUpdatedState(onPositionUpdate) }
+    val positionSession = remember(exoPlayer) { HeroTrailerPositionSession() }
     var hasRenderedFirstFrame by remember(exoPlayer) { mutableStateOf(false) }
     var letterboxZoom by remember(exoPlayer) { mutableFloatStateOf(1f) }
     val letterboxZoomState = animateFloatAsState(
@@ -108,19 +112,17 @@ actual fun HeroTrailerPlayerSurface(
 
         val listener = object : Player.Listener {
             private var readyReported = false
-            private var endedReported = false
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
                     Player.STATE_READY -> {
-                        if (!readyReported) {
+                        if (!readyReported && positionSession.active) {
                             readyReported = true
                             latestOnReady.value()
                         }
                     }
                     Player.STATE_ENDED -> {
-                        if (!endedReported) {
-                            endedReported = true
+                        if (positionSession.markTerminal()) {
                             latestOnEnded.value()
                         }
                     }
@@ -137,8 +139,10 @@ actual fun HeroTrailerPlayerSurface(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                detachVideoSurface()
-                latestOnError.value()
+                if (positionSession.markTerminal()) {
+                    detachVideoSurface()
+                    latestOnError.value()
+                }
             }
         }
         val observer = LifecycleEventObserver { _, event ->
@@ -162,7 +166,11 @@ actual fun HeroTrailerPlayerSurface(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer.removeListener(listener)
-            latestOnPositionUpdate.value(exoPlayer.currentPosition)
+            positionSession.dispose(
+                exoPlayer.currentPosition,
+                playerTerminal = exoPlayer.playbackState == Player.STATE_ENDED || exoPlayer.playerError != null,
+                callback = latestOnPositionUpdate.value,
+            )
             detachVideoSurface()
             exoPlayer.stop()
             exoPlayer.release()
@@ -189,8 +197,8 @@ actual fun HeroTrailerPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer) {
-        while (isActive) {
-            latestOnPositionUpdate.value(exoPlayer.currentPosition)
+        while (isActive && positionSession.active) {
+            positionSession.reportPosition(exoPlayer.currentPosition, latestOnPositionUpdate.value)
             delay(500L)
         }
     }
@@ -236,6 +244,32 @@ actual fun HeroTrailerPlayerSurface(
             }
         },
     )
+}
+
+/**
+ * Player-listener, position polling and disposal all execute on the UI thread.
+ * Retire before calling a terminal callback that clears the saved position;
+ * neither queued polling nor disposal may then restore it. A non-terminal
+ * disposal still saves exactly one final position for an intentional pause.
+ */
+internal class HeroTrailerPositionSession {
+    var active: Boolean = true
+        private set
+
+    fun markTerminal(): Boolean {
+        if (!active) return false
+        active = false
+        return true
+    }
+
+    fun reportPosition(positionMs: Long, callback: (Long) -> Unit) {
+        if (active) callback(positionMs)
+    }
+
+    fun dispose(positionMs: Long, playerTerminal: Boolean, callback: (Long) -> Unit) {
+        val wasActive = markTerminal()
+        if (wasActive && !playerTerminal) callback(positionMs)
+    }
 }
 
 private class HeroTrailerTextureContainer(
