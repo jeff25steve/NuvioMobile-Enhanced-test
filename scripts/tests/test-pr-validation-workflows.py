@@ -38,6 +38,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("Set up Java 21", before)
         self.assertIn("Install Android SDK 36", before)
         self.assertIn("Install pinned application NDK", group)
+        self.assertIn("run: bash native/android/ensure-ndk.sh", group)
         self.assertIn("uses: gradle/actions/setup-gradle@v6", group)
         self.assertIn("uses: ./.github/actions/android-rust", group)
         self.assertEqual(group.count("if: needs.plan.result == 'success'"), 3)
