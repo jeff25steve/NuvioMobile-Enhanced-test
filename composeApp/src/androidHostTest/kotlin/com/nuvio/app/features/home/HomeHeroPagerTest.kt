@@ -1,14 +1,17 @@
 package com.nuvio.app.features.home
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -34,6 +38,8 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -319,6 +325,193 @@ class HomeHeroPagerTest {
             compose.onNodeWithText(second.name).assertIsDisplayed()
         } finally {
             compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    // SDK35 native graphics supports the actual indicator's child shader.
+    @Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectionSurvivesSameSessionReorderResizeButResetsOnRemovalOrSessionLoss() {
+        val heroItems = mutableStateOf(items.take(3))
+        val sessionEpoch = mutableStateOf<Long?>(1L)
+        var clicked: String? = null
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroSection(
+                    items = heroItems.value,
+                    modifier = Modifier.width(390.dp).testTag("hero"),
+                    selectionSessionEpoch = sessionEpoch.value,
+                    trailerPlaybackEnabled = false,
+                    onItemClick = { clicked = it.id },
+                )
+            }
+        }
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        // The original #744 diagnostic established that the outer update can
+        // precede the committed pager layout by one frame. Commit both before
+        // checking actual title/action/dot agreement, never a fixed wall sleep.
+        fun assertSelection(title: String, id: String, position: Int, count: Int) {
+            repeat(2) { commitPointerFrame() }
+            compose.onNodeWithText(title).assertIsDisplayed()
+            val allTitles = (items.map { it.name } + "Hydrated Hero 2")
+                .filterNot { it == title }.map { hasText(it) }.reduce { a, b -> a or b }
+            compose.onAllNodes(allTitles).assertCountEquals(0)
+            compose.onNodeWithContentDescription("Featured titles")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "$position of $count"))
+            compose.runOnIdle { clicked = null }
+            compose.onNodeWithText(title).performTouchInput { click(center) }
+            compose.runOnIdle { assertEquals(id, clicked) }
+        }
+        try {
+            swipeRight()
+            compose.mainClock.advanceTimeBy(1_000L)
+            assertSelection("Hero 2", "hero-2", 3, 3)
+            captureSelectionEvidence("before-reorder")
+
+            compose.runOnIdle { heroItems.value = listOf(items[2], items[0], items[1]) }
+            assertSelection("Hero 2", "hero-2", 1, 3)
+            captureSelectionEvidence("after-reorder")
+            compose.runOnIdle { heroItems.value = listOf(items[1], items[2], items[0], items[3]) }
+            assertSelection("Hero 2", "hero-2", 2, 4)
+            captureSelectionEvidence("after-resize")
+            compose.runOnIdle {
+                heroItems.value = heroItems.value.map { if (it.id == "hero-2") it.copy(name = "Hydrated Hero 2") else it }
+            }
+            assertSelection("Hydrated Hero 2", "hero-2", 2, 4)
+
+            compose.runOnIdle { heroItems.value = listOf(items[1], items[0], items[3]) }
+            assertSelection("Hero 1", "hero-1", 1, 3)
+            swipeRight()
+            compose.mainClock.advanceTimeBy(1_000L)
+            assertSelection("Hero 3", "hero-3", 3, 3)
+
+            // Losing the ready UI session resets only local selection; raw
+            // legacy hero content is still visible and explicitly actionable.
+            compose.runOnIdle { sessionEpoch.value = null }
+            assertSelection("Hero 1", "hero-1", 1, 3)
+            swipeRight()
+            compose.mainClock.advanceTimeBy(1_000L)
+            assertSelection("Hero 3", "hero-3", 3, 3)
+            // While the session is unknown, a remap falls back to the first item.
+            compose.runOnIdle { heroItems.value = listOf(items[0], items[1], items[3]) }
+            assertSelection("Hero 0", "hero-0", 1, 3)
+            swipeRight()
+            compose.mainClock.advanceTimeBy(1_000L)
+            assertSelection("Hero 3", "hero-3", 3, 3)
+
+            // New UI session with precisely the same raw keys: first item,
+            // not a relabelled source proof or restored previous selection.
+            compose.runOnIdle { sessionEpoch.value = 2L }
+            assertSelection("Hero 0", "hero-0", 1, 3)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp")
+    fun sameSessionPagerRemapKeepsHeldTouchAndNewSessionRestartsDwell() {
+        val heroItems = mutableStateOf(items.take(3))
+        val sessionEpoch = mutableStateOf<Long?>(1L)
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroSection(
+                    items = heroItems.value,
+                    modifier = Modifier.width(390.dp).testTag("hero"),
+                    selectionSessionEpoch = sessionEpoch.value,
+                    trailerPlaybackEnabled = false,
+                )
+            }
+        }
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            val hero = compose.onNodeWithTag("hero")
+            hero.performTouchInput { down(Offset(width * 0.5f, height * 0.2f)) }
+            commitPointerFrame()
+            compose.runOnIdle { heroItems.value = listOf(items[0], items[2], items[1]) }
+            repeat(2) { commitPointerFrame() }
+            compose.mainClock.advanceTimeBy(10_000L)
+            compose.onNodeWithText("Hero 0").assertIsDisplayed()
+            hero.performTouchInput { up(0) }
+            commitPointerFrame()
+            compose.mainClock.advanceTimeBy(7_000L)
+            compose.onNodeWithText("Hero 0").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(2_000L)
+            compose.onNodeWithText("Hero 2").assertIsDisplayed()
+
+            swipeRight()
+            compose.mainClock.advanceTimeBy(1_000L)
+            repeat(2) { commitPointerFrame() }
+            compose.onNodeWithText("Hero 0").assertIsDisplayed()
+            compose.runOnIdle { sessionEpoch.value = 2L }
+            repeat(2) { commitPointerFrame() }
+            compose.mainClock.advanceTimeBy(7_000L)
+            compose.onNodeWithText("Hero 0").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(2_000L)
+            compose.onNodeWithText("Hero 2").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp")
+    fun heldIndicatorPressDoesNotRetargetAcrossSameSessionReorder() {
+        val heroItems = mutableStateOf(items.take(3))
+        compose.setContent {
+            MaterialTheme {
+                HomeHeroSection(
+                    items = heroItems.value,
+                    modifier = Modifier.width(390.dp).testTag("hero"),
+                    selectionSessionEpoch = 1L,
+                    trailerPlaybackEnabled = false,
+                )
+            }
+        }
+        val dots = compose.onNodeWithContentDescription("Featured titles")
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            // At page zero the final inactive dot occupies the rightmost
+            // eight of 64dp. Capture its physical location on actual down.
+            dots.performTouchInput { down(Offset(width * 0.94f, height * 0.5f)) }
+            commitPointerFrame()
+            // Index two was Hero 2 but is now Hero 1. This press must cancel,
+            // not retarget a freshly mapped pager via rememberUpdatedState.
+            compose.runOnIdle { heroItems.value = listOf(items[0], items[2], items[1]) }
+            repeat(2) { commitPointerFrame() }
+            dots.performTouchInput { up(0) }
+            commitPointerFrame()
+            compose.mainClock.advanceTimeBy(1_000L)
+            compose.onNodeWithText("Hero 0").assertIsDisplayed()
+            dots.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 of 3"))
+
+            // A fresh direct press at the same physical dot is still valid.
+            dots.performTouchInput { click(Offset(width * 0.94f, height * 0.5f)) }
+            commitPointerFrame()
+            compose.mainClock.advanceTimeBy(1_000L)
+            compose.onNodeWithText("Hero 1").assertIsDisplayed()
+            dots.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3 of 3"))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun captureSelectionEvidence(name: String) {
+        if (System.getenv("GITHUB_ACTIONS") != "true") return
+        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+        check(dir.mkdirs() || dir.isDirectory)
+        File(dir, "home-hero-selection-$name.png").outputStream().use { stream ->
+            val image = compose.onNodeWithTag("hero").captureToImage().asAndroidBitmap()
+            try {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, stream))
+            } finally {
+                image.recycle()
+            }
         }
     }
 

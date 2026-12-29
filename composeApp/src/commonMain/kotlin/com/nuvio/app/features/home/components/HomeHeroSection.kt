@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -249,26 +250,33 @@ internal fun HomeHeroSection(
     onItemClick: ((MetaPreview) -> Unit)? = null,
     onActiveArtworkChange: ((String?) -> Unit)? = null,
     onArtworkSettled: (() -> Unit)? = null,
+    // Opaque local UI-session epoch only; never proof of a feed item's source owner.
+    selectionSessionEpoch: Long? = null,
 ) {
     if (items.isEmpty()) return
     val currentOnArtworkSettled by rememberUpdatedState(onArtworkSettled)
 
-    val pagerState = key(items.size) {
+    val itemKeys = remember(items) { items.map(MetaPreview::stableKey) }
+    val selection = remember(selectionSessionEpoch) { HomeHeroSelectionMemory() }
+    // A changed identity order is a new pager mapping. Retain only the
+    // settled media identity inside a known, unchanged presentation session.
+    val pagerState = key(selectionSessionEpoch, itemKeys) {
         rememberPagerState(
-            initialPage = if (items.size > 1) {
-                Int.MAX_VALUE / 2 - (Int.MAX_VALUE / 2) % items.size
-            } else {
-                0
-            },
+            initialPage = homeHeroInitialPage(itemKeys, selection.selectedKey),
             pageCount = { if (items.size > 1) Int.MAX_VALUE else 1 },
         )
     }
-    val coroutineScope = rememberCoroutineScope()
+    val coroutineScope = key(pagerState) { rememberCoroutineScope() }
     val autoScrollPage = pagerState.settledPage
+    SideEffect {
+        selection.selectedKey = if (selectionSessionEpoch != null) {
+            itemKeys[autoScrollPage % itemKeys.size]
+        } else null
+    }
     val reducedMotion = systemReduceMotionEnabled
     val heroIsRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val physicalSwipeDirection = if (heroIsRtl) -1f else 1f
-    var indicatorFocused by remember(pagerState) { mutableStateOf(false) }
+    var indicatorFocused by remember(selectionSessionEpoch) { mutableStateOf(false) }
     val effectiveTrailerPlaybackEnabled = LocalScreenActive.current && trailerPlaybackEnabled &&
         AppFeaturePolicy.heroTrailerPlaybackSupported &&
         AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP &&
@@ -285,7 +293,7 @@ internal fun HomeHeroSection(
         }
     }
 
-    var touchDwell by remember(pagerState) { mutableStateOf(HomeHeroTouchDwell()) }
+    var touchDwell by remember(selectionSessionEpoch) { mutableStateOf(HomeHeroTouchDwell()) }
     ScreenActivityEffect(pagerState, autoScrollPage, items.size, effectiveTrailerPlaybackEnabled, touchDwell, reducedMotion, indicatorFocused) { active ->
         val scheduledGeneration = touchDwell.generation
         if (!active || items.size <= 1 || effectiveTrailerPlaybackEnabled || reducedMotion || indicatorFocused ||
@@ -325,7 +333,7 @@ internal fun HomeHeroSection(
 
     Column(
         modifier = modifier.fillMaxWidth()
-            .observeHomeHeroTouch(pagerState, items.size) { touching ->
+            .observeHomeHeroTouch(selectionSessionEpoch, items.size) { touching ->
                 touchDwell = touchDwell.withTouch(touching)
             },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -582,14 +590,17 @@ internal fun HomeHeroSection(
 
 
                 Box(Modifier.fillMaxSize()) {
-                    HorizontalPager(
-                        state = pagerState,
-                        userScrollEnabled = false,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = 0.01f },
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize())
+                    // The hidden layout belongs to this exact pager mapping.
+                    key(pagerState) {
+                        HorizontalPager(
+                            state = pagerState,
+                            userScrollEnabled = false,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = 0.01f },
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize())
+                        }
                     }
 
                     Box(
@@ -605,7 +616,7 @@ internal fun HomeHeroSection(
                                 val item = items[layer.itemIndex]
                                 val artworkUrl = heroArtworkUrl(item, effectiveArtworkSource)
                                 val isCurrentLayer = layer.page == currentPage
-                                key(layer.page, effectiveArtworkSource, item.type, item.id, artworkUrl) {
+                                key(pagerState, layer.page, effectiveArtworkSource, item.type, item.id, artworkUrl) {
                                     HomeHeroArtwork(
                                         artworkUrl = artworkUrl,
                                         active = isCurrentLayer,
@@ -808,7 +819,7 @@ internal fun HomeHeroSection(
                     ) {
                         visiblePages.forEach { layer ->
                             val layerItem = items[layer.itemIndex]
-                            key(layer.page, layerItem.stableKey()) {
+                            key(pagerState, layer.page, layerItem.stableKey()) {
                                 val active = layer.page == currentPage
                                 Box(
                                     modifier = Modifier
@@ -838,7 +849,7 @@ internal fun HomeHeroSection(
                         }
                     }
 
-                    if (items.size > 1) {
+                    if (items.size > 1) key(selectionSessionEpoch) {
                         HeroPageIndicator(
                             itemCount = items.size,
                             pagerState = pagerState,
@@ -942,7 +953,7 @@ internal fun HomeHeroSection(
             }
         }
 
-        if (isCardStyle && items.size > 1) {
+        if (isCardStyle && items.size > 1) key(selectionSessionEpoch) {
             HeroPageIndicator(
                 itemCount = items.size,
                 pagerState = pagerState,
@@ -1015,6 +1026,7 @@ private fun HeroPageIndicator(
             onFocusChanged = onFocusChanged,
             backdrop = stripBackdrop,
             reduceMotion = reducedMotion,
+            gestureIdentity = pagerState,
         )
     }
 }
@@ -1465,12 +1477,13 @@ private fun heroBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
 // Observe without consuming input: clicks, vertical scrolling and the existing pager
 // gesture remain independent. Wait for every finger to lift, not just the first pointer.
 internal fun Modifier.observeHomeHeroTouch(
-    pagerState: PagerState,
+    observerIdentity: Any?,
     itemCount: Int,
     onTouchChanged: (Boolean) -> Unit,
 ): Modifier {
     if (itemCount <= 1) return this
-    return pointerInput(pagerState) {
+    // Observe the same physical gesture through a same-session pager remap.
+    return pointerInput(observerIdentity) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             onTouchChanged(true)

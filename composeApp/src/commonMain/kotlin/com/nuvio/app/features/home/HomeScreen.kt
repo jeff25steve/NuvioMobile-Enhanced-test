@@ -1164,6 +1164,7 @@ fun HomeScreen(
                                     ratingOrder = homeHeroState.ratingOrder,
                                     onItemClick = onHeroPosterClick,
                                     onActiveArtworkChange = onActiveHeroArtworkChange,
+                                    selectionSessionEpoch = homeHeroState.selectionSessionEpoch,
                                 )
 
                                 else -> HomeHeroReservedSpace(

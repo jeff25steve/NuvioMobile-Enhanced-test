@@ -38,6 +38,8 @@ internal data class HomeHeroState(
     val showImdbRating: Boolean,
     val showMdbListRatings: Boolean,
     val ratingOrder: List<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER,
+    // Existing opaque local UI-session epoch, not proof of feed source ownership.
+    val selectionSessionEpoch: Long? = null,
 )
 
 internal data class HomeHeroMeta(
@@ -315,8 +317,8 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
     val snapshot by HomeHeroMetaRepository.metas.collectAsStateWithLifecycle()
     val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()
     val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()
-    val metas = if (ownerAvailability.ready && MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)) snapshot.metasFor(metadataRevision)
-        else emptyMap()
+    val ownerReady = ownerAvailability.ready && MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)
+    val metas = if (ownerReady) snapshot.metasFor(metadataRevision) else emptyMap()
     val showMdbListRatings = mdbListSettings.isActive && mdbListSettings.showOnHero
     val useOriginalTitle = tmdbSettings.enabled &&
         tmdbSettings.titleLanguage == TmdbTitleLanguage.ORIGINAL
@@ -340,6 +342,7 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
         showImdbRating = metaScreenSettings.showOverallRatings,
         showMdbListRatings = showMdbListRatings,
         ratingOrder = mdbListSettings.ratingOrder,
+        selectionSessionEpoch = ownerAvailability.epoch.takeIf { ownerReady },
     )
 }
 
