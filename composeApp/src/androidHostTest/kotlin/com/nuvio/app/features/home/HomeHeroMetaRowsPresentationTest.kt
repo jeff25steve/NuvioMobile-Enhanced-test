@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.home.components.HomeHeroMetaRows
+import com.nuvio.app.features.home.components.heroMetaExtraSpacing
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -100,6 +102,57 @@ class HomeHeroMetaRowsPresentationTest {
             "Constrained fact should wrap without clipping: intrinsic=$intrinsicWidthPx, layout=${layout.size}, lines=${layout.lineCount}")
         assertTrue(!layout.didOverflowWidth && !layout.didOverflowHeight, "Fact should fit its layout")
         assertTrue((0 until layout.lineCount).none(layout::isLineEllipsized), "Fact should remain readable")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun enlargedCompactFactsSpendSparePixelsOnDotSpacingWithoutAnotherRow() {
+        var expectedGap = 0f
+        compose.setContent {
+            MaterialTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                    val gap = with(LocalDensity.current) {
+                        (2.dp.roundToPx() + 2 * (3.dp.roundToPx() + 1.dp.roundToPx())).toFloat()
+                    }
+                    SideEffect { expectedGap = gap }
+                    Box(Modifier.width(320.dp)) {
+                        HomeHeroMetaRows(
+                            MetaPreview(id = "movie-1", type = "movie", name = "Fixture",
+                                genres = listOf("Action"), runtime = "45 min", releaseInfo = "2021"),
+                            isTablet = false, compact = true, showImdbRating = false, showMdbListRatings = false,
+                        )
+                    }
+                }
+            }
+        }
+        val nodes = listOf("Movie", "Action", "45m", "2021")
+            .map { compose.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode() }
+        val bounds = nodes.map { it.boundsInRoot }
+        nodes.forEach { node ->
+            assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+            assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+        }
+        assertTrue(expectedGap > 0f)
+        bounds.zipWithNext().forEach { (previous, next) ->
+            assertTrue(abs(previous.center.y - next.center.y) <= 2f, "Gap expansion added a row")
+            assertEquals(expectedGap, next.left - previous.right, 1f, "Measured optical dot gap")
+        }
+    }
+
+    @Test
+    fun optionalGapExpansionNeverConsumesMoreThanExistingSpareWidth() {
+        assertEquals(0, heroMetaExtraSpacing(250, 250, 4, 1))
+        assertEquals(0, heroMetaExtraSpacing(250, 247, 4, 1))
+        assertEquals(1, heroMetaExtraSpacing(250, 246, 4, 1))
+        assertEquals(0, heroMetaExtraSpacing(250, 200, 0, 1))
+        assertEquals(0, heroMetaExtraSpacing(250, 200, 4, 0))
+        for (rowWidth in 0..250) {
+            for (gaps in 0..8) {
+                val extra = heroMetaExtraSpacing(250, rowWidth, gaps, 2)
+                assertTrue(extra in 0..2 && rowWidth + gaps * extra <= 250)
+            }
+        }
     }
 
     private fun assertPrimaryRating() {

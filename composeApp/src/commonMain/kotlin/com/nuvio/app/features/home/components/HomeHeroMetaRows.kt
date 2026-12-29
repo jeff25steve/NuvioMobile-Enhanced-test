@@ -26,6 +26,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
@@ -90,6 +91,7 @@ internal fun HomeHeroMetaRows(
     val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
     val primaryFacts = listOfNotNull(typeLabel, genre, runtime, release)
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
+    val expandCompactGaps = compact && !isTablet && LocalDensity.current.fontScale >= 1.3f
     val hasSecondary = badges.isNotEmpty() || secondaryImdbRating != null || language != null
 
     Column(
@@ -105,6 +107,7 @@ internal fun HomeHeroMetaRows(
             HeroMetaFactFlow(
                 isTablet = isTablet,
                 gap = if (compact) 3.dp else 8.dp,
+                expandCompactGaps = expandCompactGaps,
             ) {
                 primaryFacts.forEach { fact ->
                     HeroMetaFact(compact = compact) { HeroMetaText(text = fact) }
@@ -122,9 +125,10 @@ internal fun HomeHeroMetaRows(
                 // Compact secondary badges have less width; keep the rhythm
                 // but allow a whole fact to wrap without a stranded dot.
                 gap = if (compact) 2.dp else 8.dp,
+                expandCompactGaps = expandCompactGaps,
             ) {
                 if (badges.isNotEmpty()) HeroMetaFact(compact = compact) {
-                    HeroStatusBadge(badges)
+                    HeroStatusBadge(badges, isTablet)
                 }
                 secondaryImdbRating?.let {
                     HeroMetaFact(compact = compact) {
@@ -177,6 +181,7 @@ private fun heroRuntimeForDisplay(rawRuntime: String?): String? {
 private fun HeroMetaFactFlow(
     isTablet: Boolean,
     gap: Dp,
+    expandCompactGaps: Boolean,
     content: @Composable () -> Unit,
 ) {
     Layout(
@@ -185,6 +190,7 @@ private fun HeroMetaFactFlow(
     ) { measurables, constraints ->
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val spacing = gap.roundToPx().coerceAtLeast(0)
+        val maxExtraSpacing = if (expandCompactGaps) 1.dp.roundToPx().coerceAtLeast(0) else 0
         val verticalSpacing = 6.dp.roundToPx()
         val rows = mutableListOf<HeroFactRow>()
         var row = HeroFactRow()
@@ -212,14 +218,27 @@ private fun HeroMetaFactFlow(
         layout(width, height) {
             var top = 0
             rows.forEach { line ->
-                val start = if (isTablet) 0 else ((width - line.width) / 2).coerceAtLeast(0)
-                line.entries.forEach { (child, left) ->
-                    child.placeRelative(start + left, top + (line.height - child.height) / 2)
+                // At enlarged phone text sizes, breathe a little around the
+                // visual dots, but only spend slack already left in this row.
+                // Packing and child constraints are unchanged, so this cannot
+                // force an additional line or clip a fact to gain spacing.
+                val gapCount = (line.entries.size - 1).coerceAtLeast(0)
+                val extra = heroMetaExtraSpacing(width, line.width, gapCount, maxExtraSpacing)
+                val expandedWidth = line.width + gapCount * extra
+                val start = if (isTablet) 0 else ((width - expandedWidth) / 2).coerceAtLeast(0)
+                line.entries.forEachIndexed { index, (child, left) ->
+                    child.placeRelative(start + left + index * extra, top + (line.height - child.height) / 2)
                 }
                 top += line.height + verticalSpacing
             }
         }
     }
+}
+
+/** Extra spacing can never consume more than the already measured row's spare pixels. */
+internal fun heroMetaExtraSpacing(containerWidth: Int, rowWidth: Int, gapCount: Int, maxExtra: Int): Int {
+    if (gapCount <= 0 || maxExtra <= 0 || rowWidth < 0 || containerWidth <= rowWidth) return 0
+    return minOf(maxExtra, (containerWidth - rowWidth) / gapCount)
 }
 
 private class HeroFactRow {
@@ -243,7 +262,7 @@ private fun HeroMetaFact(compact: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun HeroStatusBadge(badges: List<String>) {
+private fun HeroStatusBadge(badges: List<String>, isTablet: Boolean) {
     val color = MaterialTheme.colorScheme.onBackground
     val textStyle = MaterialTheme.typography.labelMedium
     val textMeasurer = rememberTextMeasurer(cacheSize = 4)
@@ -275,7 +294,8 @@ private fun HeroStatusBadge(badges: List<String>) {
             // Keep each real label readable instead of forcing the combined
             // pill to ellipsize one. Single chips can themselves use two lines.
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp,
+                    if (isTablet) Alignment.Start else Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
@@ -284,6 +304,7 @@ private fun HeroStatusBadge(badges: List<String>) {
                         text = label,
                         contentColor = color,
                         allowLabelWrap = true,
+                        labelTextAlign = if (isTablet) null else TextAlign.Center,
                     )
                 }
             }

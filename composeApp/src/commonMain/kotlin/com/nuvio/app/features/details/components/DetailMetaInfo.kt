@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -316,6 +317,7 @@ internal fun DetailHeroMetaBadge(
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     secondaryText: String? = null,
     allowLabelWrap: Boolean = false,
+    labelTextAlign: TextAlign? = null,
 ) {
     val borderColor = contentColor.copy(alpha = 0.55f)
     Row(
@@ -328,7 +330,7 @@ internal fun DetailHeroMetaBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        MetaBadgeText(text = text, color = contentColor, allowWrap = allowLabelWrap)
+        MetaBadgeText(text = text, color = contentColor, allowWrap = allowLabelWrap, textAlign = labelTextAlign)
         secondaryText?.let { secondary ->
             Box(
                 modifier = Modifier
@@ -336,7 +338,7 @@ internal fun DetailHeroMetaBadge(
                     .height(12.dp)
                     .background(borderColor),
             )
-            MetaBadgeText(text = secondary, color = contentColor, allowWrap = allowLabelWrap)
+            MetaBadgeText(text = secondary, color = contentColor, allowWrap = allowLabelWrap, textAlign = labelTextAlign)
         }
     }
 }
@@ -346,12 +348,14 @@ private fun MetaBadgeText(
     text: String,
     color: Color,
     allowWrap: Boolean,
+    textAlign: TextAlign?,
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
         color = color,
         maxLines = if (allowWrap) 2 else 1,
+        textAlign = textAlign,
         overflow = TextOverflow.Ellipsis,
     )
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -91,6 +92,9 @@ internal fun AccessibleHeroPageIndicator(
     // so a near-black hero receives its normal sheen while disabled glass
     // still paints an unmistakable solid selected pill.
     val canvasColor = MaterialTheme.colorScheme.background
+    // Light schemes need a little more neutral contrast against a pale
+    // canvas, while dark schemes retain the quieter original marks.
+    val neutralOpacity = if (canvasColor.luminance() > 0.5f) 0.50f else 0.42f
     val solidSelection = remember(color) { SolidColor(color) }
     DisposableEffect(Unit) {
         onDispose { if (focused) onFocused(false) }
@@ -191,7 +195,7 @@ internal fun AccessibleHeroPageIndicator(
                 drawRoundRect(
                     // Secondary marks remain visually quieter than the filled
                     // selected surface; direct hit geometry stays unchanged.
-                    color = color.copy(alpha = color.alpha * 0.42f * opacity),
+                    color = color.copy(alpha = color.alpha * neutralOpacity * opacity),
                     topLeft = Offset(dotLeft, top),
                     size = Size(width, dotHeight),
                     cornerRadius = CornerRadius(minOf(width, dotHeight) / 2f),

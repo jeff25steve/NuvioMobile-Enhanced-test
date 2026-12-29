@@ -46,6 +46,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -235,11 +236,12 @@ class HomeHeroGlassRendererEvidenceTest {
             try {
                 val unit = with(compose.density) { 1.dp.toPx() }
                 val lens = checkNotNull(heroIndicatorLensGeometry(4, 1, 0f, bitmap.width.toFloat(), unit, false))
-                var neutralX = -1f
+                val neutralXs = mutableListOf<Float>()
                 forEachHeroIndicatorDot(4, 1, 0f, bitmap.width.toFloat(), unit, false) { index, left, right, _ ->
-                    if (index == 0) neutralX = (left + right) / 2f
+                    if (index != 1) neutralXs.add((left + right) / 2f)
                 }
-                check(neutralX >= 0f)
+                check(neutralXs.size == 3)
+                val neutralX = neutralXs.first()
                 val centerY = bitmap.height / 2f
                 val selectedX = (lens.left + lens.right) / 2f
                 val selectedLuma = averageLuma(bitmap, selectedX, centerY, unit * 0.6f)
@@ -256,6 +258,36 @@ class HomeHeroGlassRendererEvidenceTest {
                 assertTrue((neutralLuma - backgroundLuma) * polarity > 4f, "neutral dot must remain visible")
                 assertTrue((selectedLuma - neutralLuma) * polarity > 2f, "selected lens must stand above neutral dot")
                 assertTrue((rimLuma - backgroundLuma) * polarity > 2f, "selected top rim must remain visible")
+                // Actual nontext contrast of every inactive core against the
+                // same checker source phase, not arbitrary neighboring art.
+                // This is a fixed synthetic theme test, not a real-media WCAG claim.
+                val py = centerY.toInt()
+                val sourceY = (centerY + 6f * unit).toInt()
+                val sx = selectedX.toInt()
+                val selectedPixel = bitmap.getPixel(sx, py)
+                val selectedSource = bitmap.getPixel(sx, sourceY)
+                val selectedContrast = nonTextContrastRatio(selectedPixel, selectedSource)
+                val neutralContrast = neutralXs.map { x ->
+                    val px = x.toInt()
+                    nonTextContrastRatio(bitmap.getPixel(px, py), bitmap.getPixel(px, sourceY))
+                }
+                println("HERO-OPTICS $theme/$material paired core contrast selected=$selectedContrast neutral=$neutralContrast")
+                assertTrue(selectedContrast >= 3.0, "selected core must have 3:1 contrast on this synthetic source")
+                assertTrue(neutralContrast.all { it >= 3.0 }, "every neutral core must have 3:1 contrast on this synthetic source")
+                // Compare selected and neutral cores only when the samples
+                // have the identical background tile. The two checker shades
+                // otherwise bias optical ordering by source color.
+                val sameSourceNeutralXs = neutralXs.filter { x ->
+                    bitmap.getPixel(x.toInt(), sourceY) == selectedSource
+                }
+                assertTrue(sameSourceNeutralXs.isNotEmpty(), "synthetic checker must contain a source-matched neutral")
+                for (x in sameSourceNeutralXs) {
+                    val selectedCore = averageLuma(bitmap, selectedX, centerY, 0f)
+                    val neutralCore = averageLuma(bitmap, x, centerY, 0f)
+                    println("HERO-OPTICS $theme/$material source-matched selected=$selectedCore neutral=$neutralCore at x=$x")
+                    assertTrue((selectedCore - neutralCore) * polarity > 2f,
+                        "selected core must still be visually stronger than source-matched neutral")
+                }
                 // The selected lens's physical width must match the one
                 // pager geometry, not an accidentally nested layout. Test
                 // the flat interior excluding rounded ends and the thin rim.
@@ -271,6 +303,21 @@ class HomeHeroGlassRendererEvidenceTest {
                     "selected $theme/$material lens must occupy its intended width; $visible / ${right - left}")
             } finally { bitmap.recycle() }
         }
+    }
+
+    private fun nonTextContrastRatio(first: Int, second: Int): Double {
+        fun luminance(pixel: Int): Double {
+            fun linear(channel: Int): Double {
+                val value = channel / 255.0
+                return if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
+            }
+            return 0.2126 * linear(AndroidColor.red(pixel)) +
+                0.7152 * linear(AndroidColor.green(pixel)) +
+                0.0722 * linear(AndroidColor.blue(pixel))
+        }
+        val a = luminance(first)
+        val b = luminance(second)
+        return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
     }
 
     private fun averageLuma(bitmap: Bitmap, x: Float, y: Float, radius: Float): Float {

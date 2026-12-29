@@ -129,12 +129,20 @@ class HomeHeroMetadataExtremePresentationTest {
         capture("localized-status")
         // Check a real localized resource, never an invented fake status string.
         assertEquals("EN POST-PRODUCTION", localizedStatus)
-        listOf("Séries", "45 min", "2026", "TV-MA", localizedStatus, "7.8", "FR").forEach { label ->
+        listOf("Séries", "45 min", "2026", "TV-MA", "7.8", "FR").forEach { label ->
             assertReadableText(label)
         }
+        assertReadableText(localizedStatus, requireCenteredLines = true)
+        val parent = compose.onNodeWithTag("narrowHeroMetadata").fetchSemanticsNode().boundsInRoot
+        val age = compose.onNodeWithText("TV-MA").fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(age.center.x - parent.center.x) <= 1f, "Split age chip should be centered on phones")
     }
 
-    private fun assertReadableText(label: String, requireSingleLine: Boolean = false) {
+    private fun assertReadableText(
+        label: String,
+        requireSingleLine: Boolean = false,
+        requireCenteredLines: Boolean = false,
+    ) {
         val node = compose.onNodeWithText(label)
         val visibleSize = assertUnclipped(node)
         val layouts = mutableListOf<TextLayoutResult>()
@@ -180,6 +188,11 @@ class HomeHeroMetadataExtremePresentationTest {
             assertTrue(text.getLineLeft(line) >= -1f && text.getLineRight(line) <= visibleSize.width + 1f &&
                 text.getLineTop(line) >= -1f && text.getLineBottom(line) <= visibleSize.height + 1f,
                 "Glyph line outside its rendered pixel bounds: $diagnostic")
+            if (requireCenteredLines) {
+                val center = (text.getLineLeft(line) + text.getLineRight(line)) / 2f
+                assertTrue(abs(center - visibleSize.width / 2f) <= 1f,
+                    "Split status line not centered: $diagnostic")
+            }
         }
         if (requireSingleLine) assertEquals(1, text.lineCount, "Rating value split across lines: $diagnostic")
     }
