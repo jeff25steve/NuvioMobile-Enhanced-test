@@ -303,4 +303,57 @@ class StringLayoutsTest {
         assertTrue("pageEntries" in boundary)
         assertTrue(boundary.substringAfter("val index = \"\"\"").substringBefore("\"\"\"").endsWith("~~"))
     }
+
+    private fun packed(source: String) = outlineStringLayouts(source, indexed = true, packed = true)
+
+    @Test
+    fun shortAndWideRowsDecodeIndependentlyAndKeepTheSameOrder() {
+        val source = collected().replace("100, 10", "100, 127").replace("200, 20", "200, 128")
+        val output = packed(source)
+        assertTrue("PageItems(Array(count)" in output)
+        assertTrue("Array(3) { entry(it) }" in output)
+        val index = output.substringAfter("val index = \"\"\"").substringBefore("\"\"\"")
+        val data = output.substringAfter("val data = \"\"\"").substringBefore("\"\"\"")
+        fun read(text: String, start: Int, width: Int) =
+            text.substring(start, start + width).fold(0) { n, c -> n * 90 + (c - '%') }
+        val offsets = listOf(100, 101, 102)
+        for (i in 0..2) {
+            val tag = read(index, i * 8 + 2, 3)
+            val start = read(index, i * 8 + 5, 3)
+            val width = 4 - tag % 2
+            assertEquals(if (i == 1) 4 else 3, width)
+            assertEquals(3, read(data, tag / 2, 1))
+            for (j in 0..2) {
+                val path = read(data, tag / 2 + 1 + j * 2, 2)
+                val word = read(data, start + j * width, width)
+                val scale = if (width == 3) 128 else 2700
+                assertEquals(100 * (i + 1) + j, offsets[path] + word / scale)
+                assertEquals(if (j == 0 && i < 2) 127 + i else 10 * (i + 1) + j, word % scale)
+            }
+        }
+        assertEquals(output, packed(output))
+    }
+
+    @Test
+    fun shortWordLimitNeverWrapsOrReadsTheNextItem() {
+        // With base 100, a delta of 5695 leaves room for sizes 0..39.
+        for (size in listOf(39, 40)) {
+            val output = packed(collected().replace("300, 30", "5795, $size"))
+            val index = output.substringAfter("val index = \"\"\"").substringBefore("\"\"\"")
+            val tag = index.substring(18, 21).fold(0) { n, c -> n * 90 + (c - '%') }
+            assertEquals(if (size == 39) 1 else 0, tag % 2)
+            if (size == 39) assertTrue("~~~" in output.substringAfter("val data = "))
+        }
+    }
+
+    @Test
+    fun repeatedPathsAndUnrecognizedCollectorsKeepTheIndexedImplementation() {
+        val source = collected()
+        for (other in listOf(
+            source.replace(languages[1], languages[0]),
+            source.replace("map.put", "custom.put"),
+            source.replace("string:key1", "string:alias"),
+            entry(1) + entry(2),
+        )) assertEquals(indexed(other), packed(other))
+    }
 }
