@@ -39,11 +39,11 @@ import com.nuvio.app.features.details.components.ImdbRatingSourceLabel
 import com.nuvio.app.features.details.components.ImdbYellow
 import com.nuvio.app.features.details.components.RatingsRow
 import com.nuvio.app.features.details.components.RatingValueContrast
-import com.nuvio.app.features.details.components.formatOneDecimal
 import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.homeHeroReleaseInfo
-import com.nuvio.app.features.home.heroImdbScoreValue
+import com.nuvio.app.features.home.resolveHomeHeroRatings
+import com.nuvio.app.features.home.HOME_HERO_RATING_LIMIT
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.details_runtime_hours_minutes
 import nuvio.composeapp.generated.resources.details_runtime_hours_only
@@ -52,7 +52,6 @@ import nuvio.composeapp.generated.resources.media_movie
 import nuvio.composeapp.generated.resources.media_series
 import org.jetbrains.compose.resources.stringResource
 
-private const val HERO_RATINGS_LIMIT = 3
 
 @Composable
 internal fun HomeHeroMetaRows(
@@ -79,11 +78,12 @@ internal fun HomeHeroMetaRows(
         ?.let { localizedMediaStatusLabel(it, isSeries).uppercase() }
     val badges = listOfNotNull(item.ageRating?.trim()?.takeIf { it.isNotBlank() }, status)
     val language = item.language?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
-    val ratings = if (showMdbListRatings) item.externalRatings else emptyList()
-    val imdbRating = item.imdbRating
-        .takeIf { showImdbRating && ratings.isEmpty() }
-        .heroImdbScoreValue()
-        ?.let(::formatOneDecimal)
+    val ratingPresentation = remember(item.imdbRating, item.externalRatings, item.homeHeroAddonRatings,
+        showImdbRating, showMdbListRatings, ratingOrder) {
+        resolveHomeHeroRatings(item, showImdbRating, showMdbListRatings, ratingOrder)
+    }
+    val ratings = ratingPresentation.ratings
+    val imdbRating = ratingPresentation.nativeImdb
     // Keep a movie's standalone IMDb score with its facts even when age/status
     // or language arrives later. Actual measured width decides whether it wraps.
     // Preserve the established series and other-type secondary-row hierarchy.
@@ -154,7 +154,7 @@ internal fun HomeHeroMetaRows(
         if (ratings.isNotEmpty()) {
             RatingsRow(
                 ratings = ratings,
-                maxItems = HERO_RATINGS_LIMIT,
+                maxItems = HOME_HERO_RATING_LIMIT - if (imdbRating != null) 1 else 0,
                 order = ratingOrder,
                 wrap = true,
                 wrapAlignment = horizontalAlignment,

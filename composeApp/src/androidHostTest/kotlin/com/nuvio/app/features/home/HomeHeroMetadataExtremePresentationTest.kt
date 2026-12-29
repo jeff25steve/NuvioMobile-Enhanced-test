@@ -98,6 +98,46 @@ class HomeHeroMetadataExtremePresentationTest {
     }
 
     @Test
+    fun keylessAddonCriticsKeepNativeImdbAndAllSourceLabelsVisibleAtLargeText() {
+        val details = com.nuvio.app.features.details.MetaDetailsParser.parse(
+            """{"meta":{"id":"tt1","type":"movie","name":"Fixture","app_extras":{"ratings":[
+                {"source":"imdb","scale":10,"value":7.1},
+                {"source":"tomatoes","scale":100,"value":92},
+                {"source":"tomatoesAudience","scale":100,"value":95}
+            ]}}}""",
+        )
+        val item = MetaPreview(
+            id = "tt1", type = "movie", name = "Fixture", imdbRating = "8.2",
+            genres = listOf("Action"), runtime = "155 min", releaseInfo = "2021",
+            ageRating = "PG-13", status = "released", language = "en",
+        ).withHeroMeta(HomeHeroMeta(details = details), false,
+            setOf(PROVIDER_IMDB, PROVIDER_TOMATOES, PROVIDER_AUDIENCE))
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                    val measurer = rememberTextMeasurer(cacheSize = 0)
+                    SideEffect { fixtureTextMeasurer = measurer }
+                    Box(Modifier.width(272.dp).background(MaterialTheme.colorScheme.background).testTag("narrowHeroMetadata")) {
+                        HomeHeroMetaRows(
+                            item = item, isTablet = false, compact = true,
+                            showImdbRating = true, showMdbListRatings = false,
+                            ratingOrder = listOf(PROVIDER_IMDB, PROVIDER_TOMATOES, PROVIDER_AUDIENCE),
+                        )
+                    }
+                }
+            }
+        }
+        capture("keyless-addon-ratings")
+        listOf("Movie", "Action", "2h 35m", "2021", "PG-13", "RELEASED", "EN").forEach { label -> assertReadableText(label) }
+        listOf("IMDb", "Rotten Tomatoes", "Audience Score").forEach { label ->
+            assertUnclipped(compose.onNode(hasContentDescription(label) or hasText(label)))
+        }
+        listOf("8.2", "92%", "95%").forEach { label -> assertReadableText(label, requireSingleLine = true) }
+        compose.onNodeWithText("7.1").assertDoesNotExist()
+    }
+
+    @Test
     @Config(qualifiers = "fr-rFR-w320dp-h640dp")
     fun localizedStatusAndAgeBadgeRemainFullyReadableAtLargeText() {
         var localizedStatus = ""
