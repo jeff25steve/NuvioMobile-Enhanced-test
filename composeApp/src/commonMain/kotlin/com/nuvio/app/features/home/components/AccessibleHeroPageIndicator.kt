@@ -77,6 +77,7 @@ internal fun AccessibleHeroPageIndicator(
     backdrop: Backdrop? = null,
     reduceMotion: Boolean = false,
     previewGlass: Boolean = false,
+    gestureIdentity: Any? = null,
 ) {
     if (itemCount <= 1) return
     val selected = selectedIndex.coerceIn(0, itemCount - 1)
@@ -145,7 +146,8 @@ internal fun AccessibleHeroPageIndicator(
                     CustomAccessibilityAction(nextLabel) { onSelection(next()); true },
                 )
             }
-            .pointerInput(itemCount, isRtl) {
+            // A remapped pager cancels a held index; ordinary motion retains its original press target.
+            .pointerInput(itemCount, isRtl, gestureIdentity) {
                 detectTapGestures(
                     onPress = { touch ->
                         // Resolve the logical target at press rather than release:
