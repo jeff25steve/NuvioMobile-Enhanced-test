@@ -657,13 +657,16 @@ kotlin {
 
 // Android qualification only. Leave the normal KMP source graph intact unless
 // explicitly testing the pinned Compose generator in an Android build.
-if (providers.gradleProperty("nuvio.android.stringLayouts").orNull?.toBooleanStrict() == true) {
+val stringLayouts = providers.gradleProperty("nuvio.android.stringLayouts").orElse("false").get()
+if (stringLayouts != "false") {
+    require(stringLayouts == "true" || stringLayouts == "indexed") { "Use false, true or indexed for string layouts" }
     require(configuredAndroidDistribution != null) { "Select an Android distribution for string layout trials" }
     require(libs.versions.composeMultiplatform.get() == "1.13.0") { "Recheck the Compose accessor format" }
     val accessors = layout.buildDirectory.dir("generated/compose/resourceGenerator/kotlin/commonMainResourceAccessors")
     val outlined = tasks.register<OutlineStringLayoutsTask>("outlineAndroidStringLayouts") {
         dependsOn("generateResourceAccessorsForCommonMain")
         original.set(accessors)
+        indexed.set(stringLayouts == "indexed")
         destination.set(layout.buildDirectory.dir("generated/nuvio/layoutAccessors"))
     }
     kotlin.sourceSets.named("commonMain").configure {
