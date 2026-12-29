@@ -15,7 +15,7 @@ internal actual fun sampleBackdropPixels(image: Image, targetWidth: Int): Sample
     val bytes = source.readPixels(info, width * 4) ?: return null
     val pixels = IntArray(width * height) { index ->
         val offset = index * 4
-        (0xFF shl 24) or
+        ((bytes[offset + 3].toInt() and 0xFF) shl 24) or
             ((bytes[offset].toInt() and 0xFF) shl 16) or
             ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
             (bytes[offset + 2].toInt() and 0xFF)

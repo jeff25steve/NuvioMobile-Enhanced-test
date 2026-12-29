@@ -1,0 +1,266 @@
+package com.nuvio.app.features.home.components
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.graphics.RuntimeShader
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.glass.LiquidGlassMaterial
+import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewOverrides
+import com.nuvio.app.core.ui.glass.NuvioBackdrop
+import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
+import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
+import com.nuvio.app.core.ui.glass.nuvioBackdropSource
+import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
+import java.io.File
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * Deterministic production-indicator frame samples over a real recorded Backdrop.
+ * API 35 is intentional: SDK 26–34 Robolectric native Skia cannot compile
+ * RuntimeShader child .eval() (upstream #9691). This is renderer evidence,
+ * not a physical-device performance measurement.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w390dp-h844dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class HomeHeroGlassRendererEvidenceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun realLensChangesRecordedPixelsAndFollowsTheSamePagerFrame() {
+        // Fail closed on an unsupported runtime instead of accepting a solid fallback.
+        assertTrue(isLiquidGlassAvailable() && isLiquidRefractionSupported())
+        RuntimeShader("uniform shader content; half4 main(float2 p) { return content.eval(p); }")
+        val page = mutableIntStateOf(1)
+        val settled = mutableIntStateOf(1)
+        val offset = mutableFloatStateOf(0f)
+        val refraction = mutableFloatStateOf(0f)
+        lateinit var recordedBackdrop: NuvioBackdrop
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val backdrop = rememberNuvioBackdrop()
+                recordedBackdrop = backdrop
+                CompositionLocalProvider(
+                    LocalLiquidGlassPreviewOverrides provides LiquidGlassSurfaceOverrides(
+                        enabled = true, material = LiquidGlassMaterial.CLEAR,
+                        cornerRadiusPercent = 50f, tintOpacity = 0.08f,
+                        refractionHeightDp = 3f, refractionAmountDp = refraction.floatValue,
+                        withVibrancy = false, withHighlight = false, withShadow = false,
+                    )
+                ) {
+                    Box(
+                        Modifier.width(320.dp).height(96.dp).testTag(FIXTURE),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.matchParentSize().nuvioBackdropSource(backdrop)) {
+                            val tile = 3.dp.toPx()
+                            for (y in 0 until (size.height / tile).toInt() + 1) {
+                                for (x in 0 until (size.width / tile).toInt() + 1) {
+                                    drawRect(
+                                        color = if ((x + y) % 2 == 0) Color(0xFF0055E0) else Color(0xFFF4AE12),
+                                        topLeft = Offset(x * tile, y * tile),
+                                        size = Size(tile, tile),
+                                    )
+                                }
+                            }
+                        }
+                        AccessibleHeroPageIndicator(
+                            itemCount = 4, selectedIndex = settled.intValue,
+                            currentPage = { page.intValue }, currentOffset = { offset.floatValue },
+                            contentLabel = "Featured items", positionLabel = "Page ${settled.intValue + 1} of 4",
+                            previousLabel = "Previous", nextLabel = "Next",
+                            onSelect = {}, backdrop = backdrop, previewGlass = true,
+                            modifier = Modifier.testTag(INDICATOR),
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag(INDICATOR).assertIsDisplayed()
+        compose.runOnIdle { assertTrue(recordedBackdrop.isReady, "actual backdrop must be attached") }
+
+        val withoutRefraction = captureIndicator()
+        compose.runOnIdle { refraction.floatValue = 5f }
+        val start = captureIndicator()
+        try {
+            // Same source, geometry, material, shape, tint and settled frame.
+            // Only refraction amount changed, so interior pixel differences are
+            // evidence of actual optical rendering, not just another tint.
+            assertTrue(changedLensInterior(withoutRefraction, start, 1, 0f) > 0,
+                "enabling the actual refraction shader must change recorded lens pixels")
+            saveEvidence("start", start)
+            compose.runOnIdle { offset.floatValue = 0.5f }
+            val middle = captureIndicator()
+            try {
+                assertTrue(changedLensInterior(start, middle, 1, 0.5f) > 0,
+                    "the same fractional pager frame must move real lens pixels")
+                saveEvidence("middle", middle)
+                compose.runOnIdle {
+                    page.intValue = 2
+                    offset.floatValue = 0f
+                    settled.intValue = 2
+                }
+                val end = captureIndicator()
+                try {
+                    assertTrue(changedLensInterior(middle, end, 2, 0f) > 0,
+                        "the settled target lens must differ from the fractional frame")
+                    saveEvidence("end", end)
+                } finally { end.recycle() }
+            } finally { middle.recycle() }
+        } finally {
+            withoutRefraction.recycle()
+            start.recycle()
+        }
+    }
+
+    @Test
+    fun darkAndLightBackdropKeepNeutralDotsAndSelectedLensLegible() {
+        assertTrue(isLiquidGlassAvailable() && isLiquidRefractionSupported())
+        val dark = mutableStateOf(true)
+        lateinit var recordedBackdrop: NuvioBackdrop
+        compose.setContent {
+            MaterialTheme(colorScheme = if (dark.value) darkColorScheme() else lightColorScheme()) {
+                val backdrop = rememberNuvioBackdrop()
+                recordedBackdrop = backdrop
+                CompositionLocalProvider(
+                    LocalLiquidGlassPreviewOverrides provides LiquidGlassSurfaceOverrides(
+                        enabled = true, material = LiquidGlassMaterial.LIQUID,
+                    ),
+                ) {
+                    Box(Modifier.width(320.dp).height(96.dp).testTag(FIXTURE), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.matchParentSize().nuvioBackdropSource(backdrop)) {
+                            val tile = 3.dp.toPx()
+                            val colors = if (dark.value) listOf(Color(0xFF101018), Color(0xFF242430))
+                                else listOf(Color(0xFFDDE0E5), Color(0xFFF5F7FA))
+                            for (y in 0 until (size.height / tile).toInt() + 1) {
+                                for (x in 0 until (size.width / tile).toInt() + 1) {
+                                    drawRect(colors[(x + y) % 2], Offset(x * tile, y * tile), Size(tile, tile))
+                                }
+                            }
+                        }
+                        AccessibleHeroPageIndicator(
+                            itemCount = 4, selectedIndex = 1, currentPage = { 1 }, currentOffset = { 0f },
+                            contentLabel = "Featured items", positionLabel = "Page 2 of 4",
+                            previousLabel = "Previous", nextLabel = "Next", onSelect = {},
+                            backdrop = backdrop, previewGlass = true, modifier = Modifier.testTag(INDICATOR),
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag(INDICATOR).assertIsDisplayed()
+        for (isDark in listOf(true, false)) {
+            compose.runOnIdle {
+                dark.value = isDark
+            }
+            compose.runOnIdle { assertTrue(recordedBackdrop.isReady) }
+            val bitmap = captureIndicator()
+            try {
+                val unit = with(compose.density) { 1.dp.toPx() }
+                val lens = checkNotNull(heroIndicatorLensGeometry(4, 1, 0f, bitmap.width.toFloat(), unit, false))
+                var neutralX = -1f
+                forEachHeroIndicatorDot(4, 1, 0f, bitmap.width.toFloat(), unit, false) { index, left, right, _ ->
+                    if (index == 0) neutralX = (left + right) / 2f
+                }
+                check(neutralX >= 0f)
+                val centerY = bitmap.height / 2f
+                val selectedX = (lens.left + lens.right) / 2f
+                val selectedLuma = averageLuma(bitmap, selectedX, centerY, unit * 0.6f)
+                val neutralLuma = averageLuma(bitmap, neutralX, centerY, unit * 0.6f)
+                val backgroundLuma = averageLuma(bitmap, neutralX, centerY + 6f * unit, unit * 0.6f)
+                val rimLuma = averageLuma(bitmap, selectedX, centerY - 3.4f * unit, unit * 0.35f)
+                val polarity = if (isDark) 1f else -1f
+                // The checker has deliberately small within-theme variation;
+                // we require visual ordering, not exact GPU colors or a WCAG claim.
+                assertTrue((neutralLuma - backgroundLuma) * polarity > 4f, "neutral dot must remain visible")
+                assertTrue((selectedLuma - neutralLuma) * polarity > 2f, "selected lens must stand above neutral dot")
+                assertTrue((rimLuma - backgroundLuma) * polarity > 2f, "selected top rim must remain visible")
+                saveEvidence(if (isDark) "dark-optics" else "light-optics", bitmap)
+            } finally { bitmap.recycle() }
+        }
+    }
+
+    private fun averageLuma(bitmap: Bitmap, x: Float, y: Float, radius: Float): Float {
+        val left = (x - radius).toInt().coerceIn(0, bitmap.width - 1)
+        val right = (x + radius).toInt().coerceIn(left, bitmap.width - 1)
+        val top = (y - radius).toInt().coerceIn(0, bitmap.height - 1)
+        val bottom = (y + radius).toInt().coerceIn(top, bitmap.height - 1)
+        var sum = 0f
+        var count = 0
+        for (py in top..bottom) for (px in left..right) {
+            val p = bitmap.getPixel(px, py)
+            sum += 0.2126f * AndroidColor.red(p) + 0.7152f * AndroidColor.green(p) + 0.0722f * AndroidColor.blue(p)
+            count++
+        }
+        return sum / count
+    }
+
+    private fun captureIndicator(): Bitmap =
+        compose.onNodeWithTag(INDICATOR).captureToImage().asAndroidBitmap()
+
+    private fun changedLensInterior(before: Bitmap, after: Bitmap, page: Int, offset: Float): Int {
+        assertTrue(before.width == after.width && before.height == after.height)
+        val unit = with(compose.density) { 1.dp.toPx() }
+        val geometry = checkNotNull(heroIndicatorLensGeometry(4, page, offset, after.width.toFloat(), unit, false))
+        val rimInset = unit
+        val left = (geometry.left + rimInset).toInt().coerceIn(0, after.width)
+        val right = (geometry.right - rimInset).toInt().coerceIn(left, after.width)
+        val top = (after.height / 2f - 3f * unit).toInt().coerceIn(0, after.height)
+        val bottom = (after.height / 2f + 3f * unit).toInt().coerceIn(top, after.height)
+        var changed = 0
+        for (y in top until bottom) for (x in left until right) {
+            val a = before.getPixel(x, y)
+            val b = after.getPixel(x, y)
+            if (abs(AndroidColor.red(a) - AndroidColor.red(b)) +
+                abs(AndroidColor.green(a) - AndroidColor.green(b)) +
+                abs(AndroidColor.blue(a) - AndroidColor.blue(b)) > 24) changed++
+        }
+        return changed
+    }
+
+    private fun saveEvidence(frame: String, bitmap: Bitmap) {
+        if (System.getenv("GITHUB_ACTIONS") != "true") return
+        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+        check(dir.mkdirs() || dir.isDirectory)
+        File(dir, "home-hero-real-glass-$frame.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
+
+    private companion object {
+        const val FIXTURE = "real-glass-fixture"
+        const val INDICATOR = "real-glass-indicator"
+    }
+}

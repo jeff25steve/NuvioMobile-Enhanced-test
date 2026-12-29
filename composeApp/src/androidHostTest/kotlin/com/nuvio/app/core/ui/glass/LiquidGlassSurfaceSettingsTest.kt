@@ -330,7 +330,7 @@ class LiquidGlassSurfaceSettingsTest {
         assertTrue(hero.defaultDepthEffect)
         assertFalse(hero.supportsIconTint)
         assertEquals(LiquidGlassMaterial.LIQUID, hero.defaultMaterial)
-        assertEquals(LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.28f), liquidGlassSurfaceRecipe(hero))
+        assertEquals(LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.52f), liquidGlassSurfaceRecipe(hero))
 
         // Older settings omit the new field. Neither Library nor Detail overrides seed it.
         val existing = decodeLiquidGlassSurfaceSettings(

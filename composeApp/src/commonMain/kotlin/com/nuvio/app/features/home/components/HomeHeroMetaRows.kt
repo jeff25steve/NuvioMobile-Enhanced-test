@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,12 +14,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedMediaStatusLabel
 import com.nuvio.app.features.details.components.DetailHeroMetaBadge
@@ -81,8 +86,6 @@ internal fun HomeHeroMetaRows(
     val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
     val primaryFacts = listOfNotNull(typeLabel, genre, runtime, release)
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
-    val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp, horizontalAlignment)
-    val secondaryArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp, horizontalAlignment)
     val hasSecondary = badges.isNotEmpty() || secondaryImdbRating != null || language != null
 
     Column(
@@ -92,43 +95,40 @@ internal fun HomeHeroMetaRows(
     ) {
         // Preserve the regular layout's explicit row hierarchy, but let
         // individual facts wrap at actual measured width, even with localized
-        // long dates, genres or large accessibility text. Separators belong
-        // to the following fact, so they cannot be stranded on their own.
+        // long dates, genres or large accessibility text. Draw separators only
+        // between facts on the same row, never at the start of a wrapped row.
         if (primaryFacts.isNotEmpty() || primaryImdbRating != null) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = rowArrangement,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            HeroMetaFactFlow(
+                isTablet = isTablet,
+                gap = if (compact) 3.dp else 8.dp,
             ) {
-                primaryFacts.forEachIndexed { index, fact ->
-                    HeroMetaFact(separated = index > 0, compact = compact) { HeroMetaText(text = fact) }
+                primaryFacts.forEach { fact ->
+                    HeroMetaFact(compact = compact) { HeroMetaText(text = fact) }
                 }
                 primaryImdbRating?.let {
-                    HeroMetaFact(separated = primaryFacts.isNotEmpty(), compact = compact) {
+                    HeroMetaFact(compact = compact) {
                         HeroImdbRating(rating = it)
                     }
                 }
             }
         }
         if (hasSecondary) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                // Compact secondary badges have less spare width. Smaller
-                // separators keep the familiar rhythm without sacrificing a
-                // field; FlowRow still wraps a whole fact when needed.
-                horizontalArrangement = secondaryArrangement,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            HeroMetaFactFlow(
+                isTablet = isTablet,
+                // Compact secondary badges have less width; keep the rhythm
+                // but allow a whole fact to wrap without a stranded dot.
+                gap = if (compact) 2.dp else 8.dp,
             ) {
-                if (badges.isNotEmpty()) HeroStatusBadge(badges)
+                if (badges.isNotEmpty()) HeroMetaFact(compact = compact) {
+                    HeroStatusBadge(badges)
+                }
                 secondaryImdbRating?.let {
-                    HeroMetaFact(separated = badges.isNotEmpty(), compact = compact) {
+                    HeroMetaFact(compact = compact) {
                         HeroImdbRating(rating = it)
                     }
                 }
                 language?.let {
-                    HeroMetaFact(separated = badges.isNotEmpty() || secondaryImdbRating != null, compact = compact) {
+                    HeroMetaFact(compact = compact) {
                         HeroMetaText(text = it)
                     }
                 }
@@ -161,19 +161,79 @@ private fun heroRuntimeForDisplay(rawRuntime: String?): String? {
     }
 }
 
+/**
+ * The small fact flow has at most five primary and three secondary entries.
+ * Each marker is measured independently of its fact, then is placed only
+ * between facts on the same row. The next fact can use the full row width
+ * after wrapping, including large and localized text, without a leading dot.
+ */
 @Composable
-private fun HeroMetaFact(separated: Boolean, compact: Boolean, content: @Composable () -> Unit) {
-    if (separated) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeroMetaDot(compact)
-            content()
+private fun HeroMetaFactFlow(
+    isTablet: Boolean,
+    gap: Dp,
+    content: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = content,
+    ) { measurables, constraints ->
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val spacing = gap.roundToPx().coerceAtLeast(0)
+        val verticalSpacing = 6.dp.roundToPx()
+        val rows = mutableListOf<HeroFactRow>()
+        var row = HeroFactRow()
+        var index = 0
+        while (index < measurables.size) {
+            val dot = measurables[index++].measure(childConstraints)
+            val fact = measurables[index++].measure(childConstraints)
+            if (row.entries.isNotEmpty()) {
+                val required = row.width.toLong() + 2L * spacing + dot.width + fact.width
+                if (required > constraints.maxWidth) {
+                    rows += row
+                    row = HeroFactRow()
+                } else {
+                    row.add(dot, spacing)
+                    row.add(fact, spacing)
+                    continue
+                }
+            }
+            row.add(fact, 0)
         }
-    } else {
-        content()
+        if (row.entries.isNotEmpty()) rows += row
+        val width = constraints.constrainWidth(rows.maxOfOrNull { it.width } ?: 0)
+        val contentHeight = rows.sumOf { it.height } + verticalSpacing * (rows.size - 1).coerceAtLeast(0)
+        val height = constraints.constrainHeight(contentHeight)
+        layout(width, height) {
+            var top = 0
+            rows.forEach { line ->
+                val start = if (isTablet) 0 else ((width - line.width) / 2).coerceAtLeast(0)
+                line.entries.forEach { (child, left) ->
+                    child.placeRelative(start + left, top + (line.height - child.height) / 2)
+                }
+                top += line.height + verticalSpacing
+            }
+        }
     }
+}
+
+private class HeroFactRow {
+    val entries = mutableListOf<Pair<Placeable, Int>>()
+    var width = 0
+        private set
+    var height = 0
+        private set
+
+    fun add(child: Placeable, gap: Int) {
+        entries += child to (width + gap)
+        width += gap + child.width
+        height = maxOf(height, child.height)
+    }
+}
+
+@Composable
+private fun HeroMetaFact(compact: Boolean, content: @Composable () -> Unit) {
+    HeroMetaDot(compact)
+    Box { content() }
 }
 
 @Composable
@@ -220,9 +280,10 @@ private fun HeroMetaText(
 
 @Composable
 private fun HeroMetaDot(compact: Boolean) {
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     Box(
         modifier = Modifier
-            .size(if (compact) 2.dp else 3.dp)
+            .size(if (compact && !largeText) 2.dp else 3.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)),
     )

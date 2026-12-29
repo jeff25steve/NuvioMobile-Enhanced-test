@@ -9,8 +9,12 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,6 +22,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -71,7 +76,7 @@ class HomeHeroWholeVisualEvidenceTest {
         assertFacts()
         assertTitleOpens(item)
         assertFirstShelf()
-        capture("phone320-font200-portrait-no-logo")
+        capture("phone320-font200-portrait-no-logo", item)
     }
 
     @Test
@@ -82,7 +87,7 @@ class HomeHeroWholeVisualEvidenceTest {
         awaitLoadedLogo(item)
         assertTitleOpens(item)
         assertFirstShelf()
-        capture("phone390-font100-wide-logo")
+        capture("phone390-font100-wide-logo", item)
     }
 
     @Test
@@ -94,7 +99,7 @@ class HomeHeroWholeVisualEvidenceTest {
         awaitLoadedLogo(item)
         assertTitleOpens(item)
         assertFirstShelf()
-        capture("phone430-font130-panoramic-tall-logo")
+        capture("phone430-font130-panoramic-tall-logo", item)
     }
 
     @Test
@@ -105,10 +110,14 @@ class HomeHeroWholeVisualEvidenceTest {
         assertFacts()
         assertTitleOpens(item)
         assertFirstShelf()
-        capture("tablet900-font130")
+        capture("tablet900-font130", item)
     }
 
     @Test
+    // Robolectric's API 26–34 native graphics uses an older Skia runtime that
+    // cannot compile RuntimeShader child .eval() (upstream issue #9691).
+    // API 35 uses the supported native implementation; do not bypass the lens.
+    @Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp")
     fun settledPageShowsOnlyActiveTitleAndLeavesFirstShelfVisible() {
         val first = series("Synthetic first title").copy(banner = artwork(960, 540))
         show(listOf(first, first.copy(id = "second", name = "Synthetic second title")), 390, 844, 1f)
@@ -116,7 +125,7 @@ class HomeHeroWholeVisualEvidenceTest {
         compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
         assertFacts()
         assertFirstShelf()
-        capture("phone390-settled-page-with-dots")
+        capture("phone390-settled-page-with-dots", first)
         compose.onNodeWithText(first.name).assertIsDisplayed()
         compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
     }
@@ -132,16 +141,27 @@ class HomeHeroWholeVisualEvidenceTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
-                    Box(Modifier.width(widthDp.dp).background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {
+                    BoxWithConstraints(Modifier.width(widthDp.dp).height(viewportDp.dp)
+                        .background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {
+                        val measuredViewport = maxHeight
                         Column {
                             HomeHeroSection(
-                                items = items, viewportHeight = viewportDp.dp,
+                                items = items, viewportHeight = measuredViewport,
                                 mobileBelowSectionHeightHint = 120.dp,
                                 trailerPlaybackEnabled = false,
                                 modifier = Modifier.fillMaxWidth().testTag(HERO),
                                 onItemClick = { opened = it.id },
                             )
-                            Text("First shelf", style = MaterialTheme.typography.titleLarge)
+                            // Representative local shelf card, not a mock navigation bar
+                            // or a claim that the actual Continue Watching flow was tested.
+                            Text("First shelf", style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onBackground)
+                            Spacer(Modifier.height(4.dp))
+                            Box(Modifier.width(140.dp).height(72.dp)
+                                .background(Color(0xFF23496C)).testTag(SHELF_CARD)) {
+                                Text("Continue watching", style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White, modifier = Modifier.padding(8.dp))
+                            }
                         }
                     }
                 }
@@ -183,6 +203,9 @@ class HomeHeroWholeVisualEvidenceTest {
         val shelf = compose.onNodeWithText("First shelf").assertIsDisplayed().fetchSemanticsNode()
         assertInside(shelf.boundsInRoot, compose.onNodeWithTag(FIXTURE).fetchSemanticsNode().boundsInRoot, "First shelf")
         assertEquals(shelf.size.height.toFloat(), shelf.boundsInRoot.height, 1f, "First shelf is vertically clipped")
+        val card = compose.onNodeWithTag(SHELF_CARD).assertIsDisplayed().fetchSemanticsNode()
+        assertInside(card.boundsInRoot, compose.onNodeWithTag(FIXTURE).fetchSemanticsNode().boundsInRoot, "First shelf card")
+        assertEquals(card.size.height.toFloat(), card.boundsInRoot.height, 1f, "First shelf card is vertically clipped")
     }
 
     private fun assertInside(bounds: Rect, parent: Rect, label: String) {
@@ -219,10 +242,33 @@ class HomeHeroWholeVisualEvidenceTest {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = AndroidColor.WHITE
                 typeface = Typeface.DEFAULT_BOLD
-                textSize = minOf(height * 0.65f, width * 0.23f)
+                textSize = 100f
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText("TEST", width / 2f, height / 2f - (paint.ascent() + paint.descent()) / 2f, paint)
+            // Meaningful synthetic ink, not a tiny word centered in a mostly
+            // transparent file. Tall marks use two rows; wide marks use one.
+            val rows = if (height > width) listOf("TE", "ST") else listOf("TEST")
+            val bounds = android.graphics.Rect()
+            var inkWidth = 0f
+            var inkTop = 0
+            var inkBottom = 0
+            rows.forEach { row ->
+                paint.getTextBounds(row, 0, row.length, bounds)
+                inkWidth = maxOf(inkWidth, bounds.width().toFloat())
+                inkTop = minOf(inkTop, bounds.top)
+                inkBottom = maxOf(inkBottom, bounds.bottom)
+            }
+            val inkHeight = (inkBottom - inkTop).toFloat()
+            val linePitch = inkHeight * 1.12f
+            val groupHeight = inkHeight + (rows.size - 1) * linePitch
+            check(inkWidth > 0f && groupHeight > 0f)
+            canvas.save()
+            canvas.translate(width / 2f, height / 2f)
+            canvas.scale(width * 0.82f / inkWidth, height * 0.78f / groupHeight)
+            rows.forEachIndexed { index, row ->
+                canvas.drawText(row, 0f, -groupHeight / 2f - inkTop + index * linePitch, paint)
+            }
+            canvas.restore()
             save(bitmap)
         } finally {
             bitmap.recycle()
@@ -236,7 +282,7 @@ class HomeHeroWholeVisualEvidenceTest {
         return Uri.fromFile(file).toString()
     }
 
-    private fun capture(name: String) {
+    private fun capture(name: String, item: MetaPreview) {
         // A decoded synthetic artwork has strong chroma in the upper frame;
         // fail evidence capture rather than silently save a blank loading state.
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -253,6 +299,29 @@ class HomeHeroWholeVisualEvidenceTest {
                 bitmap.recycle()
             }
         }
+        // The synthetic artwork has a known high-chroma upper region and a
+        // deliberately dark lower 22%. Allow a generous transition/scrim band,
+        // but reject an empty region larger than one third of the entire hero
+        // between its last visible scene color and the title slot.
+        // This is a local synthetic-artwork predicate, never a real-media heuristic.
+        val heroBounds = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
+        val title = compose.onNode((hasText(item.name) or hasContentDescription(item.name)) and hasClickAction())
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val visual = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
+        try {
+            val titleTop = (title.top - heroBounds.top).toInt().coerceIn(0, visual.height)
+            var lastSceneColor = -1
+            for (y in 0 until titleTop) {
+                if (listOf(0.18f, 0.35f, 0.65f, 0.82f).count { x ->
+                    val pixel = visual.getPixel((visual.width * x).toInt(), y)
+                    val channels = listOf(AndroidColor.red(pixel), AndroidColor.green(pixel), AndroidColor.blue(pixel))
+                    channels.max() - channels.min() > 35
+                } >= 2) lastSceneColor = y
+            }
+            assertTrue(lastSceneColor >= 0, "Synthetic scene must be visibly colored before the title")
+            assertTrue(titleTop - lastSceneColor <= visual.height / 3 + 1,
+                "Excessive blank artwork-to-title region: ${titleTop - lastSceneColor}px of ${visual.height}px hero")
+        } finally { visual.recycle() }
         // Qualify real decoding on local host runs too; only persist PNGs in CI.
         if (System.getenv("GITHUB_ACTIONS") != "true") return
         val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
@@ -271,5 +340,6 @@ class HomeHeroWholeVisualEvidenceTest {
     private companion object {
         const val FIXTURE = "whole-hero-visual-fixture"
         const val HERO = "whole-hero-content"
+        const val SHELF_CARD = "whole-hero-first-shelf-card"
     }
 }

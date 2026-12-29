@@ -26,7 +26,7 @@ class HomeHeroArtworkTransformTest {
                 assertTrue(transform.scale in 1f..frame.maxMotionScale)
                 assertTrue(abs(transform.translationX) <= 400f * (transform.scale - 1f) / 2f)
                 assertTrue(abs(transform.translationY) <= frame.heightPx * (transform.scale - 1f) / 2f)
-                assertTrue(frame.visibleWidthFraction!! / transform.scale >= 0.55f)
+                assertTrue(frame.visibleWidthFraction!! / transform.scale >= 0.48f - 0.00001f)
             }
         }
     }

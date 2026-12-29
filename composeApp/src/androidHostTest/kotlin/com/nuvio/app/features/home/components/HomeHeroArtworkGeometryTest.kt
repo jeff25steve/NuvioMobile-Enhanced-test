@@ -8,18 +8,19 @@ class HomeHeroArtworkGeometryTest {
     @Test
     fun portraitHeroShowsMoreOfWideSceneWithoutStretching() {
         val frame = heroArtworkGeometry(400f, 600f, 1920f, 1080f, true)
-        assertEquals(375f, frame.heightPx, 0.001f)
-        assertEquals(0.60f, frame.visibleWidthFraction!!, 0.001f)
+        assertEquals(420f, frame.heightPx, 0.001f)
+        assertEquals(0.5357143f, frame.visibleWidthFraction!!, 0.001f)
         assertTrue(frame.fadeStartPx!! < frame.heightPx)
-        assertEquals(0.60f, 400f / (frame.heightPx * 1920f / 1080f), 0.001f)
-        assertTrue(frame.visibleWidthFraction!! / frame.maxMotionScale >= 0.55f)
+        assertEquals(frame.visibleWidthFraction!!, 400f / (frame.heightPx * 1920f / 1080f), 0.001f)
+        assertTrue(frame.visibleWidthFraction!! / frame.maxMotionScale >= 0.48f)
     }
 
     @Test
     fun panoramicSceneHasShorterBandAndSmoothTransition() {
         val frame = heroArtworkGeometry(400f, 600f, 2520f, 1080f, true)
-        assertEquals(285.7143f, frame.heightPx, 0.001f)
-        assertEquals(0.60f, frame.visibleWidthFraction!!, 0.001f)
+        assertEquals(291.10513f, frame.heightPx, 0.001f)
+        // 2.333:1 lies between ordinary .50 and panoramic .60 protection.
+        assertEquals(0.5888889f, frame.visibleWidthFraction!!, 0.001f)
         assertTrue(frame.fadeStartPx!! >= 0f && frame.fadeStartPx!! < frame.heightPx)
         assertTrue(frame.maxMotionScale in 1f..1.08f)
     }
@@ -82,4 +83,73 @@ class HomeHeroArtworkGeometryTest {
         assertEquals(78.4f, tablet.imageHeightPx, 0.001f)
         assertEquals(0f, heroLogoGeometry(Float.NaN, 0.62f, 80f, 10f, 10f, false).reservedWidthPx)
     }
+
+    @Test
+    fun softContinuationKeepsOriginalAspectAndBoundsTheIntermediateLayer() {
+        val continuation = requireNotNull(heroArtworkContinuationSize(400f, 600f, 96f, 160f))
+        assertEquals(96f, continuation.widthPx, 0.001f)
+        assertEquals(144f, continuation.heightPx, 0.001f)
+        assertEquals(400f, continuation.widthPx * continuation.scale, 0.001f)
+        assertEquals(600f, continuation.heightPx * continuation.scale, 0.001f)
+        assertTrue(continuation.widthPx * continuation.heightPx < (400f * 600f) / 16f)
+
+        val tall = requireNotNull(heroArtworkContinuationSize(320f, 760f, 96f, 160f))
+        assertTrue(tall.widthPx <= 96f && tall.heightPx <= 160f)
+        assertEquals(320f, tall.widthPx * tall.scale, 0.001f)
+        assertEquals(760f, tall.heightPx * tall.scale, 0.001f)
+        val small = requireNotNull(heroArtworkContinuationSize(80f, 120f, 96f, 160f))
+        assertEquals(1f, small.scale)
+        assertEquals(80f, small.widthPx)
+        assertEquals(120f, small.heightPx)
+        assertEquals(null, heroArtworkContinuationSize(400f, 600f, 0f, 160f))
+    }
+
+    @Test
+    fun extremePanoramaKeepsSixtyPercentOfSceneWhileContinuationFillsTheRest() {
+        val frame = heroArtworkGeometry(430f, 645f, 1200f, 360f, true)
+        assertEquals(215f, frame.heightPx, 0.001f)
+        assertEquals(0.6f, frame.visibleWidthFraction!!, 0.001f)
+        assertTrue(frame.visibleWidthFraction!! / frame.maxMotionScale >= 0.55f - 0.00001f)
+        assertTrue(frame.fadeStartPx!! < frame.heightPx)
+    }
+
+    @Test
+    fun continuationMirrorsOnlyBelowTheSharpSeamAndDoesNotNeedAFullHeroLayer() {
+        val frame = heroArtworkGeometry(400f, 600f, 1920f, 1080f, true)
+        val continuation = requireNotNull(heroArtworkContinuationLayout(frame, 400f, 600f, 96f, 160f))
+        assertEquals(frame.fadeStartPx!!, continuation.startPx, 0.001f)
+        assertEquals(frame.heightPx - continuation.startPx, continuation.overlapHeightPx, 0.001f)
+        assertEquals(600f - frame.heightPx, continuation.mirroredHeightPx + continuation.tailHeightPx, 0.001f)
+        assertTrue(continuation.mirroredHeightPx <= continuation.overlapHeightPx * 1.5f + 0.001f)
+        assertEquals(600f, continuation.startPx + continuation.heightPx, 0.001f)
+        assertEquals(0.64f, continuation.sourceStartFraction, 0.001f)
+        assertTrue(continuation.drawSize.widthPx <= 96f && continuation.drawSize.heightPx <= 160f)
+        assertEquals(continuation.heightPx, continuation.drawSize.heightPx * continuation.drawSize.scale, 0.001f)
+        val full = heroArtworkGeometry(960f, 540f, 1920f, 1080f, true)
+        assertEquals(null, heroArtworkContinuationLayout(full, 960f, 540f, 96f, 160f))
+    }
+    @Test
+    fun widePanoramaDoesNotStretchItsDarkBottomEdgeAcrossTheEntireHero() {
+        val frame = heroArtworkGeometry(430f, 645f, 1200f, 360f, true)
+        val continuation = requireNotNull(heroArtworkContinuationLayout(frame, 430f, 645f, 96f, 160f))
+        assertEquals(77.4f, continuation.overlapHeightPx, 0.001f)
+        assertEquals(116.1f, continuation.mirroredHeightPx, 0.001f)
+        assertEquals(313.9f, continuation.tailHeightPx, 0.001f)
+        assertEquals(645f, continuation.startPx + continuation.heightPx, 0.001f)
+        assertTrue(continuation.drawSize.widthPx <= 96f && continuation.drawSize.heightPx <= 160f)
+        val sharpEdge = continuation.overlapHeightPx
+        val reflectedEdge = sharpEdge + continuation.mirroredHeightPx
+        assertEquals(continuation.sourceStartFraction, continuation.sourceFractionAt(0f), 0.0001f)
+        assertEquals(1f, continuation.sourceFractionAt(sharpEdge), 0.0001f)
+        assertEquals(continuation.sourceStartFraction, continuation.sourceFractionAt(reflectedEdge), 0.0001f)
+        assertEquals(continuation.sourceStartFraction + continuation.tailSourceFraction,
+            continuation.sourceFractionAt(continuation.heightPx), 0.0001f)
+        // Adjacent samples meet at both turning rows instead of jumping to
+        // a different part of the image at either seam.
+        for (edge in listOf(sharpEdge, reflectedEdge)) {
+            assertEquals(continuation.sourceFractionAt(edge - 0.01f),
+                continuation.sourceFractionAt(edge + 0.01f), 0.001f)
+        }
+    }
+
 }

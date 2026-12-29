@@ -29,4 +29,20 @@ class HomeHeroTouchDwellTest {
         assertFalse(tapped.canAdvance(idle.generation))
         assertTrue(tapped.canAdvance(tapped.generation))
     }
+    @Test
+    fun indicatorActionInvalidatesOldTimeoutEvenWhenSelectionDoesNotChange() {
+        val idle = HomeHeroTouchDwell()
+        val renewed = idle.restart()
+        assertFalse(renewed.canAdvance(idle.generation))
+        assertTrue(renewed.canAdvance(renewed.generation))
+
+        val held = renewed.withTouch(true)
+        val touchedAction = held.restart()
+        assertTrue(touchedAction.touching)
+        assertFalse(touchedAction.canAdvance(held.generation))
+        assertFalse(touchedAction.canAdvance(touchedAction.generation))
+        val released = touchedAction.withTouch(false)
+        assertFalse(released.canAdvance(touchedAction.generation))
+        assertTrue(released.canAdvance(released.generation))
+    }
 }

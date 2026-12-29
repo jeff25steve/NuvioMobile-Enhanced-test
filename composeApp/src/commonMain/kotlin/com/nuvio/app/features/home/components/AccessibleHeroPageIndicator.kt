@@ -21,7 +21,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -84,6 +86,12 @@ internal fun AccessibleHeroPageIndicator(
     val reduced by rememberUpdatedState(reduceMotion)
     var focused by remember { mutableStateOf(false) }
     val color = MaterialTheme.colorScheme.onBackground
+    // The adaptive glass film describes the dark/light canvas sampled by
+    // the tiny lens, not the opaque foreground fallback. Keep those separate
+    // so a near-black hero receives its normal sheen while disabled glass
+    // still paints an unmistakable solid selected pill.
+    val canvasColor = MaterialTheme.colorScheme.background
+    val solidSelection = remember(color) { SolidColor(color) }
     DisposableEffect(Unit) {
         onDispose { if (focused) onFocused(false) }
     }
@@ -181,7 +189,9 @@ internal fun AccessibleHeroPageIndicator(
                 val dotRight = center + width / 2f
                 val opacity = heroIndicatorNeutralDotAlpha(dotLeft, dotRight, lens)
                 drawRoundRect(
-                    color = color.copy(alpha = color.alpha * 0.68f * opacity),
+                    // Secondary marks remain visually quieter than the filled
+                    // selected surface; direct hit geometry stays unchanged.
+                    color = color.copy(alpha = color.alpha * 0.42f * opacity),
                     topLeft = Offset(dotLeft, top),
                     size = Size(width, dotHeight),
                     cornerRadius = CornerRadius(minOf(width, dotHeight) / 2f),
@@ -228,19 +238,25 @@ internal fun AccessibleHeroPageIndicator(
                     surface = surface,
                     shape = CircleShape,
                     tint = color,
-                    fallback = color,
+                    fallback = canvasColor,
+                    fallbackBrush = solidSelection,
                     explicitBackdrop = backdrop,
                     useExplicitBackdrop = true,
                     preview = previewGlass,
                 )
                 .drawWithCache {
                     val path = Path().apply { addOutline(rimShape.createOutline(size, layoutDirection, this@drawWithCache)) }
-                    val rim = 0.75.dp.toPx()
+                    val rim = 0.65.dp.toPx()
+                    val rimLight = Brush.verticalGradient(
+                        0f to color.copy(alpha = color.alpha * 0.88f),
+                        1f to color.copy(alpha = color.alpha * 0.55f),
+                        endY = size.height,
+                    )
                     onDrawWithContent {
                         drawContent()
                         // The independent narrow rim keeps selected state legible
                         // even over a near-black scrim or a transparent recipe.
-                        drawPath(path, color.copy(alpha = color.alpha * 0.85f), style = Stroke(rim))
+                        drawPath(path, brush = rimLight, style = Stroke(rim))
                     }
                 },
         )

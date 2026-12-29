@@ -5,10 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -58,11 +63,23 @@ class HomeHeroMetaRowsPresentationTest {
     @Test
     fun longFactCanWrapAtAccessibilityScaleInsteadOfSingleLineEllipsis() {
         val genre = "Historical documentary anthology"
+        var intrinsicWidthPx = 0
         compose.setContent {
             MaterialTheme {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
-                    Box(Modifier.width(320.dp)) {
+                    // Calibrate against the actual host typeface/font scale rather than
+                    // assuming this label has a fixed pixel width across renderers.
+                    val measuredWidth = rememberTextMeasurer().measure(
+                        text = AnnotatedString(genre),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        softWrap = false, maxLines = 1,
+                    ).size.width
+                    SideEffect { intrinsicWidthPx = measuredWidth }
+                    val narrowWidth = with(LocalDensity.current) {
+                        (measuredWidth * 0.68f).roundToInt().toDp() + 4.dp
+                    }
+                    Box(Modifier.width(narrowWidth)) {
                         HomeHeroMetaRows(
                             MetaPreview(id = "series-1", type = "series", name = "Fixture", genres = listOf(genre)),
                             isTablet = false, showImdbRating = true, showMdbListRatings = false, compact = true,
@@ -75,8 +92,11 @@ class HomeHeroMetaRowsPresentationTest {
         compose.onNodeWithText(genre).assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
         val layout = layouts.single()
-        assertTrue(layout.lineCount >= 2, "Long fact should wrap at the chosen width and font scale")
-        assertTrue(!layout.isLineEllipsized(layout.lineCount - 1), "Fact should remain readable")
+        assertTrue(intrinsicWidthPx > layout.size.width,
+            "Fixture must actually constrain the genre below its measured unwrapped width")
+        assertTrue(layout.lineCount >= 2, "Constrained fact should wrap without clipping")
+        assertTrue(!layout.didOverflowWidth && !layout.didOverflowHeight, "Fact should fit its layout")
+        assertTrue((0 until layout.lineCount).none(layout::isLineEllipsized), "Fact should remain readable")
     }
 
     private fun assertPrimaryRating() {

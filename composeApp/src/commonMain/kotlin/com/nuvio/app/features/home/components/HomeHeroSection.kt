@@ -68,7 +68,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -89,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.Image
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -131,6 +131,8 @@ import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -262,6 +264,8 @@ internal fun HomeHeroSection(
     val coroutineScope = rememberCoroutineScope()
     val autoScrollPage = pagerState.settledPage
     val reducedMotion = systemReduceMotionEnabled
+    val heroIsRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val physicalSwipeDirection = if (heroIsRtl) -1f else 1f
     var indicatorFocused by remember(pagerState) { mutableStateOf(false) }
     val effectiveTrailerPlaybackEnabled = trailerPlaybackEnabled &&
         AppFeaturePolicy.heroTrailerPlaybackSupported &&
@@ -318,20 +322,21 @@ internal fun HomeHeroSection(
     }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth()
+            .observeHomeHeroTouch(pagerState, items.size) { touching ->
+                touchDwell = touchDwell.withTouch(touching)
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(cardInsetModifier)
-                .observeHomeHeroTouch(pagerState, items.size) { touching ->
-                    touchDwell = touchDwell.withTouch(touching)
-                }
                 .homeHeroPagerGesture(
                     pagerState = pagerState,
                     itemCount = items.size,
                     coroutineScope = coroutineScope,
+                    isRtl = heroIsRtl,
                 )
                 .clip(heroShape),
         ) {
@@ -592,7 +597,7 @@ internal fun HomeHeroSection(
                                     heroHeightPx = heroHeightPx,
                                     decodeSize = artworkSize,
                                     motion = motion,
-                                    pageOffset = { heroPageOffset(pagerState, layer.page) },
+                                    pageOffset = { heroPageOffset(pagerState, layer.page) * physicalSwipeDirection },
                                     scrollOffsetPx = { scrollOffsetPx },
                                     backdropColor = { heroFadeColorState?.value ?: themeBackground },
                                 )
@@ -626,7 +631,7 @@ internal fun HomeHeroSection(
                                             motion.scrollScale(scrollOffsetPx, heroHeightPx)).coerceAtMost(1.08f)
                                         val marginX = heroWidthPx * (scale - 1f) / 2f
                                         val marginY = heroHeightPx * (scale - 1f) / 2f
-                                        translationX = (motion.artworkSwipeOffsetFraction(currentPageOffset) * heroWidthPx)
+                                        translationX = (motion.artworkSwipeOffsetFraction(currentPageOffset) * heroWidthPx * physicalSwipeDirection)
                                             .coerceIn(-marginX, marginX)
                                         translationY = motion.scrollTranslationY(scrollOffsetPx, heroHeightPx)
                                             .coerceIn(-marginY, marginY)
@@ -759,7 +764,7 @@ internal fun HomeHeroSection(
                                                 .graphicsLayer {
                                                     val offset = heroPageOffset(pagerState, layer.page)
                                                     alpha = heroTitleOpacity(offset)
-                                                    translationX = motion.contentSwipeOffsetFraction(offset) * heroWidthPx
+                                                    translationX = motion.contentSwipeOffsetFraction(offset) * heroWidthPx * physicalSwipeDirection
                                                 },
                                         ) {
                                             HeroContentBlock(
@@ -785,6 +790,7 @@ internal fun HomeHeroSection(
                                     coroutineScope = coroutineScope,
                                     reducedMotion = reducedMotion,
                                     onFocusChanged = { indicatorFocused = it },
+                                    onSelectionInteraction = { touchDwell = touchDwell.restart() },
                                 )
                             }
                         }
@@ -843,6 +849,7 @@ internal fun HomeHeroSection(
                 coroutineScope = coroutineScope,
                 reducedMotion = reducedMotion,
                 onFocusChanged = { indicatorFocused = it },
+                onSelectionInteraction = { touchDwell = touchDwell.restart() },
             )
         }
     }
@@ -855,6 +862,7 @@ private fun HeroPageIndicator(
     coroutineScope: CoroutineScope,
     reducedMotion: Boolean,
     onFocusChanged: (Boolean) -> Unit,
+    onSelectionInteraction: () -> Unit,
 ) {
     if (itemCount <= 1) return
     val selected = pagerState.settledPage % itemCount
@@ -880,29 +888,10 @@ private fun HeroPageIndicator(
             Box(
                 Modifier.matchParentSize()
                     .nuvioBackdropSource(stripBackdrop)
-                    .drawWithCache {
-                        val base = (fadeColor?.value ?: themeBackground).copy(alpha = 1f)
-                        val mildHighlight = lerp(base, onBackground, 0.025f)
-                        val radius = size.width / 2f
-                        if (radius <= 0f || size.height <= 0f) {
-                            onDrawBehind {}
-                        } else {
-                            val center = Offset(radius, size.height / 2f)
-                            val tonalStrip = Brush.radialGradient(
-                                0f to mildHighlight,
-                                0.75f to base,
-                                0.84f to base,
-                                1f to base.copy(alpha = 0f),
-                                center = center,
-                                radius = radius,
-                            )
-                            onDrawBehind {
-                                scale(1f, size.height / size.width, center) {
-                                    drawRect(tonalStrip, Offset(0f, center.y - radius), Size(size.width, size.width))
-                                }
-                            }
-                        }
-                    },
+                    .heroIndicatorTonalStrip(
+                        baseColor = { fadeColor?.value ?: themeBackground },
+                        onBackground = onBackground,
+                    ),
             )
         }
         AccessibleHeroPageIndicator(
@@ -915,6 +904,9 @@ private fun HeroPageIndicator(
             previousLabel = stringResource(Res.string.action_previous),
             nextLabel = stringResource(Res.string.action_next),
             onSelect = { index ->
+                // Direct touch, keyboard and accessibility actions all renew dwell,
+                // including a tap on the already selected page.
+                onSelectionInteraction()
                 coroutineScope.launch {
                     val target = heroPageForItem(pagerState.currentPage, index, itemCount)
                     if (reducedMotion || systemReduceMotionEnabled) pagerState.scrollToPage(target)
@@ -1054,6 +1046,8 @@ internal fun heroGenres(genres: List<String>): List<String> = buildList {
     }
 }
 
+private data class HeroLoadedLogoAnalysis(val widthPx: Int, val heightPx: Int, val ink: HeroLogoInkProfile?)
+
 @Composable
 private fun HeroContentBlock(
     item: MetaPreview,
@@ -1066,9 +1060,6 @@ private fun HeroContentBlock(
     reducedMotion: Boolean,
     onItemClick: ((MetaPreview) -> Unit)?,
 ) {
-    var logoLoadError by remember(item.type, item.id, item.logo, logoDecodeSize) {
-        mutableStateOf(false)
-    }
     val logoUrl = item.logo?.takeIf { it.isNotBlank() }
     val logoContext = LocalPlatformContext.current
     val logoSlotHeight = layout.logoSlotHeight()
@@ -1081,9 +1072,43 @@ private fun HeroContentBlock(
             .build()
     }
     val logoDensity = LocalDensity.current
-    val minimumLogoWidthPx = with(logoDensity) { 64.dp.toPx() }
-    val minimumLogoHeightPx = with(logoDensity) { 16.dp.toPx() }
-    var logoReady by remember(logoUrl, logoDecodeSize) { mutableStateOf(false) }
+    var logoLoadError by remember(item.type, item.id, logoRequest) { mutableStateOf(false) }
+    var logoAnalysisComplete by remember(item.type, item.id, logoRequest) { mutableStateOf(false) }
+    var pendingLogo by remember(item.type, item.id, logoRequest) { mutableStateOf<Image?>(null) }
+    var logoAnalysis by remember(item.type, item.id, logoRequest) { mutableStateOf<HeroLoadedLogoAnalysis?>(null) }
+    LaunchedEffect(item.type, item.id, logoRequest, pendingLogo) {
+        val image = pendingLogo ?: return@LaunchedEffect
+        // The already loaded bitmap is examined at most once for this model.
+        // Both the sample and result belong to the exact keyed request; no
+        // additional image request or rasterization of arbitrary drawables.
+        val ink = analyzeLoadedHeroLogoInk(image)
+        currentCoroutineContext().ensureActive()
+        if (pendingLogo !== image || logoLoadError) return@LaunchedEffect
+        logoAnalysis = HeroLoadedLogoAnalysis(image.width, image.height, ink)
+        logoAnalysisComplete = true
+        pendingLogo = null
+    }
+    val logoReady = logoAnalysis?.let { analysis ->
+        logoDecodeSize?.let { size ->
+            val fit = heroLogoGeometry(
+                contentWidthPx = size.widthPx / logoWidthFraction,
+                preferredWidthFraction = logoWidthFraction,
+                maxHeightPx = size.heightPx.toFloat(),
+                imageWidthPx = analysis.widthPx.toFloat(),
+                imageHeightPx = analysis.heightPx.toFloat(),
+                isTablet = layout.isTablet,
+            )
+            isReadableHeroLogo(
+                ink = analysis.ink,
+                fittedWidthPx = fit.imageWidthPx,
+                fittedHeightPx = fit.imageHeightPx,
+                slotWidthPx = fit.reservedWidthPx,
+                slotHeightPx = fit.reservedHeightPx,
+                density = logoDensity.density,
+                fontScale = logoDensity.fontScale,
+            )
+        }
+    } == true
     val inlineGenre = !layout.isTablet || layout.heroHeight < 420.dp
     val genres = remember(item.genres, inlineGenre) {
         if (inlineGenre) emptyList() else heroGenres(item.genres)
@@ -1114,34 +1139,29 @@ private fun HeroContentBlock(
             contentAlignment = if (layout.isTablet) Alignment.BottomStart else Alignment.BottomCenter,
         ) {
             if (logoRequest != null && !logoLoadError) {
-                AsyncImage(
-                    model = logoRequest,
-                    contentDescription = if (logoReady) item.name else null,
-                    modifier = Modifier
-                        .fillMaxWidth(logoWidthFraction)
-                        .height(logoSlotHeight)
-                        .graphicsLayer { alpha = if (logoReady) 1f else 0f },
-                    alignment = if (layout.isTablet) Alignment.BottomStart else Alignment.BottomCenter,
-                    contentScale = ContentScale.Inside,
-                    onSuccess = { state ->
-                        val image = state.result.image
-                        val size = logoDecodeSize
-                        if (size != null) {
-                            val fit = heroLogoGeometry(
-                                contentWidthPx = size.widthPx / logoWidthFraction,
-                                preferredWidthFraction = logoWidthFraction,
-                                maxHeightPx = size.heightPx.toFloat(),
-                                imageWidthPx = image.width.toFloat(),
-                                imageHeightPx = image.height.toFloat(),
-                                isTablet = layout.isTablet,
-                            )
-                            // A tiny source mark must not displace a readable title.
-                            logoReady = fit.imageWidthPx >= minimumLogoWidthPx &&
-                                fit.imageHeightPx >= minimumLogoHeightPx
-                        }
-                    },
-                    onError = { logoLoadError = true },
-                )
+                key(logoRequest) {
+                    AsyncImage(
+                        model = logoRequest,
+                        contentDescription = if (logoReady) item.name else null,
+                        modifier = Modifier
+                            .fillMaxWidth(logoWidthFraction)
+                            .height(logoSlotHeight)
+                            .graphicsLayer { alpha = if (logoReady) 1f else 0f },
+                        alignment = if (layout.isTablet) Alignment.BottomStart else Alignment.BottomCenter,
+                        contentScale = ContentScale.Inside,
+                        onSuccess = { state ->
+                            if (!logoAnalysisComplete && pendingLogo == null) {
+                                pendingLogo = state.result.image
+                            }
+                        },
+                        onError = {
+                            pendingLogo = null
+                            logoAnalysis = null
+                            logoAnalysisComplete = true
+                            logoLoadError = true
+                        },
+                    )
+                }
             }
             if (!logoReady || logoLoadError) {
                 Text(
@@ -1163,9 +1183,9 @@ private fun HeroContentBlock(
                         stepSize = 1.sp,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     textAlign = if (layout.isTablet) TextAlign.Start else TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = if (logoDensity.fontScale >= 1.3f) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1341,10 +1361,11 @@ private fun Modifier.homeHeroPagerGesture(
     pagerState: PagerState,
     itemCount: Int,
     coroutineScope: CoroutineScope,
+    isRtl: Boolean,
 ): Modifier {
     if (itemCount <= 1) return this
 
-    return pointerInput(pagerState, itemCount) {
+    return pointerInput(pagerState, itemCount, isRtl) {
         awaitEachGesture {
             val down = awaitFirstDown(pass = PointerEventPass.Initial)
             val widthPx = size.width.toFloat().takeIf { it > 0f } ?: return@awaitEachGesture
@@ -1379,7 +1400,8 @@ private fun Modifier.homeHeroPagerGesture(
                 }
 
                 val delta = change.position - change.previousPosition
-                totalDx += delta.x
+                val logicalDx = if (isRtl) -delta.x else delta.x
+                totalDx += logicalDx
                 totalDy += delta.y
 
                 if (!dragging) {
@@ -1395,7 +1417,7 @@ private fun Modifier.homeHeroPagerGesture(
                     }
                 }
 
-                pagerState.dispatchRawDelta(-delta.x)
+                pagerState.dispatchRawDelta(-logicalDx)
                 change.consume()
             }
         }

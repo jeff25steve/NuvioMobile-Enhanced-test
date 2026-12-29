@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -25,6 +27,8 @@ import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.home.components.AccessibleHeroPageIndicator
+import com.nuvio.app.features.home.components.heroIndicatorSpan
+import com.nuvio.app.features.home.components.heroIndicatorTonalStrip
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_next
 import nuvio.composeapp.generated.resources.action_previous
@@ -51,13 +55,12 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
         isLiquidGlassSurfaceEffectivelyEnabled(LiquidGlassSurface.HOME_HERO_INDICATOR, preview = true)
     val backdrop = if (captureGlass) rememberNuvioBackdrop() else null
     val background = MaterialTheme.colorScheme.background
+    val onBackground = MaterialTheme.colorScheme.onBackground
 
     Box(modifier.fillMaxSize()) {
-        // Only this bounded preview backdrop is recorded, never Studio text, controls,
-        // other surfaces or the indicator itself.
+        // Synthetic artwork-like context stays visible, but is not captured by the lens.
         Box(
             modifier = Modifier.fillMaxSize()
-                .then(if (backdrop != null) Modifier.nuvioBackdropSource(backdrop) else Modifier)
                 .background(
                     Brush.horizontalGradient(
                         listOf(Color(0xFF3B596C), Color(0xFF8C634C), Color(0xFF4A475C)),
@@ -72,29 +75,44 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
                 ),
             )
         }
-        AccessibleHeroPageIndicator(
-            itemCount = HERO_PREVIEW_PAGE_COUNT,
-            selectedIndex = selected,
-            currentPage = { current.value.roundToInt() },
-            currentOffset = { current.value - current.value.roundToInt() },
-            contentLabel = stringResource(Res.string.home_hero_carousel_label),
-            positionLabel = stringResource(Res.string.home_hero_carousel_position, selected + 1, HERO_PREVIEW_PAGE_COUNT),
-            previousLabel = stringResource(Res.string.action_previous),
-            nextLabel = stringResource(Res.string.action_next),
-            onSelect = { index ->
-                val page = current.value.roundToInt()
-                val logicalPage = (page % HERO_PREVIEW_PAGE_COUNT + HERO_PREVIEW_PAGE_COUNT) % HERO_PREVIEW_PAGE_COUNT
-                val delta = index - logicalPage
-                targetPage = page + when {
-                    delta > HERO_PREVIEW_PAGE_COUNT / 2 -> delta - HERO_PREVIEW_PAGE_COUNT
-                    delta < -HERO_PREVIEW_PAGE_COUNT / 2 -> delta + HERO_PREVIEW_PAGE_COUNT
-                    else -> delta
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
-            backdrop = backdrop,
-            reduceMotion = reduceMotion,
-            previewGlass = true,
-        )
+        // Exact same small tonal strip and lens bounds used on the live Home hero.
+        // No surrounding Studio controls or synthetic artwork are captured.
+        Box(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+                .width((maxOf(48f, heroIndicatorSpan(HERO_PREVIEW_PAGE_COUNT)) + 32f).dp)
+                .height(48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (backdrop != null) {
+                Box(
+                    Modifier.matchParentSize()
+                        .nuvioBackdropSource(backdrop)
+                        .heroIndicatorTonalStrip(baseColor = { background }, onBackground = onBackground),
+                )
+            }
+            AccessibleHeroPageIndicator(
+                itemCount = HERO_PREVIEW_PAGE_COUNT,
+                selectedIndex = selected,
+                currentPage = { current.value.roundToInt() },
+                currentOffset = { current.value - current.value.roundToInt() },
+                contentLabel = stringResource(Res.string.home_hero_carousel_label),
+                positionLabel = stringResource(Res.string.home_hero_carousel_position, selected + 1, HERO_PREVIEW_PAGE_COUNT),
+                previousLabel = stringResource(Res.string.action_previous),
+                nextLabel = stringResource(Res.string.action_next),
+                onSelect = { index ->
+                    val page = current.value.roundToInt()
+                    val logicalPage = (page % HERO_PREVIEW_PAGE_COUNT + HERO_PREVIEW_PAGE_COUNT) % HERO_PREVIEW_PAGE_COUNT
+                    val delta = index - logicalPage
+                    targetPage = page + when {
+                        delta > HERO_PREVIEW_PAGE_COUNT / 2 -> delta - HERO_PREVIEW_PAGE_COUNT
+                        delta < -HERO_PREVIEW_PAGE_COUNT / 2 -> delta + HERO_PREVIEW_PAGE_COUNT
+                        else -> delta
+                    }
+                },
+                backdrop = backdrop,
+                reduceMotion = reduceMotion,
+                previewGlass = true,
+            )
+        }
     }
 }

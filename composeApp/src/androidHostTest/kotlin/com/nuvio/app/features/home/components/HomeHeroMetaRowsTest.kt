@@ -3,6 +3,7 @@ package com.nuvio.app.features.home.components
 import android.app.Application
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_IMDB
@@ -179,7 +181,7 @@ class HomeHeroMetaRowsTest {
     fun narrowHeroPreservesTheRatingAndUsesTheFirstNonblankGenre() {
         compose.setContent {
             MaterialTheme {
-                androidx.compose.foundation.layout.Box(Modifier.width(250.dp)) {
+                androidx.compose.foundation.layout.Box(Modifier.width(250.dp).testTag("narrowHeroFacts")) {
                     HomeHeroMetaRows(
                         compact = true,
                         item = movie.copy(genres = listOf(" ", "Documentary")),
@@ -190,8 +192,22 @@ class HomeHeroMetaRowsTest {
                 }
             }
         }
-        compose.onNodeWithText("Documentary").assertIsDisplayed()
-        assertBelow(compose.onNodeWithText("7.8"), compose.onNodeWithText("Movie"))
+        val parent = compose.onNodeWithTag("narrowHeroFacts").fetchSemanticsNode().boundsInRoot
+        val nodes = listOf("Movie", "Documentary", "1h 49m", "2026", "7.8")
+            .map { compose.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode() }
+        val facts = nodes.map { it.boundsInRoot }
+        nodes.forEach { node ->
+            val bounds = node.boundsInRoot
+            assertTrue(abs(bounds.width - node.size.width) <= 1f && abs(bounds.height - node.size.height) <= 1f,
+                "Fact must not be clipped: $bounds")
+            assertTrue(bounds.left >= parent.left - 1f && bounds.right <= parent.right + 1f,
+                "Fact must stay within the narrow hero width: $bounds")
+        }
+        facts.zipWithNext().forEach { (previous, next) ->
+            val nextRow = next.center.y > previous.center.y + 2f
+            val sameRowAfter = abs(next.center.y - previous.center.y) <= 2f && next.left >= previous.right - 1f
+            assertTrue(nextRow || sameRowAfter, "Facts must remain in reading order when wrapping")
+        }
     }
 
     @Test
