@@ -171,8 +171,7 @@ internal fun MetaPreview.withHeroMeta(
         name = details?.name?.takeIf { useOriginalTitle && it.isNotBlank() } ?: name,
         description = description?.takeIf { it.isNotBlank() }
             ?: details?.description?.takeIf { it.isNotBlank() },
-        releaseInfo = releaseInfo?.takeIf { it.isNotBlank() }
-            ?: details?.releaseInfo?.takeIf { it.isNotBlank() },
+        releaseInfo = homeHeroReleaseInfoWithDetails(meta),
         logo = details?.logo?.takeIf { it.isNotBlank() } ?: logo,
         genres = details?.genres?.takeIf { values -> values.any { it.isNotBlank() } } ?: genres,
         imdbRating = details?.imdbRating.validHeroImdbScore() ?: imdbRating.validHeroImdbScore(),
