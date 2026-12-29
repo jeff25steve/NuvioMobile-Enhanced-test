@@ -230,7 +230,7 @@ jobs:
       # The benchmark matrix already waits for this fresh host gate. Reuse
       # the exact public AAR this job prepared instead of building it again.
       - name: Verify patched Media3 UI AAR for benchmark publication
-        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
+        if: ${{ success() && inputs.publish_patched_media3_ui && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main-build-testing' }}
         run: |
           set -euo pipefail
           aar="tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar"
@@ -239,7 +239,7 @@ jobs:
           [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
 
       - name: Upload patched Media3 UI AAR
-        if: ${{ success() && inputs.publish_patched_media3_ui && github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
+        if: ${{ success() && inputs.publish_patched_media3_ui && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main-build-testing' }}
         uses: actions/upload-artifact@v7
         with:
           name: nuvio-patched-media3-ui-1.11.1

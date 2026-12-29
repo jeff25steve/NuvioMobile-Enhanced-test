@@ -15,4 +15,6 @@ expect fun HeroTrailerPlayerSurface(
     onEnded: () -> Unit,
     onError: () -> Unit,
     onPositionUpdate: (Long) -> Unit = {},
+    // Live rendered-output edge on platforms that can verify it; legacy onReady remains once per player.
+    onOutputReadyChanged: (Boolean) -> Unit = {},
 )

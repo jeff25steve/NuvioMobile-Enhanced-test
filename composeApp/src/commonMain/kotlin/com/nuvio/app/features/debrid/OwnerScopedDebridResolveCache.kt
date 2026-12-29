@@ -11,11 +11,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 private const val RESOLVE_CACHE_TTL_MS = 15L * 60L * 1000L
+private const val MAX_RESOLVED_CACHE_ENTRIES = 256
 
 /**
  * Lookup and publication are under the original resolver lease, then the
  * short cache lock. Provider I/O and flight cancellation never hold these locks.
- * Existing first-waiter publication/cleanup is deliberately unchanged.
+ * The worker owns publication and completion cleanup, never its first waiter.
+ * Owner detachment still clears state before cancelling provider flights.
  */
 internal class OwnerScopedDebridResolveCache<C : Any, K : Any>(
     private val scope: CoroutineScope,
@@ -26,7 +28,7 @@ internal class OwnerScopedDebridResolveCache<C : Any, K : Any>(
 
     private val lock = SynchronizedObject()
     private var activeGrant: DebridResolverGrant<C>? = null
-    private val resolvedCache = mutableMapOf<K, Cached>()
+    private val resolvedCache = linkedMapOf<K, Cached>()
     private val inFlight = mutableMapOf<K, Deferred<DirectDebridResolveResult>>()
 
     private fun detachLocked(): List<Deferred<DirectDebridResolveResult>> {
@@ -67,45 +69,48 @@ internal class OwnerScopedDebridResolveCache<C : Any, K : Any>(
         resolve: suspend (C) -> DirectDebridResolveResult,
     ): DirectDebridResolveResult {
         var ownsResolve = false
-        val newResolve = scope.async(start = CoroutineStart.LAZY) {
-            grant.runWhileCurrent(resolve) ?: DirectDebridResolveResult.Stale
-        }
         val active = withGrant(grant) {
             if (forceRefresh) resolvedCache.remove(key)
             cachedLocked(key)?.let { return@withGrant null to it }
             val existing = inFlight[key]
-            if (existing != null) existing to null else {
-                inFlight[key] = newResolve
+            if (existing != null && !existing.isCompleted) existing to null else {
+                // Lazy, so the worker and its identity are registered before provider I/O.
+                lateinit var worker: Deferred<DirectDebridResolveResult>
+                worker = scope.async(start = CoroutineStart.LAZY) {
+                    val result = grant.runWhileCurrent(resolve) ?: DirectDebridResolveResult.Stale
+                    if (result is DirectDebridResolveResult.Success) {
+                        withGrant(grant) {
+                            if (inFlight[key] === worker) putCachedLocked(key, result)
+                        }
+                    }
+                    result
+                }
+                inFlight[key] = worker
                 ownsResolve = true
-                newResolve to null
+                worker to null
             }
-        }
-        if (active == null) {
-            newResolve.cancel()
-            return DirectDebridResolveResult.Stale
-        }
+        } ?: return DirectDebridResolveResult.Stale
         active.second?.let { cached ->
-            newResolve.cancel()
             return grant.readIfCurrent { cached } ?: DirectDebridResolveResult.Stale
         }
         val deferred = active.first ?: return DirectDebridResolveResult.Error
-        if (!ownsResolve) newResolve.cancel()
-        if (ownsResolve) deferred.start()
-        return try {
-            val result = deferred.await()
-            if (ownsResolve && result is DirectDebridResolveResult.Success) {
-                withGrant(grant) {
-                    if (inFlight[key] === deferred) resolvedCache[key] = Cached(result, nowMs())
+        if (ownsResolve) {
+            // Registration is outside the grant/cache locks: if the scope has already
+            // cancelled this lazy worker, invokeOnCompletion may run immediately.
+            // Only identity-checked map cleanup takes the lock, even on revocation.
+            deferred.invokeOnCompletion {
+                synchronized(lock) {
+                    if (activeGrant?.key == grant.key && inFlight[key] === deferred) inFlight.remove(key)
                 }
             }
+            deferred.start()
+        }
+        return try {
+            val result = deferred.await()
             grant.readIfCurrent { result } ?: DirectDebridResolveResult.Stale
         } catch (cancelled: CancellationException) {
             currentCoroutineContext().ensureActive()
             if (!grant.isCurrent()) DirectDebridResolveResult.Stale else throw cancelled
-        } finally {
-            if (ownsResolve) synchronized(lock) {
-                if (activeGrant?.key == grant.key && inFlight[key] === deferred) inFlight.remove(key)
-            }
         }
     }
 
@@ -115,9 +120,22 @@ internal class OwnerScopedDebridResolveCache<C : Any, K : Any>(
     private fun cachedLocked(key: K): DirectDebridResolveResult.Success? {
         val cached = resolvedCache[key] ?: return null
         val age = nowMs() - cached.cachedAtMs
-        return if (age in 0..RESOLVE_CACHE_TTL_MS) cached.result else {
+        return if (age in 0..RESOLVE_CACHE_TTL_MS) {
+            // Refresh LRU position without changing the positive result's original TTL.
+            resolvedCache.remove(key)
+            resolvedCache[key] = cached
+            cached.result
+        } else {
             resolvedCache.remove(key)
             null
+        }
+    }
+
+    private fun putCachedLocked(key: K, result: DirectDebridResolveResult.Success) {
+        resolvedCache.remove(key)
+        resolvedCache[key] = Cached(result, nowMs())
+        if (resolvedCache.size > MAX_RESOLVED_CACHE_ENTRIES) {
+            resolvedCache.remove(resolvedCache.keys.first())
         }
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +45,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -90,6 +94,9 @@ fun DetailHero(
     modifier: Modifier = Modifier,
     initialArtworkUrl: String? = null,
     onInitialArtworkError: (String?) -> Unit = {},
+    heroTrailerPresentationKey: Any? = null,
+    heroTrailerControlsReady: Boolean = heroTrailerReady,
+    onHeroTrailerOutputReadyChanged: (Boolean) -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -222,36 +229,45 @@ fun DetailHero(
                         )
                     }
                     if (heroTrailerSourceUrl != null && !MiniPlayerController.isActive) {
-                        HeroTrailerPlayerSurface(
-                            sourceUrl = heroTrailerSourceUrl,
-                            sourceAudioUrl = heroTrailerSourceAudioUrl,
-                            playWhenReady = heroTrailerPlayWhenReady(),
-                            muted = heroTrailerMuted,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(heroHeight)
-                                .heroStretchZoom(stretchPx)
-                                .graphicsLayer {
-                                    alpha = trailerAlpha
-                                    translationY = scrollOffset() * 0.5f
-                                    scaleX = 1.08f
-                                    scaleY = 1.08f
-                                },
-                            onReady = onHeroTrailerReady,
-                            onEnded = onHeroTrailerEnded,
-                            onError = onHeroTrailerError,
-                        )
+                        key(heroTrailerPresentationKey, heroTrailerSourceUrl, heroTrailerSourceAudioUrl) {
+                            HeroTrailerPlayerSurface(
+                                sourceUrl = heroTrailerSourceUrl,
+                                sourceAudioUrl = heroTrailerSourceAudioUrl,
+                                playWhenReady = heroTrailerPlayWhenReady(),
+                                muted = heroTrailerMuted,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(heroHeight)
+                                    .heroStretchZoom(stretchPx)
+                                    .graphicsLayer {
+                                        alpha = trailerAlpha
+                                        translationY = scrollOffset() * 0.5f
+                                        scaleX = 1.08f
+                                        scaleY = 1.08f
+                                    },
+                                onReady = onHeroTrailerReady,
+                                onEnded = onHeroTrailerEnded,
+                                onError = onHeroTrailerError,
+                                onOutputReadyChanged = onHeroTrailerOutputReadyChanged,
+                            )
+                        }
                     }
                 }
-                if (heroTrailerSourceUrl != null) {
+                if (heroTrailerSourceUrl != null && heroTrailerControlsReady && !MiniPlayerController.isActive) {
+                    val muteActionLabel = stringResource(
+                        if (heroTrailerMuted) Res.string.details_hero_trailer_unmute
+                        else Res.string.details_hero_trailer_mute,
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .semantics { contentDescription = muteActionLabel }
                             .clickable(
-                                enabled = heroTrailerReady,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                onClickLabel = muteActionLabel,
+                                role = Role.Button,
                                 onClick = onHeroTrailerMuteToggle,
                             ),
                     )

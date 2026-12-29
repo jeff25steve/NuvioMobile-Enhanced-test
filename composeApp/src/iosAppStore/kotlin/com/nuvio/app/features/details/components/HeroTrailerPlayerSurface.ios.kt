@@ -16,6 +16,7 @@ actual fun HeroTrailerPlayerSurface(
     onEnded: () -> Unit,
     onError: () -> Unit,
     onPositionUpdate: (Long) -> Unit,
+    onOutputReadyChanged: (Boolean) -> Unit,
 ) {
     LaunchedEffect(sourceUrl) {
         onError()
