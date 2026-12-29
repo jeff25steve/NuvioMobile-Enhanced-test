@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- A self-instrumenting research APK must not inherit production permissions. -->
+    <uses-permission tools:node="removeAll" />
+    <uses-permission-sdk-23 tools:node="removeAll" />
+    <queries tools:node="removeAll" />
+    <application
+        android:name="android.app.Application"
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        tools:replace="android:name,android:allowBackup,android:hardwareAccelerated"
+        tools:remove="android:fullBackupContent,android:dataExtractionRules,android:backupAgent">
+        <!-- No production startup, account/session, background jobs or receivers. -->
+        <provider tools:node="removeAll" />
+        <service tools:node="removeAll" />
+        <receiver tools:node="removeAll" />
+        <activity-alias tools:node="removeAll" />
+        <meta-data tools:node="removeAll" />
+        <activity
+            android:name="com.nuvio.app.features.home.components.HomeHeroHardwareFixtureActivity"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:exported="false"
+            android:hardwareAccelerated="true" />
+        <!-- Same-package ActivityScenario helpers only, not public entrypoints. -->
+        <activity
+            android:name="androidx.test.core.app.InstrumentationActivityInvoker$BootstrapActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+        <activity
+            android:name="androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+        <activity
+            android:name="androidx.test.core.app.InstrumentationActivityInvoker$EmptyFloatingActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+    </application>
+</manifest>
