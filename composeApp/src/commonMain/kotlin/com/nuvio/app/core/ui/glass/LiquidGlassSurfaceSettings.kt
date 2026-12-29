@@ -282,7 +282,9 @@ internal fun liquidGlassSurfaceRecipe(
         LiquidGlassSurface.PROFILE_WATCH_TIME -> LiquidGlassSurfaceRecipe(18f, 14f, 8f, 12f, 0.18f)
         LiquidGlassSurface.SUPPORTER_MEMBERSHIP -> LiquidGlassSurfaceRecipe(18f, 14f, 8f, 12f, 0.14f)
         // 8dp-high selection pill: retain its capsule and use a small, bounded lens.
-        LiquidGlassSurface.HOME_HERO_INDICATOR -> LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.52f)
+        // On pale art the selected film must remain stronger than a neutral dot
+        // sampled over the same source; use one shared runtime/Studio default.
+        LiquidGlassSurface.HOME_HERO_INDICATOR -> LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.56f)
     }
     return defaults.copy(
         cornerRadiusPercent = safeOverrides.cornerRadiusPercent ?: defaults.cornerRadiusPercent,

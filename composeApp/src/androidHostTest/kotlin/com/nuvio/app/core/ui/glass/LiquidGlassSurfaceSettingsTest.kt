@@ -330,7 +330,7 @@ class LiquidGlassSurfaceSettingsTest {
         assertTrue(hero.defaultDepthEffect)
         assertFalse(hero.supportsIconTint)
         assertEquals(LiquidGlassMaterial.LIQUID, hero.defaultMaterial)
-        assertEquals(LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.52f), liquidGlassSurfaceRecipe(hero))
+        assertEquals(LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.56f), liquidGlassSurfaceRecipe(hero))
 
         // Older settings omit the new field. Neither Library nor Detail overrides seed it.
         val existing = decodeLiquidGlassSurfaceSettings(
@@ -338,6 +338,13 @@ class LiquidGlassSurfaceSettingsTest {
         )
         assertEquals(LiquidGlassSurfaceOverrides(), existing.forSurface(hero))
         assertFalse(encodeLiquidGlassSurfaceSettings(existing).contains("homeHeroIndicator"))
+
+        // A saved explicit former tint remains exact; only inherited defaults
+        // receive the stronger selected film in runtime and Studio.
+        val formerTint = existing.withSurface(hero, LiquidGlassSurfaceOverrides(tintOpacity = 0.52f))
+        val restoredFormerTint = decodeLiquidGlassSurfaceSettings(encodeLiquidGlassSurfaceSettings(formerTint))
+        assertEquals(0.52f, liquidGlassSurfaceRecipe(hero, restoredFormerTint.forSurface(hero)).tintOpacity)
+        assertEquals(0.56f, liquidGlassSurfaceRecipe(hero, existing.forSurface(hero)).tintOpacity)
 
         val tuned = LiquidGlassSurfaceOverrides(
             enabled = false,
