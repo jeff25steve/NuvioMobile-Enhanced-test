@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.BackdropFocusCache
 import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
@@ -251,45 +253,114 @@ class HomeHeroWholeVisualEvidenceTest {
             }
         }
 
-        // Real SDK35 native artwork/lens capture before any text/budget assertion.
-        capture("phone320-font200-combined-carousel", first)
-        compose.mainClock.autoAdvance = false
-        val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
-        val title = assertFullHeroText(first.name, hero, measurer)
-        assertTrue(title.top >= hero.top + statusInsetPx - 1f,
-            "Accessible title overlaps the actual status inset")
-        val dots = compose.onNodeWithContentDescription(carouselLabel).assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, selectedLabel))
-            .fetchSemanticsNode().boundsInRoot
-        assertInside(dots, hero, carouselLabel)
-        val primaryAndSecondary = listOf(
-            "Séries", "Documentaire", "45 min", "2026", "TV-MA",
-            "EN POST-PRODUCTION", "FR",
-        )
-        val metadata = primaryAndSecondary.map { assertFullHeroText(it, hero, measurer) } +
-            listOf("8.1", "100%", "99%").map { assertFullHeroText(it, hero, measurer, singleLine = true) }
-        val ratingSources = listOf("IMDb", "Rotten Tomatoes", audienceLabel).map { source ->
-            val node = compose.onNode(hasContentDescription(source) or hasText(source))
-                .assertIsDisplayed().fetchSemanticsNode()
-            assertInside(node.boundsInRoot, hero, source)
-            assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f, "$source clipped horizontally")
-            assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$source clipped vertically")
-            node.boundsInRoot
+        // Independently prove the unique local poster was decoded/analyzed. The
+        // small real-reserve hero may have much of its artwork covered by text
+        // and scrim, which must not masquerade as an image-loading timeout.
+        val localPoster = checkNotNull(first.poster)
+        try {
+            compose.waitUntil(10_000L) {
+                compose.runOnIdle { BackdropFocusCache.get(localPoster) != null }
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            runCatching { reportCombinedFrame("decode-timeout", first) }
+                .onFailure(timeout::addSuppressed)
+            throw timeout
         }
-        (metadata + ratingSources).forEach { fact ->
-            assertTrue(fact.top >= title.bottom - 1f && fact.bottom <= dots.top + 1f,
-                "Title, metadata, or pagination overlap at accessibility scale: $title / $fact / $dots")
-        }
-        compose.onNodeWithText("7.8").assertDoesNotExist()
-        compose.onNodeWithText(second.name).assertDoesNotExist()
-        assertTitleOpens(first)
+        compose.mainClock.advanceTimeBy(600L)
+        compose.waitForIdle()
+        reportCombinedFrame("decoded", first)
+        // Preserve the strict actual artwork chroma/gap oracle. Even if it
+        // fails, still exercise actual text/action/shelf checks and report both.
+        val artFailure = runCatching {
+            capture("phone320-font200-combined-carousel", first, artworkAlreadyDecoded = true)
+        }.exceptionOrNull()
+        try {
+            compose.mainClock.autoAdvance = false
+            val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
+            val title = assertFullHeroText(first.name, hero, measurer)
+            assertTrue(title.top >= hero.top + statusInsetPx - 1f,
+                "Accessible title overlaps the actual status inset")
+            val dots = compose.onNodeWithContentDescription(carouselLabel).assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, selectedLabel))
+                .fetchSemanticsNode().boundsInRoot
+            assertInside(dots, hero, carouselLabel)
+            val primaryAndSecondary = listOf(
+                "Séries", "Documentaire", "45 min", "2026", "TV-MA",
+                "EN POST-PRODUCTION", "FR",
+            )
+            val metadata = primaryAndSecondary.map { assertFullHeroText(it, hero, measurer) } +
+                listOf("8.1", "100%", "99%").map { assertFullHeroText(it, hero, measurer, singleLine = true) }
+            val ratingSources = listOf("IMDb", "Rotten Tomatoes", audienceLabel).map { source ->
+                val node = compose.onNode(hasContentDescription(source) or hasText(source))
+                    .assertIsDisplayed().fetchSemanticsNode()
+                assertInside(node.boundsInRoot, hero, source)
+                assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f, "$source clipped horizontally")
+                assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$source clipped vertically")
+                node.boundsInRoot
+            }
+            (metadata + ratingSources).forEach { fact ->
+                assertTrue(fact.top >= title.bottom - 1f && fact.bottom <= dots.top + 1f,
+                    "Title, metadata, or pagination overlap at accessibility scale: $title / $fact / $dots")
+            }
+            compose.onNodeWithText("7.8").assertDoesNotExist()
+            compose.onNodeWithText(second.name).assertDoesNotExist()
+            assertTitleOpens(first)
 
-        // At extreme accessible text, reaching the shelf by normal Home-like
-        // scrolling is sufficient; do not demand an impossible first-card
-        // viewport fit or trade away full text just to preserve a fixed ratio.
-        compose.mainClock.autoAdvance = true
-        compose.onNodeWithTag("extreme-hero-scroll").performScrollToIndex(1)
-        assertReservedShelf(allowScrolled = true)
+            // At extreme accessible text, reaching the shelf by normal Home-like
+            // scrolling is sufficient; do not demand an impossible first-card
+            // viewport fit or trade away full text just to preserve a fixed ratio.
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithTag("extreme-hero-scroll").performScrollToIndex(1)
+            assertReservedShelf(allowScrolled = true)
+        } catch (contentFailure: Throwable) {
+            artFailure?.let(contentFailure::addSuppressed)
+            throw contentFailure
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        artFailure?.let { throw it }
+    }
+
+    private fun reportCombinedFrame(phase: String, item: MetaPreview) {
+        val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode()
+        val root = compose.onNodeWithTag(FIXTURE).fetchSemanticsNode()
+        val decoded = compose.runOnIdle { item.poster?.let(BackdropFocusCache::get) != null }
+        println("HERO-WIDE-RESERVE $phase hero=${hero.boundsInRoot} root=${root.boundsInRoot} posterAnalyzed=$decoded")
+        val textNodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+            useUnmergedTree = true).fetchSemanticsNodes()
+        textNodes.forEach { node ->
+            println("HERO-WIDE-RESERVE text=${node.config[SemanticsProperties.Text]} size=${node.size} bounds=${node.boundsInRoot}")
+        }
+        val descriptions = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription),
+            useUnmergedTree = true).fetchSemanticsNodes()
+        descriptions.forEach { node ->
+            println("HERO-WIDE-RESERVE description=${node.config[SemanticsProperties.ContentDescription]} size=${node.size} bounds=${node.boundsInRoot}")
+        }
+        val bitmap = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
+        try {
+            val samples = listOf(0.18f, 0.35f, 0.65f, 0.82f).flatMap { x ->
+                listOf(0.15f, 0.24f).map { y ->
+                    val pixel = bitmap.getPixel((bitmap.width * x).toInt(), (bitmap.height * y).toInt())
+                    "($x,$y):${AndroidColor.red(pixel)},${AndroidColor.green(pixel)},${AndroidColor.blue(pixel)}"
+                }
+            }
+            println("HERO-WIDE-RESERVE $phase upperSamples=$samples")
+            saveBitmap("home-hero-wide-reserve-$phase-hero", bitmap)
+        } finally { bitmap.recycle() }
+        val rootBitmap = compose.onNodeWithTag(FIXTURE).captureToImage().asAndroidBitmap()
+        try {
+            saveBitmap("home-hero-wide-reserve-$phase-root", rootBitmap)
+        } finally { rootBitmap.recycle() }
+    }
+
+    private fun saveBitmap(name: String, bitmap: Bitmap) {
+        if (System.getenv("GITHUB_ACTIONS") != "true") return
+        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+        check(dir.mkdirs() || dir.isDirectory)
+        File(dir, "$name.png").outputStream().use { stream ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+        }
     }
 
     @Test
@@ -568,10 +639,15 @@ class HomeHeroWholeVisualEvidenceTest {
         return Uri.fromFile(file).toString()
     }
 
-    private fun capture(name: String, item: MetaPreview, checkSoftSceneSeam: Boolean = false) {
+    private fun capture(
+        name: String,
+        item: MetaPreview,
+        checkSoftSceneSeam: Boolean = false,
+        artworkAlreadyDecoded: Boolean = false,
+    ) {
         // A decoded synthetic artwork has strong chroma in the upper frame;
         // fail evidence capture rather than silently save a blank loading state.
-        compose.waitUntil(timeoutMillis = 10_000) {
+        val hasExpectedChroma = {
             val bitmap = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
             try {
                 listOf(0.18f, 0.35f, 0.65f, 0.82f).any { x ->
@@ -584,6 +660,12 @@ class HomeHeroWholeVisualEvidenceTest {
             } finally {
                 bitmap.recycle()
             }
+        }
+        if (artworkAlreadyDecoded) {
+            assertTrue(hasExpectedChroma(),
+                "Decoded local artwork lacks the same required upper-frame chroma")
+        } else {
+            compose.waitUntil(timeoutMillis = 10_000, condition = hasExpectedChroma)
         }
         // Persist the actual rendered fixture before gap/seam assertions so
         // a rejected candidate retains the visual evidence for diagnosis.
