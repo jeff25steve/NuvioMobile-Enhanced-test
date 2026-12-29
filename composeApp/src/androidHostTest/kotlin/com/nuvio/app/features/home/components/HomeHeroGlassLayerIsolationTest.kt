@@ -34,9 +34,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.lens
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
@@ -70,7 +68,7 @@ class HomeHeroGlassLayerIsolationTest {
         val measured = Array(2) { linkedSetOf<ScopeSample>() }
         compose.setContent {
             Column {
-                val kyant = rememberLayerBackdrop()
+                val procedural = rememberHeroIndicatorProceduralBackdrop { sourceSize -> witnessStripes(sourceSize) }
                 val canvasBackdrop = rememberCanvasBackdrop { witnessStripes() }
                 val manualLayer = rememberGraphicsLayer()
                 val vectorLayer = rememberGraphicsLayer()
@@ -94,17 +92,18 @@ class HomeHeroGlassLayerIsolationTest {
                     shader.setFloatUniform("depth", 0f)
                     AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
                 }
-                // The hero now uses the upstream local recorded backdrop.
-                // Legacy NuvioBackdrop's disappeared positive frame was a
-                // separately recorded diagnostic, never optical proof.
+                // The hero now draws its local source analytically, without
+                // a second recorded GraphicsLayer. Actual prior custom and
+                // upstream recorded-source disappearance was diagnostic
+                // evidence, not successful optical distortion.
                 for (index in 0..1) {
-                    val source: Backdrop = if (index == 0) kyant else canvasBackdrop
+                    val source: Backdrop = if (index == 0) procedural else canvasBackdrop
                     Box(Modifier.width(320.dp).height(32.dp), contentAlignment = Alignment.Center) {
                         // A contrasting occluder makes a successful zero-amount
                         // sample prove the recorded backdrop, not the underlying
                         // original source showing through a transparent surface.
                         if (index == 0) {
-                            Canvas(Modifier.matchParentSize().layerBackdrop(kyant)) { witnessStripes() }
+                            Box(Modifier.matchParentSize().heroIndicatorProceduralSource(procedural))
                         }
                         Canvas(Modifier.matchParentSize()) { drawRect(Occluder) }
                         Box(
@@ -238,12 +237,12 @@ class HomeHeroGlassLayerIsolationTest {
                 hasRenderEffect == (expectedAmountDp > 0f)
     }
 
-    private fun DrawScope.witnessStripes() {
-        val center = size.height / 2f
-        drawRect(Color(0xFF0055E0))
+    private fun DrawScope.witnessStripes(sourceSize: Size = size) {
+        val center = sourceSize.height / 2f
+        drawRect(Color(0xFF0055E0), size = sourceSize)
         fun stripe(topDp: Float, bottomDp: Float, color: Color) {
             drawRect(color, topLeft = Offset(0f, center + topDp.dp.toPx()),
-                size = Size(size.width, (bottomDp - topDp).dp.toPx()))
+                size = Size(sourceSize.width, (bottomDp - topDp).dp.toPx()))
         }
         stripe(-3.65f, -3.2f, Color(0xFFEDF216))
         stripe(-2.25f, -1.0f, Color(0xFFF4AE12))
@@ -283,7 +282,7 @@ class HomeHeroGlassLayerIsolationTest {
     }
 
     private companion object {
-        val tags = listOf("kyant-recorded", "kyant-canvas", "manual-layer", "manual-vector-array-layer")
+        val tags = listOf("hero-procedural", "kyant-canvas", "manual-layer", "manual-vector-array-layer")
         val Occluder = Color(0xFFE000C0)
     }
 }

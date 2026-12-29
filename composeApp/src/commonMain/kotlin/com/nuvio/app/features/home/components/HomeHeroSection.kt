@@ -114,8 +114,6 @@ import com.nuvio.app.core.ui.glass.LiquidGlassStyle
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.HeroTrailerAudioState
 import com.nuvio.app.features.details.HeroTrailerSurface
@@ -876,16 +874,17 @@ private fun HeroPageIndicator(
     val useGlass = isLiquidGlassSurfaceEffectivelyEnabled(
         surface, platformSupported = isLiquidGlassAvailable(),
     ) && LiquidGlassStyle(material = material).usesBackdrop
-    // The pinned library's local layer recorder preserves the actual
-    // source under refraction; the shared app recorder remains unchanged.
-    val stripBackdrop = if (useGlass) rememberLayerBackdrop() else null
     val fadeColor = LocalDynamicArtworkBackgroundColor.current
     val themeBackground = MaterialTheme.colorScheme.background
     val onBackground = MaterialTheme.colorScheme.onBackground
+    val stripBackdrop = if (useGlass) rememberHeroIndicatorTonalBackdrop(
+        baseColor = { fadeColor?.value ?: themeBackground },
+        onBackground = onBackground,
+    ) else null
 
     // The bottom of the full-bleed hero already fades into the same local wash
-    // that surrounds the card hero. Record only this small, actual visible
-    // tonal strip, never the large image, metadata, video, or navigation layer.
+    // that surrounds the card hero. Draw the same small tonal strip directly
+    // into the local lens; never sample the large image, video or navigation.
     // 16dp of horizontal margin on each side supports the lens sampling.
     Box(
         modifier = Modifier.width((maxOf(48f, heroIndicatorSpan(itemCount)) + 32f).dp).height(48.dp),
@@ -894,11 +893,7 @@ private fun HeroPageIndicator(
         if (stripBackdrop != null) {
             Box(
                 Modifier.matchParentSize()
-                    .layerBackdrop(stripBackdrop)
-                    .heroIndicatorTonalStrip(
-                        baseColor = { fadeColor?.value ?: themeBackground },
-                        onBackground = onBackground,
-                    ),
+                    .heroIndicatorProceduralSource(stripBackdrop),
             )
         }
         AccessibleHeroPageIndicator(

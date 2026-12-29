@@ -23,12 +23,11 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.home.components.AccessibleHeroPageIndicator
 import com.nuvio.app.features.home.components.heroIndicatorSpan
-import com.nuvio.app.features.home.components.heroIndicatorTonalStrip
+import com.nuvio.app.features.home.components.heroIndicatorProceduralSource
+import com.nuvio.app.features.home.components.rememberHeroIndicatorTonalBackdrop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_next
 import nuvio.composeapp.generated.resources.action_previous
@@ -53,9 +52,12 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
     )
     val captureGlass = isLiquidGlassAvailable() &&
         isLiquidGlassSurfaceEffectivelyEnabled(LiquidGlassSurface.HOME_HERO_INDICATOR, preview = true)
-    val backdrop = if (captureGlass) rememberLayerBackdrop() else null
     val background = MaterialTheme.colorScheme.background
     val onBackground = MaterialTheme.colorScheme.onBackground
+    val backdrop = if (captureGlass) rememberHeroIndicatorTonalBackdrop(
+        baseColor = { background },
+        onBackground = onBackground,
+    ) else null
 
     Box(modifier.fillMaxSize()) {
         // Synthetic artwork-like context stays visible, but is not captured by the lens.
@@ -83,7 +85,7 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
             )
         }
         // Exact same small tonal strip and lens bounds used on the live Home hero.
-        // No surrounding Studio controls or synthetic artwork are captured.
+        // No surrounding Studio controls or synthetic artwork are sampled.
         Box(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                 .width((maxOf(48f, heroIndicatorSpan(HERO_PREVIEW_PAGE_COUNT)) + 32f).dp)
@@ -93,8 +95,7 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
             if (backdrop != null) {
                 Box(
                     Modifier.matchParentSize()
-                        .layerBackdrop(backdrop)
-                        .heroIndicatorTonalStrip(baseColor = { background }, onBackground = onBackground),
+                        .heroIndicatorProceduralSource(backdrop),
                 )
             }
             AccessibleHeroPageIndicator(
