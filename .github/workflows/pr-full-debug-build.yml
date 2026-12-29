@@ -139,8 +139,7 @@ jobs:
        github.event_name == 'workflow_dispatch' ||
        (github.event.pull_request.draft == false &&
         (needs.plan.outputs.run_full_debug == 'true' ||
-         (needs.plan.outputs.run_playstore_debug == 'true' &&
-          github.event.pull_request.base.ref == 'enhanced') ||
+         needs.plan.outputs.run_playstore_debug == 'true' ||
          needs.plan.outputs.run_profile_variants == 'true')))
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -255,7 +254,7 @@ jobs:
           grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
           grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
 
-      # Shared-source PRs build both distributions on this runner. Keep each
+      # Build only the distributions requested by the shared plan. Keep each
       # distribution in its own Gradle invocation: composeApp enforces one
       # nuvio.android.distribution value per invocation.
       # Validate each debug output before uploading it. Keep the final provenance
