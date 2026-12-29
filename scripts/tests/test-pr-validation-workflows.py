@@ -315,6 +315,16 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("uses: actions/upload-artifact@v7", workflow)
         self.assertIn("name: Explain shadow-analysis result", workflow)
 
+    def test_template_checkout_includes_the_credential_checker_and_all_workflows(self):
+        template = read(".github/workflows/pr-template-check.yml")
+        checkout = template.split("uses: actions/checkout@v7", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("persist-credentials: false", checkout)
+        self.assertIn("sparse-checkout-cone-mode: false", checkout)
+        paths = checkout.split("sparse-checkout: |", 1)[1].split()
+        self.assertIn("/.github/workflows/", paths)
+        self.assertIn("/scripts/tests/test-android-pr-checkout-security.sh", paths)
+        self.assertIn("run: bash scripts/tests/test-android-pr-checkout-security.sh", template)
+
     def test_ci_workflows_use_current_checkout_major(self):
         for relative_path in (
             ".github/workflows/pr-full-debug-build.yml",
