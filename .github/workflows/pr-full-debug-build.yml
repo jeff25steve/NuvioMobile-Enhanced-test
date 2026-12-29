@@ -153,54 +153,6 @@ jobs:
           set -euo pipefail
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Install pinned application NDK with corrupt-download recovery
-        if: needs.plan.result == 'success'
-        env:
-          ANDROID_APP_NDK_VERSION: '28.2.13676358'
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          test -n "$SDK_ROOT"
-          NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
-
-          is_valid_ndk() {
-            [[ -s "$NDK_ROOT/source.properties" ]] &&
-              grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$NDK_ROOT/source.properties"
-          }
-
-          for attempt in 1 2 3; do
-            if is_valid_ndk; then
-              echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
-              break
-            fi
-            if ! sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"; then
-              echo "::warning::sdkmanager returned a non-zero status on NDK install attempt $attempt."
-            fi
-            if is_valid_ndk; then
-              echo "Installed and verified application NDK $ANDROID_APP_NDK_VERSION."
-              break
-            fi
-
-            echo "::warning::NDK install attempt $attempt failed; clearing incomplete download state."
-            rm -rf "$NDK_ROOT"
-            rm -rf "$SDK_ROOT/.downloadIntermediates" "$SDK_ROOT/.temp" "$SDK_ROOT/temp" "$SDK_ROOT/downloadIntermediates"
-            if [[ "$attempt" -eq 3 ]]; then
-              echo "::error::Could not install application NDK $ANDROID_APP_NDK_VERSION after 3 attempts."
-              exit 1
-            fi
-            sleep 10
-          done
-
-          is_valid_ndk || {
-            echo "::error::Application NDK $ANDROID_APP_NDK_VERSION is missing or incomplete."
-            exit 1
-          }
-          {
-            echo "ANDROID_NDK_HOME=$NDK_ROOT"
-            echo "ANDROID_NDK_ROOT=$NDK_ROOT"
-          } >> "$GITHUB_ENV"
-
       - name: Set up Java 21 for patched Media3 UI source build
         if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
@@ -208,13 +160,27 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Gradle
-        if: needs.plan.result == 'success'
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: true
-          cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      # Only the SDK installer writes the NDK. Gradle and Cargo restore
+      # separate caches. Join all three before running any Gradle tasks.
+      - parallel:
+          - name: Install pinned application NDK with corrupt-download recovery
+            if: needs.plan.result == 'success'
+            env:
+              ANDROID_APP_NDK_VERSION: '28.2.13676358'
+            shell: bash
+            run: bash native/android/ensure-ndk.sh
+
+          - name: Set up Gradle
+            if: needs.plan.result == 'success'
+            uses: gradle/actions/setup-gradle@v6
+            with:
+              validate-wrappers: true
+              cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
+              cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+          - name: Set up Rust
+            if: needs.plan.result == 'success'
+            uses: ./.github/actions/android-rust
 
       - name: Restore pinned Media3 UI candidate
         if: needs.plan.result == 'success'
@@ -268,10 +234,6 @@ jobs:
 
           grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
           grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
-
-      - name: Set up Rust
-        if: needs.plan.result == 'success'
-        uses: ./.github/actions/android-rust
 
       # Shared-source PRs build both distributions on this runner. Keep each
       # distribution in its own Gradle invocation: composeApp enforces one
