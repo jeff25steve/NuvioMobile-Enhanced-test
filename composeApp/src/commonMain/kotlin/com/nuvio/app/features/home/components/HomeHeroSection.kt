@@ -177,19 +177,7 @@ internal object HomeHeroTrailerPlaybackController {
     }
 }
 
-private object HomeHeroTrailerPlaybackPositionStore {
-    private val positions = mutableMapOf<String, Long>()
-
-    fun get(key: String): Long = positions[key] ?: 0L
-
-    fun set(key: String, positionMs: Long) {
-        if (positionMs > 0L) positions[key] = positionMs
-    }
-
-    fun clear(key: String) {
-        positions.remove(key)
-    }
-}
+private val HomeHeroTrailerPlaybackPositionStore = HomeHeroTrailerPositionStore()
 
 internal const val TMDB_POSTER_HEIGHT_RATIO = 1.5f
 
@@ -252,6 +240,7 @@ internal fun HomeHeroSection(
     onArtworkSettled: (() -> Unit)? = null,
     // Opaque local UI-session epoch only; never proof of a feed item's source owner.
     selectionSessionEpoch: Long? = null,
+    isSelectionSessionCurrent: (Long?) -> Boolean = { true },
 ) {
     if (items.isEmpty()) return
     val currentOnArtworkSettled by rememberUpdatedState(onArtworkSettled)
@@ -440,18 +429,23 @@ internal fun HomeHeroSection(
                 }
             }
             val heroTrailerItemKey = "${currentItem.type}:${currentItem.id}"
-            val trailerRequest = remember(
+            val latestSelectionSessionCurrent by rememberUpdatedState(isSelectionSessionCurrent)
+            val trailerRequest = rememberHomeHeroTrailerRequest(
                 effectiveTrailerPlaybackEnabled, currentItem.type, currentItem.id, trailerStartDelaySeconds,
-            ) { HomeHeroTrailerRequest() }
+                selectionSessionEpoch, isSelectionSessionCurrent,
+            )
+            DisposableEffect(selectionSessionEpoch) {
+                HomeHeroTrailerPlaybackPositionStore.activate(selectionSessionEpoch, latestSelectionSessionCurrent)
+                onDispose {
+                    HomeHeroTrailerPlaybackPositionStore.retireIfStale(selectionSessionEpoch, latestSelectionSessionCurrent)
+                }
+            }
             val latestTrailerRequest by rememberUpdatedState(trailerRequest)
             var heroTrailerPresentation by remember(trailerRequest) {
                 mutableStateOf<HomeHeroTrailerPresentation?>(null)
             }
             var heroTrailerFinished by remember(trailerRequest) { mutableStateOf(false) }
 
-            DisposableEffect(trailerRequest) {
-                onDispose { trailerRequest.retire() }
-            }
             val heroTrailerMuted by HeroTrailerAudioState
                 .muted(HeroTrailerSurface.Home)
                 .collectAsStateWithLifecycle()
@@ -479,10 +473,19 @@ internal fun HomeHeroSection(
                 if (!trailerRequest.begin { resolutionJob.cancel() }) return@LaunchedEffect
                 try {
                     val resolvedSource = async {
+                        if (!trailerRequest.canPublish(latestTrailerRequest)) return@async null
                         val meta = runCatching {
-                            MetaDetailsRepository.fetch(currentItem.type, currentItem.id)
+                            if (selectionSessionEpoch != null) {
+                                MetaDetailsRepository.fetchForHomeTrailerSession(
+                                    currentItem.type, currentItem.id, selectionSessionEpoch,
+                                )
+                            } else {
+                                // Standalone/legacy composition only; production denies an unavailable owner.
+                                MetaDetailsRepository.fetch(currentItem.type, currentItem.id)
+                            }
                         }.getOrNull()
                         currentCoroutineContext().ensureActive()
+                        if (!trailerRequest.canPublish(latestTrailerRequest)) return@async null
                         val trailers = meta?.trailers ?: return@async null
                         resolveHomeHeroTrailerPlayback(trailers, AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
                     }
@@ -502,7 +505,11 @@ internal fun HomeHeroSection(
                 }
             }
 
-            val adaptiveForeground = !isCardStyle && !layout.isTablet && density.fontScale >= 1.3f
+            // Tablet-width split-screen and landscape windows can have very
+            // little height. At accessible font scales, measure actual
+            // foreground needs regardless of width; keep the normal base
+            // geometry as the floor rather than clipping facts or pagination.
+            val adaptiveForeground = !isCardStyle && density.fontScale >= 1.3f
             val heroFadeColorState = LocalDynamicArtworkBackgroundColor.current
             val themeBackground = MaterialTheme.colorScheme.background
             // The typography and logo request policy remain keyed to the
@@ -661,8 +668,10 @@ internal fun HomeHeroSection(
                                     sourceAudioUrl = presentation.source.audioUrl,
                                     playWhenReady = !heroTrailerFinished && !isHeroScrolledAway,
                                     muted = heroTrailerMuted,
-                                    startPositionMs = remember(heroTrailerItemKey) {
-                                        HomeHeroTrailerPlaybackPositionStore.get(heroTrailerItemKey)
+                                    startPositionMs = remember(heroTrailerItemKey, selectionSessionEpoch) {
+                                        HomeHeroTrailerPlaybackPositionStore.get(
+                                            selectionSessionEpoch, heroTrailerItemKey, latestSelectionSessionCurrent,
+                                        )
                                     },
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -692,7 +701,9 @@ internal fun HomeHeroSection(
                                         ) {
                                             presentation.publishReady(heroTrailerPresentation, mount, false)
                                             heroTrailerFinished = true
-                                            HomeHeroTrailerPlaybackPositionStore.clear(heroTrailerItemKey)
+                                            HomeHeroTrailerPlaybackPositionStore.clear(
+                                                selectionSessionEpoch, heroTrailerItemKey, latestSelectionSessionCurrent,
+                                            )
                                         }
                                     },
                                     onError = {
@@ -701,11 +712,15 @@ internal fun HomeHeroSection(
                                         ) {
                                             presentation.publishReady(heroTrailerPresentation, mount, false)
                                             heroTrailerFinished = true
-                                            HomeHeroTrailerPlaybackPositionStore.clear(heroTrailerItemKey)
+                                            HomeHeroTrailerPlaybackPositionStore.clear(
+                                                selectionSessionEpoch, heroTrailerItemKey, latestSelectionSessionCurrent,
+                                            )
                                         }
                                     },
                                     onPositionUpdate = { positionMs ->
-                                        HomeHeroTrailerPlaybackPositionStore.set(heroTrailerItemKey, positionMs)
+                                        HomeHeroTrailerPlaybackPositionStore.set(
+                                            selectionSessionEpoch, heroTrailerItemKey, positionMs, latestSelectionSessionCurrent,
+                                        )
                                     },
                                     onOutputReadyChanged = { ready ->
                                         if (trailerRequest.canPublish(latestTrailerRequest) && !heroTrailerFinished) {

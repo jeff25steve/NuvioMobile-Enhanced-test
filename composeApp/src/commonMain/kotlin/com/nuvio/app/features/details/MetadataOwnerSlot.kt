@@ -83,6 +83,12 @@ internal class MetadataOwnerSlot {
         return read(owner) { owner }
     }
 
+    /** Capture only the already-current owner matching an observed generation; never admit a replacement. */
+    fun currentIfValidWhen(condition: () -> Boolean): MetadataAccessOwner? {
+        val owner = currentIfValid() ?: return null
+        return read(owner) { owner.takeIf { condition() } }
+    }
+
     /**
      * Gate an existing local repository commit without holding the metadata
      * slot lock while entering that repository. The account/profile lease

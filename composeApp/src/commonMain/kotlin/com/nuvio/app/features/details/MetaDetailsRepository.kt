@@ -208,6 +208,13 @@ object MetaDetailsRepository {
     internal fun isCurrentMetadataOwner(expectedRevision: Long): Boolean =
         ownerSlot.readCurrent { metadataRevision.value == expectedRevision } == true
 
+    /** Check the observed UI owner epoch synchronously without admitting a replacement owner. */
+    internal fun isCurrentMetadataOwnerEpoch(expectedEpoch: Long): Boolean =
+        ownerSlot.readCurrent {
+            val availability = ownerAvailabilityState.value
+            availability.ready && availability.epoch == expectedEpoch
+        } == true
+
     internal fun withCurrentMetadataOwner(expectedRevision: Long, action: () -> Unit): Boolean =
         ownerSlot.readCurrent {
             if (metadataRevision.value != expectedRevision) false else { action(); true }
@@ -868,6 +875,16 @@ object MetaDetailsRepository {
         useCache: Boolean = true,
     ): MetaDetails? = fetchMetadata(type, id, cacheResult, useCache, AddonMetaPurpose.Display)
 
+    /** Existing trailer lookup, bound to the exact already-admitted UI owner; no replacement capture. */
+    internal suspend fun fetchForHomeTrailerSession(type: String, id: String, expectedEpoch: Long): MetaDetails? {
+        val captured = ownerSlot.currentIfValidWhen {
+            val availability = ownerAvailabilityState.value
+            availability.ready && availability.epoch == expectedEpoch
+        } ?: return null
+        return fetchMetadata(type, id, cacheResult = true, useCache = true,
+            purpose = AddonMetaPurpose.Display, requiredOwner = captured)
+    }
+
     /** Hero display hydration reuses online details, never a basic cached offline fallback. */
     internal suspend fun fetchForHomeHero(type: String, id: String): MetaDetails? =
         fetchMetadata(type, id, cacheResult = true, useCache = true,
@@ -890,8 +907,10 @@ object MetaDetailsRepository {
         useCache: Boolean,
         purpose: AddonMetaPurpose,
         allowOfflineCached: Boolean = true,
+        requiredOwner: MetadataAccessOwner? = null,
     ): MetaDetails? {
-        val owner = currentOwner() ?: return null
+        val owner = requiredOwner ?: currentOwner() ?: return null
+        if (requiredOwner != null && ownerSlot.read(requiredOwner) { true } != true) return null
         val requestKey = "$type:$id"
         // Explicit cache clears may preserve a visible same-owner request, but
         // a revoked owner's result must never return or repopulate shared data.

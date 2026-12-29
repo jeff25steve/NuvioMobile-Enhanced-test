@@ -1165,6 +1165,9 @@ fun HomeScreen(
                                     onItemClick = onHeroPosterClick,
                                     onActiveArtworkChange = onActiveHeroArtworkChange,
                                     selectionSessionEpoch = homeHeroState.selectionSessionEpoch,
+                                    isSelectionSessionCurrent = { epoch ->
+                                        epoch != null && MetaDetailsRepository.isCurrentMetadataOwnerEpoch(epoch)
+                                    },
                                 )
 
                                 else -> HomeHeroReservedSpace(

@@ -28,6 +28,28 @@ class MetadataOwnerSlotTest {
         }
 
     @Test
+    fun expectedEpochCaptureNeverSubstitutesReplacementOwnerBeforeExecution() {
+        val slot = MetadataOwnerSlot()
+        var epoch = 10L
+        val a = owner()
+        assertTrue(slot.admit(a) {})
+        val captured = assertNotNull(slot.currentIfValidWhen { epoch == 10L })
+        assertEquals(a, captured)
+
+        // The trailer coroutine may pause here before actual fetch execution.
+        ready = false
+        generation++
+        assertNull(slot.currentIfValidWhen { epoch == 10L })
+        ready = true
+        epoch = 11L
+        val b = owner()
+        assertTrue(slot.admit(b) {})
+        assertNull(slot.read(captured) { error("Old captured owner must not execute under B") })
+        assertNull(slot.currentIfValidWhen { epoch == 10L })
+        assertEquals(b, slot.currentIfValidWhen { epoch == 11L })
+    }
+
+    @Test
     fun bindingRepositoryPeekDoesNotStartAndroidMainObserver() {
         // The default server matcher binds this reference in plain host code,
         // before any Android UI or authenticated profile has been initialized.
