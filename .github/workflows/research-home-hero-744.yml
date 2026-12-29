@@ -1,0 +1,120 @@
+name: Reproduce exact Home hero owner regression
+on:
+  push:
+    branches: [dot/research-home-hero-744-20261229]
+    paths: [.github/workflows/research-home-hero-744.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  TARGET: 'd6904f4c31dfb87848d2b7bf21a5d494cea21364'
+  RESEARCH_PARENT: '6c8f857ddf22e401a87c617d7170bf35a995a5f4'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+jobs:
+  exact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact isolated research workflow
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/research-home-hero-744.yml'
+          git fetch --no-tags --depth=1 origin "$TARGET"
+          test "$(git rev-parse FETCH_HEAD)" = "$TARGET"
+          git worktree add --detach hero-repro "$TARGET"
+          test "$(git -C hero-repro rev-parse HEAD)" = "$TARGET"
+          ! git -C hero-repro symbolic-ref -q HEAD
+          test -z "$(git -C hero-repro status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/hero-evidence"
+          printf 'tested_head=%s\nresearch_head=%s\n' "$TARGET" "$GITHUB_SHA" > "$RUNNER_TEMP/hero-evidence/context.txt"
+      - uses: android-actions/setup-android@v4
+      - name: Install original Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Prepare exact Media3 UI bytes with pinned recipe
+        working-directory: hero-repro
+        run: |
+          set -euo pipefail
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+      - name: Fetch and verify exact pinned Temurin release archive
+        working-directory: hero-repro
+        run: bash scripts/ci/download-android-jdk27.sh "$RUNNER_TEMP/nuvio-temurin27.tar.gz"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: jdkfile
+          java-version: '27.0.1+100000004'
+          jdk-file: ${{ runner.temp }}/nuvio-temurin27.tar.gz
+          architecture: x64
+          force-download: true
+          cache-jdk: false
+      - name: Verify original toolchain and prepare synthetic host fixture
+        working-directory: hero-repro
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          grep -Fq 'java.version = 27.0.1.1' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute exact focused unmodified regression test
+        working-directory: hero-repro
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          ./gradlew :composeApp:testAndroidHostTest --tests 'com.nuvio.app.features.home.HomeHeroPagerTest.selectionSurvivesReorderAndResizeButNotRemovalOrOwnerChange' \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain \
+            2>&1 | tee "$RUNNER_TEMP/hero-evidence/gradle.log"
+      - name: Preserve focused JUnit and verify case inventory
+        if: always()
+        working-directory: hero-repro
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hero-evidence"
+          path=composeApp/build/test-results/testAndroidHostTest/TEST-com.nuvio.app.features.home.HomeHeroPagerTest.xml
+          test -f "$path"
+          cp "$path" "$evidence/"
+          python3 - "$path" <<'PY'
+          import sys,xml.etree.ElementTree as ET
+          root=ET.parse(sys.argv[1]).getroot()
+          cases=root.findall("testcase")
+          assert len(cases)==1 and cases[0].get("name")=="selectionSurvivesReorderAndResizeButNotRemovalOrOwnerChange"
+          assert not cases[0].findall("skipped"), "Focused case did not execute"
+          print("Actual focused case executed; failures:",len(cases[0].findall("failure")),"errors:",len(cases[0].findall("error")))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: exact-home-hero-744-reproduction
+          path: ${{ runner.temp }}/hero-evidence/
+          if-no-files-found: warn
+          retention-days: 7
