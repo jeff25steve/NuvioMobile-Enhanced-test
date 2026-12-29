@@ -62,6 +62,7 @@ class HomeHeroGlassRendererEvidenceTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-xxhdpi")
     fun realLensChangesRecordedPixelsAndFollowsTheSamePagerFrame() {
         // Fail closed on an unsupported runtime instead of accepting a solid fallback.
         assertTrue(isLiquidGlassAvailable() && isLiquidRefractionSupported())
@@ -70,6 +71,7 @@ class HomeHeroGlassRendererEvidenceTest {
         val settled = mutableIntStateOf(1)
         val offset = mutableFloatStateOf(0f)
         val refraction = mutableFloatStateOf(0f)
+        val refractionHeight = mutableFloatStateOf(3f)
         lateinit var recordedBackdrop: NuvioBackdrop
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -79,7 +81,7 @@ class HomeHeroGlassRendererEvidenceTest {
                     LocalLiquidGlassPreviewOverrides provides LiquidGlassSurfaceOverrides(
                         enabled = true, material = LiquidGlassMaterial.CLEAR,
                         cornerRadiusPercent = 50f, tintOpacity = 0.08f,
-                        refractionHeightDp = 3f, refractionAmountDp = refraction.floatValue,
+                        refractionHeightDp = refractionHeight.floatValue, refractionAmountDp = refraction.floatValue,
                         withVibrancy = false, withHighlight = false, withShadow = false,
                     )
                 ) {
@@ -88,16 +90,25 @@ class HomeHeroGlassRendererEvidenceTest {
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(Modifier.matchParentSize().nuvioBackdropSource(backdrop)) {
-                            val tile = 3.dp.toPx()
-                            for (y in 0 until (size.height / tile).toInt() + 1) {
-                                for (x in 0 until (size.width / tile).toInt() + 1) {
-                                    drawRect(
-                                        color = if ((x + y) % 2 == 0) Color(0xFF0055E0) else Color(0xFFF4AE12),
-                                        topLeft = Offset(x * tile, y * tile),
-                                        size = Size(tile, tile),
-                                    )
-                                }
+                            // The real 8dp pill's refraction is concentrated in its
+                            // rounded shoulders. On an mdpi 3dp checker most interior
+                            // samples land on the same tile even after subpixel shifts.
+                            // Use registered asymmetric stripes on a realistic phone
+                            // density so the default 3dp/5dp lens has an actual color
+                            // boundary to displace, without amplifying the lens itself.
+                            val center = size.height / 2f
+                            drawRect(Color(0xFF0055E0))
+                            fun stripe(topDp: Float, bottomDp: Float, color: Color) {
+                                drawRect(
+                                    color = color,
+                                    topLeft = Offset(0f, center + topDp.dp.toPx()),
+                                    size = Size(size.width, (bottomDp - topDp).dp.toPx()),
+                                )
                             }
+                            stripe(-3.65f, -3.2f, Color(0xFFEDF216))
+                            stripe(-2.25f, -1.0f, Color(0xFFF4AE12))
+                            stripe(0.35f, 1.15f, Color(0xFFEDF216))
+                            stripe(2.1f, 3.05f, Color(0xFFF4AE12))
                         }
                         AccessibleHeroPageIndicator(
                             itemCount = 4, selectedIndex = settled.intValue,
@@ -114,9 +125,21 @@ class HomeHeroGlassRendererEvidenceTest {
         compose.onNodeWithTag(INDICATOR).assertIsDisplayed()
         compose.runOnIdle { assertTrue(recordedBackdrop.isReady, "actual backdrop must be attached") }
 
+        val densityUnit = with(compose.density) { 1.dp.toPx() }
+        assertTrue(densityUnit >= 2.5f, "actual realistic phone-density shoulder samples required")
         val withoutRefraction = captureIndicator()
         compose.runOnIdle { refraction.floatValue = 5f }
         val start = captureIndicator()
+        // Also qualify the actual editor maxima, with a matching zero-amount
+        // frame for that height. Neither max nor a motion frame can excuse
+        // failure of the normal-size default refraction geometry.
+        compose.runOnIdle {
+            refractionHeight.floatValue = 4f
+            refraction.floatValue = 0f
+        }
+        val maxHeightZero = captureIndicator()
+        compose.runOnIdle { refraction.floatValue = 8f }
+        val maxHeightAmount = captureIndicator()
         try {
             // Same source, geometry, material, shape, tint and settled frame.
             // Only refraction amount changed, so interior pixel differences are
@@ -124,11 +147,22 @@ class HomeHeroGlassRendererEvidenceTest {
             // Persist both frames before asserting, including a failed run.
             saveEvidence("refraction-zero", withoutRefraction)
             saveEvidence("start", start)
+            saveEvidence("refraction-max-height-zero", maxHeightZero)
+            saveEvidence("refraction-max-height-amount", maxHeightAmount)
             val opticalDiff = changedLensInterior(withoutRefraction, start, 1, 0f)
-            println("HERO-OPTICS 0->5 refraction changed=${opticalDiff.changed} / ${opticalDiff.total}; max RGB delta=${opticalDiff.maximum}")
-            assertTrue(opticalDiff.changed > 0,
-                "enabling the actual refraction shader must change recorded lens pixels: $opticalDiff")
-            compose.runOnIdle { offset.floatValue = 0.5f }
+            val maxDiff = changedLensInterior(maxHeightZero, maxHeightAmount, 1, 0f)
+            println("HERO-OPTICS 4/0->4/8 refraction changed=${maxDiff.changed} / ${maxDiff.total}; max RGB delta=${maxDiff.maximum}; ${maxDiff.sampleBounds}; max at ${maxDiff.maximumAt}")
+            println("HERO-OPTICS 0->5 refraction changed=${opticalDiff.changed} / ${opticalDiff.total}; max RGB delta=${opticalDiff.maximum}; ${opticalDiff.sampleBounds}; max at ${opticalDiff.maximumAt}")
+            val minimumChanged = (densityUnit * densityUnit).toInt().coerceAtLeast(1)
+            assertTrue(opticalDiff.changed >= minimumChanged,
+                "enabling the actual default refraction geometry must visibly change recorded lens pixels: $opticalDiff")
+            assertTrue(maxDiff.changed >= minimumChanged,
+                "the actual bounded editor maximum must visibly change recorded lens pixels: $maxDiff")
+            compose.runOnIdle {
+                refractionHeight.floatValue = 3f
+                refraction.floatValue = 5f
+                offset.floatValue = 0.5f
+            }
             val middle = captureIndicator()
             try {
                 saveEvidence("middle", middle)
@@ -149,6 +183,8 @@ class HomeHeroGlassRendererEvidenceTest {
         } finally {
             withoutRefraction.recycle()
             start.recycle()
+            maxHeightZero.recycle()
+            maxHeightAmount.recycle()
         }
     }
 
@@ -293,10 +329,77 @@ class HomeHeroGlassRendererEvidenceTest {
         }
     }
 
+    @Test
+    fun capturedAndroidRenderEffectActuallyRemapsChildCoordinatesUsingScalarUniform() {
+        // The RGB-inversion control does not prove that native capture honors
+        // child.eval(p + displacement), nor the scalar setter Kyant uses.
+        // Independent, registered, opaque source; shift across a known edge.
+        val mode = mutableIntStateOf(0)
+        compose.setContent {
+            val effects = remember {
+                val uniformShader = RuntimeShader(
+                    "uniform shader content; uniform float shift; half4 main(float2 p) { return content.eval(p + float2(0, shift)); }"
+                )
+                uniformShader.setFloatUniform("shift", 2f)
+                val literalShader = RuntimeShader(
+                    "uniform shader content; half4 main(float2 p) { return content.eval(p + float2(0, 2)); }"
+                )
+                listOf(
+                    RenderEffect.createRuntimeShaderEffect(uniformShader, "content").asComposeRenderEffect(),
+                    RenderEffect.createRuntimeShaderEffect(literalShader, "content").asComposeRenderEffect(),
+                )
+            }
+            Canvas(Modifier.width(80.dp).height(48.dp).graphicsLayer {
+                renderEffect = when (mode.intValue) {
+                    1 -> effects[0]
+                    2 -> effects[1]
+                    else -> null
+                }
+            }.testTag(CONTROL)) {
+                drawRect(Color(0xFFDC1414))
+                drawRect(Color(0xFF1460DC), topLeft = Offset(0f, size.height / 2f),
+                    size = Size(size.width, size.height / 2f))
+            }
+        }
+        compose.onNodeWithTag(CONTROL).assertIsDisplayed()
+        val before = compose.onNodeWithTag(CONTROL).captureToImage().asAndroidBitmap()
+        compose.runOnIdle { mode.intValue = 1 }
+        val uniform = compose.onNodeWithTag(CONTROL).captureToImage().asAndroidBitmap()
+        compose.runOnIdle { mode.intValue = 2 }
+        val literal = compose.onNodeWithTag(CONTROL).captureToImage().asAndroidBitmap()
+        try {
+            saveEvidence("coordinate-control-before", before)
+            saveEvidence("coordinate-control-uniform", uniform)
+            saveEvidence("coordinate-control-literal", literal)
+            val x = before.width / 2
+            val y = before.height / 2 - 1
+            val p = before.getPixel(x, y)
+            val u = uniform.getPixel(x, y)
+            val l = literal.getPixel(x, y)
+            println("HERO-OPTICS Android coordinate displacement control: bitmap=${before.width}x${before.height} p=($x,$y) before=$p uniform=$u literal=$l")
+            assertTrue(AndroidColor.red(p) > AndroidColor.blue(p) + 60,
+                "coordinate control must begin on the known red side")
+            assertTrue(AndroidColor.blue(l) > AndroidColor.red(l) + 60,
+                "host capture must honor child.eval displacing actual source coordinates")
+            assertTrue(AndroidColor.blue(u) > AndroidColor.red(u) + 60,
+                "host capture must honor a scalar-uniform-driven shader displacement")
+        } finally {
+            before.recycle()
+            uniform.recycle()
+            literal.recycle()
+        }
+    }
+
     private fun captureIndicator(): Bitmap =
         compose.onNodeWithTag(INDICATOR).captureToImage().asAndroidBitmap()
 
-    private data class PixelDifference(val changed: Int, val total: Int, val maximum: Int)
+    private data class PixelDifference(
+        val changed: Int,
+        val total: Int,
+        val maximum: Int,
+        val sampleBounds: String,
+        val maximumAt: String,
+    )
 
     private fun changedLensInterior(before: Bitmap, after: Bitmap, page: Int, offset: Float): PixelDifference {
         assertTrue(before.width == after.width && before.height == after.height)
@@ -309,6 +412,7 @@ class HomeHeroGlassRendererEvidenceTest {
         val bottom = (after.height / 2f + 3f * unit).toInt().coerceIn(top, after.height)
         var changed = 0
         var maxDelta = 0
+        var maxAt = "none"
         var total = 0
         for (y in top until bottom) for (x in left until right) {
             val a = before.getPixel(x, y)
@@ -317,10 +421,14 @@ class HomeHeroGlassRendererEvidenceTest {
                 abs(AndroidColor.green(a) - AndroidColor.green(b)) +
                 abs(AndroidColor.blue(a) - AndroidColor.blue(b))
             if (delta > 24) changed++
-            maxDelta = maxOf(maxDelta, delta)
+            if (delta > maxDelta) {
+                maxDelta = delta
+                maxAt = "($x,$y): $a->$b"
+            }
             total++
         }
-        return PixelDifference(changed, total, maxDelta)
+        return PixelDifference(changed, total, maxDelta,
+            "bitmap=${after.width}x${after.height}, density=$unit, x=$left..<$right, y=$top..<$bottom", maxAt)
     }
 
     private fun saveEvidence(frame: String, bitmap: Bitmap) {
