@@ -1,25 +1,34 @@
 package com.nuvio.app.features.home
 
 import android.app.Application
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.details.MetaDetailsParser
 import com.nuvio.app.features.home.components.HomeHeroMetaRows
 import com.nuvio.app.features.home.components.heroMetaExtraSpacing
 import org.junit.Rule
@@ -27,6 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -153,6 +163,99 @@ class HomeHeroMetaRowsPresentationTest {
                 assertTrue(extra in 0..2 && rowWidth + gaps * extra <= 250)
             }
         }
+    }
+
+
+    @Test
+    @Config(qualifiers = "fr-rFR-w320dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun completedSeriesRangeKeepsLocalizedFactsFullyVisibleAtLargeText() {
+        val preview = HomeCatalogParser.parseCatalogResponse(
+            """{"metas":[{"id":"series-a","type":"series","name":"Fixture","releaseInfo":"2018","released":"2018-01-01"}]}""",
+        ).items.single()
+        val details = MetaDetailsParser.parse(
+            """{"meta":{"id":"series-a","type":"series","name":"Fixture","releaseInfo":"2018","status":"Ended","lastAirDate":"2024-12-31T23:59:59-05:00","genres":["Documentaire"],"runtime":"45 min","ageRating":"TV-MA","language":"fr","imdbRating":"8.1"}}""",
+        )
+        val resolved = preview.withHeroMeta(HomeHeroMeta(details = details), useOriginalTitle = false)
+        lateinit var measurer: TextMeasurer
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                    val textMeasurer = rememberTextMeasurer(cacheSize = 0)
+                    SideEffect { measurer = textMeasurer }
+                    // Real content width of a 320dp mobile hero after the
+                    // production 24dp horizontal padding on each side.
+                    Box(Modifier.width(272.dp)
+                        .background(MaterialTheme.colorScheme.background)
+                        .testTag("ended-hero-meta")) {
+                        HomeHeroMetaRows(
+                            resolved, isTablet = false, compact = true,
+                            showImdbRating = true, showMdbListRatings = false,
+                        )
+                    }
+                }
+            }
+        }
+        val parent = compose.onNodeWithTag("ended-hero-meta")
+        val parentNode = parent.fetchSemanticsNode()
+        assertEquals(with(compose.density) { 272.dp.roundToPx() }, parentNode.size.width)
+        if (System.getenv("GITHUB_ACTIONS") == "true") {
+            val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+            val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+            check(dir.mkdirs() || dir.isDirectory)
+            val bitmap = parent.captureToImage().asAndroidBitmap()
+            try {
+                File(dir, "home-hero-metadata-ended-range-font200.png").outputStream().use {
+                    check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                }
+            } finally { bitmap.recycle() }
+        }
+        val labels = listOf("Séries", "Documentaire", "45 min", "2018 - 2024", "TV-MA", "TERMINÉE", "8.1", "FR")
+        val bounds = labels.map { label ->
+            val interaction = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            val node = interaction.fetchSemanticsNode()
+            val area = node.boundsInRoot
+            val outer = parentNode.boundsInRoot
+            assertEquals(node.size.width.toFloat(), area.width, 1f, "$label clipped horizontally")
+            assertEquals(node.size.height.toFloat(), area.height, 1f, "$label clipped vertically")
+            assertTrue(area.left >= outer.left - 1f && area.right <= outer.right + 1f &&
+                area.top >= outer.top - 1f && area.bottom <= outer.bottom + 1f, "$label outside metadata")
+            val layouts = mutableListOf<TextLayoutResult>()
+            interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
+            val input = layouts.single().layoutInput
+            assertEquals(label, input.text.text)
+            // Same real native text-measurement oracle as the existing
+            // extreme-metadata fixture: exact semantic input and pixel node
+            // bounds, not legacy shadow line breaking or inferred widths.
+            val rendered = compose.runOnIdle {
+                measurer.measure(
+                    text = input.text, style = input.style, overflow = input.overflow,
+                    softWrap = input.softWrap, maxLines = input.maxLines, placeholders = input.placeholders,
+                    constraints = Constraints(maxWidth = node.size.width, maxHeight = node.size.height),
+                    layoutDirection = input.layoutDirection, density = input.density,
+                    fontFamilyResolver = input.fontFamilyResolver, skipCache = true,
+                )
+            }
+            assertTrue(!rendered.didOverflowWidth && !rendered.didOverflowHeight, "Hidden text: $label")
+            assertTrue(rendered.lineCount > 0 && (0 until rendered.lineCount).none(rendered::isLineEllipsized),
+                "Ellipsized $label")
+            assertEquals(label.length, rendered.getLineEnd(rendered.lineCount - 1, visibleEnd = true), "Incomplete $label")
+            for (line in 0 until rendered.lineCount) {
+                assertTrue(rendered.getLineLeft(line) >= -1f && rendered.getLineRight(line) <= node.size.width + 1f &&
+                    rendered.getLineTop(line) >= -1f && rendered.getLineBottom(line) <= node.size.height + 1f,
+                    "$label line outside measured node")
+            }
+            area
+        }
+        bounds.forEachIndexed { index, first ->
+            bounds.drop(index + 1).forEach { second ->
+                val overlapWidth = minOf(first.right, second.right) - maxOf(first.left, second.left)
+                val overlapHeight = minOf(first.bottom, second.bottom) - maxOf(first.top, second.top)
+                assertTrue(overlapWidth <= 1f || overlapHeight <= 1f, "Overlapping facts: $first / $second")
+            }
+        }
+        compose.onNodeWithText("2018").assertDoesNotExist()
     }
 
     private fun assertPrimaryRating() {

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.home
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -10,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -35,6 +38,8 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -324,7 +329,9 @@ class HomeHeroPagerTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w390dp-h844dp")
+    // SDK35 native graphics supports the actual indicator's child shader.
+    @Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun selectionSurvivesSameSessionReorderResizeButResetsOnRemovalOrSessionLoss() {
         val heroItems = mutableStateOf(items.take(3))
         val sessionEpoch = mutableStateOf<Long?>(1L)
@@ -361,11 +368,14 @@ class HomeHeroPagerTest {
             swipeRight()
             compose.mainClock.advanceTimeBy(1_000L)
             assertSelection("Hero 2", "hero-2", 3, 3)
+            captureSelectionEvidence("before-reorder")
 
             compose.runOnIdle { heroItems.value = listOf(items[2], items[0], items[1]) }
             assertSelection("Hero 2", "hero-2", 1, 3)
+            captureSelectionEvidence("after-reorder")
             compose.runOnIdle { heroItems.value = listOf(items[1], items[2], items[0], items[3]) }
             assertSelection("Hero 2", "hero-2", 2, 4)
+            captureSelectionEvidence("after-resize")
             compose.runOnIdle {
                 heroItems.value = heroItems.value.map { if (it.id == "hero-2") it.copy(name = "Hydrated Hero 2") else it }
             }
@@ -487,6 +497,21 @@ class HomeHeroPagerTest {
             dots.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3 of 3"))
         } finally {
             compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun captureSelectionEvidence(name: String) {
+        if (System.getenv("GITHUB_ACTIONS") != "true") return
+        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+        check(dir.mkdirs() || dir.isDirectory)
+        File(dir, "home-hero-selection-$name.png").outputStream().use { stream ->
+            val image = compose.onNodeWithTag("hero").captureToImage().asAndroidBitmap()
+            try {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, stream))
+            } finally {
+                image.recycle()
+            }
         }
     }
 
