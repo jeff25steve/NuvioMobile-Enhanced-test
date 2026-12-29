@@ -1,0 +1,217 @@
+name: Diagnose exact Home hero owner regression
+on:
+  push:
+    branches: [dot/research-home-hero-744-diagnostic-20261229]
+    paths:
+      - '.github/workflows/research-home-hero-744-diagnostic.yml'
+      - '.github/research/hero-744-diagnostic/**'
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+env:
+  TARGET: 'd6904f4c31dfb87848d2b7bf21a5d494cea21364'
+  RESEARCH_PARENT: '890720021528e671ce8f9b9a41dd2a13f146dd6d'
+  UI_BASELINE: 'cdc9e2d15751b3fe61d938beb92faee4953b6636'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+jobs:
+  exact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact isolated research workflow
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          expected="$(printf '%s\n' \
+            .github/research/hero-744-diagnostic/HomeHeroPagerTest.kt \
+            .github/research/hero-744-diagnostic/HomeHeroSection.kt \
+            .github/workflows/research-home-hero-744-diagnostic.yml)"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$expected"
+          git fetch --no-tags --depth=1 origin "$TARGET"
+          test "$(git rev-parse FETCH_HEAD)" = "$TARGET"
+          git worktree add --detach hero-repro "$TARGET"
+          test "$(git -C hero-repro rev-parse HEAD)" = "$TARGET"
+          ! git -C hero-repro symbolic-ref -q HEAD
+          test -z "$(git -C hero-repro status --porcelain)"
+          git fetch --no-tags --depth=1 origin "$UI_BASELINE"
+          test "$(git rev-parse FETCH_HEAD)" = "$UI_BASELINE"
+          git diff --quiet "$TARGET" "$UI_BASELINE" -- \
+            tools/media3/prepare-patched-ui-for-app-build.sh tools/media3/apply-patches.sh \
+            tools/media3/resolve-aar-output-dir.sh tools/media3/patches tools/media3/manifest \
+            .github/gradle/maven-central-mirror.init.gradle
+          source=composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt
+          test_file=composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/HomeHeroPagerTest.kt
+          test "$(git -C hero-repro hash-object "$source")" = 9d3ef01c73f29f36461786e811abd69bb792bc92
+          test "$(git -C hero-repro hash-object "$test_file")" = a170974051ef96adadfd69804a583ef22bbe2252
+          install -m 0644 .github/research/hero-744-diagnostic/HomeHeroSection.kt "hero-repro/$source"
+          install -m 0644 .github/research/hero-744-diagnostic/HomeHeroPagerTest.kt "hero-repro/$test_file"
+          test "$(git -C hero-repro hash-object "$source")" = 7859b5e7e640b1007cfceb0c34e3ecc629c90151
+          test "$(git -C hero-repro hash-object "$test_file")" = f1361544a6d9fd4d3f75ae8402f22f04274a051e
+          test "$(git -C hero-repro diff --name-only | sort)" = "$(printf '%s\n' "$source" "$test_file" | sort)"
+          git -C hero-repro diff --check
+          mkdir -p "$RUNNER_TEMP/hero-evidence"
+          printf 'tested_head=%s\nresearch_head=%s\nui_baseline=%s\ndiagnostic_source=%s\ndiagnostic_test=%s\n' \
+            "$TARGET" "$GITHUB_SHA" "$UI_BASELINE" 7859b5e7e640b1007cfceb0c34e3ecc629c90151 f1361544a6d9fd4d3f75ae8402f22f04274a051e > "$RUNNER_TEMP/hero-evidence/context.txt"
+      - name: Admit exact successful UI attribution research artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request
+          repo = "jeff25steve/NuvioMobile-Enhanced-test"
+          run_id, artifact_id, repo_id = 52241053849, 18028556790, 1400738910
+          head = "d3d617cc0ac291b59843a2ec9365af79d9545891"
+          branch = "dot/research-patched-ui-attribution-20261228"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise RuntimeError("Unexpected GitHub metadata redirect")
+          opener = urllib.request.build_opener(NoRedirect())
+          def fetch(endpoint):
+              request = urllib.request.Request(
+                  "https://api.github.com/repos/" + repo + endpoint,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28"})
+              with opener.open(request, timeout=15) as result:
+                  return json.load(result)
+          run = fetch(f"/actions/runs/{run_id}")
+          assert run["id"] == run_id and run["event"] == "push"
+          assert run["head_sha"] == head and run["head_branch"] == branch
+          assert run["repository"]["id"] == repo_id and run["head_repository"]["id"] == repo_id
+          assert run["status"] == "completed" and run["conclusion"] == "success" and run["run_attempt"] == 1
+          artifact = fetch(f"/actions/artifacts/{artifact_id}")
+          assert artifact["id"] == artifact_id and not artifact["expired"]
+          assert artifact["name"] == "research-patched-ui-attribution" and artifact["size_in_bytes"] == 326609
+          assert artifact["digest"] == "sha256:7bd2b67c907f355a082212992c3622b0b9adf688d779c35b1cbacc22efe70d8b"
+          origin = artifact["workflow_run"]
+          assert origin["id"] == run_id and origin["head_sha"] == head and origin["head_branch"] == branch
+          assert origin["repository_id"] == repo_id and origin["head_repository_id"] == repo_id
+          print("PASS: exact independently qualified public UI artifact metadata")
+          PY
+      - name: Download exact qualified public UI archive
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '18028556790'
+          run-id: '52241053849'
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/hero-ui-artifact
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify raw archive and exact original AAR bytes
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/hero-ui-artifact" "$RUNNER_TEMP/media3-ui.aar" <<'PY'
+          import hashlib, pathlib, sys, zipfile
+          directory, output = map(pathlib.Path, sys.argv[1:])
+          files = list(directory.iterdir())
+          assert len(files) == 1 and files[0].is_file() and not files[0].is_symlink()
+          assert files[0].stat().st_size == 326609
+          assert hashlib.sha256(files[0].read_bytes()).hexdigest() == "7bd2b67c907f355a082212992c3622b0b9adf688d779c35b1cbacc22efe70d8b"
+          with zipfile.ZipFile(files[0]) as archive:
+              names = ["LICENSE-AndroidX.txt", "LICENSE-Roboto-2.txt", "NOTICE.md", "SHA256SUMS", "media3-ui-1.11.1.aar"]
+              assert len(archive.infolist()) == len(names) and set(archive.namelist()) == set(names)
+              info = archive.getinfo("media3-ui-1.11.1.aar")
+              assert not info.is_dir() and info.file_size == 339229
+              aar = archive.read(info)
+          assert hashlib.sha256(aar).hexdigest() == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab"
+          assert hashlib.sha1(f"blob {len(aar)}\0".encode() + aar).hexdigest() == "6ca522abe745785ef62b6a06793ff1af87399c35"
+          assert not output.exists()
+          output.write_bytes(aar)
+          print("PASS: byte-exact qualified AAR matches original #744 recipe")
+          PY
+      - uses: android-actions/setup-android@v4
+      - name: Install original Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Prepare exact Media3 UI bytes with pinned recipe
+        working-directory: hero-repro
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: |
+          set -euo pipefail
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          test "$(sha256sum "$MEDIA3_UI_CACHE_FILE" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+      - name: Fetch and verify exact pinned Temurin release archive
+        working-directory: hero-repro
+        run: bash scripts/ci/download-android-jdk27.sh "$RUNNER_TEMP/nuvio-temurin27.tar.gz"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: jdkfile
+          java-version: '27.0.1+100000004'
+          jdk-file: ${{ runner.temp }}/nuvio-temurin27.tar.gz
+          architecture: x64
+          force-download: true
+          cache-jdk: false
+      - name: Verify original toolchain and prepare synthetic host fixture
+        working-directory: hero-repro
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          grep -Fq 'java.version = 27.0.1.1' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute original focused assertion with diagnostic-only observations
+        working-directory: hero-repro
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          ./gradlew :composeApp:testAndroidHostTest --tests 'com.nuvio.app.features.home.HomeHeroPagerTest.selectionSurvivesReorderAndResizeButNotRemovalOrOwnerChange' \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle \
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain \
+            2>&1 | tee "$RUNNER_TEMP/hero-evidence/gradle.log"
+      - name: Preserve focused JUnit and verify case inventory
+        if: always()
+        working-directory: hero-repro
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hero-evidence"
+          path=composeApp/build/test-results/testAndroidHostTest/TEST-com.nuvio.app.features.home.HomeHeroPagerTest.xml
+          test -f "$path"
+          cp "$path" "$evidence/"
+          python3 - "$path" <<'PY'
+          import sys,xml.etree.ElementTree as ET
+          root=ET.parse(sys.argv[1]).getroot()
+          cases=root.findall("testcase")
+          assert len(cases)==1 and cases[0].get("name")=="selectionSurvivesReorderAndResizeButNotRemovalOrOwnerChange"
+          assert not cases[0].findall("skipped"), "Focused case did not execute"
+          print("Actual focused case executed; failures:",len(cases[0].findall("failure")),"errors:",len(cases[0].findall("error")))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: exact-home-hero-744-diagnostic
+          path: ${{ runner.temp }}/hero-evidence/
+          if-no-files-found: warn
+          retention-days: 7
