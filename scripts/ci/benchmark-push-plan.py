@@ -86,6 +86,10 @@ def valid_run_identity(run, before):
             and run.get("conclusion") == "success")
 
 
+STORE_BUNDLE_JOBS = frozenset({"Build Play Store profile-capture APK pair",
+                               "Build Play Store R8 benchmark APK pair"})
+
+
 def valid_bundle_run(run, jobs, artifacts, before):
     if not valid_run_identity(run, before) or not isinstance(jobs, list) or not isinstance(artifacts, list):
         return False
@@ -93,6 +97,23 @@ def valid_bundle_run(run, jobs, artifacts, before):
     # producer; newer builds publish the exact public AAR from the fresh host gate.
     separate_media3 = any(isinstance(job, dict) and job.get("name") == MEDIA3_PRODUCER_JOB for job in jobs)
     required_jobs = REQUIRED_BUNDLE_JOBS if separate_media3 else REQUIRED_BUNDLE_JOBS - {MEDIA3_PRODUCER_JOB}
+    # Full-scoped routine push artifacts are distinct from legacy four-leg
+    # bundles and from any manually dispatched Store/both bundle.
+    full_name = f"nuvio-android-startup-profile-full-{before}"
+    legacy_name = f"nuvio-android-startup-profile-{before}"
+    recognized_names = {legacy_name, full_name,
+                        f"nuvio-android-startup-profile-playstore-{before}",
+                        f"nuvio-android-startup-profile-both-{before}"}
+    names = [artifact.get("name") for artifact in artifacts if isinstance(artifact, dict)
+             and isinstance(artifact.get("name"), str) and artifact.get("name") in recognized_names]
+    if len(names) != 1 or names[0] not in {legacy_name, full_name}:
+        return False
+    expected_name = legacy_name
+    if names[0] == full_name:
+        if separate_media3:
+            return False  # New Full bundles always use the current host producer.
+        expected_name = full_name
+        required_jobs = required_jobs - STORE_BUNDLE_JOBS
     for name in required_jobs:
         matched = [j for j in jobs if isinstance(j, dict) and j.get("name") == name]
         if len(matched) != 1:
@@ -100,6 +121,14 @@ def valid_bundle_run(run, jobs, artifacts, before):
         j = matched[0]
         if j.get("status") != "completed" or j.get("conclusion") != "success" or j.get("head_sha") != before:
             return False
+        if expected_name == full_name and name == "Validate scripts and create shared signing key":
+            steps = j.get("steps")
+            if not isinstance(steps, list):
+                return False
+            matched = [step for step in steps if isinstance(step, dict) and
+                       step.get("name") == "Select benchmark distribution scope"]
+            if len(matched) != 1 or matched[0].get("conclusion") != "success":
+                return False
         if not separate_media3 and (name == HOST_JOB or name.startswith("Build ")):
             if name == HOST_JOB:
                 required_steps = ("Enforce no new Android host regression failures",
@@ -121,7 +150,6 @@ def valid_bundle_run(run, jobs, artifacts, before):
                 and step.get("conclusion") == "success" for step in steps
             ):
                 return False
-    expected_name = f"nuvio-android-startup-profile-{before}"
     # Require a usable predecessor artifact, not merely an old successful
     # workflow whose bundle has expired. Leave margin for the fresh host gate.
     min_expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
@@ -131,6 +159,20 @@ def valid_bundle_run(run, jobs, artifacts, before):
                 or type(artifact.get("size_in_bytes")) is not int
                 or artifact["size_in_bytes"] <= 0):
             continue
+        if expected_name == full_name:
+            repository = run.get("repository")
+            head_repository = run.get("head_repository")
+            linked = artifact.get("workflow_run")
+            digest = artifact.get("digest")
+            if (not isinstance(repository, dict) or not isinstance(head_repository, dict)
+                    or type(repository.get("id")) is not int or repository["id"] <= 0
+                    or head_repository.get("id") != repository["id"]
+                    or not isinstance(linked, dict) or linked.get("id") != run["id"]
+                    or linked.get("repository_id") != repository["id"]
+                    or linked.get("head_repository_id") != repository["id"]
+                    or linked.get("head_branch") != "main-build-testing" or linked.get("head_sha") != before
+                    or not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None):
+                continue
         try:
             expiry = datetime.datetime.fromisoformat(artifact["expires_at"])
         except (KeyError, TypeError, ValueError):
@@ -331,6 +373,42 @@ class Tests(unittest.TestCase):
                 job["steps"].pop()
         self.assertFalse(valid_bundle_run(run, [job for job in jobs if job["name"] != HOST_JOB], artifacts, before))
 
+    def test_full_only_bundle_proof_never_mistakes_store_or_manual_for_routine(self):
+        before = "a" * 40
+        run = {"id": 123, "head_sha": before, "head_branch": "main-build-testing",
+               "event": "push", "status": "completed", "conclusion": "success",
+               "repository": {"id": 456}, "head_repository": {"id": 456}}
+        jobs = [{"name": name, "head_sha": before, "status": "completed", "conclusion": "success", "steps": []}
+                for name in REQUIRED_BUNDLE_JOBS - {MEDIA3_PRODUCER_JOB} - STORE_BUNDLE_JOBS]
+        for job in jobs:
+            name = job["name"]
+            steps = (("Enforce no new Android host regression failures", "Verify patched Media3 UI AAR for benchmark publication",
+                      "Upload patched Media3 UI AAR") if name == HOST_JOB else
+                     ("Verify patched Media3 UI AAR before Gradle resolution",) if name.startswith("Build ") else
+                     ("Upload phone-ready benchmark APK bundle",) if name == BUNDLE_JOB else
+                     ("Select benchmark distribution scope",))
+            job["steps"] = [{"name": step, "conclusion": "success"} for step in steps]
+        expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
+        artifact = {"name": f"nuvio-android-startup-profile-full-{before}", "expired": False,
+                    "size_in_bytes": 100, "expires_at": expiry.isoformat(),
+                    "digest": "sha256:" + "b" * 64,
+                    "workflow_run": {"id": 123, "repository_id": 456, "head_repository_id": 456,
+                                     "head_branch": "main-build-testing", "head_sha": before}}
+        self.assertTrue(valid_bundle_run(run, jobs, [artifact], before))
+        self.assertFalse(valid_bundle_run(run, jobs, [artifact, artifact], before))
+        for suffix in ("", "playstore-", "both-"):
+            self.assertFalse(valid_bundle_run(run, jobs, [artifact, {**artifact, "name": f"nuvio-android-startup-profile-{suffix}{before}"}], before))
+        self.assertFalse(valid_bundle_run(run, jobs + [{"name": MEDIA3_PRODUCER_JOB}], [artifact], before))
+        for field in ("id", "repository_id", "head_repository_id", "head_branch", "head_sha"):
+            self.assertFalse(valid_bundle_run(run, jobs, [{**artifact, "workflow_run": {**artifact["workflow_run"], field: "wrong"}}], before))
+        self.assertFalse(valid_bundle_run(run, jobs, [{**artifact, "digest": ""}], before))
+        for job in jobs:
+            self.assertFalse(valid_bundle_run(run, [j for j in jobs if j != job], [artifact], before))
+        for scope in ("", "playstore-", "both-"):
+            self.assertFalse(valid_bundle_run(run, jobs, [{**artifact, "name": f"nuvio-android-startup-profile-{scope}{before}"}], before))
+        self.assertFalse(valid_bundle_run({**run, "event": "workflow_dispatch"}, jobs, [artifact], before))
+        self.assertFalse(valid_bundle_run(run, jobs, [{**artifact, "expired": True}], before))
+
     def test_workflow_routes_only_packaging_and_preserves_every_preflight_and_host_gate(self):
         path = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/android-startup-profile-benchmark.yml"
         workflow = path.read_text(encoding="utf-8")
@@ -345,7 +423,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(preflight.count("if: steps.apk-plan.outputs.apk_required != 'false'"), 2)
         host = workflow.split("\n  host-tests:\n", 1)[1].split("\n  build:\n", 1)[0]
         self.assertIn("uses: ./.github/workflows/android-host-regression.yml", host)
-        self.assertNotIn("if:", host)
+        self.assertIn("if: github.ref == 'refs/heads/main-build-testing'", host)
+        self.assertNotIn("apk_required", host)
         self.assertIn("publish_patched_media3_ui: true", host)
         self.assertNotIn("\n  patched-media3-ui:", workflow)
         host_workflow = path.with_name("android-host-regression.yml").read_text(encoding="utf-8")

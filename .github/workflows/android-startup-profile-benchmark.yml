@@ -1,7 +1,7 @@
 name: Android Startup Profile Benchmark Builds
 
-# Pushes with Android/build inputs on main-build-testing automatically run this
-# four-way APK pipeline. It is intentionally not manually dispatchable.
+# Routine integration pushes qualify Full. An explicit dispatch can qualify
+# Play Store or both distributions with the same strict proof.
 on:
   push:
     branches:
@@ -26,11 +26,25 @@ on:
       - 'tools/media3/repository/**'
       - 'build.gradle.kts'
       - 'scripts/**'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Distribution to qualify with profile capture and R8
+        type: choice
+        required: true
+        default: playstore
+        options: [playstore, full, both]
+  workflow_call:
+    inputs:
+      scope:
+        type: string
+        required: true
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: android-startup-profile-benchmark-${{ github.ref }}
+  group: android-startup-profile-benchmark-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || 'push' }}
   # A newer branch push supersedes an older, still-running benchmark build.
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
@@ -53,7 +67,7 @@ jobs:
   # Cheap gate (no Gradle, no Android SDK): fail on broken scripts before any
   # expensive build starts, and create ONE signing key for the whole bundle.
   #
-  # The four builds below run on four different runners. Without a shared key,
+  # The selected builds below run on isolated runners. Without a shared key,
   # each runner would auto-generate its own ~/.android/debug.keystore and the
   # APKs in the phone bundle would no longer share a signing certificate, which
   # would break upgrade-in-place installs (signed-in state would be lost).
@@ -68,7 +82,15 @@ jobs:
     outputs:
       debug_cert_sha256: ${{ steps.keystore.outputs.cert_sha256 }}
       apk_required: ${{ steps.apk-plan.outputs.apk_required }}
+      scope: ${{ steps.scope.outputs.scope }}
+      matrix: ${{ steps.scope.outputs.matrix }}
     steps:
+      - name: Reject unsupported benchmark ref
+        if: github.ref != 'refs/heads/main-build-testing'
+        run: |
+          echo '::error::Benchmark qualification must target main-build-testing.'
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -76,6 +98,15 @@ jobs:
           # A normal squash/merge push already includes the previous tip.
           # Multi-commit pushes fetch the exact old tip only if it is missing.
           fetch-depth: 2
+
+      - name: Select benchmark distribution scope
+        id: scope
+        env:
+          REQUESTED_SCOPE: ${{ inputs.scope || '' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/benchmark-variant-scope.py --event "$GITHUB_EVENT_NAME" \
+            --ref "$GITHUB_REF" --requested "$REQUESTED_SCOPE" --github-output "$GITHUB_OUTPUT"
 
       - name: Classify exact benchmark push inputs
         id: apk-plan
@@ -146,16 +177,17 @@ jobs:
           overwrite: true
 
   # The same reusable host suite is used by PR validation and by this push
-  # pipeline. It blocks all four expensive APK legs until app regressions pass.
+  # pipeline. It blocks every selected expensive APK leg until app regressions pass.
   host-tests:
     name: Run Android host regression suite
+    if: github.ref == 'refs/heads/main-build-testing'
     uses: ./.github/workflows/android-host-regression.yml
     with:
       publish_patched_media3_ui: true
     secrets: inherit
 
   # ---------------------------------------------------------------------------
-  # The four previously isolated build phases now run concurrently on separate
+  # The selected build phases run concurrently on separate
   # GitHub-hosted runners, each with its own heap and disk. This reduces wall-clock
   # time while fail-fast=false preserves diagnostics from the other matrix legs.
   # ---------------------------------------------------------------------------
@@ -167,25 +199,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - id: full-profile-capture
-            title: full profile-capture APK pair
-            distribution: full
-            tasks: ':androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease'
-          - id: playstore-profile-capture
-            title: Play Store profile-capture APK pair
-            distribution: playstore
-            tasks: ':androidApp:assemblePlaystoreNonMinifiedRelease :baselineProfile:assemblePlaystoreNonMinifiedRelease'
-          - id: full-r8-benchmark
-            title: full R8 benchmark APK pair
-            distribution: full
-            tasks: ':androidApp:assembleFullBenchmarkRelease :baselineProfile:assembleFullBenchmarkRelease'
-          - id: playstore-r8-benchmark
-            title: Play Store R8 benchmark APK pair
-            distribution: playstore
-            tasks: ':androidApp:assemblePlaystoreBenchmarkRelease :baselineProfile:assemblePlaystoreBenchmarkRelease'
-
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -586,6 +600,7 @@ jobs:
     timeout-minutes: 20
     env:
       EXPECTED_CERT_SHA256: ${{ needs.preflight.outputs.debug_cert_sha256 }}
+      BUNDLE_SCOPE: ${{ needs.preflight.outputs.scope }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -762,8 +777,15 @@ jobs:
               cp "$test_apk" "phone-benchmark/Nuvio-$flavor-$output_variant-Tests.apk"
           }
 
+          case "$BUNDLE_SCOPE" in
+            full) flavors=(full) ;;
+            playstore) flavors=(playstore) ;;
+            both) flavors=(full playstore) ;;
+            *) echo "Invalid benchmark bundle scope." >&2; exit 1 ;;
+          esac
+          expected_apks=$((4 * ${#flavors[@]}))
           pair_pids=()
-          for flavor in full playstore; do
+          for flavor in "${flavors[@]}"; do
             for variant in nonMinifiedRelease benchmarkRelease; do
               verify_pair "$flavor" "$variant" &
               pair_pids+=("$!")
@@ -796,24 +818,24 @@ jobs:
           generated_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           debug_signing_certificate_sha256=$EXPECTED_CERT_SHA256
           target_abi=arm64-v8a
-          full_profile_variant=nonMinifiedRelease
-          playstore_profile_variant=nonMinifiedRelease
-          full_benchmark_variant=benchmarkRelease
-          playstore_benchmark_variant=benchmarkRelease
+          distribution_scope=$BUNDLE_SCOPE
           EOF
+          for flavor in "${flavors[@]}"; do
+            printf '%s_profile_variant=nonMinifiedRelease\n%s_benchmark_variant=benchmarkRelease\n' "$flavor" "$flavor" >> phone-benchmark/BUILD-PROVENANCE.txt
+          done
           test -s phone-benchmark/BUILD-PROVENANCE.txt || { echo "Missing build provenance manifest." >&2; exit 1; }
-          test "$(find phone-benchmark -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 8 || {
-            echo "Phone bundle must contain exactly eight APKs (four app/test pairs)." >&2
+          test "$(find phone-benchmark -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq "$expected_apks" || {
+            echo "Phone bundle must contain exactly $expected_apks APKs for $BUNDLE_SCOPE." >&2
             exit 1
           }
           test -s phone-benchmark/nuvio-phone-benchmark.sh
           cat > phone-benchmark/START-HERE.txt <<'EOF'
           NUVIO ANDROID STARTUP PROFILE / BENCHMARK — PHONE-ONLY BUNDLE
 
-          You do not need a computer. This phone-only bundle has eight arm64-v8a APKs
-          for 64-bit ARM Android phones (including the Samsung Galaxy S25+):
-          - full + playstore, each with a nonMinifiedRelease profile-capture pair
-          - full + playstore, each with an R8 benchmarkRelease pair
+          You do not need a computer. See distribution_scope in BUILD-PROVENANCE.txt
+          for the exact included arm64-v8a distribution(s), each with a
+          nonMinifiedRelease profile-capture pair and an R8 benchmarkRelease pair.
+          This supports 64-bit ARM Android phones (including Samsung Galaxy S25+).
 
           Benchmark variants install as com.nuvio.media.benchmark, not production
           com.nuvio.media. Your normal Nuvio app and its data stay installed and
@@ -838,14 +860,16 @@ jobs:
           into Android's local temporary install directory. Do not manually copy
           files or tap APKs in My Files.
 
-          FULL:
+          Run only the commands for the included distribution(s).
+
+          FULL (if included):
           sh /sdcard/Download/NuvioBenchmark-Fixed/nuvio-phone-benchmark.sh install-profile full
           Open Nuvio, sign in and leave it on the normal Home screen.
           Then one command performs profile collection, installs the matching
           benchmark build, and measures startup:
           sh /sdcard/Download/NuvioBenchmark-Fixed/nuvio-phone-benchmark.sh run full
 
-          PLAY STORE:
+          PLAY STORE (if included):
           sh /sdcard/Download/NuvioBenchmark-Fixed/nuvio-phone-benchmark.sh install-profile playstore
           Confirm Nuvio remains signed in on the normal Home screen.
           sh /sdcard/Download/NuvioBenchmark-Fixed/nuvio-phone-benchmark.sh run playstore
@@ -898,8 +922,8 @@ jobs:
             trap - EXIT
             sha256sum --check SHA256SUMS.txt
           )
-          test "$(find phone-benchmark -maxdepth 1 -type f | wc -l)" -eq 13 || {
-            echo "Phone bundle must contain eight APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt." >&2
+          test "$(find phone-benchmark -maxdepth 1 -type f | wc -l)" -eq "$((expected_apks + 5))" || {
+            echo "Phone bundle must contain the selected APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt." >&2
             exit 1
           }
           find phone-benchmark -maxdepth 1 -type f -printf '%f (%s bytes)\n' | sort
@@ -922,7 +946,7 @@ jobs:
       - name: Upload phone-ready benchmark APK bundle
         uses: actions/upload-artifact@v7
         with:
-          name: nuvio-android-startup-profile-${{ github.sha }}
+          name: nuvio-android-startup-profile-${{ needs.preflight.outputs.scope }}-${{ github.sha }}
           path: phone-benchmark/
           if-no-files-found: error
           retention-days: 14

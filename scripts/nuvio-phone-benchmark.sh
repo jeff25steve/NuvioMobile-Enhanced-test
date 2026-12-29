@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Phone-only Nuvio startup benchmark runner for LADB / Android shell.
-# Keep this script and all eight arm64-v8a APKs in the same Downloads folder.
+# Keep this script, supplied arm64-v8a APKs and bundle manifests in the same Downloads folder.
 set -eu
 
 APP_PACKAGE="com.nuvio.media.benchmark"
@@ -26,6 +26,46 @@ TEST_MEDIA_ROOT="${MEDIA_ROOT%/}/$TEST_PACKAGE"
 fail() {
   printf '\nERROR: %s\n' "$*" >&2
   exit 1
+}
+
+# Validate the bundle's advertised distribution before staging files or touching
+# the device. Old complete eight-APK manifests did not have a scope field.
+validate_bundle_scope() {
+  scope_manifest="$1"
+  scope_flavor="$2"
+  [ -s "$scope_manifest" ] || fail "Phone bundle is missing BUILD-PROVENANCE.txt; download a provenance-complete bundle."
+  advertised_scope="$(awk -F= '
+    $1 == "distribution_scope" {
+      if (++count != 1 || NF != 2) bad=1
+      scope=$2
+    }
+    END {
+      if (bad) exit 1
+      print (count == 0 ? "both" : scope)
+    }
+  ' "$scope_manifest")" || fail "Phone bundle has an invalid distribution scope."
+  case "$advertised_scope:$scope_flavor" in
+    both:full|both:playstore|full:full|playstore:playstore) ;;
+    full:playstore|playstore:full)
+      fail "This bundle contains $advertised_scope only, not $scope_flavor. Download the matching scoped benchmark bundle."
+      ;;
+    *) fail "Phone bundle has an invalid distribution scope." ;;
+  esac
+  case "$advertised_scope" in
+    both) scope_checks="full playstore" ;;
+    *) scope_checks="$advertised_scope" ;;
+  esac
+  for scope_variant in $scope_checks; do
+    awk -F= -v p="$scope_variant" '
+      $1 == p "_profile_variant" {
+        if (++profile != 1 || NF != 2 || $2 != "nonMinifiedRelease") bad=1
+      }
+      $1 == p "_benchmark_variant" {
+        if (++benchmark != 1 || NF != 2 || $2 != "benchmarkRelease") bad=1
+      }
+      END { exit !(profile == 1 && benchmark == 1 && !bad) }
+    ' "$scope_manifest" || fail "Phone bundle is missing exact $scope_variant profile/benchmark variant provenance."
+  done
 }
 
 # Avoid rewriting large APKs and the runner on every LADB command. `cmp` is
@@ -57,6 +97,11 @@ STAGING_DIR="$(CDPATH= cd -P "$STAGING_DIR" && pwd)" || fail "Cannot resolve the
 
 if [ "$SCRIPT_DIR" != "$STAGING_DIR" ]; then
   case "${1:-}:${2:-}" in
+    install-profile:full|install-profile:playstore|run:full|run:playstore|install:full|install:playstore|collect:full|collect:playstore|measure:full|measure:playstore|memory-profile:full|memory-profile:playstore)
+      validate_bundle_scope "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$2"
+      ;;
+  esac
+  case "${1:-}:${2:-}" in
     install-profile:full)
       STAGE_APKS="Nuvio-full-NonMinifiedRelease.apk Nuvio-full-NonMinifiedRelease-Tests.apk"
       ;;
@@ -83,7 +128,9 @@ if [ "$SCRIPT_DIR" != "$STAGING_DIR" ]; then
       ;;
     *)
       [ -s "$SCRIPT_DIR/BUILD-PROVENANCE.txt" ] || fail "Phone bundle is missing BUILD-PROVENANCE.txt; download a provenance-complete bundle."
+      [ -s "$SCRIPT_DIR/SHA256SUMS.txt" ] || fail "Phone bundle is missing SHA256SUMS.txt; re-extract the complete verified bundle."
       stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt" "the build provenance manifest"
+      stage_file_if_changed "$SCRIPT_DIR/SHA256SUMS.txt" "$STAGING_DIR/SHA256SUMS.txt" "the bundle checksum manifest"
       ;;
   esac
   stage_file_if_changed "$SCRIPT_DIR/nuvio-phone-benchmark.sh" "$STAGING_DIR/nuvio-phone-benchmark.sh" "the benchmark runner"
@@ -94,7 +141,7 @@ usage() {
   cat <<'HELP'
 Nuvio Android phone-only startup benchmark
 
-Keep all eight arm64-v8a APKs and this script together:
+Keep all supplied arm64-v8a APKs, BUILD-PROVENANCE.txt, SHA256SUMS.txt and this script together. A scoped bundle may contain only one flavor:
   Nuvio-full-BenchmarkRelease.apk
   Nuvio-full-BenchmarkRelease-Tests.apk
   Nuvio-playstore-BenchmarkRelease.apk
@@ -105,6 +152,7 @@ Keep all eight arm64-v8a APKs and this script together:
   Nuvio-playstore-NonMinifiedRelease-Tests.apk
   nuvio-phone-benchmark.sh
   BUILD-PROVENANCE.txt
+  SHA256SUMS.txt
 
 Run from LADB (no computer required):
   sh /sdcard/Download/NuvioBenchmark/nuvio-phone-benchmark.sh install-profile full
@@ -217,6 +265,47 @@ file_sha256() {
   [ -n "$hash_value" ] && printf '%s\n' "$hash_value" || printf 'unavailable\n'
 }
 
+# The CI bundle always contains a checksum inventory of its flat files.
+# Parse it as data and admit only a caller-selected exact filename. Never run
+# sha256sum --check on untrusted paths from a downloaded text file.
+bundle_file_checksum() {
+  wanted_name="$1"
+  [ -s "$SCRIPT_DIR/SHA256SUMS.txt" ] || fail "Phone bundle is missing SHA256SUMS.txt; re-extract the complete verified bundle."
+  awk -v wanted="$wanted_name" '
+    {
+      digest=$1
+      name=$2
+      if (substr(name, 1, 2) == "./") name=substr(name, 3)
+      if (NF != 2 || length(digest) != 64 || digest ~ /[^0-9a-fA-F]/ ||
+          name !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || name ~ /[.][.]/ ||
+          name == "SHA256SUMS.txt" || ++seen[name] != 1) bad=1
+      if (name == wanted) {
+        found++
+        result=tolower(digest)
+      }
+    }
+    END {
+      if (bad || found != 1) exit 1
+      print result
+    }
+  ' "$SCRIPT_DIR/SHA256SUMS.txt" || fail "Invalid bundle checksum inventory or missing $wanted_name; re-extract the complete verified bundle."
+}
+
+verified_bundle_file_hash() {
+  selected_file="$1"
+  selected_expected="$(bundle_file_checksum "$(basename "$selected_file")")" || exit 1
+  selected_actual="$(file_sha256 "$selected_file")"
+  [ "$selected_actual" = "$selected_expected" ] || fail "Bundle SHA-256 mismatch for $(basename "$selected_file"); re-extract the complete verified bundle."
+  printf '%s\n' "$selected_actual"
+}
+
+capture_bundle_identity() {
+  validate_bundle_scope "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$FLAVOR"
+  bundle_manifest_hash="$(verified_bundle_file_hash "$SCRIPT_DIR/BUILD-PROVENANCE.txt")" || exit 1
+  bundle_checksums_hash="$(file_sha256 "$SCRIPT_DIR/SHA256SUMS.txt")"
+  [ "$bundle_checksums_hash" != unavailable ] || fail "Could not read the bundle checksum manifest; re-extract the complete verified bundle."
+}
+
 install_provenance_file() {
   printf '%s/current-install-provenance.txt\n' "$OUTPUT_ROOT"
 }
@@ -230,6 +319,8 @@ load_install_provenance() {
   saved_app_hash="$(sed -n 's/^App APK source SHA-256: //p' "$install_state")"
   saved_test_name="$(sed -n 's/^Test APK source filename: //p' "$install_state")"
   saved_test_hash="$(sed -n 's/^Test APK source SHA-256: //p' "$install_state")"
+  saved_bundle_manifest_hash="$(sed -n 's/^Bundle provenance SHA-256: //p' "$install_state")"
+  saved_bundle_checksums_hash="$(sed -n 's/^Bundle checksum inventory SHA-256: //p' "$install_state")"
   [ "$saved_variant" = "$expected_saved_variant" ] || fail "Saved APK provenance belongs to '$saved_variant', not '$expected_saved_variant'. Reinstall the matching APK pair."
   case "$expected_saved_variant" in
     install-profile:*)
@@ -253,6 +344,16 @@ load_install_provenance() {
   case "$saved_app_hash$saved_test_hash" in
     *[!0-9a-fA-F]*) fail "Saved APK provenance contains a non-hexadecimal SHA-256 value." ;;
   esac
+  [ -n "$saved_bundle_manifest_hash" ] && [ -n "$saved_bundle_checksums_hash" ] ||
+    fail "Installed APK provenance predates exact bundle identity. Reinstall the matching APK pair from this bundle."
+  capture_bundle_identity
+  [ "$saved_bundle_manifest_hash" = "$bundle_manifest_hash" ] &&
+    [ "$saved_bundle_checksums_hash" = "$bundle_checksums_hash" ] ||
+    fail "Installed APK pair belongs to a different benchmark bundle. Reinstall the matching APK pair before collecting or measuring."
+  expected_bundle_app="$(bundle_file_checksum "$saved_app_name")" || exit 1
+  expected_bundle_test="$(bundle_file_checksum "$saved_test_name")" || exit 1
+  [ "$saved_app_hash" = "$expected_bundle_app" ] && [ "$saved_test_hash" = "$expected_bundle_test" ] ||
+    fail "Saved APK hashes do not match this bundle. Reinstall the matching verified APK pair."
 }
 
 verify_installed_package_apk() {
@@ -288,6 +389,12 @@ write_run_provenance() {
   test_installed_rest="${test_installed_result#*|}"
   test_installed_path="${test_installed_rest%%|*}"
   test_installed_hash="${test_installed_rest#*|}"
+  # Write only an exact copy of the admitted install cohort into results.
+  cp -p "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$RUN_DIR/BUILD-PROVENANCE.txt" || fail "Could not preserve build provenance in $RUN_DIR."
+  cp -p "$SCRIPT_DIR/SHA256SUMS.txt" "$RUN_DIR/SHA256SUMS.txt" || fail "Could not preserve bundle checksums in $RUN_DIR."
+  [ "$(file_sha256 "$RUN_DIR/BUILD-PROVENANCE.txt")" = "$saved_bundle_manifest_hash" ] &&
+    [ "$(file_sha256 "$RUN_DIR/SHA256SUMS.txt")" = "$saved_bundle_checksums_hash" ] ||
+    fail "Benchmark bundle identity changed while preparing results. Reinstall the matching APK pair."
   {
     printf 'Runner path: %s\n' "$SCRIPT_DIR/nuvio-phone-benchmark.sh"
     printf 'Runner SHA-256: %s\n' "$(file_sha256 "$SCRIPT_DIR/nuvio-phone-benchmark.sh")"
@@ -300,10 +407,11 @@ write_run_provenance() {
     printf 'App installed APK path: %s\nApp installed APK SHA-256: %s\nApp installed APK verification: %s\n' "$app_installed_path" "$app_installed_hash" "$app_installed_verdict"
     printf 'Test installed APK path: %s\nTest installed APK SHA-256: %s\nTest installed APK verification: %s\n' "$test_installed_path" "$test_installed_hash" "$test_installed_verdict"
     printf 'Instrumentation component: %s\n' "$INSTRUMENTATION"
-    printf 'Build provenance manifest: %s\n' "$SCRIPT_DIR/BUILD-PROVENANCE.txt"
-    cat "$SCRIPT_DIR/BUILD-PROVENANCE.txt"
+    printf 'Build provenance manifest: %s\n' "$RUN_DIR/BUILD-PROVENANCE.txt"
+    printf 'Bundle provenance SHA-256: %s\n' "$saved_bundle_manifest_hash"
+    printf 'Bundle checksum inventory SHA-256: %s\n' "$saved_bundle_checksums_hash"
+    cat "$RUN_DIR/BUILD-PROVENANCE.txt"
   } > "$RUN_DIR/provenance.txt"
-  cp -p "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$RUN_DIR/BUILD-PROVENANCE.txt" || fail "Could not preserve build provenance in $RUN_DIR."
 }
 
 
@@ -1869,13 +1977,33 @@ require_macrobenchmark_result_data() {
 
 install_variant() {
   apk_paths
-  [ -f "$APP_APK" ] || fail "Missing app APK: $APP_APK. Extract all eight APKs and this script into one folder."
-  [ -f "$TEST_APK" ] || fail "Missing test APK: $TEST_APK. Extract all eight APKs and this script into one folder."
+  [ -f "$APP_APK" ] || fail "Missing app APK: $APP_APK. Re-extract the matching scoped benchmark bundle."
+  [ -f "$TEST_APK" ] || fail "Missing test APK: $TEST_APK. Re-extract the matching scoped benchmark bundle."
+  capture_bundle_identity
+  if [ "$#" -ne 0 ]; then
+    [ "$#" -eq 2 ] && [ "$1" = "$bundle_manifest_hash" ] && [ "$2" = "$bundle_checksums_hash" ] ||
+      fail "Benchmark bundle changed between capture and measurement. Reinstall the matching profile pair and run again."
+  fi
+  install_bundle_manifest_hash="$bundle_manifest_hash"
+  install_bundle_checksums_hash="$bundle_checksums_hash"
+  app_source_hash="$(verified_bundle_file_hash "$APP_APK")" || exit 1
+  test_source_hash="$(verified_bundle_file_hash "$TEST_APK")" || exit 1
   if [ "$ACTION" = install-profile ]; then
     variant_label=nonMinifiedRelease
   else
     variant_label=benchmarkRelease
   fi
+  # From the first package mutation onward the prior install marker is no
+  # longer reliable: the app may install successfully before the test APK
+  # fails or the shell is interrupted. Retire only our generated markers,
+  # after admitting the exact new pair, before invoking the package manager.
+  old_install_marker="$OUTPUT_ROOT/current-install.txt"
+  old_install_provenance="$(install_provenance_file)"
+  rm -f "$old_install_marker" "$old_install_provenance" ||
+    fail "Could not retire the previous benchmark install provenance; no APK was installed."
+  [ ! -e "$old_install_marker" ] && [ ! -L "$old_install_marker" ] &&
+    [ ! -e "$old_install_provenance" ] && [ ! -L "$old_install_provenance" ] ||
+    fail "Previous benchmark install provenance remains; no APK was installed."
   printf 'Installing %s %s app and matching test APK...\n' "$FLAVOR" "$variant_label"
   install_status=0
   install_output="$(pm install -r "$APP_APK" 2>&1)" || install_status=$?
@@ -1914,15 +2042,18 @@ install_variant() {
   resolve_instrumentation
   monkey -p "$APP_PACKAGE" 1 >/dev/null 2>&1 || fail "Could not launch the benchmark app."
   mkdir -p "$OUTPUT_ROOT"
-  printf '%s:%s\n' "$ACTION" "$FLAVOR" > "$OUTPUT_ROOT/current-install.txt"
-  app_source_hash="$(file_sha256 "$APP_APK")"
-  test_source_hash="$(file_sha256 "$TEST_APK")"
-  [ "$app_source_hash" != unavailable ] && [ "$test_source_hash" != unavailable ] || fail "Could not calculate SHA-256 for the installed app/test APK pair."
+  capture_bundle_identity
+  [ "$install_bundle_manifest_hash" = "$bundle_manifest_hash" ] &&
+    [ "$install_bundle_checksums_hash" = "$bundle_checksums_hash" ] ||
+    fail "Benchmark bundle changed during installation. Reinstall the matching verified APK pair."
   {
     printf 'Variant: %s:%s\n' "$ACTION" "$FLAVOR"
+    printf 'Bundle provenance SHA-256: %s\n' "$bundle_manifest_hash"
+    printf 'Bundle checksum inventory SHA-256: %s\n' "$bundle_checksums_hash"
     printf 'App APK source filename: %s\nApp APK source SHA-256: %s\n' "$(basename "$APP_APK")" "$app_source_hash"
     printf 'Test APK source filename: %s\nTest APK source SHA-256: %s\n' "$(basename "$TEST_APK")" "$test_source_hash"
   } > "$(install_provenance_file)" || fail "Could not persist APK install provenance."
+  printf '%s:%s\n' "$ACTION" "$FLAVOR" > "$OUTPUT_ROOT/current-install.txt"
   printf '\nInstalled %s (%s). Open Nuvio, sign in, finish onboarding if needed, and leave it on Home.\n' "$FLAVOR" "$ACTION"
   printf 'For profile collection, Home must contain at least one catalogue shelf with enough entries to scroll horizontally; the home_browse profile fails if it is absent.\n'
   printf 'Do not clear app data between full and playstore; both flavors share the isolated .benchmark app ID and signing key.\n'
@@ -2525,6 +2656,7 @@ if [ "$ACTION" = help ]; then usage; exit 0; fi
 [ "$#" -eq 2 ] || { usage; exit 2; }
 FLAVOR="$2"
 case "$FLAVOR" in full|playstore) ;; *) fail "Flavor must be full or playstore." ;; esac
+validate_bundle_scope "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$FLAVOR"
 check_device
 
 case "$ACTION" in
@@ -2547,7 +2679,7 @@ case "$ACTION" in
     require_installed_variant install-profile
     run_instrumentation BaselineProfile "$GENERATOR_CLASS"
     ACTION=install
-    install_variant
+    install_variant "$saved_bundle_manifest_hash" "$saved_bundle_checksums_hash"
     # The install marker is written above; label the following result directory as a measurement.
     ACTION=measure
     run_instrumentation macrobenchmark "$BENCHMARK_CLASS"
