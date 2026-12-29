@@ -287,7 +287,7 @@ class HomeHeroWholeVisualEvidenceTest {
             val hero = if (needsScroll) Rect(
                 0f, 0f, initialHero.size.width.toFloat(), initialHero.size.height.toFloat(),
             ) else initialHero.boundsInRoot
-            val title = assertFullHeroText(first.name, hero, measurer, scroll = needsScroll)
+            val title = assertFullHeroText(first.name, hero, measurer, scroll = needsScroll, useActualLayout = true)
             assertTrue(title.top >= hero.top + statusInsetPx - 1f,
                 "Accessible title overlaps the actual status inset")
             val dotsInteraction = compose.onNodeWithContentDescription(carouselLabel)
@@ -505,6 +505,7 @@ class HomeHeroWholeVisualEvidenceTest {
         measurer: TextMeasurer,
         singleLine: Boolean = false,
         scroll: Boolean = false,
+        useActualLayout: Boolean = false,
     ): Rect {
         val interaction = compose.onNodeWithText(label, useUnmergedTree = true)
         if (scroll) interaction.performScrollTo()
@@ -536,15 +537,27 @@ class HomeHeroWholeVisualEvidenceTest {
             "paragraph=${text.multiParagraph.width}x${text.multiParagraph.height} " +
             "overflow=${text.didOverflowWidth}/${text.didOverflowHeight} " +
             "lines=${(0 until text.lineCount).map { text.getLineEnd(it, visibleEnd = true) to text.isLineEllipsized(it) }}")
-        assertTrue(!text.didOverflowWidth && !text.didOverflowHeight, "Hidden text at full hero: $label")
-        assertTrue(text.lineCount > 0 && (0 until text.lineCount).none(text::isLineEllipsized), "Ellipsized $label")
-        assertEquals(label.length, text.getLineEnd(text.lineCount - 1, visibleEnd = true), "Incomplete $label")
-        for (line in 0 until text.lineCount) {
-            assertTrue(text.getLineLeft(line) >= -1f && text.getLineRight(line) <= node.size.width + 1f &&
-                text.getLineTop(line) >= -1f && text.getLineBottom(line) <= node.size.height + 1f,
+        // TextAutoSize already chose the title's actual font/layout with the
+        // natural unbounded foreground constraints. Reconstructing the same
+        // input under a finite node-height constraint is a different measure
+        // (native evidence returned two ellipsized lines vs the actual three
+        // complete lines). The original actual result is authoritative only
+        // for that auto-sized title. Keep the separately qualified identity
+        // remeasure for ordinary fact/rating text.
+        val checked = if (useActualLayout) {
+            assertEquals(node.size.width, actualLayout.size.width, "Actual title layout width")
+            assertEquals(node.size.height, actualLayout.size.height, "Actual title layout height")
+            actualLayout
+        } else text
+        assertTrue(!checked.didOverflowWidth && !checked.didOverflowHeight, "Hidden text at full hero: $label")
+        assertTrue(checked.lineCount > 0 && (0 until checked.lineCount).none(checked::isLineEllipsized), "Ellipsized $label")
+        assertEquals(label.length, checked.getLineEnd(checked.lineCount - 1, visibleEnd = true), "Incomplete $label")
+        for (line in 0 until checked.lineCount) {
+            assertTrue(checked.getLineLeft(line) >= -1f && checked.getLineRight(line) <= node.size.width + 1f &&
+                checked.getLineTop(line) >= -1f && checked.getLineBottom(line) <= node.size.height + 1f,
                 "$label line outside rendered pixel bounds")
         }
-        if (singleLine) assertEquals(1, text.lineCount, "Rating value split across lines: $label")
+        if (singleLine) assertEquals(1, checked.lineCount, "Rating value split across lines: $label")
         return bounds
     }
 
