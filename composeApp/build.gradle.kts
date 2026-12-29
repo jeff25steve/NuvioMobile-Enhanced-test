@@ -593,7 +593,7 @@ kotlin {
         }
         val androidHostTest = getByName("androidHostTest") {
             dependencies {
-                implementation("org.robolectric:robolectric:4.18.1")
+                implementation("org.robolectric:robolectric:4.19-beta-1")
                 implementation("io.mockk:mockk:1.13.12")
                 implementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeLibraries.get()}")
                 implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeLibraries.get()}")

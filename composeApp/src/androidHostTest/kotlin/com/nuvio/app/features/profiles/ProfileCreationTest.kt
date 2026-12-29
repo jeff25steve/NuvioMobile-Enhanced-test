@@ -2,6 +2,7 @@ package com.nuvio.app.features.profiles
 
 import android.app.Application
 import androidx.startup.AppInitializer
+import com.nuvio.app.core.auth.AndroidSupabaseSessionStorage
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.AuthStorage
@@ -120,6 +121,8 @@ class ProfileCreationTest {
         val context = RuntimeEnvironment.getApplication()
         AppInitializer.getInstance(context).initializeComponent(SettingsInitializer::class.java)
         AuthStorage.initialize(context)
+        // Application::class intentionally omits NuvioApplication.onCreate; initialize the real session storage here.
+        AndroidSupabaseSessionStorage.initialize(context)
         ProfileStorage.initialize(context)
         ServerConfigurationStorage.initialize(context)
         ProfileStorage.savePayload("")
