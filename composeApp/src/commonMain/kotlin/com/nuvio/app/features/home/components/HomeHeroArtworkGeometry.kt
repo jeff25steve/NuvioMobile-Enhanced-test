@@ -1,5 +1,7 @@
 package com.nuvio.app.features.home.components
 
+import kotlin.math.roundToInt
+
 /**
  * Frame a wide scene within a tall hero without changing the hero's layout or
  * stretching the sharp artwork. [fadeStartPx], when present, is where the
@@ -188,6 +190,58 @@ internal data class HeroLogoGeometry(
     val imageHeightPx: Float,
 )
 
+// Keep the read budget shared between the slot admission and actual loaded raster.
+internal const val MAX_LOGO_RASTER_DIMENSION = 1024
+private const val MAX_LOGO_RASTER_PIXELS = 512 * 1024
+
+internal fun heroLogoRasterWithinReadBudget(width: Int, height: Int): Boolean =
+    width > 0 && height > 0 && width <= MAX_LOGO_RASTER_DIMENSION &&
+        height <= MAX_LOGO_RASTER_DIMENSION && width.toLong() * height <= MAX_LOGO_RASTER_PIXELS
+
+internal data class HeroLogoPresentation(
+    val widthFraction: Float,
+    val heightDp: Float,
+    val originalPhoneLogo: Boolean,
+)
+
+/**
+ * Restore the original phone wordmark proportions only where the measured hero
+ * has room, including the existing compact metadata and accessibility rules.
+ * Keep the former bounded reservation if the larger requested raster would
+ * exceed the existing optical-read budget instead of falling back to plain text.
+ */
+internal fun heroLogoPresentation(
+    contentWidthPx: Float,
+    preferredWidthFraction: Float,
+    density: Float,
+    fontScale: Float,
+    heroHeightDp: Float,
+    isTablet: Boolean,
+    compactMeta: Boolean,
+): HeroLogoPresentation {
+    val wideFraction = heroLogoWidthFraction(preferredWidthFraction, isTablet, originalPhoneLogo = true)
+    val wideWidthPx = contentWidthPx * wideFraction
+    val wideHeightPx = 90f * density
+    val originalPhoneLogo = !isTablet && !compactMeta && heroHeightDp.isFinite() && heroHeightDp >= 460f &&
+        fontScale.isFinite() && fontScale > 0f && fontScale < 1.3f &&
+        wideWidthPx.validDimension() && wideHeightPx.validDimension() &&
+        heroLogoRasterWithinReadBudget(wideWidthPx.roundToInt(), wideHeightPx.roundToInt())
+    val heightDp = when {
+        isTablet -> 96f
+        heroHeightDp < 460f -> 70f
+        originalPhoneLogo -> 90f
+        else -> 80f
+    }
+    return HeroLogoPresentation(
+        widthFraction = heroLogoWidthFraction(preferredWidthFraction, isTablet, originalPhoneLogo),
+        heightDp = heightDp,
+        originalPhoneLogo = originalPhoneLogo,
+    )
+}
+
+private fun heroLogoWidthFraction(preferred: Float, isTablet: Boolean, originalPhoneLogo: Boolean): Float =
+    preferred.coerceAtMost(if (isTablet) 0.58f else if (originalPhoneLogo) 0.76f else 0.62f)
+
 internal fun heroLogoGeometry(
     contentWidthPx: Float,
     preferredWidthFraction: Float,
@@ -195,13 +249,14 @@ internal fun heroLogoGeometry(
     imageWidthPx: Float,
     imageHeightPx: Float,
     isTablet: Boolean,
+    originalPhoneLogo: Boolean = false,
 ): HeroLogoGeometry {
     if (!contentWidthPx.validDimension() || !maxHeightPx.validDimension() ||
         !preferredWidthFraction.validDimension()
     ) {
         return HeroLogoGeometry(0f, 0f, 0f, 0f)
     }
-    val widthFraction = preferredWidthFraction.coerceAtMost(if (isTablet) 0.58f else 0.62f)
+    val widthFraction = heroLogoWidthFraction(preferredWidthFraction, isTablet, originalPhoneLogo)
     val reservedWidth = contentWidthPx * widthFraction
     if (!imageWidthPx.validDimension() || !imageHeightPx.validDimension()) {
         // Keep the reservation stable during loading; the text fallback must

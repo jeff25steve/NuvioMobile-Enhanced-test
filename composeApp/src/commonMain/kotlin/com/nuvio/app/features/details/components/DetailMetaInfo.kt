@@ -207,6 +207,7 @@ internal fun RatingsRow(
     order: List<String> = emptyList(),
     wrap: Boolean = false,
     wrapAlignment: Alignment.Horizontal = Alignment.Start,
+    valueContrast: RatingValueContrast? = null,
 ) {
     val orderedRatings = remember(ratings, order, maxItems) {
         orderRatingsForDisplay(
@@ -229,7 +230,7 @@ internal fun RatingsRow(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            orderedRatings.forEach { (visuals, rating) -> RatingBadge(visuals, rating) }
+            orderedRatings.forEach { (visuals, rating) -> RatingBadge(visuals, rating, valueContrast) }
         }
     } else {
         Row(
@@ -237,13 +238,17 @@ internal fun RatingsRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            orderedRatings.forEach { (visuals, rating) -> RatingBadge(visuals, rating) }
+            orderedRatings.forEach { (visuals, rating) -> RatingBadge(visuals, rating, valueContrast) }
         }
     }
 }
 
 @Composable
-private fun RatingBadge(visuals: RatingVisuals, rating: MetaExternalRating) {
+private fun RatingBadge(
+    visuals: RatingVisuals,
+    rating: MetaExternalRating,
+    valueContrast: RatingValueContrast?,
+) {
     val ratingTextStyle = MaterialTheme.typography.titleSmall.copy(
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.sp,
@@ -268,7 +273,7 @@ private fun RatingBadge(visuals: RatingVisuals, rating: MetaExternalRating) {
         Text(
             text = visuals.format(rating.value),
             style = ratingTextStyle,
-            color = visuals.valueColor,
+            color = valueContrast?.resolve(visuals.valueColor) ?: visuals.valueColor,
         )
     }
 }

@@ -11,8 +11,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private const val LOGO_SAMPLE_WIDTH = 96
-private const val MAX_LOGO_RASTER_DIMENSION = 1024
-private const val MAX_LOGO_RASTER_PIXELS = 512 * 1024
 private const val MAX_LOGO_SAMPLE_PIXELS = LOGO_SAMPLE_WIDTH * MAX_LOGO_RASTER_DIMENSION
 
 /** Fraction of the already decoded raster occupied by meaningful title ink. */
@@ -83,9 +81,8 @@ internal fun heroLogoInkProfile(sample: SampledPixels): HeroLogoInkProfile? {
  * drawables or fetch a second image just to compute a logo's optical bounds.
  */
 internal suspend fun analyzeLoadedHeroLogoInk(image: Image): HeroLogoInkProfile? {
-    if (image !is BitmapImage || !image.shareable || image.width <= 0 || image.height <= 0 ||
-        image.width > MAX_LOGO_RASTER_DIMENSION || image.height > MAX_LOGO_RASTER_DIMENSION ||
-        image.width.toLong() * image.height > MAX_LOGO_RASTER_PIXELS
+    if (image !is BitmapImage || !image.shareable ||
+        !heroLogoRasterWithinReadBudget(image.width, image.height)
     ) return null
     return withContext(Dispatchers.Default) {
         val sample = try {

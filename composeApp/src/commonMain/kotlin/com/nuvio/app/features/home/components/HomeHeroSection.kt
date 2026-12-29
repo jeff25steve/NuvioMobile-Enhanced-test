@@ -114,8 +114,8 @@ import com.nuvio.app.core.ui.glass.LiquidGlassStyle
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
-import com.nuvio.app.core.ui.glass.nuvioBackdropSource
-import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.HeroTrailerAudioState
 import com.nuvio.app.features.details.HeroTrailerSurface
@@ -386,19 +386,20 @@ internal fun HomeHeroSection(
             val availableContentPx = (heroWidthPx - logoHorizontalStartPaddingPx - logoHorizontalEndPaddingPx) *
                 layout.contentWidthFraction
             val compactMeta = availableContentPx < with(density) { 328.sp.toPx() }
-            val heroLogoSize = if (isCardStyle) {
-                null
-            } else {
-                val slot = heroLogoGeometry(
-                    contentWidthPx = minOf(availableContentPx, with(density) { layout.contentMaxWidth.toPx() }),
-                    preferredWidthFraction = layout.logoWidthFraction,
-                    maxHeightPx = with(density) { layout.logoSlotHeight().toPx() },
-                    imageWidthPx = 0f,
-                    imageHeightPx = 0f,
-                    isTablet = layout.isTablet,
-                )
-                heroPrefetchSize(slot.reservedWidthPx, slot.reservedHeightPx)
-            }
+            val logoContentWidthPx = minOf(availableContentPx, with(density) { layout.contentMaxWidth.toPx() })
+            val logoPresentation = heroLogoPresentation(
+                contentWidthPx = logoContentWidthPx,
+                preferredWidthFraction = layout.logoWidthFraction,
+                density = density.density,
+                fontScale = density.fontScale,
+                heroHeightDp = layout.heroHeight.value,
+                isTablet = layout.isTablet,
+                compactMeta = compactMeta,
+            )
+            val heroLogoSize = if (isCardStyle) null else heroPrefetchSize(
+                widthPx = logoContentWidthPx * logoPresentation.widthFraction,
+                heightPx = with(density) { logoPresentation.heightDp.dp.toPx() },
+            )
             val scrollOffsetPx by remember(listState, heroHeightPx) {
                 derivedStateOf {
                     when {
@@ -778,6 +779,7 @@ internal fun HomeHeroSection(
                                                 ratingOrder = ratingOrder,
                                                 compactMeta = compactMeta,
                                                 logoDecodeSize = heroLogoSize,
+                                                logoPresentation = logoPresentation,
                                                 reducedMotion = reducedMotion,
                                                 onItemClick = if (active) onItemClick else null,
                                             )
@@ -874,7 +876,9 @@ private fun HeroPageIndicator(
     val useGlass = isLiquidGlassSurfaceEffectivelyEnabled(
         surface, platformSupported = isLiquidGlassAvailable(),
     ) && LiquidGlassStyle(material = material).usesBackdrop
-    val stripBackdrop = if (useGlass) rememberNuvioBackdrop() else null
+    // The pinned library's local layer recorder preserves the actual
+    // source under refraction; the shared app recorder remains unchanged.
+    val stripBackdrop = if (useGlass) rememberLayerBackdrop() else null
     val fadeColor = LocalDynamicArtworkBackgroundColor.current
     val themeBackground = MaterialTheme.colorScheme.background
     val onBackground = MaterialTheme.colorScheme.onBackground
@@ -890,7 +894,7 @@ private fun HeroPageIndicator(
         if (stripBackdrop != null) {
             Box(
                 Modifier.matchParentSize()
-                    .nuvioBackdropSource(stripBackdrop)
+                    .layerBackdrop(stripBackdrop)
                     .heroIndicatorTonalStrip(
                         baseColor = { fadeColor?.value ?: themeBackground },
                         onBackground = onBackground,
@@ -1058,13 +1062,14 @@ private fun HeroContentBlock(
     ratingOrder: List<String>,
     compactMeta: Boolean,
     logoDecodeSize: HeroPrefetchSize?,
+    logoPresentation: HeroLogoPresentation,
     reducedMotion: Boolean,
     onItemClick: ((MetaPreview) -> Unit)?,
 ) {
     val logoUrl = item.logo?.takeIf { it.isNotBlank() }
     val logoContext = LocalPlatformContext.current
-    val logoSlotHeight = layout.logoSlotHeight()
-    val logoWidthFraction = layout.logoWidthFraction.coerceAtMost(if (layout.isTablet) 0.58f else 0.62f)
+    val logoSlotHeight = logoPresentation.heightDp.dp
+    val logoWidthFraction = logoPresentation.widthFraction
     val logoRequest = remember(logoContext, logoUrl, logoDecodeSize) {
         if (logoUrl == null || logoDecodeSize == null) null else ImageRequest.Builder(logoContext)
             .data(logoUrl)
@@ -1098,6 +1103,7 @@ private fun HeroContentBlock(
                 imageWidthPx = analysis.widthPx.toFloat(),
                 imageHeightPx = analysis.heightPx.toFloat(),
                 isTablet = layout.isTablet,
+                originalPhoneLogo = logoPresentation.originalPhoneLogo,
             )
             isReadableHeroLogo(
                 ink = analysis.ink,
@@ -1208,12 +1214,6 @@ private fun HeroContentBlock(
         )
 
     }
-}
-
-private fun HomeHeroLayout.logoSlotHeight(): Dp = when {
-    isTablet -> 96.dp
-    heroHeight < 460.dp -> 70.dp
-    else -> 80.dp
 }
 
 internal fun homeHeroLayout(

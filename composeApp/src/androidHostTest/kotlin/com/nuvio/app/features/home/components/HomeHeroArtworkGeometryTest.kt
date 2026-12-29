@@ -2,6 +2,7 @@ package com.nuvio.app.features.home.components
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class HomeHeroArtworkGeometryTest {
@@ -82,6 +83,71 @@ class HomeHeroArtworkGeometryTest {
         assertEquals(313.6f, tablet.imageWidthPx, 0.001f)
         assertEquals(78.4f, tablet.imageHeightPx, 0.001f)
         assertEquals(0f, heroLogoGeometry(Float.NaN, 0.62f, 80f, 10f, 10f, false).reservedWidthPx)
+    }
+
+    @Test
+    fun normalPhoneRetainsDistinctWideAndTallBrandProportionsWithoutUpsampling() {
+        val presentation = heroLogoPresentation(342f, 0.76f, 1f, 1f, 585f, false, false)
+        assertTrue(presentation.originalPhoneLogo)
+        assertEquals(90f, presentation.heightDp)
+        assertEquals(0.76f, presentation.widthFraction)
+
+        // Proportional examples from the two visual references, not the
+        // real image assets: one height-limited, the other width-limited.
+        val eclipseLike = heroLogoGeometry(342f, presentation.widthFraction, presentation.heightDp,
+            410f, 220f, false, presentation.originalPhoneLogo)
+        val condensedLike = heroLogoGeometry(342f, presentation.widthFraction, presentation.heightDp,
+            630f, 188f, false, presentation.originalPhoneLogo)
+        assertEquals(259.92f, eclipseLike.reservedWidthPx, 0.001f)
+        assertEquals(eclipseLike.reservedWidthPx, condensedLike.reservedWidthPx)
+        assertEquals(90f, eclipseLike.imageHeightPx, 0.001f)
+        assertEquals(90f * 410f / 220f, eclipseLike.imageWidthPx, 0.001f)
+        assertEquals(259.92f, condensedLike.imageWidthPx, 0.001f)
+        assertEquals(259.92f * 188f / 630f, condensedLike.imageHeightPx, 0.001f)
+        val tiny = heroLogoGeometry(342f, presentation.widthFraction, presentation.heightDp,
+            40f, 20f, false, presentation.originalPhoneLogo)
+        assertEquals(40f, tiny.imageWidthPx)
+        assertEquals(20f, tiny.imageHeightPx)
+    }
+
+    @Test
+    fun shortAccessibleAndTabletLogoSlotsKeepTheirExistingBounds() {
+        for ((height, scale) in listOf(459f to 1f, 585f to 1.3f, 585f to 2f, 585f to Float.NaN)) {
+            val p = heroLogoPresentation(342f, 0.76f, 1f, scale, height, false, false)
+            assertFalse(p.originalPhoneLogo)
+            assertEquals(0.62f, p.widthFraction)
+            assertEquals(if (height < 460f) 70f else 80f, p.heightDp)
+        }
+        // Normal text in 320dp / 360dp phone widths still uses compact metadata.
+        for ((contentWidth, heroHeight) in listOf(272f to 480f, 312f to 540f)) {
+            val p = heroLogoPresentation(contentWidth, 0.76f, 1f, 1f, heroHeight, false, true)
+            assertFalse(p.originalPhoneLogo)
+            assertEquals(0.62f, p.widthFraction)
+            assertEquals(80f, p.heightDp)
+        }
+        assertTrue(heroLogoPresentation(342f, 0.76f, 1f, 1f, 460f, false, false).originalPhoneLogo)
+        val tablet = heroLogoPresentation(560f, 0.62f, 1f, 1f, 585f, true, false)
+        assertFalse(tablet.originalPhoneLogo)
+        assertEquals(0.58f, tablet.widthFraction)
+        assertEquals(96f, tablet.heightDp)
+    }
+
+    @Test
+    fun normalPhoneKeepsPriorSlotWhenWiderDecodeExceedsExistingOpticalReadBudget() {
+        val qhd = heroLogoPresentation(1272f, 0.76f, 3.5f, 1f, 585f, false, false)
+        assertTrue(qhd.originalPhoneLogo)
+        val boundary = heroLogoPresentation(1347f, 0.76f, 3.5f, 1f, 585f, false, false)
+        assertTrue(boundary.originalPhoneLogo)
+        val beyond = heroLogoPresentation(1349f, 0.76f, 3.5f, 1f, 585f, false, false)
+        assertFalse(beyond.originalPhoneLogo)
+        assertEquals(0.62f, beyond.widthFraction)
+        assertEquals(80f, beyond.heightDp)
+        assertTrue(heroLogoRasterWithinReadBudget(1024, 512))
+        assertFalse(heroLogoRasterWithinReadBudget(1024, 513))
+        assertFalse(heroLogoRasterWithinReadBudget(1025, 1))
+        val area = heroLogoPresentation(1300f, 0.76f, 6f, 1f, 585f, false, false)
+        assertFalse(area.originalPhoneLogo)
+        assertEquals(0.62f, area.widthFraction)
     }
 
     @Test

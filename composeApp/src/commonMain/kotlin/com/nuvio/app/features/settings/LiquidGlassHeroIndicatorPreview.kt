@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
-import com.nuvio.app.core.ui.glass.nuvioBackdropSource
-import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.home.components.AccessibleHeroPageIndicator
 import com.nuvio.app.features.home.components.heroIndicatorSpan
@@ -53,7 +53,7 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
     )
     val captureGlass = isLiquidGlassAvailable() &&
         isLiquidGlassSurfaceEffectivelyEnabled(LiquidGlassSurface.HOME_HERO_INDICATOR, preview = true)
-    val backdrop = if (captureGlass) rememberNuvioBackdrop() else null
+    val backdrop = if (captureGlass) rememberLayerBackdrop() else null
     val background = MaterialTheme.colorScheme.background
     val onBackground = MaterialTheme.colorScheme.onBackground
 
@@ -93,7 +93,7 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
             if (backdrop != null) {
                 Box(
                     Modifier.matchParentSize()
-                        .nuvioBackdropSource(backdrop)
+                        .layerBackdrop(backdrop)
                         .heroIndicatorTonalStrip(baseColor = { background }, onBackground = onBackground),
                 )
             }

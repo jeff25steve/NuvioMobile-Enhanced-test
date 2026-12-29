@@ -34,11 +34,10 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassMaterial
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewOverrides
-import com.nuvio.app.core.ui.glass.NuvioBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
-import com.nuvio.app.core.ui.glass.nuvioBackdropSource
-import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import java.io.File
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -73,11 +72,9 @@ class HomeHeroGlassRendererEvidenceTest {
         val offset = mutableFloatStateOf(0f)
         val refraction = mutableFloatStateOf(0f)
         val refractionHeight = mutableFloatStateOf(3f)
-        lateinit var recordedBackdrop: NuvioBackdrop
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                val backdrop = rememberNuvioBackdrop()
-                recordedBackdrop = backdrop
+                val backdrop = rememberLayerBackdrop()
                 CompositionLocalProvider(
                     LocalLiquidGlassPreviewOverrides provides LiquidGlassSurfaceOverrides(
                         enabled = true, material = LiquidGlassMaterial.CLEAR,
@@ -90,7 +87,7 @@ class HomeHeroGlassRendererEvidenceTest {
                         Modifier.width(320.dp).height(96.dp).testTag(FIXTURE),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Canvas(Modifier.matchParentSize().nuvioBackdropSource(backdrop)) {
+                        Canvas(Modifier.matchParentSize().layerBackdrop(backdrop)) {
                             // The real 8dp pill's refraction is concentrated in its
                             // rounded shoulders. On an mdpi 3dp checker most interior
                             // samples land on the same tile even after subpixel shifts.
@@ -111,6 +108,10 @@ class HomeHeroGlassRendererEvidenceTest {
                             stripe(0.35f, 1.15f, Color(0xFFEDF216))
                             stripe(2.1f, 3.05f, Color(0xFFF4AE12))
                         }
+                        // Captured stripes are covered by a distinct color.
+                        // A transparent/retired backdrop must never pass the
+                        // optical comparison merely by revealing this occluder.
+                        Canvas(Modifier.matchParentSize()) { drawRect(OpticalOccluder) }
                         AccessibleHeroPageIndicator(
                             itemCount = 4, selectedIndex = settled.intValue,
                             currentPage = { page.intValue }, currentOffset = { offset.floatValue },
@@ -124,7 +125,6 @@ class HomeHeroGlassRendererEvidenceTest {
             }
         }
         compose.onNodeWithTag(INDICATOR).assertIsDisplayed()
-        compose.runOnIdle { assertTrue(recordedBackdrop.isReady, "actual backdrop must be attached") }
 
         val densityUnit = with(compose.density) { 1.dp.toPx() }
         assertTrue(densityUnit >= 2.5f, "actual realistic phone-density shoulder samples required")
@@ -154,6 +154,16 @@ class HomeHeroGlassRendererEvidenceTest {
             val maxDiff = changedLensInterior(maxHeightZero, maxHeightAmount, 1, 0f)
             println("HERO-OPTICS 4/0->4/8 refraction changed=${maxDiff.changed} / ${maxDiff.total}; max RGB delta=${maxDiff.maximum}; ${maxDiff.sampleBounds}; max at ${maxDiff.maximumAt}")
             println("HERO-OPTICS 0->5 refraction changed=${opticalDiff.changed} / ${opticalDiff.total}; max RGB delta=${opticalDiff.maximum}; ${opticalDiff.sampleBounds}; max at ${opticalDiff.maximumAt}")
+            // A positive RenderEffect must keep actual source pixels,
+            // not erase the layer and expose the occluder below it.
+            for ((label, frame) in listOf(
+                "default zero" to withoutRefraction,
+                "default positive" to start,
+                "max zero" to maxHeightZero,
+                "max positive" to maxHeightAmount,
+            )) {
+                assertOpticalSourceRetained(frame, page = 1, offset = 0f, label = label)
+            }
             val minimumChanged = (densityUnit * densityUnit).toInt().coerceAtLeast(1)
             assertTrue(opticalDiff.changed >= minimumChanged,
                 "enabling the actual default refraction geometry must visibly change recorded lens pixels: $opticalDiff")
@@ -167,6 +177,7 @@ class HomeHeroGlassRendererEvidenceTest {
             val middle = captureIndicator()
             try {
                 saveEvidence("middle", middle)
+                assertOpticalSourceRetained(middle, page = 1, offset = 0.5f, label = "middle")
                 assertTrue(changedLensInterior(start, middle, 1, 0.5f).changed > 0,
                     "the same fractional pager frame must move real lens pixels")
                 compose.runOnIdle {
@@ -177,6 +188,7 @@ class HomeHeroGlassRendererEvidenceTest {
                 val end = captureIndicator()
                 try {
                     saveEvidence("end", end)
+                    assertOpticalSourceRetained(end, page = 2, offset = 0f, label = "end")
                     assertTrue(changedLensInterior(middle, end, 2, 0f).changed > 0,
                         "the settled target lens must differ from the fractional frame")
                 } finally { end.recycle() }
@@ -194,18 +206,16 @@ class HomeHeroGlassRendererEvidenceTest {
         assertTrue(isLiquidGlassAvailable() && isLiquidRefractionSupported())
         val dark = mutableStateOf(true)
         val enabled = mutableStateOf(true)
-        lateinit var recordedBackdrop: NuvioBackdrop
         compose.setContent {
             MaterialTheme(colorScheme = if (dark.value) darkColorScheme() else lightColorScheme()) {
-                val backdrop = rememberNuvioBackdrop()
-                recordedBackdrop = backdrop
+                val backdrop = rememberLayerBackdrop()
                 CompositionLocalProvider(
                     LocalLiquidGlassPreviewOverrides provides LiquidGlassSurfaceOverrides(
                         enabled = enabled.value, material = LiquidGlassMaterial.LIQUID,
                     ),
                 ) {
                     Box(Modifier.width(320.dp).height(96.dp).testTag(FIXTURE), contentAlignment = Alignment.Center) {
-                        Canvas(Modifier.matchParentSize().nuvioBackdropSource(backdrop)) {
+                        Canvas(Modifier.matchParentSize().layerBackdrop(backdrop)) {
                             val tile = 3.dp.toPx()
                             val colors = if (dark.value) listOf(Color(0xFF101018), Color(0xFF242430))
                                 else listOf(Color(0xFFDDE0E5), Color(0xFFF5F7FA))
@@ -231,7 +241,6 @@ class HomeHeroGlassRendererEvidenceTest {
                 dark.value = isDark
                 enabled.value = glassEnabled
             }
-            compose.runOnIdle { assertTrue(recordedBackdrop.isReady) }
             val bitmap = captureIndicator()
             try {
                 val unit = with(compose.density) { 1.dp.toPx() }
@@ -440,6 +449,32 @@ class HomeHeroGlassRendererEvidenceTest {
     private fun captureIndicator(): Bitmap =
         compose.onNodeWithTag(INDICATOR).captureToImage().asAndroidBitmap()
 
+    private fun assertOpticalSourceRetained(bitmap: Bitmap, page: Int, offset: Float, label: String) {
+        val unit = with(compose.density) { 1.dp.toPx() }
+        val geometry = checkNotNull(heroIndicatorLensGeometry(4, page, offset, bitmap.width.toFloat(), unit, false))
+        val centerX = ((geometry.left + geometry.right) / 2f).toInt()
+        val centerY = bitmap.height / 2
+        val center = bitmap.getPixel(centerX, centerY)
+        val left = (geometry.left + 4f * unit).toInt().coerceIn(0, bitmap.width)
+        val right = (geometry.right - 4f * unit).toInt().coerceIn(left, bitmap.width)
+        val top = centerY - (3f * unit).toInt()
+        val bottom = centerY + (3f * unit).toInt()
+        var occluded = 0
+        var total = 0
+        for (y in top until bottom) for (x in left until right) {
+            val p = bitmap.getPixel(x, y)
+            // Known blue/yellow/orange source stripes contain no magenta
+            // core. Their blends retain either blue dominance or green.
+            if (AndroidColor.red(p) > 150 && AndroidColor.blue(p) > 150 && AndroidColor.green(p) < 90) occluded++
+            total++
+        }
+        println("HERO-OPTICS $label source retention center=($centerX,$centerY):$center occluder-like=$occluded/$total")
+        assertTrue(AndroidColor.blue(center) > AndroidColor.red(center) + 60,
+            "$label must retain the actual blue source, not a transparent or static fallback")
+        assertTrue(total > 0 && occluded == 0,
+            "$label must retain actual stripe source throughout its flat interior, not expose the occluder")
+    }
+
     private data class PixelDifference(
         val changed: Int,
         val total: Int,
@@ -489,6 +524,7 @@ class HomeHeroGlassRendererEvidenceTest {
     }
 
     private companion object {
+        val OpticalOccluder = Color(0xFFE000C0)
         const val FIXTURE = "real-glass-fixture"
         const val INDICATOR = "real-glass-indicator"
         const val CONTROL = "real-render-effect-control"

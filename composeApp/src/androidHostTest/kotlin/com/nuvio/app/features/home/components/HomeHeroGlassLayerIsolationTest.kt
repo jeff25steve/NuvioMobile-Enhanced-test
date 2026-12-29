@@ -41,8 +41,6 @@ import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.lens
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
-import com.nuvio.app.core.ui.glass.nuvioBackdropSource
-import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
@@ -69,10 +67,9 @@ class HomeHeroGlassLayerIsolationTest {
         assertTrue(isLiquidGlassAvailable() && isLiquidRefractionSupported())
         val amount = mutableFloatStateOf(0f)
         // Bounded synthetic diagnostics only: not Compose state, no production instrumentation.
-        val measured = Array(3) { linkedSetOf<ScopeSample>() }
+        val measured = Array(2) { linkedSetOf<ScopeSample>() }
         compose.setContent {
             Column {
-                val nuvio = rememberNuvioBackdrop()
                 val kyant = rememberLayerBackdrop()
                 val canvasBackdrop = rememberCanvasBackdrop { witnessStripes() }
                 val manualLayer = rememberGraphicsLayer()
@@ -97,19 +94,17 @@ class HomeHeroGlassLayerIsolationTest {
                     shader.setFloatUniform("depth", 0f)
                     AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
                 }
-                for (index in 0..2) {
-                    val source: Backdrop = when (index) {
-                        0 -> nuvio
-                        1 -> kyant
-                        else -> canvasBackdrop
-                    }
+                // The hero now uses the upstream local recorded backdrop.
+                // Legacy NuvioBackdrop's disappeared positive frame was a
+                // separately recorded diagnostic, never optical proof.
+                for (index in 0..1) {
+                    val source: Backdrop = if (index == 0) kyant else canvasBackdrop
                     Box(Modifier.width(320.dp).height(32.dp), contentAlignment = Alignment.Center) {
                         // A contrasting occluder makes a successful zero-amount
                         // sample prove the recorded backdrop, not the underlying
                         // original source showing through a transparent surface.
-                        when (index) {
-                            0 -> Canvas(Modifier.matchParentSize().nuvioBackdropSource(nuvio)) { witnessStripes() }
-                            1 -> Canvas(Modifier.matchParentSize().layerBackdrop(kyant)) { witnessStripes() }
+                        if (index == 0) {
+                            Canvas(Modifier.matchParentSize().layerBackdrop(kyant)) { witnessStripes() }
                         }
                         Canvas(Modifier.matchParentSize()) { drawRect(Occluder) }
                         Box(
@@ -138,9 +133,9 @@ class HomeHeroGlassLayerIsolationTest {
                 // Independent direct recorded GraphicsLayer uses the same
                 // capture, nested clipped Offscreen layer and raw shader
                 // coordinates, rather than modifier-level RenderEffect only.
-                for (index in 3..4) {
-                    val actualLayer = if (index == 3) manualLayer else vectorLayer
-                    val effect = if (index == 3) manualShift else vectorShift
+                for (index in 2..3) {
+                    val actualLayer = if (index == 2) manualLayer else vectorLayer
+                    val effect = if (index == 2) manualShift else vectorShift
                     Box(Modifier.width(320.dp).height(32.dp), contentAlignment = Alignment.Center) {
                         Canvas(Modifier.matchParentSize()) { drawRect(Occluder) }
                         Canvas(Modifier.width(32.dp).height(8.dp)
@@ -177,11 +172,11 @@ class HomeHeroGlassLayerIsolationTest {
                 saveEvidence("$tag-after", b)
                 val difference = compareInterior(a, b, unit)
                 val x = a.width / 2
-                val y = if (index >= 3) a.height / 2 - 6 else a.height / 2
+                val y = if (index >= 2) a.height / 2 - 6 else a.height / 2
                 val sourcePixel = a.getPixel(x, y)
                 val effectPixel = b.getPixel(x, y)
                 println("HERO-LAYER-ISOLATION $tag size=${a.width}x${a.height} density=$unit source=($x,$y):$sourcePixel -> $effectPixel $difference")
-                if (index < 3) {
+                if (index < 2) {
                     val scopeEvidence = compose.runOnIdle { measured[index].toList() }
                     println("HERO-LAYER-ISOLATION $tag actual scope=$scopeEvidence")
                     for (expectedAmount in listOf(0f, 5f)) {
@@ -189,8 +184,23 @@ class HomeHeroGlassLayerIsolationTest {
                             violations += "$tag did not measure actual expected 32x8dp radius4 H3 A$expectedAmount; $scopeEvidence"
                         }
                     }
-                    if (rgbDelta(sourcePixel, AndroidColor.rgb(0, 85, 224)) > 30)
+                    val expectedBlue = AndroidColor.rgb(0, 85, 224)
+                    if (rgbDelta(sourcePixel, expectedBlue) > 30)
                         violations += "$tag did not reveal the known recorded blue source behind the occluder"
+                    if (rgbDelta(effectPixel, expectedBlue) > 30)
+                        violations += "$tag positive shader did not retain the actual central blue source"
+                    // The strongest false positive would expose the underlying
+                    // magenta occluder wherever the shader loses its source.
+                    // Exclude the rounded ends and thin rim, and reject it.
+                    val occluder = AndroidColor.rgb(224, 0, 192)
+                    var exposed = 0
+                    for (py in unit.toInt() until b.height - unit.toInt()) {
+                        for (px in (4f * unit).toInt() until b.width - (4f * unit).toInt()) {
+                            if (rgbDelta(b.getPixel(px, py), occluder) < 30) exposed++
+                        }
+                    }
+                    println("HERO-LAYER-ISOLATION $tag positive occluder-like interior pixels=$exposed")
+                    if (exposed > 0) violations += "$tag lost actual sampled source under the effect"
                 } else {
                     if (AndroidColor.red(sourcePixel) <= AndroidColor.blue(sourcePixel) + 60)
                         violations += "$tag zero did not show known red source"
@@ -273,7 +283,7 @@ class HomeHeroGlassLayerIsolationTest {
     }
 
     private companion object {
-        val tags = listOf("nuvio-recorded", "kyant-recorded", "kyant-canvas", "manual-layer", "manual-vector-array-layer")
+        val tags = listOf("kyant-recorded", "kyant-canvas", "manual-layer", "manual-vector-array-layer")
         val Occluder = Color(0xFFE000C0)
     }
 }

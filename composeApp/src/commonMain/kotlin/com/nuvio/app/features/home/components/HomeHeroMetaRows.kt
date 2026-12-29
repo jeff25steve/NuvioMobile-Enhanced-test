@@ -33,10 +33,12 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.constrainHeight
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedMediaStatusLabel
+import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundColor
 import com.nuvio.app.features.details.components.DetailHeroMetaBadge
 import com.nuvio.app.features.details.components.ImdbRatingSourceLabel
 import com.nuvio.app.features.details.components.ImdbYellow
 import com.nuvio.app.features.details.components.RatingsRow
+import com.nuvio.app.features.details.components.RatingValueContrast
 import com.nuvio.app.features.details.components.formatOneDecimal
 import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.home.MetaPreview
@@ -93,6 +95,12 @@ internal fun HomeHeroMetaRows(
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
     val expandCompactGaps = compact && !isTablet && LocalDensity.current.fontScale >= 1.3f
     val hasSecondary = badges.isNotEmpty() || secondaryImdbRating != null || language != null
+    val background = MaterialTheme.colorScheme.background
+    val onBackground = MaterialTheme.colorScheme.onBackground
+    val wash = LocalDynamicArtworkBackgroundColor.current
+    val ratingContrast = remember(background, wash, onBackground) {
+        RatingValueContrast(background, wash, onBackground)
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -114,7 +122,7 @@ internal fun HomeHeroMetaRows(
                 }
                 primaryImdbRating?.let {
                     HeroMetaFact(compact = compact) {
-                        HeroImdbRating(rating = it)
+                        HeroImdbRating(rating = it, valueContrast = ratingContrast)
                     }
                 }
             }
@@ -132,7 +140,7 @@ internal fun HomeHeroMetaRows(
                 }
                 secondaryImdbRating?.let {
                     HeroMetaFact(compact = compact) {
-                        HeroImdbRating(rating = it)
+                        HeroImdbRating(rating = it, valueContrast = ratingContrast)
                     }
                 }
                 language?.let {
@@ -150,6 +158,7 @@ internal fun HomeHeroMetaRows(
                 order = ratingOrder,
                 wrap = true,
                 wrapAlignment = horizontalAlignment,
+                valueContrast = ratingContrast,
             )
         }
     }
@@ -313,7 +322,7 @@ private fun HeroStatusBadge(badges: List<String>, isTablet: Boolean) {
 }
 
 @Composable
-private fun HeroImdbRating(rating: String) {
+private fun HeroImdbRating(rating: String, valueContrast: RatingValueContrast) {
     val textStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     Row(verticalAlignment = Alignment.CenterVertically) {
         ImdbRatingSourceLabel(storeTextStyle = textStyle)
@@ -321,7 +330,7 @@ private fun HeroImdbRating(rating: String) {
         Text(
             text = rating,
             style = textStyle,
-            color = ImdbYellow,
+            color = valueContrast.resolve(ImdbYellow),
             maxLines = 1,
         )
     }
