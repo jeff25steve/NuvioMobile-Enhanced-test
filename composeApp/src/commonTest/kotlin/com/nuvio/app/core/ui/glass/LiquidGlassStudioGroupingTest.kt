@@ -92,7 +92,6 @@ class LiquidGlassStudioGroupingTest {
                 LiquidGlassSurface.BOTTOM_SHEETS,
                 LiquidGlassSurface.PROFILE_WATCH_TIME,
                 LiquidGlassSurface.SUPPORTER_MEMBERSHIP,
-                LiquidGlassSurface.HOME_HERO_INDICATOR,
             ),
             standalone,
         )

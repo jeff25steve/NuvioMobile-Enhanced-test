@@ -11,33 +11,66 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.PosterCardStyleUiState
+import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_AUDIENCE
+import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_IMDB
+import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TOMATOES
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.home_hero_carousel_label
+import nuvio.composeapp.generated.resources.home_hero_carousel_position
+import nuvio.composeapp.generated.resources.rating_audience_score
+import org.jetbrains.compose.resources.stringResource
 import java.io.File
 import kotlin.math.abs
 import org.junit.After
@@ -129,6 +162,258 @@ class HomeHeroWholeVisualEvidenceTest {
         capture("phone390-settled-page-with-dots", first, checkSoftSceneSeam = true)
         compose.onNodeWithText(first.name).assertIsDisplayed()
         compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "fr-rFR-w320dp-h640dp")
+    fun narrowCarouselWithLargeTextAndAllKnownMetadataKeepsContentAndShelfReachable() {
+        val first = series("A rather long synthetic science fiction title").copy(
+            poster = artwork(540, 810), genres = listOf("Documentaire"),
+            status = "post production", language = "fr",
+            externalRatings = listOf(
+                MetaExternalRating(PROVIDER_IMDB, 8.1),
+                MetaExternalRating(PROVIDER_TOMATOES, 100.0),
+                MetaExternalRating(PROVIDER_AUDIENCE, 99.0),
+            ),
+        )
+        // Keep the neighbouring page visually real but its semantics distinct,
+        // so the active facts can be resolved unambiguously in the unmerged tree.
+        val second = MetaPreview(
+            id = "second", type = "movie", name = "Synthetic second title",
+            poster = first.poster,
+        )
+        lateinit var measurer: TextMeasurer
+        var statusInsetPx = 0f
+        var carouselLabel = ""
+        var selectedLabel = ""
+        var audienceLabel = ""
+
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, 2f),
+                // Static combined accessibility fixture; do not time out into another page during decode.
+                LocalScreenActive provides false,
+            ) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    val textMeasurer = rememberTextMeasurer(cacheSize = 0)
+                    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                    val topInsetPx = with(LocalDensity.current) { topInset.toPx() }
+                    val carousel = stringResource(Res.string.home_hero_carousel_label)
+                    val selection = stringResource(Res.string.home_hero_carousel_position, 1, 2)
+                    val audience = stringResource(Res.string.rating_audience_score)
+                    SideEffect {
+                        measurer = textMeasurer
+                        statusInsetPx = topInsetPx
+                        carouselLabel = carousel
+                        selectedLabel = selection
+                        audienceLabel = audience
+                    }
+                    BoxWithConstraints(Modifier.width(320.dp).height(640.dp)
+                        .background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {
+                        val measuredViewport = maxHeight
+                        // HomeScreen reserves the real Continue Watching row plus navigation.
+                        // No navigation is rendered in this isolated fixture; reserve its
+                        // representative 64dp instead of claiming a measured device inset.
+                        val posterStyle = PosterCardStyleUiState()
+                        val wideLayout = rememberContinueWatchingLayout(maxWidth.value, posterStyle)
+                        val belowHeroReserve = continueWatchingHeroViewportReserveHeight(
+                            style = ContinueWatchingSectionStyle.Wide,
+                            layout = wideLayout,
+                            basePosterWidthDp = posterStyle.widthDp,
+                        ) + RepresentativeOverlay
+                        val listState = rememberLazyListState()
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().testTag("extreme-hero-scroll"),
+                            contentPadding = PaddingValues(bottom = RepresentativeOverlay),
+                        ) {
+                            item {
+                                HomeHeroSection(
+                                    items = listOf(first, second),
+                                    viewportHeight = measuredViewport,
+                                    mobileBelowSectionHeightHint = belowHeroReserve,
+                                    listState = listState,
+                                    trailerPlaybackEnabled = false,
+                                    showImdbRating = true,
+                                    showMdbListRatings = true,
+                                    ratingOrder = listOf(PROVIDER_IMDB, PROVIDER_TOMATOES, PROVIDER_AUDIENCE),
+                                    modifier = Modifier.fillMaxWidth().testTag(HERO),
+                                    onItemClick = { opened = it.id },
+                                )
+                            }
+                            item {
+                                RepresentativeWideShelf(wideLayout, belowHeroReserve - RepresentativeOverlay)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Real SDK35 native artwork/lens capture before any text/budget assertion.
+        capture("phone320-font200-combined-carousel", first)
+        compose.mainClock.autoAdvance = false
+        val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
+        val title = assertFullHeroText(first.name, hero, measurer)
+        assertTrue(title.top >= hero.top + statusInsetPx - 1f,
+            "Accessible title overlaps the actual status inset")
+        val dots = compose.onNodeWithContentDescription(carouselLabel).assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, selectedLabel))
+            .fetchSemanticsNode().boundsInRoot
+        assertInside(dots, hero, carouselLabel)
+        val primaryAndSecondary = listOf(
+            "Séries", "Documentaire", "45 min", "2026", "TV-MA",
+            "EN POST-PRODUCTION", "FR",
+        )
+        val metadata = primaryAndSecondary.map { assertFullHeroText(it, hero, measurer) } +
+            listOf("8.1", "100%", "99%").map { assertFullHeroText(it, hero, measurer, singleLine = true) }
+        val ratingSources = listOf("IMDb", "Rotten Tomatoes", audienceLabel).map { source ->
+            val node = compose.onNode(hasContentDescription(source) or hasText(source))
+                .assertIsDisplayed().fetchSemanticsNode()
+            assertInside(node.boundsInRoot, hero, source)
+            assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f, "$source clipped horizontally")
+            assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$source clipped vertically")
+            node.boundsInRoot
+        }
+        (metadata + ratingSources).forEach { fact ->
+            assertTrue(fact.top >= title.bottom - 1f && fact.bottom <= dots.top + 1f,
+                "Title, metadata, or pagination overlap at accessibility scale: $title / $fact / $dots")
+        }
+        compose.onNodeWithText("7.8").assertDoesNotExist()
+        compose.onNodeWithText(second.name).assertDoesNotExist()
+        assertTitleOpens(first)
+
+        // At extreme accessible text, reaching the shelf by normal Home-like
+        // scrolling is sufficient; do not demand an impossible first-card
+        // viewport fit or trade away full text just to preserve a fixed ratio.
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("extreme-hero-scroll").performScrollToIndex(1)
+        assertReservedShelf(allowScrolled = true)
+    }
+
+    @Test
+    fun regular390RetainsRealWideShelfBudgetAndAccessibleFacts() {
+        showReservedRegular(390, 844, expectedHeroDp = 574)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w430dp-h932dp")
+    fun regular430RetainsRealWideShelfBudgetAndAccessibleFacts() {
+        showReservedRegular(430, 932, expectedHeroDp = 645)
+    }
+
+    private fun showReservedRegular(widthDp: Int, viewportDp: Int, expectedHeroDp: Int) {
+        val first = series("Synthetic cinema feature").copy(banner = artwork(960, 540))
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                BoxWithConstraints(Modifier.width(widthDp.dp).height(viewportDp.dp)
+                    .background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {
+                    val measuredViewport = maxHeight
+                    val posterStyle = PosterCardStyleUiState()
+                    val wideLayout = rememberContinueWatchingLayout(maxWidth.value, posterStyle)
+                    val reserve = continueWatchingHeroViewportReserveHeight(
+                        style = ContinueWatchingSectionStyle.Wide,
+                        layout = wideLayout,
+                        basePosterWidthDp = posterStyle.widthDp,
+                    )
+                    val listState = rememberLazyListState()
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = RepresentativeOverlay),
+                    ) {
+                        item {
+                            HomeHeroSection(
+                                items = listOf(first), viewportHeight = measuredViewport,
+                                mobileBelowSectionHeightHint = reserve + RepresentativeOverlay,
+                                listState = listState, trailerPlaybackEnabled = false,
+                                modifier = Modifier.fillMaxWidth().testTag(HERO),
+                                onItemClick = { opened = it.id },
+                            )
+                        }
+                        item { RepresentativeWideShelf(wideLayout, reserve) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag(HERO).assertIsDisplayed()
+        capture("phone$widthDp-font100-wide-reserve", first)
+        val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
+        val unit = with(compose.density) { 1.dp.toPx() }
+        assertEquals(expectedHeroDp * unit, hero.height, 1f, "Actual hero height using Wide reserve")
+        assertFacts()
+        assertTitleOpens(first)
+        assertReservedShelf(allowScrolled = false)
+    }
+
+    /** Actual Wide metrics, representative local shelf rather than live Continue Watching data or UI. */
+    @Composable
+    private fun RepresentativeWideShelf(layout: ContinueWatchingLayout, reservedHeight: Dp) {
+        Column(Modifier.fillMaxWidth().height(reservedHeight).testTag(RESERVED_SHELF)) {
+            Box(Modifier.fillMaxWidth().height(40.dp)) {
+                Text("First shelf", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground)
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.width(layout.wideCardWidth).height(layout.wideCardHeight)
+                .background(Color(0xFF23496C)).testTag(SHELF_CARD)) {
+                Text("Continue watching", style = MaterialTheme.typography.labelSmall,
+                    color = Color.White, modifier = Modifier.padding(8.dp))
+            }
+            Spacer(Modifier.height(HomeContinueWatchingSectionBottomPadding))
+            // The remaining 24dp is the production Wide shelf clearance.
+        }
+    }
+
+    private fun assertReservedShelf(allowScrolled: Boolean) {
+        assertFirstShelf()
+        val viewport = compose.onNodeWithTag(FIXTURE).fetchSemanticsNode().boundsInRoot
+        val shelf = compose.onNodeWithTag(RESERVED_SHELF).assertIsDisplayed().fetchSemanticsNode()
+        val unit = with(compose.density) { 1.dp.toPx() }
+        assertEquals(206f * unit, shelf.size.height.toFloat(), 1f, "Compact Wide reserve")
+        assertTrue(shelf.boundsInRoot.bottom <= viewport.bottom - 64f * unit + 1f,
+            "Representative Wide shelf extends under reserved navigation area")
+        if (!allowScrolled) {
+            val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
+            assertEquals(hero.bottom, shelf.boundsInRoot.top, 1f, "Hero-to-shelf blank gap or overlap")
+        }
+    }
+
+    private fun assertFullHeroText(
+        label: String,
+        hero: Rect,
+        measurer: TextMeasurer,
+        singleLine: Boolean = false,
+    ): Rect {
+        val interaction = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        val node = interaction.fetchSemanticsNode()
+        assertInside(node.boundsInRoot, hero, label)
+        assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f, "$label clipped horizontally")
+        assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$label clipped vertically")
+        val layouts = mutableListOf<TextLayoutResult>()
+        interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
+        val input = layouts.single().layoutInput
+        assertEquals(label, input.text.text)
+        val text = compose.runOnIdle {
+            measurer.measure(
+                text = input.text, style = input.style, overflow = input.overflow,
+                softWrap = input.softWrap, maxLines = input.maxLines, placeholders = input.placeholders,
+                constraints = Constraints(maxWidth = node.size.width, maxHeight = node.size.height),
+                layoutDirection = input.layoutDirection, density = input.density,
+                fontFamilyResolver = input.fontFamilyResolver, skipCache = true,
+            )
+        }
+        assertTrue(!text.didOverflowWidth && !text.didOverflowHeight, "Hidden text at full hero: $label")
+        assertTrue(text.lineCount > 0 && (0 until text.lineCount).none(text::isLineEllipsized), "Ellipsized $label")
+        assertEquals(label.length, text.getLineEnd(text.lineCount - 1, visibleEnd = true), "Incomplete $label")
+        for (line in 0 until text.lineCount) {
+            assertTrue(text.getLineLeft(line) >= -1f && text.getLineRight(line) <= node.size.width + 1f &&
+                text.getLineTop(line) >= -1f && text.getLineBottom(line) <= node.size.height + 1f,
+                "$label line outside rendered pixel bounds")
+        }
+        if (singleLine) assertEquals(1, text.lineCount, "Rating value split across lines: $label")
+        return node.boundsInRoot
     }
 
     private fun series(title: String) = MetaPreview(
@@ -373,5 +658,7 @@ class HomeHeroWholeVisualEvidenceTest {
         const val FIXTURE = "whole-hero-visual-fixture"
         const val HERO = "whole-hero-content"
         const val SHELF_CARD = "whole-hero-first-shelf-card"
+        const val RESERVED_SHELF = "whole-hero-wide-reserved-shelf"
+        val RepresentativeOverlay = 64.dp
     }
 }

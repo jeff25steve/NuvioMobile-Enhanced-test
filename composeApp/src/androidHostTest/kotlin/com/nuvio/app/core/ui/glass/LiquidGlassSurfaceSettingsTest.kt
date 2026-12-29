@@ -263,7 +263,6 @@ class LiquidGlassSurfaceSettingsTest {
             LiquidGlassSurface.CATEGORY_HEADER_BACK_BUTTON,
             LiquidGlassSurface.PROFILE_WATCH_TIME,
             LiquidGlassSurface.SUPPORTER_MEMBERSHIP,
-            LiquidGlassSurface.HOME_HERO_INDICATOR,
         )
 
         LiquidGlassSurface.entries.forEach { surface ->
@@ -320,55 +319,6 @@ class LiquidGlassSurfaceSettingsTest {
         assertEquals(watchTime, restored.forSurface(LiquidGlassSurface.PROFILE_WATCH_TIME))
         assertEquals(supporter, restored.forSurface(LiquidGlassSurface.SUPPORTER_MEMBERSHIP))
         assertEquals(LiquidGlassSurfaceOverrides(), restored.forSurface(LiquidGlassSurface.SETTINGS))
-    }
-
-    @Test
-    fun heroIndicatorGlassHasIndependentDefaultsAndOverrides() {
-        val hero = LiquidGlassSurface.HOME_HERO_INDICATOR
-        assertTrue(hero.defaultEnabled)
-        assertTrue(hero.supportsLens)
-        assertTrue(hero.defaultDepthEffect)
-        assertFalse(hero.supportsIconTint)
-        assertEquals(LiquidGlassMaterial.LIQUID, hero.defaultMaterial)
-        assertEquals(LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.52f), liquidGlassSurfaceRecipe(hero))
-
-        // Older settings omit the new field. Neither Library nor Detail overrides seed it.
-        val existing = decodeLiquidGlassSurfaceSettings(
-            """{"library":{"enabled":false,"blurRadiusDp":19},"details":{"tintOpacity":0.7}}"""
-        )
-        assertEquals(LiquidGlassSurfaceOverrides(), existing.forSurface(hero))
-        assertFalse(encodeLiquidGlassSurfaceSettings(existing).contains("homeHeroIndicator"))
-
-        val tuned = LiquidGlassSurfaceOverrides(
-            enabled = false,
-            cornerRadiusPercent = 35f,
-            blurRadiusDp = 5f,
-            refractionHeightDp = 2f,
-            refractionAmountDp = 4f,
-            tintOpacity = 0.5f,
-            material = LiquidGlassMaterial.FROSTED,
-            depthEffect = false,
-        )
-        val updated = existing.withSurface(hero, tuned)
-        val restored = decodeLiquidGlassSurfaceSettings(encodeLiquidGlassSurfaceSettings(updated))
-        assertEquals(tuned, restored.forSurface(hero))
-        assertEquals(existing.forSurface(LiquidGlassSurface.LIBRARY), restored.forSurface(LiquidGlassSurface.LIBRARY))
-        assertEquals(existing.forSurface(LiquidGlassSurface.DETAILS), restored.forSurface(LiquidGlassSurface.DETAILS))
-        assertFalse(shouldRenderLiquidGlassSurface(hero, tuned, preview = true, masterEnabled = true))
-        assertFalse(shouldRenderLiquidGlassSurface(hero, LiquidGlassSurfaceOverrides(), preview = false, masterEnabled = false))
-        assertTrue(shouldRenderLiquidGlassSurface(hero, LiquidGlassSurfaceOverrides(), preview = true, masterEnabled = false))
-        assertEquals(existing, restored.withSurface(hero, LiquidGlassSurfaceOverrides()))
-
-        val excessive = LiquidGlassSurfaceOverrides(blurRadiusDp = 32f, refractionHeightDp = 48f, refractionAmountDp = 48f)
-        val bounded = existing.withSurface(hero, excessive).forSurface(hero)
-        assertEquals(8f, bounded.blurRadiusDp)
-        assertEquals(4f, bounded.refractionHeightDp)
-        assertEquals(8f, bounded.refractionAmountDp)
-        assertEquals(excessive, existing.withSurface(LiquidGlassSurface.LIBRARY, excessive).forSurface(LiquidGlassSurface.LIBRARY))
-        val storedExcessive = decodeLiquidGlassSurfaceSettings(
-            """{"homeHeroIndicator":{"blurRadiusDp":32,"refractionHeightDp":48,"refractionAmountDp":48}}"""
-        )
-        assertEquals(bounded, storedExcessive.forSurface(hero))
     }
 
     @Test
@@ -439,7 +389,6 @@ class LiquidGlassSurfaceSettingsTest {
             LiquidGlassSurface.DETAIL_TRAILER_SELECTOR,
             LiquidGlassSurface.LIBRARY,
             LiquidGlassSurface.CATEGORY_HEADER_BACK_BUTTON,
-            LiquidGlassSurface.HOME_HERO_INDICATOR,
         )
 
         LiquidGlassSurface.entries.forEach { surface ->

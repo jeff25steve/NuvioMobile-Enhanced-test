@@ -1,6 +1,7 @@
 package com.nuvio.app.features.home.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -16,15 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -46,10 +42,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
-import com.nuvio.app.core.ui.glass.LiquidGlassSurface
-import com.nuvio.app.core.ui.glass.liquidGlassForSurface
-import com.nuvio.app.core.ui.glass.liquidGlassShape
 import kotlin.math.roundToInt
 
 /**
@@ -72,9 +64,7 @@ internal fun AccessibleHeroPageIndicator(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onFocusChanged: (Boolean) -> Unit = {},
-    backdrop: Backdrop? = null,
     reduceMotion: Boolean = false,
-    previewGlass: Boolean = false,
 ) {
     if (itemCount <= 1) return
     val selected = selectedIndex.coerceIn(0, itemCount - 1)
@@ -87,15 +77,12 @@ internal fun AccessibleHeroPageIndicator(
     val reduced by rememberUpdatedState(reduceMotion)
     var focused by remember { mutableStateOf(false) }
     val color = MaterialTheme.colorScheme.onBackground
-    // The adaptive glass film describes the dark/light canvas sampled by
-    // the tiny lens, not the opaque foreground fallback. Keep those separate
-    // so a near-black hero receives its normal sheen while disabled glass
-    // still paints an unmistakable solid selected pill.
+    // The solid selected capsule and quieter marks preserve their visual
+    // hierarchy in both dark and light schemes.
     val canvasColor = MaterialTheme.colorScheme.background
     // Light schemes need a little more neutral contrast against a pale
     // canvas, while dark schemes retain the quieter original marks.
     val neutralOpacity = if (canvasColor.luminance() > 0.5f) 0.50f else 0.42f
-    val solidSelection = remember(color) { SolidColor(color) }
     DisposableEffect(Unit) {
         onDispose { if (focused) onFocused(false) }
     }
@@ -162,10 +149,9 @@ internal fun AccessibleHeroPageIndicator(
                 )
             },
     ) {
-        // Both the decorative row and the single lens use the very same measured
-        // width and live pager frame. No independent animation clock or backdrop
-        // capture is created here. The caller supplies only the actual strip
-        // behind this control; unavailable/disabled glass remains a solid pill.
+        // Both the decorative row and the single solid capsule use the same
+        // measured width and live pager frame. No extra animation clock or
+        // backdrop capture is needed.
         Canvas(Modifier.matchParentSize()) {
             val dotHeight = minOf(8.dp.toPx(), size.height)
             val top = (size.height - dotHeight) / 2f
@@ -203,11 +189,8 @@ internal fun AccessibleHeroPageIndicator(
             }
         }
 
-        val surface = LiquidGlassSurface.HOME_HERO_INDICATOR
-        val rimShape = liquidGlassShape(surface, CircleShape, preview = previewGlass)
-        // The layout node places the real single lens child in physical pixels,
-        // before Backdrop samples its position. Do not translate a glass layer
-        // outside drawBackdrop: that would sample the wrong source coordinates.
+        // Place the single selected child in physical pixels, using the
+        // same geometry as the decorative dots and press hit testing.
         Box(
             Modifier
                 .matchParentSize()
@@ -231,43 +214,14 @@ internal fun AccessibleHeroPageIndicator(
                         val child = measurable.measure(Constraints.fixed(right - left, dotHeight))
                         layout(width, height) {
                             // Only seam opacity uses a layer; placement is absolute
-                            // and carries the correct physical source coordinates.
+                            // so the mirrored physical geometry remains exact.
                             val top = (height - dotHeight) / 2
                             if (lens.alpha < 1f) child.placeWithLayer(left, top) { alpha = lens.alpha }
                             else child.place(left, top)
                         }
                     }
                 }
-                // The explicit renderer appends its effect to the receiver.
-                // Keep the frame-positioning layout outside that receiver so
-                // the lens is measured exactly once, in the intended pixels.
-                .then(
-                    Modifier.liquidGlassForSurface(
-                        surface = surface,
-                        shape = CircleShape,
-                        tint = color,
-                        fallback = canvasColor,
-                        fallbackBrush = solidSelection,
-                        explicitBackdrop = backdrop,
-                        useExplicitBackdrop = true,
-                        preview = previewGlass,
-                    ),
-                )
-                .drawWithCache {
-                    val path = Path().apply { addOutline(rimShape.createOutline(size, layoutDirection, this@drawWithCache)) }
-                    val rim = 0.65.dp.toPx()
-                    val rimLight = Brush.verticalGradient(
-                        0f to color.copy(alpha = color.alpha * 0.88f),
-                        1f to color.copy(alpha = color.alpha * 0.55f),
-                        endY = size.height,
-                    )
-                    onDrawWithContent {
-                        drawContent()
-                        // The independent narrow rim keeps selected state legible
-                        // even over a near-black scrim or a transparent recipe.
-                        drawPath(path, brush = rimLight, style = Stroke(rim))
-                    }
-                },
+                .background(color, CircleShape),
         )
     }
 }

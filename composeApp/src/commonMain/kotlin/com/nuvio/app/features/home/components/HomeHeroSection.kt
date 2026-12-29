@@ -109,11 +109,6 @@ import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.platformPhysicalTopInset
 import com.nuvio.app.core.ui.rememberDynamicArtworkBackgroundEnabled
 import com.nuvio.app.core.ui.withVerticalBar
-import com.nuvio.app.core.ui.glass.LiquidGlassSettings
-import com.nuvio.app.core.ui.glass.LiquidGlassStyle
-import com.nuvio.app.core.ui.glass.LiquidGlassSurface
-import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
-import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.HeroTrailerAudioState
 import com.nuvio.app.features.details.HeroTrailerSurface
@@ -765,8 +760,10 @@ internal fun HomeHeroSection(
                                                 .then(if (active) Modifier else Modifier.clearAndSetSemantics {})
                                                 .graphicsLayer {
                                                     val offset = heroPageOffset(pagerState, layer.page)
-                                                    alpha = heroTitleOpacity(offset)
-                                                    translationX = motion.contentSwipeOffsetFraction(offset) * heroWidthPx * physicalSwipeDirection
+                                                    // Use the very same owner as semantics and the click action.
+                                                    // Never fade both titles away or show two labels at the handoff.
+                                                    alpha = heroTitleOpacity(active)
+                                                    translationX = motion.activeTitleSwipeOffsetFraction(offset) * heroWidthPx * physicalSwipeDirection
                                                 },
                                         ) {
                                             HeroContentBlock(
@@ -869,33 +866,12 @@ private fun HeroPageIndicator(
 ) {
     if (itemCount <= 1) return
     val selected = pagerState.settledPage % itemCount
-    val surface = LiquidGlassSurface.HOME_HERO_INDICATOR
-    val material = LiquidGlassSettings.surfaceOverrides.forSurface(surface).material ?: surface.defaultMaterial
-    val useGlass = isLiquidGlassSurfaceEffectivelyEnabled(
-        surface, platformSupported = isLiquidGlassAvailable(),
-    ) && LiquidGlassStyle(material = material).usesBackdrop
-    val fadeColor = LocalDynamicArtworkBackgroundColor.current
-    val themeBackground = MaterialTheme.colorScheme.background
-    val onBackground = MaterialTheme.colorScheme.onBackground
-    val stripBackdrop = if (useGlass) rememberHeroIndicatorTonalBackdrop(
-        baseColor = { fadeColor?.value ?: themeBackground },
-        onBackground = onBackground,
-    ) else null
-
-    // The bottom of the full-bleed hero already fades into the same local wash
-    // that surrounds the card hero. Draw the same small tonal strip directly
-    // into the local lens; never sample the large image, video or navigation.
-    // 16dp of horizontal margin on each side supports the lens sampling.
+    // Retain identical control height, centered geometry and horizontal
+    // margin for the static hero and card layout.
     Box(
         modifier = Modifier.width((maxOf(48f, heroIndicatorSpan(itemCount)) + 32f).dp).height(48.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (stripBackdrop != null) {
-            Box(
-                Modifier.matchParentSize()
-                    .heroIndicatorProceduralSource(stripBackdrop),
-            )
-        }
         AccessibleHeroPageIndicator(
             itemCount = itemCount,
             selectedIndex = selected,
@@ -916,7 +892,6 @@ private fun HeroPageIndicator(
                 }
             },
             onFocusChanged = onFocusChanged,
-            backdrop = stripBackdrop,
             reduceMotion = reducedMotion,
         )
     }
@@ -1023,12 +998,6 @@ internal fun HomeHeroReservedSpace(
                 .height(heroHeight),
         )
     }
-}
-
-internal fun heroTitleOpacity(offset: Float): Float {
-    // Smooth only the handoff. Two competing titles should never overlap.
-    val t = ((0.5f - abs(offset)) / 0.32f).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
 }
 
 internal fun heroLogoHeight(width: Int, height: Int, ratio: Float): Int =

@@ -27,6 +27,13 @@ internal enum class HomeHeroMotionProfile(
     fun contentSwipeOffsetFraction(pageOffset: Float): Float =
         -boundedPageOffset(pageOffset) * contentParallax
 
+    // The title has exactly one selected owner. Settle its translation at zero
+    // on either side of the nearest-page handoff so the visible label cannot jump.
+    fun activeTitleSwipeOffsetFraction(pageOffset: Float): Float {
+        val offset = boundedPageOffset(pageOffset)
+        return contentSwipeOffsetFraction(offset) * (1f - 2f * abs(offset)).coerceAtLeast(0f)
+    }
+
     fun scrollTranslationY(scrollOffsetPx: Float, heightPx: Float): Float =
         boundedScrollOffset(scrollOffsetPx, heightPx) * scrollParallax
 
@@ -41,6 +48,9 @@ internal enum class HomeHeroMotionProfile(
     private fun boundedScrollOffset(value: Float, height: Float): Float =
         if (value.isFinite() && height.isFinite() && height > 0f) value.coerceIn(0f, height) else 0f
 }
+
+/** Only the same selected owner as the title action is visibly rendered. */
+internal fun heroTitleOpacity(active: Boolean): Float = if (active) 1f else 0f
 
 internal fun homeHeroMotionProfile(reducedMotion: Boolean, cardStyle: Boolean): HomeHeroMotionProfile =
     when {

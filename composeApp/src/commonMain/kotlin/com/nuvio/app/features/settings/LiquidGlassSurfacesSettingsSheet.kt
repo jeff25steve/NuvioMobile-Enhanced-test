@@ -162,9 +162,6 @@ import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamBadge
 import com.nuvio.app.features.streams.StreamBadgePlacement
-import com.nuvio.app.core.ui.glass.HOME_HERO_INDICATOR_MAX_BLUR_DP
-import com.nuvio.app.core.ui.glass.HOME_HERO_INDICATOR_MAX_REFRACTION_HEIGHT_DP
-import com.nuvio.app.core.ui.glass.HOME_HERO_INDICATOR_MAX_REFRACTION_AMOUNT_DP
 import com.nuvio.app.core.ui.glass.LiquidGlassMaterial
 import com.nuvio.app.core.ui.glass.LiquidGlassStyle
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
@@ -266,7 +263,6 @@ import nuvio.composeapp.generated.resources.settings_liquid_glass_library_backgr
 import nuvio.composeapp.generated.resources.settings_liquid_glass_link_effects
 import nuvio.composeapp.generated.resources.settings_liquid_glass_link_effects_description
 import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_player
-import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_home_hero_indicator
 import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_stream_selection
 import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_stream_filters
 import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_stream_results
@@ -390,10 +386,8 @@ internal fun LiquidGlassSurfacesSettingsSheet(
             LiquidGlassSurface.entries.filter { it != LiquidGlassSurface.LIBRARY_CLOUD_CARDS }
         }
     }
-    val featuredStandaloneSurface = LiquidGlassSurface.HOME_HERO_INDICATOR
-        .takeIf { it in customizableSurfaces }
-    val standaloneSurfaces = remember(customizableSurfaces, featuredStandaloneSurface) {
-        liquidGlassStandaloneSurfaces(customizableSurfaces).filterNot { it == featuredStandaloneSurface }
+    val standaloneSurfaces = remember(customizableSurfaces) {
+        liquidGlassStandaloneSurfaces(customizableSurfaces)
     }
     val listState = rememberLazyListState()
     val editorListState = rememberLazyListState()
@@ -579,26 +573,6 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                     }
                 }
 
-                // The Home carousel lens is an independent, user-visible selection
-                // control. Keep its Studio entry reachable without expanding More surfaces.
-                featuredStandaloneSurface?.let { surface ->
-                    item(key = "liquid-glass-surface-${surface.name}") {
-                        LiquidGlassSurfaceListItem(
-                            surface = surface,
-                            overrides = settings.forSurface(surface),
-                            isTablet = isTablet,
-                            onOpen = {
-                                captureRootListPosition()
-                                selectedPreviewLayoutName = null
-                                selectedSurfaceName = surface.name
-                            },
-                            onToggle = { enabled ->
-                                onSurfaceChanged(surface, settings.forSurface(surface).copy(enabled = enabled))
-                            },
-                        )
-                    }
-                }
-
                 if (standaloneSurfaces.isNotEmpty()) {
                     item(key = "liquid-glass-standalone-surfaces-toggle") {
                         Row(
@@ -751,7 +725,6 @@ private fun LiquidGlassSurfaceListItem(
         LiquidGlassSurface.BOTTOM_SHEETS -> Icons.Rounded.Layers
         LiquidGlassSurface.PROFILE_WATCH_TIME -> Icons.Rounded.Schedule
         LiquidGlassSurface.SUPPORTER_MEMBERSHIP -> Icons.Rounded.Groups
-        LiquidGlassSurface.HOME_HERO_INDICATOR -> Icons.Rounded.Movie
         else -> null
     }
     val iconSize = if (isTablet) 42.dp else 36.dp
@@ -823,7 +796,6 @@ private fun LiquidGlassSurfaceListItem(
                     androidx.compose.material3.Switch(
                         checked = enabled,
                         onCheckedChange = onToggle,
-                        modifier = Modifier.semantics { contentDescription = title },
                     )
                 }
             }
@@ -1855,10 +1827,6 @@ private fun LiquidGlassSurfaceEditorControls(
     val nativeControlsAvailable = isNativeLiquidGlassControlsAvailable()
     val refractionSupported = isLiquidRefractionSupported()
     val recipe = remember(surface, overrides) { liquidGlassSurfaceRecipe(surface, overrides) }
-    val isHeroIndicator = surface == LiquidGlassSurface.HOME_HERO_INDICATOR
-    val maxBlur = if (isHeroIndicator) HOME_HERO_INDICATOR_MAX_BLUR_DP else 32f
-    val maxRefractionHeight = if (isHeroIndicator) HOME_HERO_INDICATOR_MAX_REFRACTION_HEIGHT_DP else 48f
-    val maxRefractionAmount = if (isHeroIndicator) HOME_HERO_INDICATOR_MAX_REFRACTION_AMOUNT_DP else 48f
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (liquidGlassBackgroundImageTarget(surface) != null) {
             LiquidGlassBackgroundImageControls(surface)
@@ -2007,10 +1975,10 @@ private fun LiquidGlassSurfaceEditorControls(
                     LiquidGlassEffectSlider(
                         title = stringResource(Res.string.settings_nav_bar_glass_blur_radius),
                         value = overrides.blurRadiusDp ?: recipe.blurRadiusDp,
-                        valueRange = 0f..maxBlur,
+                        valueRange = 0f..32f,
                         valueLabel = "${(overrides.blurRadiusDp ?: recipe.blurRadiusDp).roundToInt()} dp",
                         isTablet = isTablet,
-                        steps = maxBlur.toInt() - 1,
+                        steps = 31,
                         onValueChange = { onChanged(overrides.copy(blurRadiusDp = it)) },
                     )
                 }
@@ -2018,19 +1986,19 @@ private fun LiquidGlassSurfaceEditorControls(
                     LiquidGlassEffectSlider(
                         title = stringResource(Res.string.settings_nav_bar_glass_refraction_height),
                         value = overrides.refractionHeightDp ?: recipe.refractionHeightDp,
-                        valueRange = 0f..maxRefractionHeight,
+                        valueRange = 0f..48f,
                         valueLabel = "${(overrides.refractionHeightDp ?: recipe.refractionHeightDp).roundToInt()} dp",
                         isTablet = isTablet,
-                        steps = maxRefractionHeight.toInt() - 1,
+                        steps = 47,
                         onValueChange = { onChanged(overrides.copy(refractionHeightDp = it)) },
                     )
                     LiquidGlassEffectSlider(
                         title = stringResource(Res.string.settings_nav_bar_glass_refraction_amount),
                         value = overrides.refractionAmountDp ?: recipe.refractionAmountDp,
-                        valueRange = 0f..maxRefractionAmount,
+                        valueRange = 0f..48f,
                         valueLabel = "${(overrides.refractionAmountDp ?: recipe.refractionAmountDp).roundToInt()} dp",
                         isTablet = isTablet,
-                        steps = maxRefractionAmount.toInt() - 1,
+                        steps = 47,
                         onValueChange = { onChanged(overrides.copy(refractionAmountDp = it)) },
                     )
                 }
@@ -2068,7 +2036,7 @@ private fun LiquidGlassSurfaceEditorControls(
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_nav_bar_glass_depth_effect),
                         description = stringResource(Res.string.settings_nav_bar_glass_depth_effect_description),
-                        checked = overrides.depthEffect ?: surface.defaultDepthEffect,
+                        checked = overrides.depthEffect ?: false,
                         isTablet = isTablet,
                         onCheckedChange = { onChanged(overrides.copy(depthEffect = it)) },
                     )
@@ -2157,7 +2125,6 @@ private fun liquidGlassSurfaceTitle(surface: LiquidGlassSurface): String =
             LiquidGlassSurface.BOTTOM_SHEETS -> Res.string.settings_liquid_glass_surface_bottom_sheets
             LiquidGlassSurface.PROFILE_WATCH_TIME -> Res.string.profile_insights_stat_time
             LiquidGlassSurface.SUPPORTER_MEMBERSHIP -> Res.string.community_membership_title
-            LiquidGlassSurface.HOME_HERO_INDICATOR -> Res.string.settings_liquid_glass_surface_home_hero_indicator
         },
     )
 
@@ -2212,7 +2179,6 @@ private fun LiquidGlassSurfacePreview(
             LiquidGlassSurface.BOTTOM_SHEETS -> 148.dp
             LiquidGlassSurface.PROFILE_WATCH_TIME -> 188.dp
             LiquidGlassSurface.SUPPORTER_MEMBERSHIP -> 248.dp
-            LiquidGlassSurface.HOME_HERO_INDICATOR -> 120.dp
             else -> 88.dp
         }
 
@@ -2231,10 +2197,6 @@ private fun LiquidGlassSurfacePreview(
 
             LiquidGlassSurface.SEARCH -> LiquidGlassSearchPreview(
                 recipe = recipe,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            LiquidGlassSurface.HOME_HERO_INDICATOR -> LiquidGlassHeroIndicatorPreview(
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -2376,7 +2338,6 @@ private fun LiquidGlassSurfacePreview(
 
                             LiquidGlassSurface.PLAYER,
                             LiquidGlassSurface.SEARCH,
-                            LiquidGlassSurface.HOME_HERO_INDICATOR,
                             -> Unit
                         }
                     }
