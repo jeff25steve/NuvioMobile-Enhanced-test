@@ -1394,7 +1394,11 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.settings_liquid_glass_customize_description),
             pageLabel = appearancePage,
             section = stringResource(Res.string.settings_appearance_section_display),
-            searchTerms = listOf("customize glass", "glass surfaces", "glass editor"),
+            searchTerms = listOf(
+                "customize glass", "glass surfaces", "glass editor",
+                stringResource(Res.string.settings_liquid_glass_surface_home_hero_indicator),
+                "hero pagination", "carousel indicator",
+            ),
         )
     }
     addRow(

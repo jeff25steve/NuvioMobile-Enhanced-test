@@ -263,6 +263,7 @@ class LiquidGlassSurfaceSettingsTest {
             LiquidGlassSurface.CATEGORY_HEADER_BACK_BUTTON,
             LiquidGlassSurface.PROFILE_WATCH_TIME,
             LiquidGlassSurface.SUPPORTER_MEMBERSHIP,
+            LiquidGlassSurface.HOME_HERO_INDICATOR,
         )
 
         LiquidGlassSurface.entries.forEach { surface ->
@@ -319,6 +320,121 @@ class LiquidGlassSurfaceSettingsTest {
         assertEquals(watchTime, restored.forSurface(LiquidGlassSurface.PROFILE_WATCH_TIME))
         assertEquals(supporter, restored.forSurface(LiquidGlassSurface.SUPPORTER_MEMBERSHIP))
         assertEquals(LiquidGlassSurfaceOverrides(), restored.forSurface(LiquidGlassSurface.SETTINGS))
+    }
+
+    @Test
+    fun heroIndicatorGlassHasIndependentDefaultsAndOverrides() {
+        val hero = LiquidGlassSurface.HOME_HERO_INDICATOR
+        assertTrue(hero.defaultEnabled)
+        assertTrue(hero.supportsLens)
+        assertTrue(hero.defaultDepthEffect)
+        assertFalse(hero.supportsIconTint)
+        assertEquals(LiquidGlassMaterial.LIQUID, hero.defaultMaterial)
+        assertEquals(LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.52f), liquidGlassSurfaceRecipe(hero))
+
+        // Older settings omit the new field. Neither Library nor Detail overrides seed it.
+        val existing = decodeLiquidGlassSurfaceSettings(
+            """{"library":{"enabled":false,"blurRadiusDp":19},"details":{"tintOpacity":0.7}}"""
+        )
+        assertEquals(LiquidGlassSurfaceOverrides(), existing.forSurface(hero))
+        assertFalse(encodeLiquidGlassSurfaceSettings(existing).contains("homeHeroIndicator"))
+
+        val tuned = LiquidGlassSurfaceOverrides(
+            enabled = false,
+            cornerRadiusPercent = 35f,
+            blurRadiusDp = 5f,
+            refractionHeightDp = 2f,
+            refractionAmountDp = 4f,
+            tintOpacity = 0.5f,
+            material = LiquidGlassMaterial.FROSTED,
+            depthEffect = false,
+        )
+        val updated = existing.withSurface(hero, tuned)
+        val restored = decodeLiquidGlassSurfaceSettings(encodeLiquidGlassSurfaceSettings(updated))
+        assertEquals(tuned, restored.forSurface(hero))
+        assertEquals(existing.forSurface(LiquidGlassSurface.LIBRARY), restored.forSurface(LiquidGlassSurface.LIBRARY))
+        assertEquals(existing.forSurface(LiquidGlassSurface.DETAILS), restored.forSurface(LiquidGlassSurface.DETAILS))
+        assertFalse(shouldRenderLiquidGlassSurface(hero, tuned, preview = true, masterEnabled = true))
+        assertFalse(shouldRenderLiquidGlassSurface(hero, LiquidGlassSurfaceOverrides(), preview = false, masterEnabled = false))
+        assertTrue(shouldRenderLiquidGlassSurface(hero, LiquidGlassSurfaceOverrides(), preview = true, masterEnabled = false))
+        assertEquals(existing, restored.withSurface(hero, LiquidGlassSurfaceOverrides()))
+
+        val excessive = LiquidGlassSurfaceOverrides(blurRadiusDp = 32f, refractionHeightDp = 48f, refractionAmountDp = 48f)
+        val bounded = existing.withSurface(hero, excessive).forSurface(hero)
+        assertEquals(8f, bounded.blurRadiusDp)
+        assertEquals(4f, bounded.refractionHeightDp)
+        assertEquals(8f, bounded.refractionAmountDp)
+        assertEquals(excessive, existing.withSurface(LiquidGlassSurface.LIBRARY, excessive).forSurface(LiquidGlassSurface.LIBRARY))
+        val storedExcessive = decodeLiquidGlassSurfaceSettings(
+            """{"homeHeroIndicator":{"blurRadiusDp":32,"refractionHeightDp":48,"refractionAmountDp":48}}"""
+        )
+        assertEquals(bounded, storedExcessive.forSurface(hero))
+    }
+
+    @Test
+    fun heroIndicatorOpticalTopologyTracksDiscreteEffectGraphNotContinuousRecipeValues() {
+        val surface = LiquidGlassSurface.HOME_HERO_INDICATOR
+        val defaults = liquidGlassSurfaceRecipe(surface)
+        fun topology(
+            recipe: LiquidGlassSurfaceRecipe = defaults,
+            material: LiquidGlassMaterial = LiquidGlassMaterial.LIQUID,
+            enabled: Boolean = true,
+            renderer: Boolean = true,
+            refraction: Boolean = true,
+            ready: Boolean = true,
+            vibrancy: Boolean = true,
+            depth: Boolean = true,
+            chromatic: Boolean = false,
+        ) = homeHeroOpticalTopology(
+            recipe = recipe,
+            materialStyle = LiquidGlassStyle(material = material),
+            enabled = enabled,
+            rendererEnabled = renderer,
+            refractionSupported = refraction,
+            backdropReady = ready,
+            withVibrancy = vibrancy,
+            depthEffect = depth,
+            chromaticAberration = chromatic,
+        )
+        val active = HomeHeroOpticalTopology(true, true, true, true, true, false)
+        val matte = HomeHeroOpticalTopology(false, false, false, false, false, false)
+        assertEquals(active, topology())
+        // Positive-to-positive edits retain the exact same topology key.
+        assertEquals(active, topology(defaults.copy(refractionAmountDp = 8f, blurRadiusDp = 5f)))
+        assertEquals(active, topology(defaults.copy(refractionHeightDp = 1f, cornerRadiusPercent = 25f, tintOpacity = 0.3f)))
+        val noLens = active.copy(refractionActive = false, depthEffect = false)
+        assertEquals(noLens, topology(defaults.copy(refractionAmountDp = 0f)))
+        assertEquals(noLens, topology(defaults.copy(refractionHeightDp = 0f)))
+        assertEquals(noLens, topology(defaults.copy(cornerRadiusPercent = 0f)))
+        // The native shape rounds percent before scaling. Fractional values
+        // below half a percent are still square; the first real corner
+        // activates the lens and changes the effect topology.
+        assertEquals(noLens, topology(defaults.copy(cornerRadiusPercent = 0.1f)))
+        assertEquals(noLens, topology(defaults.copy(cornerRadiusPercent = 0.49f)))
+        assertEquals(active, topology(defaults.copy(cornerRadiusPercent = 0.5f)))
+        fun requestedClearTopology(corner: Float): HomeHeroOpticalTopology {
+            val material = effectiveLiquidGlassMaterial(
+                surface, LiquidGlassMaterial.CLEAR, refractionSupported = true,
+                cornerRadiusPercent = corner,
+            )
+            return topology(defaults.copy(cornerRadiusPercent = corner), material)
+        }
+        // Clear follows the same rounded boundary: square falls back to
+        // Liquid blur, whereas the first positive corner enables Clear lens.
+        assertEquals(noLens, requestedClearTopology(0.49f))
+        assertEquals(active.copy(blurActive = false), requestedClearTopology(0.5f))
+        assertEquals(noLens, topology(material = LiquidGlassMaterial.FROSTED))
+        assertEquals(noLens, topology(refraction = false))
+        assertEquals(noLens, topology(defaults.copy(refractionAmountDp = 0f), depth = false, chromatic = true))
+        assertEquals(active.copy(blurActive = false), topology(material = LiquidGlassMaterial.CLEAR))
+        assertEquals(active.copy(blurActive = false), topology(defaults.copy(blurRadiusDp = 0f)))
+        assertEquals(active.copy(vibrancyActive = false), topology(vibrancy = false))
+        assertEquals(active.copy(depthEffect = false), topology(depth = false))
+        assertEquals(active.copy(chromaticAberration = true), topology(chromatic = true))
+        assertEquals(matte, topology(material = LiquidGlassMaterial.SOLID))
+        assertEquals(matte, topology(enabled = false))
+        assertEquals(matte, topology(renderer = false))
+        assertEquals(matte, topology(ready = false))
     }
 
     @Test
@@ -389,6 +505,7 @@ class LiquidGlassSurfaceSettingsTest {
             LiquidGlassSurface.DETAIL_TRAILER_SELECTOR,
             LiquidGlassSurface.LIBRARY,
             LiquidGlassSurface.CATEGORY_HEADER_BACK_BUTTON,
+            LiquidGlassSurface.HOME_HERO_INDICATOR,
         )
 
         LiquidGlassSurface.entries.forEach { surface ->
