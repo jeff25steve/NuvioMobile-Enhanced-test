@@ -94,6 +94,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.Disposable
 import coil3.request.ImageRequest
+import coil3.size.Precision
 import coil3.size.Scale
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
@@ -491,6 +492,9 @@ internal fun HomeHeroSection(
                                 .data(target.url)
                                 .size(target.size.widthPx, target.size.heightPx)
                                 .scale(scale)
+                                // Match AsyncImagePainter's effective precision: prefetch must
+                                // not upscale smaller sources before the visible draw.
+                                .precision(Precision.INEXACT)
                                 .build()
                             activeRequests[target] = imageLoader.enqueue(request)
                         }
@@ -589,7 +593,6 @@ internal fun HomeHeroSection(
                             key(layer.page, effectiveArtworkSource, item.type, item.id, artworkUrl) {
                                 HomeHeroArtwork(
                                     artworkUrl = artworkUrl,
-                                    title = item.name,
                                     active = isCurrentLayer,
                                     isCardStyle = isCardStyle,
                                     isTablet = layout.isTablet,
@@ -942,10 +945,8 @@ private data class HeroPageLayer(
     val itemIndex: Int,
 )
 
-private fun heroArtworkUrl(item: MetaPreview, source: HomeHeroArtworkSource): String? = when (source) {
-    HomeHeroArtworkSource.POSTER -> item.poster ?: item.banner
-    HomeHeroArtworkSource.BACKDROP -> item.banner ?: item.poster
-}
+private fun heroArtworkUrl(item: MetaPreview, source: HomeHeroArtworkSource): String? =
+    selectHomeHeroArtworkUrl(item.poster, item.banner, source)
 
 private fun heroPageOffset(
     pagerState: PagerState,
@@ -1383,7 +1384,11 @@ private fun Modifier.homeHeroPagerGesture(
                 velocityTracker.addPosition(change.uptimeMillis, change.position)
 
                 if (!change.pressed) {
-                    if (dragging) {
+                    if (dragging && change.isConsumed) {
+                        // Compose synthesizes a consumed up on pointer cancellation;
+                        // an interrupted swipe is not a committed page selection.
+                        pagerState.requestScrollToPage(startPage)
+                    } else if (dragging) {
                         val targetPage = resolveHeroTargetPage(
                             startPage = startPage,
                             pageCount = pagerState.pageCount,

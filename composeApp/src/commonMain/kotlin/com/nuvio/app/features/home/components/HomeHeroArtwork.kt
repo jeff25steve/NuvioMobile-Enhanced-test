@@ -109,7 +109,6 @@ internal fun homeHeroArtworkTransform(
 @Composable
 internal fun HomeHeroArtwork(
     artworkUrl: String?,
-    title: String,
     active: Boolean,
     isCardStyle: Boolean,
     isTablet: Boolean,
@@ -160,7 +159,10 @@ internal fun HomeHeroArtwork(
     // Compose rounds the explicit height to physical pixels. End the fade on
     // that exact same pixel so fractional-density layouts leave no seam.
     val bandHeightPx = frame.heightPx.roundToInt().coerceAtLeast(0)
-    val renderFrame = frame.copy(heightPx = bandHeightPx.toFloat())
+    val renderFrame = frame.copy(
+        heightPx = bandHeightPx.toFloat(),
+        fadeStartPx = frame.fadeStartPx?.let { bandHeightPx.toFloat() * (it / frame.heightPx) },
+    )
     val frameHeight = with(density) { bandHeightPx.toFloat().toDp() }
     val continuation = heroArtworkContinuationLayout(
         frame = renderFrame,
@@ -224,11 +226,16 @@ internal fun HomeHeroArtwork(
                 .then(
                     if (continuationPainter != null) {
                         Modifier.drawWithCache {
-                            val start = (frame.fadeStartPx ?: size.height).coerceIn(0f, size.height)
-                            val mask = if (size.height > start) Brush.verticalGradient(
-                                colors = listOf(Color.Black, Color.Transparent),
+                            val start = (renderFrame.fadeStartPx ?: size.height).coerceIn(0f, size.height)
+                            val end = (renderFrame.fadeEndPx ?: size.height).coerceIn(start, size.height)
+                            val mask = if (end > start) Brush.verticalGradient(
+                                0f to Color.Black,
+                                0.25f to Color.Black.copy(alpha = heroArtworkSharpAlpha(0.25f)),
+                                0.5f to Color.Black.copy(alpha = heroArtworkSharpAlpha(0.5f)),
+                                0.75f to Color.Black.copy(alpha = heroArtworkSharpAlpha(0.75f)),
+                                1f to Color.Transparent,
                                 startY = start,
-                                endY = size.height,
+                                endY = end,
                             ) else null
                             onDrawWithContent {
                                 drawContent()
@@ -243,7 +250,9 @@ internal fun HomeHeroArtwork(
         ) {
             AsyncImage(
                 model = model,
-                contentDescription = title,
+                // Both card backdrop and full-bleed title already name this media.
+                // The scene is decorative; exposing it repeats the title to screen readers.
+                contentDescription = null,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     // A loaded painter may be drawn before the next layout.
                     // Never reveal the old deep crop for that first frame.
@@ -280,8 +289,8 @@ internal fun HomeHeroArtwork(
 
 /**
  * A small, soft extension of the *bottom* of the existing photograph.
- * The overlap preserves the original bottom texture as the sharp image
- * fades; only the region beyond its edge mirrors/extends that texture.
+ * The overlap preserves the interior scene texture as the sharp image
+ * fades before its bottom edge; below it, mirror/extend that same strip.
  * The full-size hero never gets a second sharp image or full-size blur.
  */
 @Composable
@@ -346,7 +355,7 @@ private fun HomeHeroAmbientContinuation(
                     val lowScaleX = size.width / heroWidthPx
                     val drawWidth = imageWidth * lowScaleX
                     val overlapHeight = size.height * (continuation.overlapHeightPx / continuation.heightPx)
-                    val stripFraction = 1f - continuation.sourceStartFraction
+                    val stripFraction = continuation.tailSourceFraction
                     val overlapImageHeight = overlapHeight / stripFraction
                     val mirroredHeight = size.height * (continuation.mirroredHeightPx / continuation.heightPx)
                     val mirrorImageHeight = mirroredHeight / stripFraction
@@ -362,12 +371,12 @@ private fun HomeHeroAmbientContinuation(
                                 with(painter) { draw(Size(drawWidth, overlapImageHeight)) }
                             }
                         }
-                        // Reflect the lower edge into the remaining region.
+                        // Reflect the same interior strip into the remaining region.
                         // All draws are clipped and defocused at the bounded
                         // small size; no second recognisable face or raw image.
                         if (mirroredHeight > 0f) {
                             clipRect(top = overlapHeight, bottom = tailTop) {
-                                translate(x, overlapHeight + mirrorImageHeight) {
+                                translate(x, overlapHeight + mirrorImageHeight * continuation.sourceEndFraction) {
                                     scale(1f, -1f, pivot = Offset.Zero) {
                                         with(painter) { draw(Size(drawWidth, mirrorImageHeight)) }
                                     }

@@ -3,6 +3,8 @@ package com.nuvio.app.features.home.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,6 +144,8 @@ internal fun HomeHeroMetaRows(
                 ratings = ratings,
                 maxItems = HERO_RATINGS_LIMIT,
                 order = ratingOrder,
+                wrap = true,
+                wrapAlignment = horizontalAlignment,
             )
         }
     }
@@ -238,11 +244,51 @@ private fun HeroMetaFact(compact: Boolean, content: @Composable () -> Unit) {
 
 @Composable
 private fun HeroStatusBadge(badges: List<String>) {
-    DetailHeroMetaBadge(
-        text = badges.first(),
-        secondaryText = badges.getOrNull(1),
-        contentColor = MaterialTheme.colorScheme.onBackground,
-    )
+    val color = MaterialTheme.colorScheme.onBackground
+    val textStyle = MaterialTheme.typography.labelMedium
+    val textMeasurer = rememberTextMeasurer(cacheSize = 4)
+    val density = LocalDensity.current
+    // Match the exact shared chip's typography, rounded padding, divider and
+    // spacing. Avoid guessing by language length or hard-coded font scale.
+    val labelWidthPx = remember(badges, textStyle, textMeasurer) {
+        badges.sumOf { label ->
+            textMeasurer.measure(
+                text = AnnotatedString(label), style = textStyle,
+                softWrap = false, maxLines = 1,
+            ).size.width
+        }
+    }
+    val chromeWidthPx = with(density) {
+        val horizontalPadding = 2 * 8.dp.roundToPx()
+        val betweenLabels = if (badges.size > 1) 2 * 8.dp.roundToPx() + 1.dp.roundToPx() else 0
+        horizontalPadding + betweenLabels
+    }
+
+    BoxWithConstraints {
+        if (labelWidthPx.toLong() + chromeWidthPx <= constraints.maxWidth) {
+            DetailHeroMetaBadge(
+                text = badges.first(),
+                secondaryText = badges.getOrNull(1),
+                contentColor = color,
+            )
+        } else {
+            // Keep each real label readable instead of forcing the combined
+            // pill to ellipsize one. Single chips can themselves use two lines.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                badges.forEach { label ->
+                    DetailHeroMetaBadge(
+                        text = label,
+                        contentColor = color,
+                        allowLabelWrap = true,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

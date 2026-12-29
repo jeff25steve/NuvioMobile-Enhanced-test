@@ -115,6 +115,35 @@ class HomeHeroPagerTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp")
+    fun cancelledHorizontalDragRestoresOriginalPageAndRestartsFullDwell() {
+        showHero()
+        compose.mainClock.advanceTimeBy(7_500L)
+        val hero = compose.onNodeWithTag("hero")
+        hero.performTouchInput {
+            down(Offset(width * 0.8f, height * 0.2f))
+            // A real release here would pass the page-change threshold.
+            moveTo(Offset(width * 0.2f, height * 0.2f))
+        }
+        commitPointerFrame()
+        hero.performTouchInput { cancel() }
+        commitPointerFrame()
+
+        // Allow any requested snap/remeasure, and keep the original page
+        // visible without allowing a full auto-cycle dwell to elapse.
+        compose.mainClock.advanceTimeBy(1_000L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.onAllNodes(hasText("Hero 1")).assertCountEquals(0)
+        val dots = compose.onNodeWithContentDescription("Featured titles")
+        dots.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 of 8"))
+
+        compose.mainClock.advanceTimeBy(5_500L)
+        compose.onNodeWithText("Hero 0").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_500L)
+        compose.onNodeWithText("Hero 1").assertIsDisplayed()
+    }
+
+    @Test
     fun quickTitleTapStillOpensTheItemAndRearmsTheDwell() {
         var clicked: String? = null
         showHero(onItemClick = { clicked = it.id })

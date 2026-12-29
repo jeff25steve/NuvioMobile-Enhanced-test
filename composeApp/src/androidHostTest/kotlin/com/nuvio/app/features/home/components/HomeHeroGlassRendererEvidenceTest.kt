@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.RuntimeShader
+import android.graphics.RenderEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -15,12 +16,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -117,15 +121,19 @@ class HomeHeroGlassRendererEvidenceTest {
             // Same source, geometry, material, shape, tint and settled frame.
             // Only refraction amount changed, so interior pixel differences are
             // evidence of actual optical rendering, not just another tint.
-            assertTrue(changedLensInterior(withoutRefraction, start, 1, 0f) > 0,
-                "enabling the actual refraction shader must change recorded lens pixels")
+            // Persist both frames before asserting, including a failed run.
+            saveEvidence("refraction-zero", withoutRefraction)
             saveEvidence("start", start)
+            val opticalDiff = changedLensInterior(withoutRefraction, start, 1, 0f)
+            println("HERO-OPTICS 0->5 refraction changed=${opticalDiff.changed} / ${opticalDiff.total}; max RGB delta=${opticalDiff.maximum}")
+            assertTrue(opticalDiff.changed > 0,
+                "enabling the actual refraction shader must change recorded lens pixels: $opticalDiff")
             compose.runOnIdle { offset.floatValue = 0.5f }
             val middle = captureIndicator()
             try {
-                assertTrue(changedLensInterior(start, middle, 1, 0.5f) > 0,
-                    "the same fractional pager frame must move real lens pixels")
                 saveEvidence("middle", middle)
+                assertTrue(changedLensInterior(start, middle, 1, 0.5f).changed > 0,
+                    "the same fractional pager frame must move real lens pixels")
                 compose.runOnIdle {
                     page.intValue = 2
                     offset.floatValue = 0f
@@ -133,9 +141,9 @@ class HomeHeroGlassRendererEvidenceTest {
                 }
                 val end = captureIndicator()
                 try {
-                    assertTrue(changedLensInterior(middle, end, 2, 0f) > 0,
-                        "the settled target lens must differ from the fractional frame")
                     saveEvidence("end", end)
+                    assertTrue(changedLensInterior(middle, end, 2, 0f).changed > 0,
+                        "the settled target lens must differ from the fractional frame")
                 } finally { end.recycle() }
             } finally { middle.recycle() }
         } finally {
@@ -148,6 +156,7 @@ class HomeHeroGlassRendererEvidenceTest {
     fun darkAndLightBackdropKeepNeutralDotsAndSelectedLensLegible() {
         assertTrue(isLiquidGlassAvailable() && isLiquidRefractionSupported())
         val dark = mutableStateOf(true)
+        val enabled = mutableStateOf(true)
         lateinit var recordedBackdrop: NuvioBackdrop
         compose.setContent {
             MaterialTheme(colorScheme = if (dark.value) darkColorScheme() else lightColorScheme()) {
@@ -155,7 +164,7 @@ class HomeHeroGlassRendererEvidenceTest {
                 recordedBackdrop = backdrop
                 CompositionLocalProvider(
                     LocalLiquidGlassPreviewOverrides provides LiquidGlassSurfaceOverrides(
-                        enabled = true, material = LiquidGlassMaterial.LIQUID,
+                        enabled = enabled.value, material = LiquidGlassMaterial.LIQUID,
                     ),
                 ) {
                     Box(Modifier.width(320.dp).height(96.dp).testTag(FIXTURE), contentAlignment = Alignment.Center) {
@@ -180,9 +189,10 @@ class HomeHeroGlassRendererEvidenceTest {
             }
         }
         compose.onNodeWithTag(INDICATOR).assertIsDisplayed()
-        for (isDark in listOf(true, false)) {
+        for (isDark in listOf(true, false)) for (glassEnabled in listOf(true, false)) {
             compose.runOnIdle {
                 dark.value = isDark
+                enabled.value = glassEnabled
             }
             compose.runOnIdle { assertTrue(recordedBackdrop.isReady) }
             val bitmap = captureIndicator()
@@ -201,12 +211,28 @@ class HomeHeroGlassRendererEvidenceTest {
                 val backgroundLuma = averageLuma(bitmap, neutralX, centerY + 6f * unit, unit * 0.6f)
                 val rimLuma = averageLuma(bitmap, selectedX, centerY - 3.4f * unit, unit * 0.35f)
                 val polarity = if (isDark) 1f else -1f
+                val theme = if (isDark) "dark" else "light"
+                val material = if (glassEnabled) "optics" else "solid"
+                saveEvidence("$theme-$material", bitmap)
+                println("HERO-OPTICS $theme/$material luma selected=$selectedLuma neutral=$neutralLuma source=$backgroundLuma rim=$rimLuma")
                 // The checker has deliberately small within-theme variation;
                 // we require visual ordering, not exact GPU colors or a WCAG claim.
                 assertTrue((neutralLuma - backgroundLuma) * polarity > 4f, "neutral dot must remain visible")
                 assertTrue((selectedLuma - neutralLuma) * polarity > 2f, "selected lens must stand above neutral dot")
                 assertTrue((rimLuma - backgroundLuma) * polarity > 2f, "selected top rim must remain visible")
-                saveEvidence(if (isDark) "dark-optics" else "light-optics", bitmap)
+                // The selected lens's physical width must match the one
+                // pager geometry, not an accidentally nested layout. Test
+                // the flat interior excluding rounded ends and the thin rim.
+                val left = (lens.left + 4f * unit).toInt().coerceIn(0, bitmap.width - 1)
+                val right = (lens.right - 4f * unit).toInt().coerceIn(left + 1, bitmap.width)
+                val visible = (left until right).count { px ->
+                    val fill = averageLuma(bitmap, px.toFloat(), centerY, 0f)
+                    val source = averageLuma(bitmap, px.toFloat(), centerY + 6f * unit, 0f)
+                    (fill - source) * polarity > 4f
+                }
+                println("HERO-OPTICS $theme/$material selected interior width support=$visible / ${right - left}")
+                assertTrue(visible >= (right - left) * 0.8f,
+                    "selected $theme/$material lens must occupy its intended width; $visible / ${right - left}")
             } finally { bitmap.recycle() }
         }
     }
@@ -226,10 +252,53 @@ class HomeHeroGlassRendererEvidenceTest {
         return sum / count
     }
 
+    @Test
+    fun capturedAndroidRenderEffectActuallyEvaluatesItsChildShader() {
+        // Independent same-pipeline positive control: a known opaque source
+        // changes its RGB polarity through a real Android RenderEffect.
+        // RuntimeShader compilation alone cannot prove PixelCopy renders it.
+        val enabled = mutableStateOf(false)
+        compose.setContent {
+            val effect = remember {
+                val shader = RuntimeShader(
+                    "uniform shader content; half4 main(float2 p) { half4 c = content.eval(p); return half4(1.0 - c.rgb, c.a); }"
+                )
+                RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+            }
+            Canvas(Modifier.width(80.dp).height(48.dp).graphicsLayer {
+                renderEffect = if (enabled.value) effect else null
+            }.testTag(CONTROL)) {
+                drawRect(Color(0xFFDC1414))
+                drawRect(Color(0xFF1460DC), topLeft = Offset(size.width / 2f, 0f),
+                    size = Size(size.width / 2f, size.height))
+            }
+        }
+        compose.onNodeWithTag(CONTROL).assertIsDisplayed()
+        val before = compose.onNodeWithTag(CONTROL).captureToImage().asAndroidBitmap()
+        compose.runOnIdle { enabled.value = true }
+        val after = compose.onNodeWithTag(CONTROL).captureToImage().asAndroidBitmap()
+        try {
+            saveEvidence("control-before", before)
+            saveEvidence("control-after", after)
+            val p = before.getPixel(before.width / 4, before.height / 2)
+            val q = after.getPixel(after.width / 4, after.height / 2)
+            println("HERO-OPTICS Android RenderEffect positive control: before=$p after=$q")
+            assertTrue(AndroidColor.red(p) > AndroidColor.green(p) + 60,
+                "positive control must begin with the known red source")
+            assertTrue(AndroidColor.green(q) > AndroidColor.red(q) + 60,
+                "host screenshot must actually evaluate the child RenderEffect")
+        } finally {
+            before.recycle()
+            after.recycle()
+        }
+    }
+
     private fun captureIndicator(): Bitmap =
         compose.onNodeWithTag(INDICATOR).captureToImage().asAndroidBitmap()
 
-    private fun changedLensInterior(before: Bitmap, after: Bitmap, page: Int, offset: Float): Int {
+    private data class PixelDifference(val changed: Int, val total: Int, val maximum: Int)
+
+    private fun changedLensInterior(before: Bitmap, after: Bitmap, page: Int, offset: Float): PixelDifference {
         assertTrue(before.width == after.width && before.height == after.height)
         val unit = with(compose.density) { 1.dp.toPx() }
         val geometry = checkNotNull(heroIndicatorLensGeometry(4, page, offset, after.width.toFloat(), unit, false))
@@ -239,14 +308,19 @@ class HomeHeroGlassRendererEvidenceTest {
         val top = (after.height / 2f - 3f * unit).toInt().coerceIn(0, after.height)
         val bottom = (after.height / 2f + 3f * unit).toInt().coerceIn(top, after.height)
         var changed = 0
+        var maxDelta = 0
+        var total = 0
         for (y in top until bottom) for (x in left until right) {
             val a = before.getPixel(x, y)
             val b = after.getPixel(x, y)
-            if (abs(AndroidColor.red(a) - AndroidColor.red(b)) +
+            val delta = abs(AndroidColor.red(a) - AndroidColor.red(b)) +
                 abs(AndroidColor.green(a) - AndroidColor.green(b)) +
-                abs(AndroidColor.blue(a) - AndroidColor.blue(b)) > 24) changed++
+                abs(AndroidColor.blue(a) - AndroidColor.blue(b))
+            if (delta > 24) changed++
+            maxDelta = maxOf(maxDelta, delta)
+            total++
         }
-        return changed
+        return PixelDifference(changed, total, maxDelta)
     }
 
     private fun saveEvidence(frame: String, bitmap: Bitmap) {
@@ -262,5 +336,6 @@ class HomeHeroGlassRendererEvidenceTest {
     private companion object {
         const val FIXTURE = "real-glass-fixture"
         const val INDICATOR = "real-glass-indicator"
+        const val CONTROL = "real-render-effect-control"
     }
 }

@@ -25,6 +25,7 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -61,6 +62,7 @@ class HomeHeroMetaRowsPresentationTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Legacy ShadowLineBreaker reports one line regardless of width.
     fun longFactCanWrapAtAccessibilityScaleInsteadOfSingleLineEllipsis() {
         val genre = "Historical documentary anthology"
         var intrinsicWidthPx = 0
@@ -94,7 +96,8 @@ class HomeHeroMetaRowsPresentationTest {
         val layout = layouts.single()
         assertTrue(intrinsicWidthPx > layout.size.width,
             "Fixture must actually constrain the genre below its measured unwrapped width")
-        assertTrue(layout.lineCount >= 2, "Constrained fact should wrap without clipping")
+        assertTrue(layout.lineCount >= 2,
+            "Constrained fact should wrap without clipping: intrinsic=$intrinsicWidthPx, layout=${layout.size}, lines=${layout.lineCount}")
         assertTrue(!layout.didOverflowWidth && !layout.didOverflowHeight, "Fact should fit its layout")
         assertTrue((0 until layout.lineCount).none(layout::isLineEllipsized), "Fact should remain readable")
     }

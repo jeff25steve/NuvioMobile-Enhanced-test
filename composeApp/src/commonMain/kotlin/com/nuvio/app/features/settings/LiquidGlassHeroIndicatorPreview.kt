@@ -69,8 +69,15 @@ internal fun LiquidGlassHeroIndicatorPreview(modifier: Modifier = Modifier) {
         ) {
             Box(
                 Modifier.fillMaxSize().background(
+                    // Match the live hero's settled canvas before the lower
+                    // 48dp sampling strip begins. The visible Studio artwork
+                    // gently recedes into the theme rather than placing an
+                    // opaque oval on a still-colored backdrop.
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, background.copy(alpha = 0.88f)),
+                        0f to Color.Transparent,
+                        0.38f to background.copy(alpha = 0.70f),
+                        0.55f to background,
+                        1f to background,
                     ),
                 ),
             )

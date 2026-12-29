@@ -18,9 +18,9 @@ class HomeHeroArtworkGeometryTest {
     @Test
     fun panoramicSceneHasShorterBandAndSmoothTransition() {
         val frame = heroArtworkGeometry(400f, 600f, 2520f, 1080f, true)
-        assertEquals(291.10513f, frame.heightPx, 0.001f)
-        // 2.333:1 lies between ordinary .50 and panoramic .60 protection.
-        assertEquals(0.5888889f, frame.visibleWidthFraction!!, 0.001f)
+        assertEquals(293.33334f, frame.heightPx, 0.001f)
+        // The soft panoramic height floor enters continuously here.
+        assertEquals(0.58441556f, frame.visibleWidthFraction!!, 0.001f)
         assertTrue(frame.fadeStartPx!! >= 0f && frame.fadeStartPx!! < frame.heightPx)
         assertTrue(frame.maxMotionScale in 1f..1.08f)
     }
@@ -105,11 +105,11 @@ class HomeHeroArtworkGeometryTest {
     }
 
     @Test
-    fun extremePanoramaKeepsSixtyPercentOfSceneWhileContinuationFillsTheRest() {
+    fun extremePanoramaKeepsMeaningfulSharpBandWithoutFurtherMotionCrop() {
         val frame = heroArtworkGeometry(430f, 645f, 1200f, 360f, true)
-        assertEquals(215f, frame.heightPx, 0.001f)
-        assertEquals(0.6f, frame.visibleWidthFraction!!, 0.001f)
-        assertTrue(frame.visibleWidthFraction!! / frame.maxMotionScale >= 0.55f - 0.00001f)
+        assertEquals(354.75f, frame.heightPx, 0.001f)
+        assertEquals(0.36363637f, frame.visibleWidthFraction!!, 0.001f)
+        assertEquals(1f, frame.maxMotionScale)
         assertTrue(frame.fadeStartPx!! < frame.heightPx)
     }
 
@@ -132,15 +132,19 @@ class HomeHeroArtworkGeometryTest {
     fun widePanoramaDoesNotStretchItsDarkBottomEdgeAcrossTheEntireHero() {
         val frame = heroArtworkGeometry(430f, 645f, 1200f, 360f, true)
         val continuation = requireNotNull(heroArtworkContinuationLayout(frame, 430f, 645f, 96f, 160f))
-        assertEquals(77.4f, continuation.overlapHeightPx, 0.001f)
-        assertEquals(116.1f, continuation.mirroredHeightPx, 0.001f)
-        assertEquals(313.9f, continuation.tailHeightPx, 0.001f)
+        assertEquals(127.71f, continuation.overlapHeightPx, 0.001f)
+        assertEquals(191.565f, continuation.mirroredHeightPx, 0.001f)
+        assertEquals(98.685f, continuation.tailHeightPx, 0.001f)
         assertEquals(645f, continuation.startPx + continuation.heightPx, 0.001f)
         assertTrue(continuation.drawSize.widthPx <= 96f && continuation.drawSize.heightPx <= 160f)
         val sharpEdge = continuation.overlapHeightPx
         val reflectedEdge = sharpEdge + continuation.mirroredHeightPx
         assertEquals(continuation.sourceStartFraction, continuation.sourceFractionAt(0f), 0.0001f)
-        assertEquals(1f, continuation.sourceFractionAt(sharpEdge), 0.0001f)
+        assertEquals(0.76f, continuation.sourceFractionAt(sharpEdge), 0.0001f)
+        // Never repeat the potentially black lower edge of a wide image.
+        for (i in 0..100) {
+            assertTrue(continuation.sourceFractionAt(continuation.heightPx * i / 100f) in 0.6399f..0.7601f)
+        }
         assertEquals(continuation.sourceStartFraction, continuation.sourceFractionAt(reflectedEdge), 0.0001f)
         assertEquals(continuation.sourceStartFraction + continuation.tailSourceFraction,
             continuation.sourceFractionAt(continuation.heightPx), 0.0001f)
@@ -152,4 +156,28 @@ class HomeHeroArtworkGeometryTest {
         }
     }
 
+    @Test
+    fun panoramicHeightFloorTransitionsWithoutGeometryJumps() {
+        for (boundary in listOf(1.8f, 2.4f)) {
+            val left = heroArtworkGeometry(400f, 600f, (boundary - 0.0001f) * 1000f, 1000f, true)
+            val right = heroArtworkGeometry(400f, 600f, (boundary + 0.0001f) * 1000f, 1000f, true)
+            assertTrue(kotlin.math.abs(left.heightPx - right.heightPx) < 0.2f)
+        }
+        val floor = heroArtworkGeometry(430f, 645f, 4000f, 1000f, true)
+        assertEquals(354.75f, floor.heightPx, 0.001f)
+        assertEquals(1f, floor.maxMotionScale)
+    }
+
+    @Test
+    fun sharpMaskUsesSmoothstepAndFinishesBeforeTheOriginalBottomEdge() {
+        val frame = heroArtworkGeometry(430f, 645f, 1200f, 360f, true)
+        val start = frame.fadeStartPx!! / frame.heightPx
+        assertEquals(0.64f, start, 0.0001f)
+        assertEquals(0.86f, frame.fadeEndPx!! / frame.heightPx, 0.0001f)
+        assertEquals(1f, heroArtworkSharpAlpha(0f))
+        assertEquals(0.84375f, heroArtworkSharpAlpha(0.25f))
+        assertEquals(0.5f, heroArtworkSharpAlpha(0.5f))
+        assertEquals(0.15625f, heroArtworkSharpAlpha(0.75f))
+        assertEquals(0f, heroArtworkSharpAlpha(1f))
+    }
 }

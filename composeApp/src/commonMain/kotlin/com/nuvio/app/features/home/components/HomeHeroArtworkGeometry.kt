@@ -4,7 +4,8 @@ package com.nuvio.app.features.home.components
  * Frame a wide scene within a tall hero without changing the hero's layout or
  * stretching the sharp artwork. [fadeStartPx], when present, is where the
  * renderer begins blending into the same-artwork ambient continuation;
- * finish the blend at [heightPx] and carry the soft extension below it.
+ * finish the blend at [fadeEndPx] before the image's lower edge, then carry
+ * the soft extension below it.
  *
  * Dimensions all use the same physical-pixel units. The image dimensions
  * come from the already-loaded painter (not URL heuristics or another fetch).
@@ -14,12 +15,15 @@ internal data class HeroArtworkGeometry(
     val visibleWidthFraction: Float?,
     val fadeStartPx: Float?,
     val maxMotionScale: Float,
-)
+) {
+    val fadeEndPx: Float? get() = fadeStartPx?.let { heightPx * 0.86f }
+}
 
 private const val PreferredRestSceneWidth = 0.60
 private const val MinimumOrdinarySceneWidth = 0.50
 private const val MinimumOrdinaryMovingWidth = 0.48
 private const val PreferredSharpBandFraction = 0.70
+private const val MinimumPanoramicBandFraction = 0.55
 private const val MaximumMotionScale = 1.08
 private const val FadeFraction = 0.36
 
@@ -43,19 +47,24 @@ internal fun heroArtworkGeometry(
     val height = viewportHeightPx.toDouble()
     val aspect = imageWidthPx.toDouble() / imageHeightPx.toDouble()
     val adapt = adaptiveBandEnabled && aspect >= 1.0
-    // Prefer a taller sharp picture on ordinary phone backdrops. Protect
-    // progressively more composition as the source approaches a panorama:
-    // 50% minimum at 1.8:1, up to 60% at 2.4:1. The ambient continuation,
-    // not increasingly deep crop, supplies the remaining visual height.
+    // Prefer a taller sharp picture on ordinary phone backdrops. Target
+    // progressively more composition width as the source approaches a
+    // panorama: 50% at 1.8:1, up to 60% at 2.4:1, unless preserving a
+    // meaningful sharp-picture height requires a deliberate crop.
+    val panorama = ((aspect - 1.8) / 0.6).coerceIn(0.0, 1.0)
     val protectedWidth = MinimumOrdinarySceneWidth +
-        (PreferredRestSceneWidth - MinimumOrdinarySceneWidth) *
-        ((aspect - 1.8) / 0.6).coerceIn(0.0, 1.0)
+        (PreferredRestSceneWidth - MinimumOrdinarySceneWidth) * panorama
     val bandHeight = if (adapt) {
-        minOf(
-            height,
-            maxOf(width / (aspect * PreferredRestSceneWidth), height * PreferredSharpBandFraction),
-            width / (aspect * protectedWidth),
-        )
+        // A very wide source must not shrink to a shallow announcement
+        // banner. Introduce a 55%-of-viewport floor only toward panoramas,
+        // with no further motion crop when the floor exceeds width protection.
+        minOf(height, maxOf(
+            minOf(
+                maxOf(width / (aspect * PreferredRestSceneWidth), height * PreferredSharpBandFraction),
+                width / (aspect * protectedWidth),
+            ),
+            height * MinimumPanoramicBandFraction * panorama,
+        ))
     } else {
         height
     }
@@ -68,8 +77,8 @@ internal fun heroArtworkGeometry(
     } else {
         1.0
     }
-    // The renderer blends the final 36% of a shortened sharp band into
-    // its same-artwork ambient continuation. Full-height frames retain
+    // Begin blending into the same-artwork ambient continuation at 64%
+    // of the shortened band. Full-height frames retain
     // their existing fade and never need a second drawing layer.
     val fadeStartPx = if (bandHeight < height) {
         (bandHeight * (1.0 - FadeFraction)).toFloat()
@@ -119,16 +128,17 @@ internal data class HeroArtworkContinuationLayout(
     val drawSize: HeroArtworkContinuationSize,
 ) {
     val heightPx: Float get() = overlapHeightPx + mirroredHeightPx + tailHeightPx
-    val tailSourceFraction: Float get() = minOf(0.12f, 1f - sourceStartFraction)
+    val sourceEndFraction: Float get() = minOf(0.76f, sourceStartFraction + 0.12f)
+    val tailSourceFraction: Float get() = sourceEndFraction - sourceStartFraction
 
     /** Source row mapping of the three contiguous drawing regions. */
     fun sourceFractionAt(yPx: Float): Float {
         val y = if (yPx.isFinite()) yPx.coerceIn(0f, heightPx) else 0f
-        val strip = 1f - sourceStartFraction
+        val strip = tailSourceFraction
         return when {
             y <= overlapHeightPx -> sourceStartFraction + strip * (y / overlapHeightPx)
             y <= overlapHeightPx + mirroredHeightPx ->
-                1f - strip * ((y - overlapHeightPx) / mirroredHeightPx)
+                sourceEndFraction - strip * ((y - overlapHeightPx) / mirroredHeightPx)
             tailHeightPx > 0f -> sourceStartFraction + tailSourceFraction *
                 ((y - overlapHeightPx - mirroredHeightPx) / tailHeightPx)
             else -> sourceStartFraction
@@ -150,9 +160,8 @@ internal fun heroArtworkContinuationLayout(
     ) return null
     val overlap = band - start
     val availableBelow = viewportHeightPx - band
-    // Reflect the lower edge near its natural scale, not a screenful of
-    // potentially black overscan. The remaining soft tail continues the
-    // reflected upper edge with a local texture strip and theme wash.
+    // Reflect a narrow interior strip, not the potentially black lower
+    // edge. The remaining tail continues from the same reflection row.
     val mirrored = minOf(availableBelow, overlap * 1.5f)
     val tail = availableBelow - mirrored
     val drawSize = heroArtworkContinuationSize(
@@ -208,6 +217,12 @@ internal fun heroLogoGeometry(
         imageWidthPx = (sourceWidth * scale).toFloat(),
         imageHeightPx = (sourceHeight * scale).toFloat(),
     )
+}
+
+/** Smooth endpoint opacity, shared by the sharp mask and its pure test. */
+internal fun heroArtworkSharpAlpha(progress: Float): Float {
+    val t = progress.coerceIn(0f, 1f)
+    return 1f - t * t * (3f - 2f * t)
 }
 
 private fun Float.validDimension(): Boolean = isFinite() && this > 0f

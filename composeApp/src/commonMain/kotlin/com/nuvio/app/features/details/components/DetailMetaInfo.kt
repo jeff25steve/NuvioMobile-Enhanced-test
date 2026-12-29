@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -203,6 +204,8 @@ internal fun RatingsRow(
     modifier: Modifier = Modifier,
     maxItems: Int = Int.MAX_VALUE,
     order: List<String> = emptyList(),
+    wrap: Boolean = false,
+    wrapAlignment: Alignment.Horizontal = Alignment.Start,
 ) {
     val orderedRatings = remember(ratings, order, maxItems) {
         orderRatingsForDisplay(
@@ -216,40 +219,56 @@ internal fun RatingsRow(
 
     if (orderedRatings.isEmpty()) return
 
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        orderedRatings.forEach { (visuals, rating) ->
-            val ratingTextStyle = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.sp,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (visuals.source == PROVIDER_IMDB && !AppFeaturePolicy.imdbRatingLogoEnabled) {
-                    ImdbRatingSourceLabel(storeTextStyle = ratingTextStyle)
-                } else {
-                    val logoHeight = when (rating.rottenTomatoesStatus) {
-                        RottenTomatoesStatus.CERTIFIED_FRESH, RottenTomatoesStatus.VERIFIED_HOT -> 24.dp
-                        else -> 16.dp
-                    }
-                    Image(
-                        painter = painterResource(visuals.logoFor(rating)),
-                        contentDescription = visuals.displayName ?: stringResource(Res.string.rating_audience_score),
-                        modifier = Modifier.size(width = maxOf(visuals.logoWidth, logoHeight), height = logoHeight),
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = visuals.format(rating.value),
-                    style = ratingTextStyle,
-                    color = visuals.valueColor,
-                )
-            }
+    if (wrap) {
+        // Home has a finite content width, unlike the scrollable Details row.
+        // Each source and its value is one atomic child; wrap between badges.
+        FlowRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, wrapAlignment),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            orderedRatings.forEach { (visuals, rating) -> RatingBadge(visuals, rating) }
         }
+    } else {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            orderedRatings.forEach { (visuals, rating) -> RatingBadge(visuals, rating) }
+        }
+    }
+}
+
+@Composable
+private fun RatingBadge(visuals: RatingVisuals, rating: MetaExternalRating) {
+    val ratingTextStyle = MaterialTheme.typography.titleSmall.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.sp,
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (visuals.source == PROVIDER_IMDB && !AppFeaturePolicy.imdbRatingLogoEnabled) {
+            ImdbRatingSourceLabel(storeTextStyle = ratingTextStyle)
+        } else {
+            val logoHeight = when (rating.rottenTomatoesStatus) {
+                RottenTomatoesStatus.CERTIFIED_FRESH, RottenTomatoesStatus.VERIFIED_HOT -> 24.dp
+                else -> 16.dp
+            }
+            Image(
+                painter = painterResource(visuals.logoFor(rating)),
+                contentDescription = visuals.displayName ?: stringResource(Res.string.rating_audience_score),
+                modifier = Modifier.size(width = maxOf(visuals.logoWidth, logoHeight), height = logoHeight),
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = visuals.format(rating.value),
+            style = ratingTextStyle,
+            color = visuals.valueColor,
+        )
     }
 }
 
@@ -296,6 +315,7 @@ internal fun DetailHeroMetaBadge(
     text: String,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     secondaryText: String? = null,
+    allowLabelWrap: Boolean = false,
 ) {
     val borderColor = contentColor.copy(alpha = 0.55f)
     Row(
@@ -308,7 +328,7 @@ internal fun DetailHeroMetaBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        MetaBadgeText(text = text, color = contentColor)
+        MetaBadgeText(text = text, color = contentColor, allowWrap = allowLabelWrap)
         secondaryText?.let { secondary ->
             Box(
                 modifier = Modifier
@@ -316,7 +336,7 @@ internal fun DetailHeroMetaBadge(
                     .height(12.dp)
                     .background(borderColor),
             )
-            MetaBadgeText(text = secondary, color = contentColor)
+            MetaBadgeText(text = secondary, color = contentColor, allowWrap = allowLabelWrap)
         }
     }
 }
@@ -325,12 +345,13 @@ internal fun DetailHeroMetaBadge(
 private fun MetaBadgeText(
     text: String,
     color: Color,
+    allowWrap: Boolean,
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
         color = color,
-        maxLines = 1,
+        maxLines = if (allowWrap) 2 else 1,
         overflow = TextOverflow.Ellipsis,
     )
 }

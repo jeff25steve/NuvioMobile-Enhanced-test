@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.home.MetaPreview
 import java.io.File
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -87,7 +88,7 @@ class HomeHeroWholeVisualEvidenceTest {
         awaitLoadedLogo(item)
         assertTitleOpens(item)
         assertFirstShelf()
-        capture("phone390-font100-wide-logo", item)
+        capture("phone390-font100-wide-logo", item, checkSoftSceneSeam = true)
     }
 
     @Test
@@ -99,7 +100,7 @@ class HomeHeroWholeVisualEvidenceTest {
         awaitLoadedLogo(item)
         assertTitleOpens(item)
         assertFirstShelf()
-        capture("phone430-font130-panoramic-tall-logo", item)
+        capture("phone430-font130-panoramic-tall-logo", item, checkSoftSceneSeam = true)
     }
 
     @Test
@@ -125,7 +126,7 @@ class HomeHeroWholeVisualEvidenceTest {
         compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
         assertFacts()
         assertFirstShelf()
-        capture("phone390-settled-page-with-dots", first)
+        capture("phone390-settled-page-with-dots", first, checkSoftSceneSeam = true)
         compose.onNodeWithText(first.name).assertIsDisplayed()
         compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
     }
@@ -282,7 +283,7 @@ class HomeHeroWholeVisualEvidenceTest {
         return Uri.fromFile(file).toString()
     }
 
-    private fun capture(name: String, item: MetaPreview) {
+    private fun capture(name: String, item: MetaPreview, checkSoftSceneSeam: Boolean = false) {
         // A decoded synthetic artwork has strong chroma in the upper frame;
         // fail evidence capture rather than silently save a blank loading state.
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -299,6 +300,21 @@ class HomeHeroWholeVisualEvidenceTest {
                 bitmap.recycle()
             }
         }
+        // Persist the actual rendered fixture before gap/seam assertions so
+        // a rejected candidate retains the visual evidence for diagnosis.
+        if (System.getenv("GITHUB_ACTIONS") == "true") {
+            val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+            val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+            check(dir.mkdirs() || dir.isDirectory)
+            File(dir, "home-hero-whole-$name.png").outputStream().use { stream ->
+                val image = compose.onNodeWithTag(FIXTURE).captureToImage().asAndroidBitmap()
+                try {
+                    check(image.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                } finally {
+                    image.recycle()
+                }
+            }
+        }
         // The synthetic artwork has a known high-chroma upper region and a
         // deliberately dark lower 22%. Allow a generous transition/scrim band,
         // but reject an empty region larger than one third of the entire hero
@@ -311,30 +327,46 @@ class HomeHeroWholeVisualEvidenceTest {
         try {
             val titleTop = (title.top - heroBounds.top).toInt().coerceIn(0, visual.height)
             var lastSceneColor = -1
+            var longestInternalGap = 0
             for (y in 0 until titleTop) {
                 if (listOf(0.18f, 0.35f, 0.65f, 0.82f).count { x ->
                     val pixel = visual.getPixel((visual.width * x).toInt(), y)
                     val channels = listOf(AndroidColor.red(pixel), AndroidColor.green(pixel), AndroidColor.blue(pixel))
                     channels.max() - channels.min() > 35
-                } >= 2) lastSceneColor = y
+                } >= 2) {
+                    if (lastSceneColor >= 0) longestInternalGap = maxOf(longestInternalGap, y - lastSceneColor - 1)
+                    lastSceneColor = y
+                }
             }
             assertTrue(lastSceneColor >= 0, "Synthetic scene must be visibly colored before the title")
+            // A colored continuation separated from the known bright scene by
+            // a large blank seam is not a continuous composition.
+            assertTrue(longestInternalGap <= visual.height / 10 + 1,
+                "Detached synthetic artwork continuation: ${longestInternalGap}px internal gap of ${visual.height}px hero")
             assertTrue(titleTop - lastSceneColor <= visual.height / 3 + 1,
                 "Excessive blank artwork-to-title region: ${titleTop - lastSceneColor}px of ${visual.height}px hero")
-        } finally { visual.recycle() }
-        // Qualify real decoding on local host runs too; only persist PNGs in CI.
-        if (System.getenv("GITHUB_ACTIONS") != "true") return
-        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
-        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
-        check(dir.mkdirs() || dir.isDirectory)
-        File(dir, "home-hero-whole-$name.png").outputStream().use { stream ->
-            val image = compose.onNodeWithTag(FIXTURE).captureToImage().asAndroidBitmap()
-            try {
-                check(image.compress(Bitmap.CompressFormat.PNG, 100, stream))
-            } finally {
-                image.recycle()
+            if (checkSoftSceneSeam) {
+                val xs = listOf(0.18f, 0.35f, 0.65f, 0.82f).map { (visual.width * it).toInt() }
+                var largestRowJump = 0f
+                for (y in maxOf(1, visual.height / 5) until titleTop) {
+                    val changes = xs.map { x ->
+                        val a = visual.getPixel(x, y - 1)
+                        val b = visual.getPixel(x, y)
+                        (abs(AndroidColor.red(a) - AndroidColor.red(b)) +
+                            abs(AndroidColor.green(a) - AndroidColor.green(b)) +
+                            abs(AndroidColor.blue(a) - AndroidColor.blue(b))) / 3f
+                    }.sorted()
+                    // Median across the known synthetic side/center positions:
+                    // a single natural circle edge does not define a scene seam.
+                    largestRowJump = maxOf(largestRowJump, (changes[1] + changes[2]) / 2f)
+                }
+                println("HERO-SYNTHETIC-SEAM $name maximum median adjacent-row RGB delta=$largestRowJump")
+                // The prior wide/panoramic captures exhibited hard row jumps
+                // >50. This bound is only for these fixed synthetic fixtures,
+                // to qualify a smoother transition, never arbitrary film art.
+                assertTrue(largestRowJump <= 45f, "Hard synthetic artwork-to-background seam: $largestRowJump")
             }
-        }
+        } finally { visual.recycle() }
     }
 
     private companion object {

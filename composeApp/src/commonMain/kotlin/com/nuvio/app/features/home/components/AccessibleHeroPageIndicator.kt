@@ -234,15 +234,20 @@ internal fun AccessibleHeroPageIndicator(
                         }
                     }
                 }
-                .liquidGlassForSurface(
-                    surface = surface,
-                    shape = CircleShape,
-                    tint = color,
-                    fallback = canvasColor,
-                    fallbackBrush = solidSelection,
-                    explicitBackdrop = backdrop,
-                    useExplicitBackdrop = true,
-                    preview = previewGlass,
+                // The explicit renderer appends its effect to the receiver.
+                // Keep the frame-positioning layout outside that receiver so
+                // the lens is measured exactly once, in the intended pixels.
+                .then(
+                    Modifier.liquidGlassForSurface(
+                        surface = surface,
+                        shape = CircleShape,
+                        tint = color,
+                        fallback = canvasColor,
+                        fallbackBrush = solidSelection,
+                        explicitBackdrop = backdrop,
+                        useExplicitBackdrop = true,
+                        preview = previewGlass,
+                    ),
                 )
                 .drawWithCache {
                     val path = Path().apply { addOutline(rimShape.createOutline(size, layoutDirection, this@drawWithCache)) }

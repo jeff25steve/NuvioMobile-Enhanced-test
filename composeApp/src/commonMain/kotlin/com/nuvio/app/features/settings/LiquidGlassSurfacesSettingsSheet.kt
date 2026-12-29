@@ -390,8 +390,10 @@ internal fun LiquidGlassSurfacesSettingsSheet(
             LiquidGlassSurface.entries.filter { it != LiquidGlassSurface.LIBRARY_CLOUD_CARDS }
         }
     }
-    val standaloneSurfaces = remember(customizableSurfaces) {
-        liquidGlassStandaloneSurfaces(customizableSurfaces)
+    val featuredStandaloneSurface = LiquidGlassSurface.HOME_HERO_INDICATOR
+        .takeIf { it in customizableSurfaces }
+    val standaloneSurfaces = remember(customizableSurfaces, featuredStandaloneSurface) {
+        liquidGlassStandaloneSurfaces(customizableSurfaces).filterNot { it == featuredStandaloneSurface }
     }
     val listState = rememberLazyListState()
     val editorListState = rememberLazyListState()
@@ -572,6 +574,26 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                                 selectedPreviewLayoutName = group.name
                                 selectedSurfaceName = group.surfaces.firstOrNull { it in customizableSurfaces }?.name
                                 linkGlassEffects = false
+                            },
+                        )
+                    }
+                }
+
+                // The Home carousel lens is an independent, user-visible selection
+                // control. Keep its Studio entry reachable without expanding More surfaces.
+                featuredStandaloneSurface?.let { surface ->
+                    item(key = "liquid-glass-surface-${surface.name}") {
+                        LiquidGlassSurfaceListItem(
+                            surface = surface,
+                            overrides = settings.forSurface(surface),
+                            isTablet = isTablet,
+                            onOpen = {
+                                captureRootListPosition()
+                                selectedPreviewLayoutName = null
+                                selectedSurfaceName = surface.name
+                            },
+                            onToggle = { enabled ->
+                                onSurfaceChanged(surface, settings.forSurface(surface).copy(enabled = enabled))
                             },
                         )
                     }
@@ -801,6 +823,7 @@ private fun LiquidGlassSurfaceListItem(
                     androidx.compose.material3.Switch(
                         checked = enabled,
                         onCheckedChange = onToggle,
+                        modifier = Modifier.semantics { contentDescription = title },
                     )
                 }
             }
