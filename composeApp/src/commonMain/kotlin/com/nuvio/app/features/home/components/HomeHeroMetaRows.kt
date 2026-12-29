@@ -57,7 +57,7 @@ internal fun HomeHeroMetaRows(
     val typeLabel = when (type) {
         "movie" -> stringResource(Res.string.media_movie)
         "series", "tv" -> stringResource(Res.string.media_series)
-        else -> item.type.replaceFirstChar(Char::uppercase)
+        else -> item.type.trim().takeIf { it.isNotBlank() }?.replaceFirstChar(Char::uppercase)
     }
     val genre = if (inlineGenre) item.genres.firstOrNull { it.isNotBlank() }?.trim() else null
     val runtime = heroRuntimeForDisplay(item.runtime)
@@ -72,12 +72,14 @@ internal fun HomeHeroMetaRows(
         .takeIf { showImdbRating && ratings.isEmpty() }
         .heroImdbScoreValue()
         ?.let(::formatOneDecimal)
-    // Keep the same reading order as the cinematic hero: title facts first,
-    // age/status/language next, then external ratings. A movie's standalone
-    // IMDb score belongs with its facts when there is enough room; language
-    // alone is not a reason to move it to the badge row.
-    val primaryImdbRating = imdbRating?.takeIf { !compact && !isSeries && badges.isEmpty() }
+    // Keep a movie's standalone IMDb score with its facts even when age/status
+    // or language arrives later. Actual measured width decides whether it wraps.
+    // Preserve the established series and other-type secondary-row hierarchy.
+    val primaryImdbRating = imdbRating?.takeIf {
+        type == "movie" || (!compact && !isSeries && badges.isEmpty())
+    }
     val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
+    val primaryFacts = listOfNotNull(typeLabel, genre, runtime, release)
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
     val rowArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp, horizontalAlignment)
     val secondaryArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp, horizontalAlignment)
@@ -92,18 +94,21 @@ internal fun HomeHeroMetaRows(
         // individual facts wrap at actual measured width, even with localized
         // long dates, genres or large accessibility text. Separators belong
         // to the following fact, so they cannot be stranded on their own.
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = rowArrangement,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeroMetaText(text = typeLabel)
-            genre?.let { HeroMetaFact(separated = true, compact = compact) { HeroMetaText(text = it) } }
-            runtime?.let { HeroMetaFact(separated = true, compact = compact) { HeroMetaText(text = it) } }
-            release?.let { HeroMetaFact(separated = true, compact = compact) { HeroMetaText(text = it) } }
-            primaryImdbRating?.let {
-                HeroMetaFact(separated = true, compact = compact) { HeroImdbRating(rating = it) }
+        if (primaryFacts.isNotEmpty() || primaryImdbRating != null) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = rowArrangement,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                primaryFacts.forEachIndexed { index, fact ->
+                    HeroMetaFact(separated = index > 0, compact = compact) { HeroMetaText(text = fact) }
+                }
+                primaryImdbRating?.let {
+                    HeroMetaFact(separated = primaryFacts.isNotEmpty(), compact = compact) {
+                        HeroImdbRating(rating = it)
+                    }
+                }
             }
         }
         if (hasSecondary) {
@@ -206,7 +211,9 @@ private fun HeroMetaText(
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onBackground,
         fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
+        // Normal facts remain one line. A long localized label may use a
+        // second line rather than losing information at larger font scales.
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
 }

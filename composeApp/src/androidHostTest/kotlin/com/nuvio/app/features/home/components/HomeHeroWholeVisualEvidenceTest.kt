@@ -1,0 +1,275 @@
+package com.nuvio.app.features.home.components
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.home.MetaPreview
+import java.io.File
+import org.junit.After
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Actual static HomeHeroSection with deterministic local synthetic artwork.
+ * No remote resources, provider, playback, account or fake navigation bar.
+ * The captures qualify visual hierarchy, not device performance or TalkBack.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "en-rUS-w390dp-h844dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class HomeHeroWholeVisualEvidenceTest {
+    @get:Rule val compose = createComposeRule()
+    private val files = mutableListOf<File>()
+    private var opened: String? = null
+
+    @After
+    fun removeSyntheticArtwork() {
+        files.forEach { it.delete() }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun narrowPhoneLargeTextKeepsKnownFactsAndDetailsReachable() {
+        val item = series("A rather long synthetic science fiction title").copy(poster = artwork(540, 810))
+        show(listOf(item), 320, 640, 2f)
+        assertFacts()
+        assertTitleOpens(item)
+        assertFirstShelf()
+        capture("phone320-font200-portrait-no-logo")
+    }
+
+    @Test
+    fun regularPhoneWithWideTitleLogoAndBrightBackdrop() {
+        val item = series("Synthetic classic").copy(banner = artwork(960, 540), logo = logo(640, 160))
+        show(listOf(item), 390, 844, 1f)
+        assertFacts()
+        awaitLoadedLogo(item)
+        assertTitleOpens(item)
+        assertFirstShelf()
+        capture("phone390-font100-wide-logo")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w430dp-h932dp")
+    fun largePhoneWithPanoramicArtworkAndTallLogo() {
+        val item = series("Synthetic panorama").copy(banner = artwork(1200, 360), logo = logo(360, 400))
+        show(listOf(item), 430, 932, 1.3f)
+        assertFacts()
+        awaitLoadedLogo(item)
+        assertTitleOpens(item)
+        assertFirstShelf()
+        capture("phone430-font130-panoramic-tall-logo")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h1000dp")
+    fun tabletPreservesReadableFactsAndUnstretchedArtworkContext() {
+        val item = series("Synthetic tablet feature").copy(banner = artwork(960, 540))
+        show(listOf(item), 900, 1000, 1.3f)
+        assertFacts()
+        assertTitleOpens(item)
+        assertFirstShelf()
+        capture("tablet900-font130")
+    }
+
+    @Test
+    fun settledPageShowsOnlyActiveTitleAndLeavesFirstShelfVisible() {
+        val first = series("Synthetic first title").copy(banner = artwork(960, 540))
+        show(listOf(first, first.copy(id = "second", name = "Synthetic second title")), 390, 844, 1f)
+        compose.onNodeWithText(first.name).assertIsDisplayed()
+        compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+        assertFacts()
+        assertFirstShelf()
+        capture("phone390-settled-page-with-dots")
+        compose.onNodeWithText(first.name).assertIsDisplayed()
+        compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+    }
+
+    private fun series(title: String) = MetaPreview(
+        id = "synthetic-visual", type = "series", name = title,
+        releaseInfo = "2026", runtime = "45 min", genres = listOf("Drama"),
+        imdbRating = "7.8", ageRating = "TV-MA", status = "Ended", language = "en",
+    )
+
+    private fun show(items: List<MetaPreview>, widthDp: Int, viewportDp: Int, fontScale: Float) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    Box(Modifier.width(widthDp.dp).background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {
+                        Column {
+                            HomeHeroSection(
+                                items = items, viewportHeight = viewportDp.dp,
+                                mobileBelowSectionHeightHint = 120.dp,
+                                trailerPlaybackEnabled = false,
+                                modifier = Modifier.fillMaxWidth().testTag(HERO),
+                                onItemClick = { opened = it.id },
+                            )
+                            Text("First shelf", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag(HERO).assertIsDisplayed()
+    }
+
+    private fun assertFacts() {
+        val hero = compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot
+        // Tablet may present genre in the separate uppercase title eyebrow.
+        listOf("Series", "45m", "2026", "TV-MA", "ENDED", "7.8", "EN").forEach { fact ->
+            assertInside(compose.onNodeWithText(fact).assertIsDisplayed().fetchSemanticsNode().boundsInRoot, hero, fact)
+        }
+        val genre = compose.onNode(hasText("Drama", ignoreCase = true)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertInside(genre, hero, "Drama")
+    }
+
+    private fun awaitLoadedLogo(item: MetaPreview) {
+        // A text fallback is useful while Coil decodes, but is not evidence
+        // of the fitted logo. Wait for the actual clickable image semantics.
+        val logoAction = hasContentDescription(item.name) and hasClickAction()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodes(logoAction).fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodes(hasText(item.name), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNode(logoAction).assertIsDisplayed()
+    }
+
+    private fun assertTitleOpens(item: MetaPreview) {
+        val titledAction = (hasText(item.name) or hasContentDescription(item.name)) and hasClickAction()
+        val title = compose.onNode(titledAction).assertIsDisplayed()
+        assertInside(title.fetchSemanticsNode().boundsInRoot, compose.onNodeWithTag(HERO).fetchSemanticsNode().boundsInRoot, item.name)
+        title.performClick()
+        compose.runOnIdle { assertEquals(item.id, opened) }
+    }
+
+    private fun assertFirstShelf() {
+        val shelf = compose.onNodeWithText("First shelf").assertIsDisplayed().fetchSemanticsNode()
+        assertInside(shelf.boundsInRoot, compose.onNodeWithTag(FIXTURE).fetchSemanticsNode().boundsInRoot, "First shelf")
+        assertEquals(shelf.size.height.toFloat(), shelf.boundsInRoot.height, 1f, "First shelf is vertically clipped")
+    }
+
+    private fun assertInside(bounds: Rect, parent: Rect, label: String) {
+        assertTrue(bounds.width > 0f && bounds.height > 0f, "$label has empty bounds: $bounds")
+        assertTrue(
+            bounds.left >= parent.left - 1f && bounds.right <= parent.right + 1f &&
+                bounds.top >= parent.top - 1f && bounds.bottom <= parent.bottom + 1f,
+            "$label is clipped by hero: $bounds outside $parent",
+        )
+    }
+
+    private fun artwork(width: Int, height: Int): String {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = AndroidCanvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            canvas.drawColor(AndroidColor.rgb(224, 206, 75))
+            paint.color = AndroidColor.rgb(15, 75, 120)
+            canvas.drawRect(0f, 0f, width * 0.3f, height.toFloat(), paint)
+            paint.color = AndroidColor.rgb(225, 75, 120)
+            canvas.drawCircle(width * 0.7f, height * 0.32f, minOf(width, height) * 0.22f, paint)
+            paint.color = AndroidColor.rgb(16, 20, 32)
+            canvas.drawRect(0f, height * 0.78f, width.toFloat(), height.toFloat(), paint)
+            save(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun logo(width: Int, height: Int): String {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = AndroidCanvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = AndroidColor.WHITE
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = minOf(height * 0.65f, width * 0.23f)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("TEST", width / 2f, height / 2f - (paint.ascent() + paint.descent()) / 2f, paint)
+            save(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun save(bitmap: Bitmap): String {
+        val file = File.createTempFile("hero-visual-", ".png", RuntimeEnvironment.getApplication().cacheDir)
+        files += file
+        file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        return Uri.fromFile(file).toString()
+    }
+
+    private fun capture(name: String) {
+        // A decoded synthetic artwork has strong chroma in the upper frame;
+        // fail evidence capture rather than silently save a blank loading state.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            val bitmap = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
+            try {
+                listOf(0.18f, 0.35f, 0.65f, 0.82f).any { x ->
+                    listOf(0.15f, 0.24f).any { y ->
+                        val pixel = bitmap.getPixel((bitmap.width * x).toInt(), (bitmap.height * y).toInt())
+                        val channels = listOf(AndroidColor.red(pixel), AndroidColor.green(pixel), AndroidColor.blue(pixel))
+                        channels.max() - channels.min() > 55
+                    }
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        // Qualify real decoding on local host runs too; only persist PNGs in CI.
+        if (System.getenv("GITHUB_ACTIONS") != "true") return
+        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+        check(dir.mkdirs() || dir.isDirectory)
+        File(dir, "home-hero-whole-$name.png").outputStream().use { stream ->
+            val image = compose.onNodeWithTag(FIXTURE).captureToImage().asAndroidBitmap()
+            try {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, stream))
+            } finally {
+                image.recycle()
+            }
+        }
+    }
+
+    private companion object {
+        const val FIXTURE = "whole-hero-visual-fixture"
+        const val HERO = "whole-hero-content"
+    }
+}

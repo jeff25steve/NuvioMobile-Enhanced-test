@@ -195,7 +195,7 @@ class HomeHeroMetaRowsTest {
     }
 
     @Test
-    fun fullBleedMovieKeepsGenreAndRuntimeBeforeYearAndRatingsBelow() {
+    fun fullBleedMovieKeepsFactsAndRatingBeforeSecondaryBadges() {
         show(movie.copy(genres = listOf("Science Fiction"), ageRating = "PG-13", status = "Released", language = "en"))
         val genre = compose.onNodeWithText("Science Fiction").assertIsDisplayed()
         val runtime = compose.onNodeWithText("1h 49m")
@@ -203,7 +203,15 @@ class HomeHeroMetaRowsTest {
         assertSameRow(genre, year)
         assertTrue(genre.fetchSemanticsNode().boundsInRoot.right <= runtime.fetchSemanticsNode().boundsInRoot.left)
         assertTrue(runtime.fetchSemanticsNode().boundsInRoot.right <= year.fetchSemanticsNode().boundsInRoot.left)
-        assertBelow(compose.onNodeWithText("7.8"), year)
+        // The rating is now part of the movie fact flow; a narrow measured
+        // width may wrap it, but it never precedes the year or follows badges.
+        val rating = compose.onNodeWithText("7.8").assertIsDisplayed()
+        assertTrue(
+            rating.centerY() > year.centerY() + 2f ||
+                (abs(rating.centerY() - year.centerY()) < 2f &&
+                    rating.fetchSemanticsNode().boundsInRoot.left >= year.fetchSemanticsNode().boundsInRoot.right),
+        )
+        assertBelow(compose.onNodeWithText("PG-13"), rating)
         assertSameRow(compose.onNodeWithText("PG-13"), compose.onNodeWithText("EN"))
     }
 

@@ -21,6 +21,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+// The actual hero pill is 8dp high; keep editor values within meaningful shader bounds.
+internal const val HOME_HERO_INDICATOR_MAX_BLUR_DP = 8f
+internal const val HOME_HERO_INDICATOR_MAX_REFRACTION_HEIGHT_DP = 4f
+internal const val HOME_HERO_INDICATOR_MAX_REFRACTION_AMOUNT_DP = 8f
+
 /**
  * Independently configurable app areas. Navigation-bar glass intentionally remains on its existing
  * settings/model so its per-piece defaults and preview are not changed by these preferences.
@@ -54,10 +59,15 @@ enum class LiquidGlassSurface {
     CATEGORY_HEADER_TITLE,
     CATEGORY_HEADER_BACK_BUTTON,
     PROFILE_WATCH_TIME,
-    SUPPORTER_MEMBERSHIP;
+    SUPPORTER_MEMBERSHIP,
+    HOME_HERO_INDICATOR;
 
     val defaultWithHighlight: Boolean
         get() = this != DETAIL_HEADER
+
+    /** The small animated Home lens uses depth like the navigation selector. */
+    val defaultDepthEffect: Boolean
+        get() = this == HOME_HERO_INDICATOR
 
     /**
      * Legacy Cloud-card overrides remain decodable, but media rows now use standard content
@@ -77,7 +87,8 @@ enum class LiquidGlassSurface {
             DETAIL_PRIMARY_ACTION,
             DETAIL_TRAILER_SELECTOR,
             LIBRARY,
-            CATEGORY_HEADER_BACK_BUTTON -> LiquidGlassMaterial.LIQUID
+            CATEGORY_HEADER_BACK_BUTTON,
+            HOME_HERO_INDICATOR -> LiquidGlassMaterial.LIQUID
             else -> LiquidGlassMaterial.FROSTED
         }
 
@@ -94,7 +105,7 @@ enum class LiquidGlassSurface {
             STREAM_FILTERS, STREAM_SELECTION, STREAM_RESULTS, DETAIL_CHIPS,
             DETAIL_CONTENT_CARDS, LIBRARY_CLOUD_CARDS, DETAIL_TRAILER_MENU, DETAIL_EPISODE_GO_TO,
             DETAIL_EPISODE_SORT, CATEGORY_HEADER_TITLE, LIBRARY_CALENDAR, SETTINGS, BOTTOM_SHEETS,
-            PROFILE_WATCH_TIME, SUPPORTER_MEMBERSHIP -> false
+            PROFILE_WATCH_TIME, SUPPORTER_MEMBERSHIP, HOME_HERO_INDICATOR -> false
         }
 
     val defaultEnabled: Boolean
@@ -122,7 +133,8 @@ enum class LiquidGlassSurface {
             CATEGORY_HEADER_TITLE,
             CATEGORY_HEADER_BACK_BUTTON,
             PROFILE_WATCH_TIME,
-            SUPPORTER_MEMBERSHIP -> true
+            SUPPORTER_MEMBERSHIP,
+            HOME_HERO_INDICATOR -> true
             DETAIL_CHIPS,
             DETAIL_CONTENT_CARDS,
             LIBRARY_CLOUD_CARDS,
@@ -185,12 +197,14 @@ internal data class LiquidGlassSurfaceOverrides(
     /** Null preserves the original liquid/refraction recipe for this surface. */
     val material: LiquidGlassMaterial? = null,
 ) {
-    fun sanitized(): LiquidGlassSurfaceOverrides = copy(
+    fun sanitized(): LiquidGlassSurfaceOverrides = sanitizedForSurface(null)
+
+    fun sanitizedForSurface(surface: LiquidGlassSurface?): LiquidGlassSurfaceOverrides = copy(
         material = material?.takeUnless { it == LiquidGlassMaterial.SOLID },
         cornerRadiusPercent = cornerRadiusPercent.inheritOrClamp(0f, 50f),
-        blurRadiusDp = blurRadiusDp.inheritOrClamp(0f, 32f),
-        refractionHeightDp = refractionHeightDp.inheritOrClamp(0f, 48f),
-        refractionAmountDp = refractionAmountDp.inheritOrClamp(0f, 48f),
+        blurRadiusDp = blurRadiusDp.inheritOrClamp(0f, if (surface == LiquidGlassSurface.HOME_HERO_INDICATOR) HOME_HERO_INDICATOR_MAX_BLUR_DP else 32f),
+        refractionHeightDp = refractionHeightDp.inheritOrClamp(0f, if (surface == LiquidGlassSurface.HOME_HERO_INDICATOR) HOME_HERO_INDICATOR_MAX_REFRACTION_HEIGHT_DP else 48f),
+        refractionAmountDp = refractionAmountDp.inheritOrClamp(0f, if (surface == LiquidGlassSurface.HOME_HERO_INDICATOR) HOME_HERO_INDICATOR_MAX_REFRACTION_AMOUNT_DP else 48f),
         tintOpacity = tintOpacity.inheritOrClamp(0f, 1f),
         defaultIconColorArgb = defaultIconColorArgb?.let { it or 0xFF000000.toInt() },
     )
@@ -235,7 +249,7 @@ internal fun liquidGlassSurfaceRecipe(
     surface: LiquidGlassSurface,
     overrides: LiquidGlassSurfaceOverrides = LiquidGlassSurfaceOverrides(),
 ): LiquidGlassSurfaceRecipe {
-    val safeOverrides = overrides.sanitized()
+    val safeOverrides = overrides.sanitizedForSurface(surface)
     val defaults = when (surface) {
         LiquidGlassSurface.PLAYER -> LiquidGlassSurfaceRecipe(50f, 10f, 8f, 12f, 0.05f)
         LiquidGlassSurface.STREAM_FILTERS -> LiquidGlassSurfaceRecipe(50f, 10f, 6f, 8f, 0.35f)
@@ -266,6 +280,8 @@ internal fun liquidGlassSurfaceRecipe(
         LiquidGlassSurface.BOTTOM_SHEETS -> LiquidGlassSurfaceRecipe(28f, 18f, 8f, 12f, 0.50f)
         LiquidGlassSurface.PROFILE_WATCH_TIME -> LiquidGlassSurfaceRecipe(18f, 14f, 8f, 12f, 0.18f)
         LiquidGlassSurface.SUPPORTER_MEMBERSHIP -> LiquidGlassSurfaceRecipe(18f, 14f, 8f, 12f, 0.14f)
+        // 8dp-high selection pill: retain its capsule and use a small, bounded lens.
+        LiquidGlassSurface.HOME_HERO_INDICATOR -> LiquidGlassSurfaceRecipe(50f, 2f, 3f, 5f, 0.28f)
     }
     return defaults.copy(
         cornerRadiusPercent = safeOverrides.cornerRadiusPercent ?: defaults.cornerRadiusPercent,
@@ -365,6 +381,8 @@ internal data class LiquidGlassSurfacesSettings(
     // Keep these fields appended so existing positional construction remains source-compatible.
     val profileWatchTime: LiquidGlassSurfaceOverrides = LiquidGlassSurfaceOverrides(),
     val supporterMembership: LiquidGlassSurfaceOverrides = LiquidGlassSurfaceOverrides(),
+    // Never inherit another surface or the navigation lens; old JSON gets independent defaults.
+    val homeHeroIndicator: LiquidGlassSurfaceOverrides = LiquidGlassSurfaceOverrides(),
 ) {
     fun forSurface(surface: LiquidGlassSurface): LiquidGlassSurfaceOverrides = when (surface) {
         LiquidGlassSurface.PLAYER -> player
@@ -395,13 +413,14 @@ internal data class LiquidGlassSurfacesSettings(
         LiquidGlassSurface.BOTTOM_SHEETS -> bottomSheets
         LiquidGlassSurface.PROFILE_WATCH_TIME -> profileWatchTime
         LiquidGlassSurface.SUPPORTER_MEMBERSHIP -> supporterMembership
+        LiquidGlassSurface.HOME_HERO_INDICATOR -> homeHeroIndicator
     }
 
     fun withSurface(
         surface: LiquidGlassSurface,
         overrides: LiquidGlassSurfaceOverrides,
     ): LiquidGlassSurfacesSettings {
-        val safe = overrides.sanitized()
+        val safe = overrides.sanitizedForSurface(surface)
         return when (surface) {
             LiquidGlassSurface.PLAYER -> copy(player = safe)
             LiquidGlassSurface.STREAM_FILTERS -> copy(streamFilters = safe)
@@ -431,6 +450,7 @@ internal data class LiquidGlassSurfacesSettings(
             LiquidGlassSurface.BOTTOM_SHEETS -> copy(bottomSheets = safe)
             LiquidGlassSurface.PROFILE_WATCH_TIME -> copy(profileWatchTime = safe)
             LiquidGlassSurface.SUPPORTER_MEMBERSHIP -> copy(supporterMembership = safe)
+            LiquidGlassSurface.HOME_HERO_INDICATOR -> copy(homeHeroIndicator = safe)
         }
     }
 
@@ -463,6 +483,7 @@ internal data class LiquidGlassSurfacesSettings(
         bottomSheets = bottomSheets.sanitized(),
         profileWatchTime = profileWatchTime.sanitized(),
         supporterMembership = supporterMembership.sanitized(),
+        homeHeroIndicator = homeHeroIndicator.sanitizedForSurface(LiquidGlassSurface.HOME_HERO_INDICATOR),
     )
 }
 
@@ -707,7 +728,7 @@ internal fun Modifier.liquidGlassForSurface(
             fallbackBrush = fallbackBrush,
             backdropOpacity = backdropOpacity,
             chromaticAberration = overrides.chromaticAberration ?: false,
-            depthEffect = overrides.depthEffect ?: false,
+            depthEffect = overrides.depthEffect ?: surface.defaultDepthEffect,
             preview = isPreview,
         ).let { this.clip(effectiveShape).then(it) }
     } else {
@@ -724,7 +745,7 @@ internal fun Modifier.liquidGlassForSurface(
             fallbackBrush = fallbackBrush,
             backdropOpacity = backdropOpacity,
             chromaticAberration = overrides.chromaticAberration ?: false,
-            depthEffect = overrides.depthEffect ?: false,
+            depthEffect = overrides.depthEffect ?: surface.defaultDepthEffect,
             preview = isPreview,
         )
     }
