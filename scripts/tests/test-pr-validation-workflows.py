@@ -458,6 +458,36 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("Upload the complete verified custom AAR family and provenance", workflow)
 
 
+    def test_benchmark_push_excludes_only_pr_contract_tests(self):
+        benchmark = read(".github/workflows/android-startup-profile-benchmark.yml")
+        push = benchmark.split("  push:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        paths = re.findall(r"^      - '([^']+)'$", push.split("    paths:\n", 1)[1], re.M)
+        pr = read(".github/workflows/pr-validation-contracts.yml")
+        isolated = {
+            "scripts/tests/test-pr-host-regression-wiring.py",
+            "scripts/tests/test-pr-validation-plan.py",
+            "scripts/tests/test-pr-validation-workflows.py",
+        }
+        self.assertEqual({p[1:] for p in paths if p.startswith("!")}, isolated)
+
+        # The positive rules here are exact paths or directory/** prefixes.
+        # GitHub applies exclusions in order per file, then accepts any match.
+        def included(path):
+            result = False
+            for pattern in paths:
+                rule = pattern.removeprefix("!")
+                if path == rule or (rule.endswith("/**") and path.startswith(rule[:-2])):
+                    result = not pattern.startswith("!")
+            return result
+
+        for test in isolated:
+            self.assertIn(f"python3 {test}", pr)
+            self.assertFalse(included(test))
+            for other in ("androidApp/build.gradle.kts", "composeApp/src/commonMain/App.kt",
+                          "scripts/tests/test-nuvio-phone-benchmark.sh", "scripts/ci/benchmark-push-plan.py",
+                          "scripts/tests/test-pr-validation-workflows.py.bak", "gradle.properties"):
+                self.assertTrue(any(map(included, (test, other))), other)
+
     def test_android_gradle_launcher_and_media3_are_separate(self):
         for workflow_name in ("pr-full-debug-build", "pr-playstore-debug-build",
                               "android-startup-profile-benchmark", "android-startup-profile-benchmark-ci",
