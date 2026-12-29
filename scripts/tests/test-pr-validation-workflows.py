@@ -31,6 +31,20 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}", workflow)
         self.assertIn("cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}", workflow)
 
+    def test_full_build_waits_for_pinned_sdk_and_tools_before_gradle_use(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        before, group = workflow.split("\n      - parallel:\n")
+        group, after = group.split("\n      - name: ", 1)
+        self.assertIn("Set up Java 21", before)
+        self.assertIn("Install Android SDK 36", before)
+        self.assertIn("Install pinned application NDK", group)
+        self.assertIn("uses: gradle/actions/setup-gradle@v6", group)
+        self.assertIn("uses: ./.github/actions/android-rust", group)
+        self.assertEqual(group.count("if: needs.plan.result == 'success'"), 3)
+        self.assertNotIn("continue-on-error", group)
+        self.assertIn("prepare-patched-ui-for-app-build.sh", after)
+        self.assertIn(":androidApp:assembleFullDebug", after)
+
     def test_store_only_workflow_does_not_duplicate_shared_builds(self):
         workflow = read(".github/workflows/pr-playstore-debug-build.yml")
         self.assertIn("ready_for_review", workflow)

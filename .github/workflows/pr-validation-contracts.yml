@@ -112,6 +112,21 @@ jobs:
             exit 0
           fi
           printf 'Linting changed workflow: %s\n' "${workflow_files[@]}"
+          # v1.7.12 predates native parallel steps. Lint their children as
+          # ordinary steps in a temporary copy. Parse the original YAML below.
+          for i in "${!workflow_files[@]}"; do
+            file="${workflow_files[i]}"
+            if [[ "$file" == .github/workflows/pr-full-debug-build.yml ]]; then
+              lint_copy="$RUNNER_TEMP/pr-full-debug-build.yml"
+              awk '
+                /^      - parallel:$/ { group = 1; print ""; next }
+                /^      - / { group = 0 }
+                group { sub(/^    /, "") }
+                { print }
+              ' "$file" > "$lint_copy"
+              workflow_files[i]="$lint_copy"
+            fi
+          done
           actionlint -color "${workflow_files[@]}"
 
       - name: Parse every workflow and composite action
