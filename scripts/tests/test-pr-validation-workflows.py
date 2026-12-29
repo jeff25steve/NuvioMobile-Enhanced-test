@@ -96,6 +96,16 @@ class PrValidationWorkflowTests(unittest.TestCase):
         for marker in ("media3-source", "setup-java", "setup-gradle", "setup-android"):
             self.assertNotIn(marker, fate)
 
+    def test_fate_sample_download_retries_connection_resets_with_a_bound(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        fetch = workflow.split("for sample in ", 1)[1].split("          done", 1)[0]
+        self.assertIn("--retry 3 --retry-all-errors", fetch)
+        self.assertIn("--connect-timeout 15 --max-time 60 --retry-max-time 90", fetch)
+        self.assertIn("curl --fail", fetch)
+        self.assertIn('https://fate-suite.ffmpeg.org/opus/$sample', fetch)
+        self.assertIn('--output "$fate_samples/opus/$sample"', fetch)
+        self.assertIn('test -s "$fate_samples/opus/$sample"', fetch)
+
     def test_media3_shards_cover_every_module_once_and_require_its_own_report(self):
         workflow = read(".github/workflows/test-media3-source-patches.yml")
         jvm = workflow.split("\n  test-media3-jvm:\n")[1].split("\n  test-ffmpeg-fate:")[0]
