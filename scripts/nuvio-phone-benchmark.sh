@@ -761,9 +761,17 @@ validate_macrobenchmark_statistics() {
       return count
     }
 
+    # AWK accepts exponent syntax which can overflow its numeric type.
+    # Check the numeric conversion as well as the original JSON token.
+    function finite_number(value, formatted) {
+      if (value !~ /^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/) return 0
+      formatted = sprintf("%.17g", value + 0)
+      return formatted ~ /^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/
+    }
+
     function metric_field(object, field, value) {
       value = json_member_value(object, field)
-      if (value ~ /^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/) return value
+      if (finite_number(value)) return value
       return ""
     }
 
@@ -814,7 +822,7 @@ validate_macrobenchmark_statistics() {
       sample_max = 0
       for (i = 1; i <= sample_count; i++) {
         value = samples[i]
-        if (value !~ /^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/ || value + 0 <= 0) {
+        if (!finite_number(value) || value + 0 <= 0) {
           print "FAIL: " metric_name " contains a non-numeric or non-positive sample."
           return 0
         }
@@ -850,6 +858,10 @@ validate_macrobenchmark_statistics() {
       if (upper_index > sample_count) upper_index = sample_count
       interpolation_ratio = median_position - int(median_position)
       expected_median = sorted_samples[lower_index] * (1 - interpolation_ratio) + sorted_samples[upper_index] * interpolation_ratio
+      if (!finite_number(expected_median)) {
+        print "FAIL: " metric_name " computed median is nonfinite."
+        return 0
+      }
       median_difference = median + 0 - expected_median
       if (median_difference < 0) median_difference = -median_difference
       median_tolerance = 0.000001 * (1 + expected_median)
@@ -866,6 +878,10 @@ validate_macrobenchmark_statistics() {
       squared_deviation_sum = 0
       for (i = 1; i <= sample_count; i++) squared_deviation_sum += (samples[i] + 0 - sample_mean) ^ 2
       expected_cv = sqrt(squared_deviation_sum / (sample_count - 1)) / sample_mean
+      if (!finite_number(sample_mean) || !finite_number(expected_cv)) {
+        print "FAIL: " metric_name " computed statistics are nonfinite."
+        return 0
+      }
       cv_difference = coefficient_variation + 0 - expected_cv
       if (cv_difference < 0) cv_difference = -cv_difference
       cv_tolerance = 0.000001 * (1 + expected_cv)
@@ -921,7 +937,7 @@ validate_macrobenchmark_statistics() {
       sample_mean = 0
       for (i = 1; i <= sample_count; i++) {
         value = samples[i]
-        if (value !~ /^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/ || value + 0 < 0) {
+        if (!finite_number(value) || value ~ /^-/ || value + 0 < 0) {
           print "FAIL: " metric_name " contains a non-numeric or negative sample."
           return 0
         }
@@ -957,6 +973,10 @@ validate_macrobenchmark_statistics() {
       if (upper_index > sample_count) upper_index = sample_count
       interpolation_ratio = median_position - int(median_position)
       expected_median = sorted_samples[lower_index] * (1 - interpolation_ratio) + sorted_samples[upper_index] * interpolation_ratio
+      if (!finite_number(expected_median)) {
+        print "FAIL: " metric_name " computed median is nonfinite."
+        return 0
+      }
       median_difference = median + 0 - expected_median
       if (median_difference < 0) median_difference = -median_difference
       median_tolerance = 0.000001 * (1 + expected_median)
@@ -969,6 +989,10 @@ validate_macrobenchmark_statistics() {
       for (i = 1; i <= sample_count; i++) squared_deviation_sum += (samples[i] + 0 - sample_mean) ^ 2
       if (sample_mean == 0) expected_cv = 0
       else expected_cv = sqrt(squared_deviation_sum / (sample_count - 1)) / sample_mean
+      if (!finite_number(sample_mean) || !finite_number(expected_cv)) {
+        print "FAIL: " metric_name " computed statistics are nonfinite."
+        return 0
+      }
       cv_difference = coefficient_variation + 0 - expected_cv
       if (cv_difference < 0) cv_difference = -cv_difference
       cv_tolerance = 0.000001 * (1 + expected_cv)
@@ -1337,9 +1361,17 @@ write_macrobenchmark_summary() {
       return ""
     }
 
+    # AWK accepts exponent syntax which can overflow its numeric type.
+    # Check the numeric conversion as well as the original JSON token.
+    function finite_number(value, formatted) {
+      if (value !~ /^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/) return 0
+      formatted = sprintf("%.17g", value + 0)
+      return formatted ~ /^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/
+    }
+
     function metric_field(object, field, value) {
       value = json_member_value(object, field)
-      if (value ~ /^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/) return value
+      if (finite_number(value)) return value
       return ""
     }
 
@@ -1414,16 +1446,17 @@ write_macrobenchmark_summary() {
 
     # Difference is right_arm median minus left_arm median. Each arm is
     # resampled independently because the existing JUnit arms are not paired.
-    function bootstrap_median_difference(left_arm, right_arm, metric_index,    replicate, sample_index, random_index, left_sample, right_sample, differences, left_median, right_median, lower_index, upper_index) {
+    function bootstrap_median_difference(left_arm, right_arm, metric_index,    replicate, sample_index, left_index, right_index, left_sample, right_sample, differences, left_median, right_median, lower_index, upper_index) {
       for (replicate = 1; replicate <= BOOTSTRAP_REPLICATES; replicate++) {
         for (sample_index = 1; sample_index <= expected_iterations; sample_index++) {
-          random_index = bootstrap_random_index(expected_iterations)
+          left_index = bootstrap_random_index(expected_iterations)
+          right_index = bootstrap_random_index(expected_iterations)
           if (metric_index == 1) {
-            left_sample[sample_index] = ttid_runs[left_arm, random_index]
-            right_sample[sample_index] = ttid_runs[right_arm, random_index]
+            left_sample[sample_index] = ttid_runs[left_arm, left_index]
+            right_sample[sample_index] = ttid_runs[right_arm, right_index]
           } else {
-            left_sample[sample_index] = ttfd_runs[left_arm, random_index]
-            right_sample[sample_index] = ttfd_runs[right_arm, random_index]
+            left_sample[sample_index] = ttfd_runs[left_arm, left_index]
+            right_sample[sample_index] = ttfd_runs[right_arm, right_index]
           }
         }
         left_median = sample_median(left_sample, expected_iterations)
@@ -1437,16 +1470,54 @@ write_macrobenchmark_summary() {
       bootstrap_ci_upper = differences[upper_index]
     }
 
-    function trace_filename(result_object, iteration,    array_pattern, trace_array, trace_pattern, trace_object) {
-      array_pattern = "\"profilerOutputs\"[[:space:]]*:[[:space:]]*\\[[^]]*\\]"
-      if (!match(result_object, array_pattern)) return ""
-      trace_array = substr(result_object, RSTART, RLENGTH)
+    function trace_filename(result_object, iteration,    trace_array, trace_pattern, trace_object) {
+      trace_array = json_member_value(result_object, "profilerOutputs")
+      if (substr(trace_array, 1, 1) != "[" || substr(trace_array, length(trace_array), 1) != "]") return ""
       trace_pattern = "\\{[^}]*\"label\"[[:space:]]*:[[:space:]]*\"Trace Iteration " iteration "\"[^}]*\\}"
       if (!match(trace_array, trace_pattern)) return ""
       trace_object = substr(trace_array, RSTART, RLENGTH)
       return metric_string_field(trace_object, "filename")
     }
 
+
+    # Walk the direct root benchmark array once. Resolve each named scenario
+    # to its own complete object, independent of JSON member ordering.
+    function index_startup_results(source,    array, i, c, depth, in_string, escaped, object_start, entry, name, key, count, need_value, j) {
+      array = json_member_value(source, "benchmarks")
+      if (substr(array, 1, 1) != "[" || substr(array, length(array), 1) != "]") return 0
+      need_value = 1
+      for (i = 2; i < length(array); i++) {
+        c = substr(array, i, 1)
+        if (depth == 0) {
+          if (c ~ /[[:space:]]/) continue
+          if (!need_value && c == ",") { need_value = 1; continue }
+          if (!need_value || c != "{") return 0
+          object_start = i
+          depth = 1
+          continue
+        }
+        if (in_string) {
+          if (escaped) escaped = 0
+          else if (c == "\\") escaped = 1
+          else if (c == "\"") in_string = 0
+        } else if (c == "\"") in_string = 1
+        else if (c == "{") depth++
+        else if (c == "}") {
+          depth--
+          if (depth == 0) {
+            entry = substr(array, object_start, i - object_start + 1)
+            name = metric_string_field(entry, "name")
+            key = 0
+            for (j = 1; j <= 3; j++) if (test_names[j] == name) key = j
+            if (key == 0 || (key in test_objects)) return 0
+            test_objects[key] = entry
+            count++
+            need_value = 0
+          }
+        }
+      }
+      return depth == 0 && !in_string && !need_value && count == 3
+    }
     { json = json $0 "\n" }
 
     END {
@@ -1480,39 +1551,34 @@ write_macrobenchmark_summary() {
       if (sustained_performance == "") sustained_performance = "not reported"
       if (os_codename == "") os_codename = "not reported"
 
+      if (!index_startup_results(json)) {
+        print "FAIL: expected exactly the three named direct StartupBenchmark objects."
+        exit 1
+      }
       for (test_index = 1; test_index <= 3; test_index++) {
-        test_pattern = "\"name\"[[:space:]]*:[[:space:]]*\"" test_names[test_index] "\""
-        if (!match(json, test_pattern)) {
-          print "FAIL: cannot find " test_names[test_index] " while writing benchmark summary."
+        result_object = test_objects[test_index]
+        if (metric_string_field(result_object, "className") != "com.nuvio.android.baselineprofile.StartupBenchmark" ||
+            metric_field(result_object, "repeatIterations") !~ /^[0-9]+$/ ||
+            metric_field(result_object, "repeatIterations") + 0 != expected_iterations) {
+          print "FAIL: " test_names[test_index] " must identify the exact StartupBenchmark class and ten measured iterations."
           exit 1
         }
-        result_rest = substr(json, RSTART + RLENGTH)
-        sub(/^[[:space:]]*,[[:space:]]*/, "", result_rest)
-        next_test_pattern = "\"name\"[[:space:]]*:[[:space:]]*\"[^\"]+\""
-        if (match(result_rest, next_test_pattern)) result_object = "{" substr(result_rest, 1, RSTART - 1)
-        else result_object = "{" result_rest
+        metrics_object = json_member_object(result_object, "metrics")
         expected_warmup_iterations = 0
         if (test_index == 2) expected_warmup_iterations = 3
         actual_warmup_iterations = metric_field(result_object, "warmupIterations")
-        if (actual_warmup_iterations == "" || actual_warmup_iterations + 0 != expected_warmup_iterations) {
+        if (actual_warmup_iterations !~ /^[0-9]+$/ || actual_warmup_iterations + 0 != expected_warmup_iterations) {
           print "FAIL: Macrobenchmark JSON must report warmupIterations=" expected_warmup_iterations " for " test_names[test_index] "."
           exit 1
         }
         test_objects[test_index] = result_object
 
         for (metric_index = 1; metric_index <= 2; metric_index++) {
-          metric_pattern = "\"" metric_names[metric_index] "\"[[:space:]]*:[[:space:]]*\\{[^}]*\\}"
-          if (!match(result_object, metric_pattern)) {
-            print "FAIL: cannot find " metric_names[metric_index] " for " test_names[test_index] " while writing benchmark summary."
+          metric_object = json_member_object(metrics_object, metric_names[metric_index])
+          if (metric_object == "") {
+            print "FAIL: cannot find direct " metric_names[metric_index] " for " test_names[test_index] " while writing benchmark summary."
             exit 1
           }
-          metric_text = substr(result_object, RSTART, RLENGTH)
-          metric_object_start = index(metric_text, "{")
-          if (metric_object_start == 0) {
-            print "FAIL: " metric_names[metric_index] " has no direct metric result object for " test_names[test_index] "."
-            exit 1
-          }
-          metric_object = substr(metric_text, metric_object_start)
           metric_key = test_names[test_index] SUBSEP metric_names[metric_index]
           minimum[metric_key] = metric_field(metric_object, "minimum") + 0
           median[metric_key] = metric_field(metric_object, "median") + 0
@@ -1525,7 +1591,7 @@ write_macrobenchmark_summary() {
             exit 1
           }
           for (run_index = 1; run_index <= run_count; run_index++) {
-            if (run_values[run_index] !~ /^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/ || run_values[run_index] + 0 <= 0) {
+            if (!finite_number(run_values[run_index]) || run_values[run_index] + 0 <= 0) {
               print "FAIL: " metric_names[metric_index] " for " test_names[test_index] " contains an invalid raw sample."
               exit 1
             }
@@ -1541,52 +1607,32 @@ write_macrobenchmark_summary() {
       art_metric_names[4] = "artVerifyClassSumMs"
       for (test_index = 1; test_index <= 3; test_index++) {
         result_object = test_objects[test_index]
+        metrics_object = json_member_object(result_object, "metrics")
         for (art_index = 1; art_index <= 4; art_index++) {
           metric_name = art_metric_names[art_index]
-          metric_pattern = "\"" metric_name "\"[[:space:]]*:[[:space:]]*\\{[^}]*\\}"
-          if (!match(result_object, metric_pattern)) {
-            print "FAIL: cannot find " metric_name " for " test_names[test_index] " while writing ART summary."
+          metric_object = json_member_object(metrics_object, metric_name)
+          if (metric_object == "") {
+            print "FAIL: cannot find direct " metric_name " for " test_names[test_index] " while writing ART summary."
             exit 1
           }
-          metric_text = substr(result_object, RSTART, RLENGTH)
-          metric_object_start = index(metric_text, "{")
-          if (metric_object_start == 0) {
-            print "FAIL: " metric_name " has no direct metric result object while writing ART summary."
-            exit 1
-          }
-          metric_object = substr(metric_text, metric_object_start)
           art_median[test_index, art_index] = metric_field(metric_object, "median") + 0
         }
-        class_load_count_pattern = "\"artClassLoadCount\"[[:space:]]*:"
-        class_load_time_pattern = "\"artClassLoadSumMs\"[[:space:]]*:"
-        if (match(result_object, class_load_count_pattern) && match(result_object, class_load_time_pattern)) {
-          class_load_count_object_pattern = "\"artClassLoadCount\"[[:space:]]*:[[:space:]]*\\{[^}]*\\}"
-          class_load_time_object_pattern = "\"artClassLoadSumMs\"[[:space:]]*:[[:space:]]*\\{[^}]*\\}"
-          if (!match(result_object, class_load_count_object_pattern)) {
-            print "FAIL: artClassLoadCount has no direct metric result object while writing ART summary."
-            exit 1
-          }
-          class_load_count_text = substr(result_object, RSTART, RLENGTH)
-          class_load_count_start = index(class_load_count_text, "{")
-          if (class_load_count_start == 0) {
-            print "FAIL: artClassLoadCount has no direct metric result object while writing ART summary."
-            exit 1
-          }
-          class_load_count_object = substr(class_load_count_text, class_load_count_start)
-          if (!match(result_object, class_load_time_object_pattern)) {
-            print "FAIL: artClassLoadSumMs has no direct metric result object while writing ART summary."
-            exit 1
-          }
-          class_load_time_text = substr(result_object, RSTART, RLENGTH)
-          class_load_time_start = index(class_load_time_text, "{")
-          if (class_load_time_start == 0) {
-            print "FAIL: artClassLoadSumMs has no direct metric result object while writing ART summary."
-            exit 1
-          }
-          class_load_time_object = substr(class_load_time_text, class_load_time_start)
+        class_load_count_object = json_member_object(metrics_object, "artClassLoadCount")
+        class_load_time_object = json_member_object(metrics_object, "artClassLoadSumMs")
+        if (class_load_count_object != "" && class_load_time_object != "") {
           art_class_load_count[test_index] = metric_field(class_load_count_object, "median") + 0
           art_class_load_ms[test_index] = metric_field(class_load_time_object, "median") + 0
           class_load_metrics_available = 1
+        }
+      }
+
+      # Timestamps originate as integer nanoseconds. Allow one nanosecond
+      # for precision, but never correct, discard or compare inverse samples.
+      for (test_index = 1; test_index <= 3; test_index++) {
+        for (run_index = 1; run_index <= expected_iterations; run_index++) {
+          if (ttid_runs[test_index, run_index] - ttfd_runs[test_index, run_index] > 0.000001) {
+            inverse_pairs++
+          }
         }
       }
 
@@ -1615,6 +1661,18 @@ write_macrobenchmark_summary() {
       print "Comparison: no compilation, profile-disabled partial compilation, and Baseline Profile"
       print "The profile-disabled partial arm uses three warmup iterations before measurement."
       print "10 samples per comparison arm"
+      if (inverse_pairs) {
+        print "Comparison integrity: INCONCLUSIVE (inverse startup frame attribution; inspect raw traces)"
+        for (test_index = 1; test_index <= 3; test_index++) {
+          for (run_index = 1; run_index <= expected_iterations; run_index++) {
+            if (ttid_runs[test_index, run_index] - ttfd_runs[test_index, run_index] > 0.000001)
+              printf "  %s iteration %d: TTFD %.6f ms is before TTID %.6f ms\n", test_names[test_index], run_index - 1, ttfd_runs[test_index, run_index], ttid_runs[test_index, run_index]
+          }
+        }
+        print "Raw timings are retained for diagnosis. Do not use these timings to claim a startup improvement."
+      } else {
+        print "Comparison integrity: timing order consistent (not proof of a performance improvement)"
+      }
       print ""
       for (metric_index = 1; metric_index <= 2; metric_index++) {
         metric = metric_names[metric_index]
@@ -1631,9 +1689,11 @@ write_macrobenchmark_summary() {
         printf "  No compilation: median %.1f ms (range %.1f..%.1f ms; CV %.2f%%)\n", median[no_key], minimum[no_key], maximum[no_key], cv[no_key] * 100
         printf "  Partial without Baseline Profile (3 warmups): median %.1f ms (range %.1f..%.1f ms; CV %.2f%%)\n", median[partial_key], minimum[partial_key], maximum[partial_key], cv[partial_key] * 100
         printf "  Baseline Profile: median %.1f ms (range %.1f..%.1f ms; CV %.2f%%)\n", median[profile_key], minimum[profile_key], maximum[profile_key], cv[profile_key] * 100
-        printf "  Difference (partial without profile - no compilation): %+.1f ms (%+.1f%%)\n", partial_delta_ms, partial_delta_percent
-        printf "  Incremental Baseline Profile difference (profile - partial without profile): %+.1f ms (%+.1f%%)\n", profile_delta_ms, profile_delta_percent
-        printf "  Total difference (profile - no compilation): %+.1f ms (%+.1f%%)\n", total_delta_ms, total_delta_percent
+        if (!inverse_pairs) {
+          printf "  Difference (partial without profile - no compilation): %+.1f ms (%+.1f%%)\n", partial_delta_ms, partial_delta_percent
+          printf "  Incremental Baseline Profile difference (profile - partial without profile): %+.1f ms (%+.1f%%)\n", profile_delta_ms, profile_delta_percent
+          printf "  Total difference (profile - no compilation): %+.1f ms (%+.1f%%)\n", total_delta_ms, total_delta_percent
+        }
         print ""
       }
 
@@ -1664,17 +1724,19 @@ write_macrobenchmark_summary() {
         }
         print ""
       }
-      print "Exploratory bootstrap intervals (difference in medians; 10,000 resamples)"
-      print "Difference is right-hand arm median minus left-hand arm median; each arm is resampled independently."
-      for (metric_index = 1; metric_index <= 2; metric_index++) {
-        metric = metric_names[metric_index]
-        print metric
-        bootstrap_median_difference(2, 3, metric_index)
-        printf "  Incremental Baseline Profile effect (profile - partial without profile): %.1f ms; 95%% percentile interval [%.1f, %.1f] ms\n", median[test_names[3] SUBSEP metric] - median[test_names[2] SUBSEP metric], bootstrap_ci_lower, bootstrap_ci_upper
-        bootstrap_median_difference(1, 3, metric_index)
-        printf "  Total effect (profile - no compilation): %.1f ms; 95%% percentile interval [%.1f, %.1f] ms\n", median[test_names[3] SUBSEP metric] - median[test_names[1] SUBSEP metric], bootstrap_ci_lower, bootstrap_ci_upper
-        print ""
-      }
+      if (!inverse_pairs) {
+        print "Exploratory bootstrap intervals (difference in medians; 10,000 resamples)"
+        print "Difference is right-hand arm median minus left-hand arm median; each arm is resampled independently."
+        for (metric_index = 1; metric_index <= 2; metric_index++) {
+          metric = metric_names[metric_index]
+          print metric
+          bootstrap_median_difference(2, 3, metric_index)
+          printf "  Incremental Baseline Profile effect (profile - partial without profile): %.1f ms; 95%% percentile interval [%.1f, %.1f] ms\n", median[test_names[3] SUBSEP metric] - median[test_names[2] SUBSEP metric], bootstrap_ci_lower, bootstrap_ci_upper
+          bootstrap_median_difference(1, 3, metric_index)
+          printf "  Total effect (profile - no compilation): %.1f ms; 95%% percentile interval [%.1f, %.1f] ms\n", median[test_names[3] SUBSEP metric] - median[test_names[1] SUBSEP metric], bootstrap_ci_lower, bootstrap_ci_upper
+          print ""
+        }
+      } else print "Bootstrap comparison intervals omitted: measurement evidence is inconclusive."
 
       print "Interpretation: descriptive only; ten iterations do not establish statistical significance."
       print "Bootstrap intervals quantify within-arm sampling uncertainty; they are not causal proof and do not correct systematic test-order, device-heating, or time-drift bias."

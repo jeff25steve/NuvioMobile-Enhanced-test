@@ -4,6 +4,7 @@
 The checks intentionally validate stable report structure and this repository's
 three startup cases, without requiring every optional AndroidX field.
 """
+import argparse
 import json
 import math
 import sys
@@ -22,6 +23,11 @@ REQUIRED_METRICS = {
     "artVerifyClassCount",
     "artVerifyClassSumMs",
 }
+STARTUP_CLASS = "com.nuvio.android.baselineprofile.StartupBenchmark"
+STARTUP_ITERATIONS = 10
+STARTUP_WARMUPS = {name: 3 if name == "startupPartialWithoutBaselineProfile" else 0 for name in EXPECTED_BENCHMARKS}
+# One nanosecond (the source trace timestamp quantum) in milliseconds.
+STARTUP_ORDER_TOLERANCE_MS = 0.000001
 STARTUP_DURATION_METRICS = {
     "timeToInitialDisplayMs",
     "timeToFullDisplayMs",
@@ -159,7 +165,36 @@ def validate_profiler_outputs(label, result):
         ):
             fail(f"{item_label}.filename must be a safe relative file path")
 
-def validate(path):
+def validate_startup_comparison(by_name):
+    """Require the actual three Nuvio startup scenarios, not generic test reports."""
+    if set(by_name) != EXPECTED_BENCHMARKS:
+        fail("startup comparison must contain exactly the three named StartupBenchmark cases")
+    anomalies = []
+    for name in sorted(EXPECTED_BENCHMARKS):
+        result = by_name[name]
+        if result["className"] != STARTUP_CLASS:
+            fail(f"{name}: expected exact StartupBenchmark class")
+        if result.get("repeatIterations") != STARTUP_ITERATIONS:
+            fail(f"{name}: expected {STARTUP_ITERATIONS} measured iterations")
+        warmups = result.get("warmupIterations")
+        if type(warmups) is not int or warmups != STARTUP_WARMUPS[name]:
+            fail(f"{name}: expected {STARTUP_WARMUPS[name]} compilation warmups")
+        perfetto = [item["label"] for item in (result.get("profilerOutputs") or [])
+                    if item["type"] == "PerfettoTrace"]
+        if set(perfetto) != {f"Trace Iteration {i}" for i in range(STARTUP_ITERATIONS)}:
+            fail(f"{name}: expected an exact Perfetto trace label for every measured iteration")
+        metrics = result["metrics"]
+        ttid = metrics["timeToInitialDisplayMs"]["runs"]
+        ttfd = metrics["timeToFullDisplayMs"]["runs"]
+        # AndroidX selects initial and fully-drawn render frames independently.
+        # An inverse pair is inconclusive evidence, not corrected measurement.
+        for iteration, (initial, full) in enumerate(zip(ttid, ttfd)):
+            if initial - full > STARTUP_ORDER_TOLERANCE_MS:
+                anomalies.append(f"{name} iteration {iteration}: TTFD {full} ms is before TTID {initial} ms")
+    return anomalies
+
+
+def validate(path, *, startup_comparison=False):
     try:
         data = json.loads(
             Path(path).read_text(encoding="utf-8"),
@@ -283,16 +318,32 @@ def validate(path):
         if missing_metrics:
             fail(f"{name} missing required metrics: " + ", ".join(sorted(missing_metrics)))
 
+    if startup_comparison:
+        if version["sdk"] < 33:
+            fail("startup comparison requires Android API 33 or newer")
+        return len(by_name), validate_startup_comparison(by_name)
     return len(by_name)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: validate-android-macrobenchmark-json.py REPORT.json", file=sys.stderr)
-        sys.exit(2)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--startup-comparison", action="store_true", help="require the exact Nuvio startup comparison scenarios")
+    parser.add_argument("report")
+    args = parser.parse_args()
     try:
-        count = validate(sys.argv[1])
+        if args.startup_comparison:
+            count, anomalies = validate(args.report, startup_comparison=True)
+            if anomalies:
+                print("Comparison integrity: INCONCLUSIVE (inverse startup frame attribution; inspect raw traces)")
+                for anomaly in anomalies:
+                    print(anomaly)
+                print("Do not use these timings to claim a startup improvement.")
+            else:
+                print("Comparison integrity: timing order consistent (not proof of a performance improvement)")
+        else:
+            count = validate(args.report)
     except ValueError as error:
         print(f"Invalid Macrobenchmark report: {error}", file=sys.stderr)
         sys.exit(1)
-    print(f"PASS: valid AndroidX Macrobenchmark report with {count} startup cases")
+    qualifier = "structurally valid" if args.startup_comparison else "valid"
+    print(f"PASS: {qualifier} AndroidX Macrobenchmark report with {count} startup cases")
