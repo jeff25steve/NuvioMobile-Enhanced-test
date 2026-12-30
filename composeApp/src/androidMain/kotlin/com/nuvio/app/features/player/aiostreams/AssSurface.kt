@@ -159,10 +159,17 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
     }
 
     /** A whole script from outside the file, which [select] shows as `key`. */
-    fun addScript(key: String, script: ByteArray) = queue {
-        tracks.remove(key)?.let(::nativeFreeTrack)
-        tracks[key] = nativeReadScript(native, script)
-        scripts += key
+    fun addScript(key: String, script: ByteArray, admit: () -> Boolean) {
+        val opened = file
+        queue(opened) {
+            // The request may have been retired while waiting behind native work.
+            // Never parse a queued script for a different file/selection/owner.
+            if (admit()) {
+                tracks.remove(key)?.let(::nativeFreeTrack)
+                tracks[key] = nativeReadScript(native, script)
+                scripts += key
+            }
+        }
     }
 
     fun removeScript(key: String) = queue {

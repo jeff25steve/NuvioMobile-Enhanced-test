@@ -34,14 +34,14 @@ import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.PlayerView
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.player.SubtitleStyleState
 import com.nuvio.app.features.player.replaceInnermostExtractor
 import `is`.xyz.mpv.Utils
 import java.io.File
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 
 internal object Extractors {
     const val ANY_TRACK = "*"
@@ -99,6 +99,7 @@ internal class AiostreamsAssEngine(
     private var stage: PlayerView? = null
     private var embeddedKey: String? = null
     private var externalKey: String? = null
+    private val externalGeneration = NativeAssExternalGeneration()
     private var layout = AssLayout()
     private var sentLayout: AssLayout? = null
     private var style = SubtitleStyleState.DEFAULT
@@ -127,6 +128,7 @@ internal class AiostreamsAssEngine(
     }
 
     fun reset(fontSource: DataSource.Factory) {
+        externalGeneration.invalidate()
         this.fontSource = fontSource
         closeFonts()
         readBack = Extractors.ANY_TRACK
@@ -229,14 +231,27 @@ internal class AiostreamsAssEngine(
         ass.invalidate()
     }
 
-    suspend fun showExternal(url: String, headers: Map<String, String>): Boolean {
-        val body = runCatching {
-            withContext(Dispatchers.IO) { httpGetTextWithHeaders(url = url, headers = headers) }
-        }.onFailure { Log.w(AiostreamsAss.TAG, "couldn't add the subtitle", it) }.getOrNull() ?: return false
-        val text = body.trimStart('﻿', ' ', '\r', '\n')
-        if (!text.startsWith("[Script Info]", ignoreCase = true)) return false
-        if (released) return false
-        ass.addScript(EXTERNAL_KEY, text.toByteArray(Charsets.UTF_8))
+    suspend fun showExternal(
+        url: String,
+        headers: Map<String, String>,
+        admit: () -> Boolean,
+    ): Boolean {
+        if (released || !admit()) return false
+        val ticket = externalGeneration.begin()
+        val job = currentCoroutineContext()[Job]
+        val current = externalGeneration.admission(ticket, job, admit)
+        val script = try {
+            prepareNativeExternalAssScript(url, headers, current)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Log.w(AiostreamsAss.TAG, "couldn't load the external subtitle")
+            return false
+        } ?: return false
+        if (released || !current()) return false
+        // This is the existing enqueue contract, not confirmation of native parse.
+        // The worker checks this same selection and file generation before parsing.
+        ass.addScript(EXTERNAL_KEY, script, current)
         externalKey = EXTERNAL_KEY
         readBack = null
         show()
@@ -244,6 +259,7 @@ internal class AiostreamsAssEngine(
     }
 
     fun clearExternal() {
+        externalGeneration.invalidate()
         if (externalKey == null) return
         externalKey = null
         ass.removeScript(EXTERNAL_KEY)
@@ -251,6 +267,7 @@ internal class AiostreamsAssEngine(
     }
 
     fun release() {
+        externalGeneration.invalidate()
         if (released) return
         player?.let(::unbind)
         stage?.viewTreeObserver?.removeOnPreDrawListener(preDraw)
