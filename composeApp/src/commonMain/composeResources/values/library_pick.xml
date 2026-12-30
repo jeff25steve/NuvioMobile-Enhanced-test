@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_pick_heading">Pick for me</string>
+    <string name="library_pick_note">From this view’s plan-to-watch titles.</string>
+    <string name="library_pick_another">Another pick</string>
+    <string name="library_pick_open">Open details</string>
+    <string name="library_pick_close">Close</string>
+</resources>
