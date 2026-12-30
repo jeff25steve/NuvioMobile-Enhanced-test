@@ -25,7 +25,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
 import com.nuvio.app.core.ui.NuvioBackButton
+import com.nuvio.app.core.ui.NuvioIconActionButton
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.NuvioNativeLiquidGlassButton
 import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -93,7 +98,6 @@ import org.jetbrains.compose.resources.stringResource
 
 private const val CATALOG_SKELETON_CONTENT_TYPE = "catalog_skeleton"
 private const val CATALOG_EMPTY_CONTENT_TYPE = "catalog_empty"
-private const val CATALOG_POSTER_CONTENT_TYPE = "catalog_poster"
 private const val CATALOG_FOOTER_CONTENT_TYPE = "catalog_footer"
 
 @Composable
@@ -129,6 +133,23 @@ fun CatalogScreen(
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = initialScrollPosition.firstVisibleItemIndex,
         initialFirstVisibleItemScrollOffset = initialScrollPosition.firstVisibleItemScrollOffset,
+    )
+    val catalogReturn = rememberCatalogReturnToStart(
+        gridState = gridState,
+        observed = uiState,
+        owner = owner,
+        screenActive = LocalScreenActive.current,
+        currentPublication = { CatalogRepository.uiState.value },
+        settingsCurrent = {
+            CatalogStateOwner(target, HomeCatalogSettingsRepository.uiState.value.hideUnreleasedContent) == owner
+        },
+        currentPosterVisible = {
+            gridState.layoutInfo.visibleItemsInfo.any { info ->
+                catalogVisiblePosterMatchesCurrent(info.index, info.key, info.contentType) {
+                    keyedCatalogItems.getOrNull(it)?.lazyKey
+                }
+            }
+        },
     )
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var observedOfflineState by remember { mutableStateOf(false) }
@@ -315,6 +336,8 @@ fun CatalogScreen(
                     subtitle = subtitle,
                     modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
                     onBack = onBack,
+                    showReturnToStart = catalogReturn.visible,
+                    onReturnToStart = catalogReturn.onClick,
                 )
             }
         }
@@ -446,6 +469,8 @@ internal fun CatalogHeader(
     previewMode: Boolean = false,
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
     selectedPreviewSurface: LiquidGlassSurface? = null,
+    showReturnToStart: Boolean = false,
+    onReturnToStart: (() -> Unit)? = null,
 ) {
     if (LocalUseNativeNavigation.current && !previewMode) {
         Box(
@@ -527,29 +552,21 @@ internal fun CatalogHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .then(backGlassModifier)
-                .clip(backShape)
-                .then(backSelectionBorder),
+                .fillMaxWidth()
+                .height(if (!previewMode && onReturnToStart != null) 48.dp else 40.dp),
         ) {
-            if (nativeBackGlassEnabled) {
-                NuvioNativeLiquidGlassButton(
-                    systemImage = "chevron.left",
-                    accessibilityLabel = stringResource(Res.string.action_back),
-                    onClick = {
-                        if (previewMode && onPreviewSurfaceSelected != null) {
-                            onPreviewSurfaceSelected(backSurface)
-                        } else {
-                            onBack()
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                CompositionLocalProvider(
-                    LocalUseNativeNavigation provides (if (previewMode) false else LocalUseNativeNavigation.current),
-                ) {
-                    NuvioBackButton(
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(40.dp)
+                    .then(backGlassModifier)
+                    .clip(backShape)
+                    .then(backSelectionBorder),
+            ) {
+                if (nativeBackGlassEnabled) {
+                    NuvioNativeLiquidGlassButton(
+                        systemImage = "chevron.left",
+                        accessibilityLabel = stringResource(Res.string.action_back),
                         onClick = {
                             if (previewMode && onPreviewSurfaceSelected != null) {
                                 onPreviewSurfaceSelected(backSurface)
@@ -558,12 +575,35 @@ internal fun CatalogHeader(
                             }
                         },
                         modifier = Modifier.fillMaxSize(),
-                        shape = backShape,
-                        containerColor = if (backGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surface,
-                        contentColor = liquidGlassIconTint(backSurface, MaterialTheme.colorScheme.onSurface),
-                        iconSize = 24.dp,
                     )
+                } else {
+                    CompositionLocalProvider(
+                        LocalUseNativeNavigation provides (if (previewMode) false else LocalUseNativeNavigation.current),
+                    ) {
+                        NuvioBackButton(
+                            onClick = {
+                                if (previewMode && onPreviewSurfaceSelected != null) {
+                                    onPreviewSurfaceSelected(backSurface)
+                                } else {
+                                    onBack()
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            shape = backShape,
+                            containerColor = if (backGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surface,
+                            contentColor = liquidGlassIconTint(backSurface, MaterialTheme.colorScheme.onSurface),
+                            iconSize = 24.dp,
+                        )
+                    }
                 }
+            }
+            if (!previewMode && showReturnToStart && onReturnToStart != null) {
+                NuvioIconActionButton(
+                    icon = Icons.Rounded.ArrowUpward,
+                    contentDescription = stringResource(Res.string.live_tv_action_back_to_top),
+                    modifier = Modifier.align(Alignment.CenterEnd).size(48.dp).testTag("catalog_return_to_start"),
+                    onClick = onReturnToStart,
+                )
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
