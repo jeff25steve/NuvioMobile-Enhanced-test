@@ -12,15 +12,23 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.downloads.BatchDownloadPlan
+import com.nuvio.app.features.downloads.BatchDialogStep
 import com.nuvio.app.features.downloads.EpisodePlanStatus
 import com.nuvio.app.features.downloads.PlannedEpisodeItem
 import com.nuvio.app.features.downloads.PlannedSeasonEpisodes
@@ -28,6 +36,8 @@ import com.nuvio.app.features.downloads.buildBatchQueuePreflight
 import com.nuvio.app.features.streams.StreamItem
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -91,9 +101,51 @@ class BatchQueuePreflightSummaryTest {
         compose.onNodeWithText("items selected to queue", substring = true).assertDoesNotExist()
     }
 
-    private fun capture(name: String) {
+    @Test
+    fun actualFinalDialogShowsCurrentPreviewAndConfirmsExactlyTheRenderedPlanAtLargeText() {
+        val initial = plan(1L, null).copy(step = BatchDialogStep.SourceSelection(0))
+        val current = mutableStateOf(initial)
+        val confirmed = mutableListOf<BatchDownloadPlan>()
+        compose.setContent {
+            NuvioTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                    BatchDownloadDialog(
+                        plan = current.value,
+                        onDismissRequest = {},
+                        onConfirm = { confirmed += it },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("2 items selected to queue").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Known source-declared size: 1 B").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Size unavailable for 1 item").performScrollTo().assertIsDisplayed()
+        val queue = compose.onNodeWithText("Queue download")
+        queue.performScrollTo().assertIsDisplayed().assertHasClickAction().assertIsEnabled()
+        capture("final-dialog-partial", compose.onNode(isDialog(), useUnmergedTree = true))
+        queue.performClick()
+        compose.runOnIdle {
+            assertEquals(1, confirmed.size)
+            assertSame(initial, confirmed.single())
+            // The same open plan receives revised source sizes. The callback
+            // must confirm the new immutable render, not the old preview.
+            current.value = initial.copy(seasonPlans = plan(4L, 5L).seasonPlans)
+        }
+        compose.onNodeWithText("Known source-declared size: 9 B").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Size unavailable", substring = true).assertDoesNotExist()
+        queue.performScrollTo().assertIsDisplayed().assertHasClickAction().assertIsEnabled()
+        capture("final-dialog-updated", compose.onNode(isDialog(), useUnmergedTree = true))
+        queue.performClick()
+        compose.runOnIdle {
+            assertEquals(2, confirmed.size)
+            assertSame(current.value, confirmed.last())
+        }
+    }
+
+    private fun capture(name: String, node: SemanticsNodeInteraction = compose.onNodeWithTag("batch-preflight")) {
         if (System.getenv("GITHUB_ACTIONS") != "true") return
-        val bitmap = compose.onNodeWithTag("batch-preflight").captureToImage().asAndroidBitmap()
+        val bitmap = node.captureToImage().asAndroidBitmap()
         try {
             val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
             val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
