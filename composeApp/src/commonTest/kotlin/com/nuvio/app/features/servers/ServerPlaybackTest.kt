@@ -1,6 +1,7 @@
 package com.nuvio.app.features.servers
 
 import com.nuvio.app.features.streams.AddonStreamGroup
+import com.nuvio.app.features.streams.StreamSubtitle
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamAutoPlaySource
@@ -22,6 +23,43 @@ import kotlin.test.assertTrue
 class ServerPlaybackTest {
     @AfterTest
     fun tearDown() = removeFakeServer()
+
+    @Test
+    fun remoteProviderSubtitleResultsRejectLocalSchemesAtEveryPlaybackBoundary() = runTest {
+        val valid = StreamSubtitle(
+            "https://fixture.invalid/sub.srt?sig=a%2Bb%3D&dup=x&dup=y#chapter",
+            "en", headers = mapOf("X-Fixture" to "synthetic"),
+        )
+        val bad = listOf(
+            "file:///fixture/private.srt",
+            "content://fixture.provider/caption",
+            "/fixture/private.srt",
+            "nuvio-subtitle://external-v1",
+            "https:///caption.srt",
+        ).map { StreamSubtitle(it, "und") }
+        val provider = FakeServerProvider(transcodes = true, suppliedSubtitles = bad + valid)
+        val connection = installFakeServer(provider)
+        val candidate = ServerStreams.candidates(ServerItemRef(connection.id, "42")).single()
+        // The local subtitle is supplied by the app, not the remote provider.
+        val local = StreamSubtitle("file:///fixture/downloaded.srt", "fr")
+        val stream = candidate.copy(externalSubtitles = listOf(local))
+
+        val prepared = ServerPlayback.prepare(stream)
+        val url = assertNotNull(prepared.playableDirectUrl)
+        try {
+            assertEquals(listOf(valid, local), prepared.externalSubtitles)
+            val switched = assertNotNull(ServerPlayback.switchAudio(url, 2))
+            try {
+                assertEquals(listOf(valid), switched.subtitles)
+                val downloaded = ServerStreams.prepareDownload(stream)
+                assertEquals(listOf(valid, local), downloaded.externalSubtitles)
+            } finally {
+                ServerPlayback.stop(switched.url)
+            }
+        } finally {
+            ServerPlayback.stop(url)
+        }
+    }
 
     @Test
     fun nativeRequestsProduceOneAttributedGroup() = runTest {
