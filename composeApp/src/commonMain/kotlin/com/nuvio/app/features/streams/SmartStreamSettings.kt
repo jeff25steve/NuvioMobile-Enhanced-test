@@ -27,7 +27,8 @@ internal enum class SmartHdrFilter(val label: String) {
     DOLBY_VISION("Dolby Vision"),
     HDR10("HDR10 / HDR10+"),
     HLG("HLG / HLG+"),
-    SDR("SDR"),
+    DECLARED_SDR("Declared SDR"),
+    UNLABELLED("Unlabelled"),
 }
 
 internal data class SmartStreamFilters(
@@ -114,7 +115,7 @@ internal object SmartStreamSettingsRepository {
             smartSorting = map["smartsort"] != "0",
             filters = SmartStreamFilters(
                 resolutions = enumSet<SmartResolution>(map["res"]),
-                hdr = enumSet<SmartHdrFilter>(map["hdr"]),
+                hdr = decodeHdrFilters(map["hdr"]),
                 codecs = enumSet<SmartCodec>(map["codec"]),
                 audio = enumSet<SmartAudio>(map["audio"]),
                 sources = enumSet<SmartSource>(map["source"]),
@@ -123,6 +124,18 @@ internal object SmartStreamSettingsRepository {
                 hideLowQuality = map["lowq"] != "0",
             ),
         )
+    }
+
+    private fun decodeHdrFilters(value: String?): Set<SmartHdrFilter> {
+        val names = value?.split(',')?.toSet().orEmpty()
+        val legacySdr = "SDR" in names
+        // Previously SDR meant every row without a recognized HDR label. Restore both
+        // distinct buckets to preserve that exact saved selection, including mixed filters.
+        return SmartHdrFilter.entries.filter { filter ->
+            filter.name in names || (legacySdr && (
+                filter == SmartHdrFilter.DECLARED_SDR || filter == SmartHdrFilter.UNLABELLED
+            ))
+        }.toSet()
     }
 
     private inline fun <reified T : Enum<T>> enumOr(value: String?, fallback: T): T =

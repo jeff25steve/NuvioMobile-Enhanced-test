@@ -282,7 +282,7 @@ internal object SmartStreamRanking {
                 SmartHdr.DOLBY_VISION -> SmartHdrFilter.DOLBY_VISION
                 SmartHdr.HDR10, SmartHdr.HDR10_PLUS -> SmartHdrFilter.HDR10
                 SmartHdr.HLG, SmartHdr.HLG_PLUS -> SmartHdrFilter.HLG
-                null -> SmartHdrFilter.SDR
+                null -> if (info.hasDeclaredSdr) SmartHdrFilter.DECLARED_SDR else SmartHdrFilter.UNLABELLED
             }
             if (kind !in filters.hdr) return false
         }

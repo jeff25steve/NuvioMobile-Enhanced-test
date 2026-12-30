@@ -365,7 +365,7 @@ private fun activeFilterChips(filters: SmartStreamFilters, labels: SmartLabels):
         add(SmartFilterChip(value.label) { updateFilters { it.copy(resolutions = it.resolutions - value) } })
     }
     SmartHdrFilter.entries.filter { it in filters.hdr }.forEach { value ->
-        add(SmartFilterChip(value.label) { updateFilters { it.copy(hdr = it.hdr - value) } })
+        add(SmartFilterChip(labels.hdr(value)) { updateFilters { it.copy(hdr = it.hdr - value) } })
     }
     SmartCodec.entries.filter { it in filters.codecs }.forEach { value ->
         add(SmartFilterChip(labels.codec(value)) { updateFilters { it.copy(codecs = it.codecs - value) } })
@@ -548,11 +548,15 @@ private fun <T> ChipSection(
     options: List<T>,
     selected: Set<T>,
     label: (T) -> String,
+    description: String? = null,
     onToggle: (T) -> Unit,
 ) {
     val colors = MaterialTheme.nuvio.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(title)
+        if (description != null) {
+            Text(description, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -716,10 +720,11 @@ private fun SmartFilterSections(filters: SmartStreamFilters, labels: SmartLabels
         onToggle = { value -> updateFilters { it.copy(resolutions = it.resolutions.toggle(value)) } },
     )
     ChipSection(
-        title = stringResource(Res.string.smart_streams_section_hdr),
+        title = stringResource(Res.string.smart_streams_section_dynamic_range),
         options = SmartHdrFilter.entries,
         selected = filters.hdr,
-        label = { it.label },
+        label = labels::hdr,
+        description = stringResource(Res.string.smart_streams_dynamic_range_evidence),
         onToggle = { value -> updateFilters { it.copy(hdr = it.hdr.toggle(value)) } },
     )
     ChipSection(

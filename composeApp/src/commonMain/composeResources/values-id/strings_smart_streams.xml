@@ -21,6 +21,10 @@
     <string name="smart_streams_remember_description">Ingat urutan dan filter ini untuk berikutnya</string>
     <string name="smart_streams_section_resolution">RESOLUSI</string>
     <string name="smart_streams_section_hdr">HDR</string>
+    <string name="smart_streams_section_dynamic_range">RENTANG DINAMIS</string>
+    <string name="smart_streams_hdr_declared_sdr">Berlabel SDR</string>
+    <string name="smart_streams_hdr_unlabelled">Tanpa label</string>
+    <string name="smart_streams_dynamic_range_evidence">Hanya berdasarkan label sumber. SDR berlabel memerlukan metadata eksplisit dari penyedia.</string>
     <string name="smart_streams_section_video">VIDEO</string>
     <string name="smart_streams_section_audio">AUDIO</string>
     <string name="smart_streams_section_source">SUMBER</string>
