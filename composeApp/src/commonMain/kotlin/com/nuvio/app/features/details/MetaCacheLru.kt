@@ -46,18 +46,49 @@ internal class MetaCacheLru<V : Any>(
             if (expectedGeneration != null && expectedGeneration != generation) {
                 return@synchronized false
             }
-            entries.remove(key)?.let { totalWeight -= it.weight }
-            entries[key] = entry
-            totalWeight += entry.weight.toLong()
-
-            while (
-                entries.size > 1 &&
-                (entries.size > maxEntries || totalWeight > maxWeight.toLong())
-            ) {
-                val eldestKey = entries.keys.firstOrNull() ?: break
-                entries.remove(eldestKey)?.let { totalWeight -= it.weight }
-            }
+            putEntryLocked(key, entry)
             true
+        }
+    }
+
+    private fun putEntryLocked(key: String, entry: Entry<V>) {
+        entries.remove(key)?.let { totalWeight -= it.weight }
+        entries[key] = entry
+        totalWeight += entry.weight.toLong()
+
+        while (
+            entries.size > 1 &&
+            (entries.size > maxEntries || totalWeight > maxWeight.toLong())
+        ) {
+            val eldestKey = entries.keys.firstOrNull() ?: break
+            entries.remove(eldestKey)?.let { totalWeight -= it.weight }
+        }
+    }
+
+    /**
+     * Resolve a late cache-miss result against the artifact admitted while its
+     * fetch was suspended. The predicate must be pure and non-suspending.
+     * Return the retained/inserted artifact, or null if its cache lifetime ended.
+     */
+    fun captureAdmitter(keepExisting: (V) -> Boolean): (String, V) -> V? {
+        val expectedGeneration = synchronized(lock) { generation }
+        return { key, candidate ->
+            val entry = Entry(candidate, weigh(candidate).coerceAtLeast(0))
+            synchronized(lock) {
+                if (expectedGeneration != generation) {
+                    null
+                } else {
+                    val existing = entries[key]
+                    if (existing != null && keepExisting(existing.value)) {
+                        entries.remove(key)
+                        entries[key] = existing
+                        existing.value
+                    } else {
+                        putEntryLocked(key, entry)
+                        candidate
+                    }
+                }
+            }
         }
     }
 
@@ -87,4 +118,14 @@ internal class MetaCacheLru<V : Any>(
             }
         }
     }
+}
+
+/** Bind cache admission to the original ready owner at both capture and completion. */
+internal fun <V : Any> MetadataOwnerSlot.captureCacheAdmitter(
+    owner: MetadataAccessOwner,
+    cache: MetaCacheLru<V>,
+    keepExisting: (V) -> Boolean,
+): ((String, V) -> V?)? {
+    val admit = read(owner) { cache.captureAdmitter(keepExisting) } ?: return null
+    return { key, value -> read(owner) { admit(key, value) } }
 }

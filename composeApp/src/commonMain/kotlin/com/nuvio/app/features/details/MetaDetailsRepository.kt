@@ -917,8 +917,22 @@ object MetaDetailsRepository {
         val requestKey = "$type:$id"
         // Explicit cache clears may preserve a visible same-owner request, but
         // a revoked owner's result must never return or repopulate shared data.
-        val cacheWrite = if (cacheResult) captureCacheWriter(owner) else null
-        if (cacheResult && cacheWrite == null) return null
+        val cacheWrite = if (cacheResult && !useCache) captureCacheWriter(owner) else null
+        // A cache-miss fetch can finish after the visible Details pipeline has
+        // published an enriched artifact for the same default request key.
+        // Honor normal cache-hit semantics at completion as well as admission;
+        // never replace that complete artifact with a late base-only response.
+        val cacheAdmit = if (cacheResult && useCache) {
+            ownerSlot.captureCacheAdmitter(owner, cachedMetaByRequestKey) { entry ->
+                entry.source != MetaDetailsSource.Offline
+            }
+        } else null
+        if (cacheResult && cacheWrite == null && cacheAdmit == null) return null
+        fun publishFetchedBase(entry: CachedMetaEntry): MetaDetails {
+            val admitted = cacheAdmit?.invoke(requestKey, entry)
+            cacheWrite?.invoke(requestKey, entry)
+            return admitted?.baseMeta ?: entry.baseMeta
+        }
         if (useCache) {
             ownerSlot.read(owner) {
                 cachedMetaByRequestKey[requestKey]
@@ -931,9 +945,9 @@ object MetaDetailsRepository {
             val meta = runCatching { ServerCatalog.details(ref).meta }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull() ?: return null
-            cacheWrite?.invoke(requestKey, CachedMetaEntry(baseMeta = meta, source = MetaDetailsSource.Server))
+            val result = publishFetchedBase(CachedMetaEntry(baseMeta = meta, source = MetaDetailsSource.Server))
             currentCoroutineContext().ensureActive()
-            return ownerSlot.read(owner) { meta }
+            return ownerSlot.read(owner) { result }
         }
 
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
@@ -958,20 +972,19 @@ object MetaDetailsRepository {
             }
         }
         if (resolved != null) {
-            cacheWrite?.invoke(
-                requestKey,
+            val result = publishFetchedBase(
                 CachedMetaEntry(
                     baseMeta = resolved.meta,
                     source = MetaDetailsSource.Addon(resolved.manifest.manifest.voiceSearchProviderKey()),
                 ),
             )
             currentCoroutineContext().ensureActive()
-            return ownerSlot.read(owner) { resolved.meta }
+            return ownerSlot.read(owner) { result }
         }
         if (!owner.isCurrent()) return null
 
-        val result = tryFetchTmdbFallbackMeta(type = type, id = id) ?: return null
-        cacheWrite?.invoke(requestKey, CachedMetaEntry(baseMeta = result, source = MetaDetailsSource.Tmdb))
+        val fallback = tryFetchTmdbFallbackMeta(type = type, id = id) ?: return null
+        val result = publishFetchedBase(CachedMetaEntry(baseMeta = fallback, source = MetaDetailsSource.Tmdb))
         currentCoroutineContext().ensureActive()
         return ownerSlot.read(owner) { result }
     }
