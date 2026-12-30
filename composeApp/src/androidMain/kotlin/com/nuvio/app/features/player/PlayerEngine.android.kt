@@ -1330,10 +1330,14 @@ private fun ExoPlayerSurface(
         if (isInPip) displayedVideoHeightPx(subtitleViewSizeOutsidePip, exoPlayer.videoSize, resizeMode) ?: 0f else null,
     )
 
+    val admitRemoteSubtitle = {
+        currentAudioSyncSessionKey === audioSyncSessionKey && subtitleRouteAuthority.isOwnerCurrent()
+    }
     val sidecarController = remember(exoPlayer, coroutineScope) {
         SidecarSubtitleController(
             scope = coroutineScope,
             getPlayer = { exoPlayer },
+            admitRemoteSubtitle = admitRemoteSubtitle,
             getSubtitleDelayMs = { latestSubtitleDelayMs.value },
             getAudioDelayUs = effectiveAudioDelayUsProvider,
             presentCues = { cues ->
@@ -2662,6 +2666,7 @@ private fun ExoPlayerSurface(
                         InAppLogger.warn("ExoPlayer/Android", "Rejected invalid external subtitle URI")
                         return
                     }
+                    if (!isLocalSubtitle && !admitRemoteSubtitle()) return
                     Log.d(TAG, "setSubtitleUri: url=${url.redactedForLogs()}")
                     InAppLogger.info("ExoPlayer/Android", "set external subtitle url=${InAppLogger.redactUrl(url)}")
                     subtitleSelectionJob?.cancel()
@@ -2684,9 +2689,9 @@ private fun ExoPlayerSurface(
                         }
                         return
                     }
-                    if (sidecarController.canAttachAddonSubtitleViaSidecar(url, useLibass)) {
-                        Log.d(TAG, "setSubtitleUri: using buffer-preserving sidecar for url=${url.redactedForLogs()}")
-                        val headers = externalSubtitles.firstOrNull { it.url == url }?.headers.orEmpty()
+                    if (!isLocalSubtitle && sidecarController.canAttachAddonSubtitleViaSidecar(url, useLibass)) {
+                        Log.d(TAG, "setSubtitleUri: using buffer-preserving remote sidecar")
+                        val headers = externalSubtitlesRef.get().firstOrNull { it.url == url }?.headers.orEmpty()
                         val attached = sidecarController.startSidecarAddonSubtitle(
                             url = url,
                             headers = headers,
@@ -2720,6 +2725,9 @@ private fun ExoPlayerSurface(
                         Log.d(TAG, "setSubtitleUri: currentPosition=$currentPosition, wasPlaying=$wasPlaying")
                         val subtitleUri = if (isLocalSubtitle) Uri.parse(url) else subtitleRouteAuthority.mark(url)
                             ?: return@launch
+                        // A direct/local configuration must not inherit the previous sidecar cues.
+                        // Retire that generation only after the actual route is admitted.
+                        sidecarController.stopSidecarAddonSubtitle(clearView = true)
                         val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(subtitleUri)
                             .setId(addonSubtitleTrackId(url))
                             .setMimeType(resolvedMime)
