@@ -1,0 +1,1150 @@
+name: Qualify isolated combined feature host evidence
+on:
+  push:
+    branches: [dot/research-combined-feature-host-v4-20261230]
+    paths: [.github/workflows/research-combined-feature-host.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: '267c7cad7dd73666446cbccc4f556ec6f062e606'
+  INTERMEDIATE_PARENT: 'd08f34fe1bfa220c6b8b6adc3058247c95e4fccf'
+  DRAFT_PARENT: 'dd457bf73212f616f61160bd2ff67c9f0d189a9c'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-combined-feature-host-research
+  cancel-in-progress: true
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-combined-feature-host-v4-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Admit exact isolated base, PR heads, and disjoint source overlays
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-only "$RESEARCH_PARENT" "$GITHUB_SHA")" = ".github/workflows/research-combined-feature-host.yml"
+          test "$(git rev-parse "$RESEARCH_PARENT^")" = "$INTERMEDIATE_PARENT"
+          test "$(git rev-parse "$INTERMEDIATE_PARENT^")" = "$DRAFT_PARENT"
+          test "$(git diff --name-only "$DRAFT_PARENT" "$INTERMEDIATE_PARENT")" = "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroMotionFrameTraceTest.kt"
+          test "$(git diff --name-only "$INTERMEDIATE_PARENT" "$RESEARCH_PARENT")" = "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroWholeVisualEvidenceTest.kt"
+          test "$(git rev-parse "$RESEARCH_PARENT":composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroMotionFrameTraceTest.kt)" = 5300da9e6e8f1e70d3978fe77d08a5109bee3728
+          test "$(git rev-parse "$RESEARCH_PARENT":composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroWholeVisualEvidenceTest.kt)" = 8ff4f55faf63f83d7999eca5a913b28d7b75a6cc
+          printf 'original_draft_parent=%s\nintermediate_draft_parent=%s\ncurrent_base_delta=motion_and_whole_visual_tests_only\n' "$DRAFT_PARENT" "$INTERMEDIATE_PARENT" >> "$evidence/context.txt"
+          # Pin the exact graph after #861's mandatory official ExoPlayer activation.
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          git fetch --no-tags --depth=2 origin \
+            +refs/pull/864/head:refs/remotes/pull/864/head \
+            +refs/pull/874/head:refs/remotes/pull/874/head \
+            +refs/pull/875/head:refs/remotes/pull/875/head \
+            +refs/pull/877/head:refs/remotes/pull/877/head \
+            +refs/pull/878/head:refs/remotes/pull/878/head \
+            +refs/pull/879/head:refs/remotes/pull/879/head \
+            +refs/pull/881/head:refs/remotes/pull/881/head \
+            +refs/pull/883/head:refs/remotes/pull/883/head \
+            +refs/pull/884/head:refs/remotes/pull/884/head
+          git worktree add --detach "$work" "$RESEARCH_PARENT"
+          test "$(git -C "$work" rev-parse HEAD)" = "$RESEARCH_PARENT"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+          python3 - "$RESEARCH_PARENT" "$work" "$evidence" <<'PY'
+          import pathlib, subprocess, sys
+          base, work, evidence = sys.argv[1:]
+          # Complete changed-file inventories. #864 -> #875 -> #883 is the
+          # intentional search stack. All other source groups must be disjoint.
+          features = {
+            "864": {
+              "head": "a818bb790749e31ad7eda30185b1b8cf6d45ee03",
+              "parent": "dd457bf73212f616f61160bd2ff67c9f0d189a9c",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/SearchFocusRequestLifecycleTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchFocusRequests.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchScreen.kt"
+              ],
+              "parents": [
+                "b61a1200fdb8cca5590376aca70f037875924fe8",
+                "dd457bf73212f616f61160bd2ff67c9f0d189a9c"
+              ]
+            },
+            "874": {
+              "head": "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+              "parent": "dd457bf73212f616f61160bd2ff67c9f0d189a9c",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryPickDialogTest.kt",
+                "composeApp/src/commonMain/composeResources/values/library_pick.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickCandidates.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickDialog.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryPickCandidatesTest.kt"
+              ],
+              "parents": [
+                "dd457bf73212f616f61160bd2ff67c9f0d189a9c"
+              ]
+            },
+            "875": {
+              "head": "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "parent": "a818bb790749e31ad7eda30185b1b8cf6d45ee03",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/RecentCatalogMatchesSectionTest.kt",
+                "composeApp/src/commonMain/composeResources/values/strings_recent_catalog_matches.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/RecentCatalogProviderLease.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogMatches.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogMatchesSection.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogSearchSession.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogSourceStore.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/addons/RecentCatalogProviderLeaseTest.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/search/RecentCatalogMatchesTest.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/search/SearchRequestStateTest.kt"
+              ],
+              "parents": [
+                "a818bb790749e31ad7eda30185b1b8cf6d45ee03"
+              ]
+            },
+            "877": {
+              "head": "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "parent": "dd457bf73212f616f61160bd2ff67c9f0d189a9c",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioDescriptionTrackPreferenceTest.kt",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioTrackRoleEvidenceTest.kt",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/AudioDescriptionPreference.kt",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+                "composeApp/src/commonMain/composeResources/values/strings.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AudioTrackModal.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt"
+              ],
+              "parents": [
+                "dd457bf73212f616f61160bd2ff67c9f0d189a9c"
+              ]
+            },
+            "878": {
+              "head": "eda8ee8240b5beeab7371d4c9668d9ef98ae8646",
+              "parent": "dd457bf73212f616f61160bd2ff67c9f0d189a9c",
+              "paths": [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryDisplaySettings.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryTitleSearchQuery.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryTitleSearchProjectionTest.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryTitleSearchQueryTest.kt"
+              ],
+              "parents": [
+                "dd457bf73212f616f61160bd2ff67c9f0d189a9c"
+              ]
+            },
+            "879": {
+              "head": "ec1a075ef1bf06d2e349cf3ea2bf1afb685f47f4",
+              "parent": "d08f34fe1bfa220c6b8b6adc3058247c95e4fccf",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/PersonFilmographyFilterControlTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonDetailScreen.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonFilmographyProjection.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PersonFilmographyProjectionTest.kt"
+              ],
+              "parents": [
+                "d08f34fe1bfa220c6b8b6adc3058247c95e4fccf"
+              ]
+            },
+            "881": {
+              "head": "ec17265819d90709297abc0e9c9130bd00754b94",
+              "parent": "d08f34fe1bfa220c6b8b6adc3058247c95e4fccf",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortHeaderTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadRows.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadStorageSort.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortTest.kt"
+              ],
+              "parents": [
+                "d08f34fe1bfa220c6b8b6adc3058247c95e4fccf"
+              ]
+            },
+            "883": {
+              "head": "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "parent": "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/SearchHistoryPreferencesTest.kt",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/SearchMediaLinkActionTest.kt",
+                "composeApp/src/commonMain/composeResources/values/strings_search_media_link.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchHistoryRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchMediaLink.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchMediaLinkAction.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/search/SearchMediaLinkTest.kt"
+              ],
+              "parents": [
+                "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7"
+              ]
+            },
+            "884": {
+              "head": "825716582494b72b73e18d9203d7792b8dd85afb",
+              "parent": "d08f34fe1bfa220c6b8b6adc3058247c95e4fccf",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlaybackBufferReserveModalTest.kt",
+                "composeApp/src/commonMain/composeResources/values/strings_playback_health.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackBufferReserve.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackInfoModal.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenModalHosts.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/player/PlaybackBufferReserveTest.kt"
+              ],
+              "parents": [
+                "d08f34fe1bfa220c6b8b6adc3058247c95e4fccf"
+              ]
+            }
+          }
+          overlays = [
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "61bfe3ecd6997fb2f51182c1737336286595e72f",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/RecentCatalogMatchesSectionTest.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "60c94b595023d48897d2cdf679d424cef71b4d4f",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/SearchFocusRequestLifecycleTest.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "f1e1517bc118300a9eeaf975d97c66f21752e547",
+              "composeApp/src/commonMain/composeResources/values/strings_recent_catalog_matches.xml"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "dfa67195e8f281a4d5df0fcab3149aa69aac239a",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "d3d004790c17ffa7cb7ec2604cf63b5917398020",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonRepository.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "6cdeab86cbc623ab8f81b77400d5276e9fb96722",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/RecentCatalogProviderLease.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "7b5364b6873b05f0b884433aef5da777767d7564",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRepository.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "ab70d16f914e62554742597ef5dd504e74af1525",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogMatches.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "18df86708869c0068b14f0aabcdb640015fc0817",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogMatchesSection.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "2d070fd3b1c30f3453b6010eccfb57220cb6324a",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogSearchSession.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "69bdcfd9213015eb32cc49760aa35d187db37128",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/RecentCatalogSourceStore.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "48e447c760f535d5928fa16fb13cc1120dd92364",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchFocusRequests.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "cd273aa366759a4ade8430270b8c72a36b4fd80a",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchRepository.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "f4d069181a3570d454bdea3cf529c080438a12ac",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchScreen.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "6c301f019810eab8c200935f0211846c824fdc20",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/addons/RecentCatalogProviderLeaseTest.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "a94f86938bae64959d128c37083ccef8a82ac612",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/search/RecentCatalogMatchesTest.kt"
+            ],
+            [
+              875,
+              "3a08e7ecfad63c802792aaa8fa4a6dc6f4e1f9f7",
+              "141c736f763837f58fbb02ee4b76ecd9069fef74",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/search/SearchRequestStateTest.kt"
+            ],
+            [
+              874,
+              "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+              "21566bc2af4d7f427b052464d8ef3fc27f1d852b",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryPickDialogTest.kt"
+            ],
+            [
+              874,
+              "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+              "fee3b68e2e1d46d4ae0183dcd10e77c4eb722485",
+              "composeApp/src/commonMain/composeResources/values/library_pick.xml"
+            ],
+            [
+              874,
+              "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+              "3988c429ed011ad0fe1c1e95e45e9530f5775a7b",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickCandidates.kt"
+            ],
+            [
+              874,
+              "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+              "f642d2fa2987903ef3e515bb99129722c627921a",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickDialog.kt"
+            ],
+            [
+              874,
+              "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+              "af0ca6d1357fec08c9e30cbd21e681fbc3e228c4",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt"
+            ],
+            [
+              874,
+              "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+              "f7999f4fb593c40475c4286e165c640714c7e163",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryPickCandidatesTest.kt"
+            ],
+            [
+              877,
+              "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "4f85df3e27ac1509cb56957471afac262e99183e",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioDescriptionTrackPreferenceTest.kt"
+            ],
+            [
+              877,
+              "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "d220115e595138e0302f55c776d343e1798434f0",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioTrackRoleEvidenceTest.kt"
+            ],
+            [
+              877,
+              "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "f05d6d1ceb33cfdd596e40c208efa0c47ce3d4d4",
+              "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/AudioDescriptionPreference.kt"
+            ],
+            [
+              877,
+              "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "de233fc244f44acb99b5c06e25cc38c487338109",
+              "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt"
+            ],
+            [
+              877,
+              "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "86da15269e0407712ce145ab6d2c9c7891325058",
+              "composeApp/src/commonMain/composeResources/values/strings.xml"
+            ],
+            [
+              877,
+              "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "d9b1e31c29f54396bd8b1703f10fac46a570c8d8",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AudioTrackModal.kt"
+            ],
+            [
+              877,
+              "434e5efb7803e6375fc62d860939cb772bac6a3e",
+              "54ee256323f5826f22009cef550955a9d13bc2a2",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt"
+            ],
+            [
+              878,
+              "eda8ee8240b5beeab7371d4c9668d9ef98ae8646",
+              "998561aace6f6060a0f025a62939267a6a6e264e",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryDisplaySettings.kt"
+            ],
+            [
+              878,
+              "eda8ee8240b5beeab7371d4c9668d9ef98ae8646",
+              "b7b873d50ee7a82c84f2f8d584e346a00703212d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryTitleSearchQuery.kt"
+            ],
+            [
+              878,
+              "eda8ee8240b5beeab7371d4c9668d9ef98ae8646",
+              "3056bc09e197038991dfdf33b7abc44930d19cf2",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryTitleSearchProjectionTest.kt"
+            ],
+            [
+              878,
+              "eda8ee8240b5beeab7371d4c9668d9ef98ae8646",
+              "9853d75a4d0fbec2e36c4dba426ca9c742ac3ec3",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryTitleSearchQueryTest.kt"
+            ],
+            [
+              879,
+              "ec1a075ef1bf06d2e349cf3ea2bf1afb685f47f4",
+              "239f0630836108768700d8e785f88000171da5ea",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/PersonFilmographyFilterControlTest.kt"
+            ],
+            [
+              879,
+              "ec1a075ef1bf06d2e349cf3ea2bf1afb685f47f4",
+              "e970e34266009199f063204468bf3663b5bd8ddf",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonDetailScreen.kt"
+            ],
+            [
+              879,
+              "ec1a075ef1bf06d2e349cf3ea2bf1afb685f47f4",
+              "16f64f2ec4d59dada6e30e80099822f9589770b7",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonFilmographyProjection.kt"
+            ],
+            [
+              879,
+              "ec1a075ef1bf06d2e349cf3ea2bf1afb685f47f4",
+              "23c51edde04bd24d1cdd68340eeb0a5e600e9ffa",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PersonFilmographyProjectionTest.kt"
+            ],
+            [
+              881,
+              "ec17265819d90709297abc0e9c9130bd00754b94",
+              "b7b5d37db77e286c0800c48532db39b4b344dc08",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortHeaderTest.kt"
+            ],
+            [
+              881,
+              "ec17265819d90709297abc0e9c9130bd00754b94",
+              "a80e4b0063130600082ff1aaa57b67c92a659e04",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadRows.kt"
+            ],
+            [
+              881,
+              "ec17265819d90709297abc0e9c9130bd00754b94",
+              "d6609903b2b0aed24b6d567e1d5e90f3f4f4b1a0",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadStorageSort.kt"
+            ],
+            [
+              881,
+              "ec17265819d90709297abc0e9c9130bd00754b94",
+              "d747209176271c79c6b4cf82b40dc3d268e353f9",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsScreen.kt"
+            ],
+            [
+              881,
+              "ec17265819d90709297abc0e9c9130bd00754b94",
+              "709e31ba11f9ea2c1bb2bede92505ae017ddfebc",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortTest.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "840fec0c764d5645ba793f25655bcd8d77071c1b",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/SearchHistoryPreferencesTest.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "270e358f95537b9b6b53bef5f2d31afcde45bb71",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/search/SearchMediaLinkActionTest.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "b16804d007fe533a05e767d168b36e18f328e5b0",
+              "composeApp/src/commonMain/composeResources/values/strings_search_media_link.xml"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "6e8c299a8648c18566ac0b927456515cb4e829b4",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchHistoryRepository.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "b23745e44992e85b58571ae4271cf38ec4b5f265",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchMediaLink.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "6027cf395d0586e0c388376fd3c03a149c3553a3",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchMediaLinkAction.kt"
+            ],
+            [
+              883,
+              "fd9c66045315552ccf0b6570d495f6fcd34f4f69",
+              "3f7888461c4c79bbc7ed7e8318b15330845361f9",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/search/SearchMediaLinkTest.kt"
+            ],
+            [
+              884,
+              "825716582494b72b73e18d9203d7792b8dd85afb",
+              "0a29b2e337769297441bf5c6bfa8275820f7233d",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlaybackBufferReserveModalTest.kt"
+            ],
+            [
+              884,
+              "825716582494b72b73e18d9203d7792b8dd85afb",
+              "1134ef3aad7826fa922664a1bbcf1fcd48d5bae2",
+              "composeApp/src/commonMain/composeResources/values/strings_playback_health.xml"
+            ],
+            [
+              884,
+              "825716582494b72b73e18d9203d7792b8dd85afb",
+              "a5318049c4789ee77fcb9648008c28509ce4ba87",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackBufferReserve.kt"
+            ],
+            [
+              884,
+              "825716582494b72b73e18d9203d7792b8dd85afb",
+              "ad94169549f99df36b59685fc5ed71d4eb497a0a",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackInfoModal.kt"
+            ],
+            [
+              884,
+              "825716582494b72b73e18d9203d7792b8dd85afb",
+              "153d0df682f4f7ddb1415efabf303a2c22d0d802",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenModalHosts.kt"
+            ],
+            [
+              884,
+              "825716582494b72b73e18d9203d7792b8dd85afb",
+              "437359eb826406c5280d493bf9b80035ccbcea7f",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt"
+            ],
+            [
+              884,
+              "825716582494b72b73e18d9203d7792b8dd85afb",
+              "bfea6482c81a977094d2828593bdfa4c6fdb7b83",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/player/PlaybackBufferReserveTest.kt"
+            ]
+          ]
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          assert features["875"]["parent"] == features["864"]["head"]
+          assert features["883"]["parent"] == features["875"]["head"]
+          search_lower = set(features["864"]["paths"]) | set(features["875"]["paths"])
+          assert set(features["864"]["paths"]) & set(features["875"]["paths"]) == {
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchScreen.kt"
+          }
+          assert search_lower & set(features["883"]["paths"]) == {
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchRepository.kt",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/search/SearchScreen.kt",
+          }
+          groups = [search_lower | set(features["883"]["paths"])] + [
+              set(features[pr]["paths"]) for pr in ("874", "877", "878", "879", "881", "884")
+          ]
+          assert all(not (a & b) for i,a in enumerate(groups) for b in groups[i+1:])
+          expected_paths = set.union(*groups)
+          assert len(expected_paths) == 57
+          assert {row[3] for row in overlays} == expected_paths and len(overlays) == 57
+          rows = []
+          for pr, feature in features.items():
+              head, base_ref, parents = feature["head"], feature["parent"], feature["parents"]
+              assert git("rev-parse", f"refs/remotes/pull/{pr}/head") == head, pr
+              # Pin actual ordered parent headers, not an assumed linear PR.
+              # #864 was refreshed by a non-rewriting merge of its exact base.
+              header = git("cat-file", "-p", head).split("\n\n", 1)[0].splitlines()
+              actual_parents = [line.split()[1] for line in header if line.startswith("parent ")]
+              assert actual_parents == parents and base_ref in parents, (pr, actual_parents, parents)
+              assert git("cat-file", "-t", base_ref) == "commit", pr
+              assert set(git("diff", "--name-only", base_ref, head).splitlines()) == set(feature["paths"]), pr
+              rows.append(f"pr={pr} head={head} base={base_ref} ordered_parents={','.join(parents)}")
+          for pr, head, blob, path in overlays:
+              assert head == features[str(pr)]["head"], path
+              assert path.startswith("composeApp/src/") and ".." not in pathlib.PurePosixPath(path).parts
+              assert git("ls-tree", head, "--", path) == f"100644 blob {blob}\t{path}", path
+              subprocess.run(["git", "-C", work, "restore", "--source", head, "--staged", "--worktree", "--", path], check=True)
+              target = pathlib.Path(work, path)
+              assert target.is_file() and not target.is_symlink(), path
+              assert git("-C", work, "hash-object", str(target)) == blob, path
+              rows.append(f"{pr} {blob} {path}")
+          assert set(git("-C", work, "diff", "--cached", "--name-only", base).splitlines()) == expected_paths
+          assert not git("-C", work, "diff", "--name-only")
+          pathlib.Path(evidence, "source-blobs.txt").write_text("\n".join(rows) + "\n")
+          PY
+      - name: Apply exact disjoint detached Continue Watching accessibility research
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          python3 - "$work" "$evidence" <<'PY'
+          import pathlib, subprocess, sys
+          work = pathlib.Path(sys.argv[1])
+          evidence = pathlib.Path(sys.argv[2])
+          source = "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingSection.kt"
+          test = "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingAccessibilityTest.kt"
+          edits = [
+            [
+              "import androidx.compose.ui.graphics.Color\n",
+              "import androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.semantics.Role\nimport androidx.compose.ui.semantics.clearAndSetSemantics\nimport androidx.compose.ui.semantics.contentDescription\nimport androidx.compose.ui.semantics.role\nimport androidx.compose.ui.semantics.semantics\nimport androidx.compose.ui.semantics.stateDescription\n"
+            ],
+            [
+              "private fun continueWatchingProgressPercent(progressFraction: Float): Int =\n    (progressFraction * 100f).roundToInt().coerceIn(1, 99)\n",
+              "private fun continueWatchingProgressPercent(progressFraction: Float): Int =\n    (progressFraction * 100f).roundToInt().coerceIn(1, 99)\n\n@Composable\nprivate fun continueWatchingProgressDescription(item: ContinueWatchingItem): String? =\n    item.progressFraction.takeIf { it.isFinite() && it > 0f }?.let {\n        stringResource(Res.string.home_continue_watching_watched, \"${continueWatchingProgressPercent(it)}%\")\n    }\n\nprivate fun Modifier.continueWatchingActionSemantics(\n    actionable: Boolean,\n    progress: String?,\n    label: String? = null,\n): Modifier = if (!actionable) this else semantics {\n    role = Role.Button\n    if (progress != null) stateDescription = progress\n    if (label != null) contentDescription = label\n}\n"
+            ],
+            [
+              "            DisintegratingContainer(\n                disintegrating = entry.exiting,\n                onDisintegrated = { disintegration.onDisintegrated(entry.key) },\n            ) {",
+              "            DisintegratingContainer(\n                disintegrating = entry.exiting,\n                onDisintegrated = { disintegration.onDisintegrated(entry.key) },\n                // The old card may still be drawn for its exit animation, but\n                // must not remain a screen-reader focus target.\n                modifier = if (entry.exiting) Modifier.clearAndSetSemantics {} else Modifier,\n            ) {"
+            ],
+            [
+              "    val badgeText = continueWatchingCardBadgeText(item = item, airDateText = airDateText)\n    val backgroundColor",
+              "    val badgeText = continueWatchingCardBadgeText(item = item, airDateText = airDateText)\n    val actionable = onClick != null || onLongClick != null\n    val progressDescription = continueWatchingProgressDescription(item)\n    val backgroundColor"
+            ],
+            [
+              "                zoomCornerRadius = cardMetrics.cornerRadius,\n            ),\n    ) {",
+              "                zoomCornerRadius = cardMetrics.cornerRadius,\n            )\n            .continueWatchingActionSemantics(actionable, progressDescription),\n    ) {"
+            ],
+            [
+              "                contentDescription = item.title,\n                modifier = Modifier\n                    .fillMaxSize()\n                    .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier)\n                    .drawWithContent {",
+              "                // The visible title is already part of the one card action.\n                contentDescription = null,\n                modifier = Modifier\n                    .fillMaxSize()\n                    .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier)\n                    .drawWithContent {"
+            ],
+            [
+              "                text = badgeText,\n                style = MaterialTheme.typography.labelSmall.copy(\n                    fontSize = cardMetrics.badgeTextSize,",
+              "                text = badgeText,\n                modifier = if (actionable && (badgeText == progressDescription || badgeText == episodeTitle)) {\n                    Modifier.clearAndSetSemantics {}\n                } else Modifier,\n                style = MaterialTheme.typography.labelSmall.copy(\n                    fontSize = cardMetrics.badgeTextSize,"
+            ],
+            [
+              "    val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp\n    Row(\n        modifier = Modifier\n            .width(layout.wideCardWidth)",
+              "    val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp\n    val actionable = onClick != null || onLongClick != null\n    val progressDescription = continueWatchingProgressDescription(item)\n    Row(\n        modifier = Modifier\n            .width(layout.wideCardWidth)"
+            ],
+            [
+              "                onClick = { onClick?.invoke() },\n                onLongClick = onLongClick,\n            ),\n    ) {",
+              "                onClick = { onClick?.invoke() },\n                onLongClick = onLongClick,\n            )\n            .continueWatchingActionSemantics(actionable, progressDescription),\n    ) {"
+            ],
+            [
+              "                            \"${continueWatchingProgressPercent(item.progressFraction)}%\",\n                        ),\n                        style = MaterialTheme.typography.labelSmall.copy(\n                            fontSize = layout.progressLabelSize,",
+              "                            \"${continueWatchingProgressPercent(item.progressFraction)}%\",\n                        ),\n                        modifier = if (actionable && progressDescription != null) {\n                            Modifier.clearAndSetSemantics {}\n                        } else Modifier,\n                        style = MaterialTheme.typography.labelSmall.copy(\n                            fontSize = layout.progressLabelSize,"
+            ],
+            [
+              "    val imageUrl = item.continueWatchingPosterArtworkUrl(useEpisodeThumbnails)\n    Column(\n        modifier = Modifier.width(layout.posterCardWidth),",
+              "    val imageUrl = item.continueWatchingPosterArtworkUrl(useEpisodeThumbnails)\n    val actionable = onClick != null || onLongClick != null\n    val progressDescription = continueWatchingProgressDescription(item)\n    val episodeCode = if (item.seasonNumber != null && item.episodeNumber != null) {\n        stringResource(Res.string.streams_episode_badge, item.seasonNumber, item.episodeNumber)\n    } else null\n    val actionLabel = if (actionable) listOfNotNull(item.title, episodeCode).joinToString(\", \") else null\n    Column(\n        modifier = Modifier.width(layout.posterCardWidth),"
+            ],
+            [
+              "                    zoomCornerRadius = cornerRadius,\n                ),\n        ) {",
+              "                    zoomCornerRadius = cornerRadius,\n                )\n                .continueWatchingActionSemantics(actionable, progressDescription, actionLabel),\n        ) {"
+            ],
+            [
+              "                    contentDescription = item.title,\n                    modifier = Modifier\n                        .fillMaxSize()\n                        .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),",
+              "                    contentDescription = null,\n                    modifier = Modifier\n                        .fillMaxSize()\n                        .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),"
+            ],
+            [
+              "                .fillMaxWidth()\n                .padding(horizontal = 4.dp),\n            horizontalArrangement = Arrangement.SpaceBetween,\n            verticalAlignment = Alignment.Top,\n        ) {",
+              "                .fillMaxWidth()\n                .padding(horizontal = 4.dp)\n                // The artwork action now carries the identical title and episode,\n                // even if its image is unavailable. Keep the text visual-only\n                // when actionable so TalkBack does not stop twice on one item.\n                .then(if (actionable) Modifier.clearAndSetSemantics {} else Modifier),\n            horizontalArrangement = Arrangement.SpaceBetween,\n            verticalAlignment = Alignment.Top,\n        ) {"
+            ],
+            [
+              "            if (item.seasonNumber != null && item.episodeNumber != null) {\n                Text(\n                    text = stringResource(\n                        Res.string.streams_episode_badge,\n                        item.seasonNumber,\n                        item.episodeNumber,\n                    ),\n                    modifier = Modifier.padding(start = 6.dp),",
+              "            if (episodeCode != null) {\n                Text(\n                    text = episodeCode,\n                    modifier = Modifier.padding(start = 6.dp),"
+            ]
+          ]
+          def git(*args):
+              return subprocess.check_output(["git", "-C", str(work), *args], text=True).strip()
+          assert git("hash-object", source) == "bfd0fd4ca34cc47351fa6a2fb78884342dd3d987"
+          assert source not in git("diff", "--cached", "--name-only").splitlines()
+          target = work / source
+          assert target.is_file() and not target.is_symlink()
+          before = target.read_text()
+          content = before
+          for old, new in edits:
+              assert content.count(old) == 1
+              content = content.replace(old, new)
+          restored = content
+          for old, new in reversed(edits):
+              assert restored.count(new) == 1
+              restored = restored.replace(new, old)
+          assert restored == before
+          target.write_text(content)
+          assert git("hash-object", source) == "a229cc65443089bcd53f407a9bdc2292a787d1af"
+          test_path = work / test
+          assert not test_path.exists() and not test_path.is_symlink()
+          test_path.parent.mkdir(parents=True, exist_ok=True)
+          test_path.write_text("package com.nuvio.app.features.home.components\n\nimport android.app.Application\nimport android.graphics.Bitmap\nimport android.net.Uri\nimport androidx.compose.foundation.layout.Box\nimport androidx.compose.foundation.layout.width\nimport androidx.compose.runtime.mutableStateOf\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.semantics.Role\nimport androidx.compose.ui.semantics.SemanticsActions\nimport androidx.compose.ui.semantics.SemanticsProperties\nimport androidx.compose.ui.semantics.getOrNull\nimport androidx.compose.ui.test.SemanticsMatcher\nimport androidx.compose.ui.test.assertIsDisplayed\nimport androidx.compose.ui.test.hasClickAction\nimport androidx.compose.ui.test.hasContentDescription\nimport androidx.compose.ui.test.hasText\nimport androidx.compose.ui.test.junit4.createComposeRule\nimport androidx.compose.ui.test.performClick\nimport androidx.compose.ui.test.performSemanticsAction\nimport androidx.compose.ui.unit.dp\nimport com.nuvio.app.core.ui.DisintegrationRequest\nimport com.nuvio.app.core.ui.NuvioTheme\nimport com.nuvio.app.core.ui.PosterZoomAnchor\nimport com.nuvio.app.core.ui.PosterZoomAnchorHolder\nimport com.nuvio.app.features.tracking.WatchProgressSource\nimport com.nuvio.app.features.watchprogress.ContinueWatchingItem\nimport com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle\nimport org.junit.After\nimport org.junit.Rule\nimport org.junit.runner.RunWith\nimport org.robolectric.RobolectricTestRunner\nimport org.robolectric.RuntimeEnvironment\nimport org.robolectric.annotation.Config\nimport org.robolectric.annotation.GraphicsMode\nimport java.io.File\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\nimport kotlin.test.assertNotNull\nimport kotlin.test.assertNull\nimport kotlin.test.assertTrue\n\n@RunWith(RobolectricTestRunner::class)\n@Config(sdk = [35], application = Application::class, qualifiers = \"en-rUS-w390dp-h844dp\")\n@GraphicsMode(GraphicsMode.Mode.NATIVE)\nclass HomeContinueWatchingAccessibilityTest {\n    @get:Rule val compose = createComposeRule()\n    private val files = mutableListOf<File>()\n    private val role = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)\n    private val selectedProgress = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, \"42% watched\")\n\n    @After\n    fun removeFixtureArt() {\n        PosterZoomAnchorHolder.consume()\n        files.forEach { it.delete() }\n    }\n\n    @Test\n    fun cardStyleHasOneAccessibleTitleProgressAndOriginalAction() =\n        assertProgressAndAction(ContinueWatchingSectionStyle.Card, localArtwork())\n\n    @Test\n    fun wideStyleHasOneAccessibleTitleProgressAndOriginalAction() =\n        assertProgressAndAction(ContinueWatchingSectionStyle.Wide, localArtwork())\n\n    @Test\n    fun posterStyleHasOneAccessibleTitleProgressAndOriginalActionEvenWithoutArtwork() =\n        assertProgressAndAction(ContinueWatchingSectionStyle.Poster, null)\n\n    @Test\n    fun posterNextUpUsesOnlyDisplayedEpisodeAndDoesNotInventProgress() {\n        val item = fixture(\"next\", null).copy(\n            title = \"Next saved episode\",\n            progressFraction = 0f,\n            resumePositionMs = 0,\n            isNextUp = true,\n            episodeTitle = \"Hidden spoiler in poster layout\",\n        )\n        show(ContinueWatchingSectionStyle.Poster, mutableStateOf(listOf(item)), mutableStateOf(null), {})\n        val action = role and hasClickAction() and titleMatcher(item.title)\n        val node = compose.onNode(action).assertIsDisplayed()\n        val config = node.fetchSemanticsNode().config\n        val announced = config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString(\" \")\n        assertEquals(true, announced.contains(\"S1 E2\"))\n        assertEquals(false, config.contains(SemanticsProperties.StateDescription))\n        assertEquals(1, compose.onAllNodes(titleMatcher(item.title)).fetchSemanticsNodes().size)\n        compose.onNode(hasText(\"Hidden spoiler in poster layout\") or hasContentDescription(\"Hidden spoiler in poster layout\"))\n            .assertDoesNotExist()\n        compose.onNode(action and hasText(\"Next Up\")).assertIsDisplayed()\n    }\n\n    @Test\n    fun removedDisintegratingCardRetiresTheSemanticActionWithoutTouchingSurvivor() {\n        val first = fixture(\"removed\", null)\n        val second = fixture(\"survives\", null).copy(title = \"Other saved title\")\n        val items = mutableStateOf(listOf(first, second))\n        val request = mutableStateOf<DisintegrationRequest<String>?>(null)\n        val opened = mutableListOf<String>()\n        show(ContinueWatchingSectionStyle.Poster, items, request, { opened.add(it.parentMetaId) })\n        compose.onNode(role and hasClickAction() and titleMatcher(first.title)).assertIsDisplayed()\n\n        compose.mainClock.autoAdvance = false\n        compose.runOnIdle {\n            request.value = DisintegrationRequest(1L, first.parentMetaId)\n            items.value = listOf(second)\n        }\n        compose.mainClock.advanceTimeByFrame()\n        compose.waitForIdle()\n        compose.onNode(role and hasClickAction() and titleMatcher(first.title)).assertDoesNotExist()\n        compose.onNode(titleMatcher(first.title)).assertDoesNotExist()\n        // The surviving item still has its exact route, even while the old card is being removed.\n        compose.mainClock.advanceTimeBy(2_000L)\n        compose.waitForIdle()\n        compose.onNode(role and hasClickAction() and titleMatcher(second.title)).performClick()\n        compose.runOnIdle { assertEquals(listOf(second.parentMetaId), opened) }\n    }\n\n    private fun assertProgressAndAction(style: ContinueWatchingSectionStyle, artwork: String?) {\n        val item = fixture(\"resume\", artwork)\n        val opened = mutableListOf<ContinueWatchingItem>()\n        val longPressed = mutableListOf<ContinueWatchingItem>()\n        val anchors = mutableListOf<PosterZoomAnchor?>()\n        PosterZoomAnchorHolder.consume()\n        show(style, mutableStateOf(listOf(item)), mutableStateOf(null), { opened.add(it) }, {\n            longPressed.add(it)\n            anchors.add(PosterZoomAnchorHolder.consume())\n        })\n        val action = role and hasClickAction() and titleMatcher(item.title)\n        assertEquals(1, compose.onAllNodes(action).fetchSemanticsNodes().size)\n        assertEquals(1, compose.onAllNodes(titleMatcher(item.title)).fetchSemanticsNodes().size)\n        val node = compose.onNode(action and selectedProgress).assertIsDisplayed()\n        val config = node.fetchSemanticsNode().config\n        val announced = config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString(\" \") +\n            config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(\" \") { it.text }\n        assertEquals(true, announced.contains(\"S1 E2\"))\n        assertEquals(1, Regex(Regex.escape(item.title)).findAll(announced).count(), \"Title must be announced once\")\n        assertEquals(false, announced.contains(\"42% watched\"), \"Visible duplicate percent must not be announced twice\")\n        node.performClick()\n        node.performSemanticsAction(SemanticsActions.OnLongClick)\n        compose.runOnIdle {\n            assertEquals(listOf(item), opened)\n            assertEquals(listOf(item), longPressed)\n            if (style == ContinueWatchingSectionStyle.Wide) {\n                assertNull(anchors.single()) // Wide intentionally has no poster-lift handoff.\n            } else {\n                val anchor = assertNotNull(anchors.single())\n                assertTrue(anchor.boundsInRoot.width > 0 && anchor.boundsInRoot.height > 0)\n                assertEquals(artwork, anchor.imageUrl)\n            }\n        }\n    }\n\n    private fun show(\n        style: ContinueWatchingSectionStyle,\n        items: androidx.compose.runtime.State<List<ContinueWatchingItem>>,\n        request: androidx.compose.runtime.State<DisintegrationRequest<String>?>,\n        onClick: (ContinueWatchingItem) -> Unit,\n        onLongClick: ((ContinueWatchingItem) -> Unit)? = null,\n    ) {\n        compose.setContent {\n            NuvioTheme {\n                Box(Modifier.width(390.dp)) {\n                    HomeContinueWatchingSection(\n                        items = items.value,\n                        style = style,\n                        dataSourceKey = WatchProgressSource.NUVIO_SYNC,\n                        onItemClick = onClick,\n                        onItemLongPress = onLongClick,\n                        disintegrationRequest = request.value,\n                    )\n                }\n            }\n        }\n    }\n\n    private fun titleMatcher(title: String) = hasText(title) or hasContentDescription(title, substring = true)\n\n    private fun fixture(id: String, artwork: String?) = ContinueWatchingItem(\n        parentMetaId = id,\n        parentMetaType = \"series\",\n        videoId = \"$id:1:2\",\n        title = \"Evening saved title\",\n        subtitle = \"\",\n        imageUrl = artwork,\n        poster = artwork,\n        background = artwork,\n        seasonNumber = 1,\n        episodeNumber = 2,\n        episodeTitle = \"Episode fixture\",\n        resumePositionMs = 252_000,\n        durationMs = 600_000,\n        progressFraction = 0.42f,\n    )\n\n    private fun localArtwork(): String {\n        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)\n        bitmap.eraseColor(0xFF305070.toInt())\n        try {\n            val file = File.createTempFile(\"cw-accessibility-\", \".png\", RuntimeEnvironment.getApplication().cacheDir)\n            files += file\n            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }\n            return Uri.fromFile(file).toString()\n        } finally { bitmap.recycle() }\n    }\n}\n")
+          assert git("hash-object", test) == "0aec8da0b23beb27f851c488ad06e06750f3e6aa"
+          subprocess.run(["git", "-C", str(work), "add", "--", source, test], check=True)
+          with (evidence / "source-blobs.txt").open("a") as f:
+              f.write(f"detached_cw a229cc65443089bcd53f407a9bdc2292a787d1af {source}\n")
+              f.write(f"detached_cw_test 0aec8da0b23beb27f851c488ad06e06750f3e6aa {test}\n")
+          PY
+          test "$(git -C "$work" diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 59
+          test -z "$(git -C "$work" diff --name-only)"
+      - name: Add exact research-only real component screenshot fixture
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          target="$work/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/research/CombinedNewFeatureVisualEvidenceTest.kt"
+          test ! -e "$target"
+          mkdir -p "$(dirname "$target")"
+          cat > "$target" <<'KOTLIN'
+          package com.nuvio.app.features.research
+          
+          import android.app.Application
+          import android.graphics.Bitmap
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.CompositionLocalProvider
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.asAndroidBitmap
+          import androidx.compose.ui.platform.LocalDensity
+          import androidx.compose.ui.platform.LocalLayoutDirection
+          import androidx.compose.ui.platform.testTag
+          import androidx.compose.ui.test.assertIsDisplayed
+          import androidx.compose.ui.test.captureToImage
+          import androidx.compose.ui.test.hasClickAction
+          import androidx.compose.ui.test.hasText
+          import androidx.compose.ui.test.junit4.createComposeRule
+          import androidx.compose.ui.test.onNodeWithTag
+          import androidx.compose.ui.test.onNodeWithText
+          import androidx.compose.ui.test.performClick
+          import androidx.compose.ui.unit.Density
+          import androidx.compose.ui.unit.LayoutDirection
+          import com.nuvio.app.core.ui.NuvioTheme
+          import com.nuvio.app.features.home.MetaPreview
+          import com.nuvio.app.features.library.LibraryItem
+          import com.nuvio.app.features.library.LibrarySection
+          import com.nuvio.app.features.library.LibrarySourceMode
+          import com.nuvio.app.features.library.LibrarySortOption
+          import com.nuvio.app.features.library.LibraryWatchedFilter
+          import com.nuvio.app.features.library.LibraryPickInput
+          import com.nuvio.app.features.library.buildLibraryVerticalProjection
+          import com.nuvio.app.features.library.filterLibrarySectionsByQuery
+          import com.nuvio.app.features.library.buildLibraryPickCandidates
+          import com.nuvio.app.core.time.parseZonedIsoDateTimeToEpochMs
+          import com.nuvio.app.features.library.LibraryPickBatch
+          import com.nuvio.app.features.library.LibraryPickDialog
+          import com.nuvio.app.features.player.AudioTrack
+          import com.nuvio.app.features.player.AudioTrackModal
+          import com.nuvio.app.features.search.RecentCatalogMatchesSection
+          import com.nuvio.app.features.search.SearchProviderResultsHeading
+          import java.io.File
+          import org.junit.Rule
+          import org.junit.runner.RunWith
+          import org.robolectric.RobolectricTestRunner
+          import org.robolectric.annotation.Config
+          import org.robolectric.annotation.GraphicsMode
+          import kotlin.test.Test
+          import kotlin.test.assertEquals
+          import kotlin.test.assertSame
+          
+          /**
+           * Research-only actual native rendering of the exact candidate components. The
+           * data is deliberately local synthetic text, not a private user screenshot,
+           * actual provider result, or claim of physical-device performance.
+           */
+          @RunWith(RobolectricTestRunner::class)
+          @Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w390dp-h844dp")
+          @GraphicsMode(GraphicsMode.Mode.NATIVE)
+          class CombinedNewFeatureVisualEvidenceTest {
+              @get:Rule val compose = createComposeRule()
+          
+              @Test
+              fun actualRecentCatalogueSectionPhone() {
+                  showSearch(1f, LayoutDirection.Ltr)
+                  capture("search-phone390")
+              }
+          
+              @Test
+              @Config(qualifiers = "en-rUS-w320dp-h844dp")
+              fun actualRecentCatalogueSectionLargeRtl() {
+                  showSearch(2f, LayoutDirection.Rtl)
+                  capture("search-phone320-font200-rtl")
+              }
+          
+              @Test
+              fun actualLibraryPickDialogPhone() {
+                  showPick(1f, LayoutDirection.Ltr)
+                  capture("pick-phone390", "library_pick_dialog")
+              }
+          
+              @Test
+              @Config(qualifiers = "en-rUS-w320dp-h844dp")
+              fun actualLibraryPickDialogLargeRtl() {
+                  showPick(2f, LayoutDirection.Rtl)
+                  capture("pick-phone320-font200-rtl", "library_pick_dialog")
+              }
+          
+              @Test
+              fun smartSavedYearQueryFeedsTheActualLocalPickDialog() {
+                  val older = LibraryItem("older", "movie", "Moon garden", releaseInfo = "1984", savedAtEpochMs = 1)
+                  val correct = LibraryItem("correct", "movie", "Moon garden", releaseInfo = "2021", savedAtEpochMs = 2)
+                  val sections = listOf(LibrarySection("watchlist", "Watchlist", listOf(older, correct)))
+                  val query = "Moon garden (2021)"
+                  val horizontal = filterLibrarySectionsByQuery(sections, query)
+                  val vertical = buildLibraryVerticalProjection(
+                      sections = sections,
+                      sourceMode = LibrarySourceMode.LOCAL,
+                      selectedSectionKey = null,
+                      selectedType = null,
+                      sortOption = LibrarySortOption.TITLE_ASC,
+                      watchedFilter = LibraryWatchedFilter.ALL,
+                      isWatched = { false },
+                      searchQuery = query,
+                  )
+                  assertSame(correct, horizontal.single().items.single())
+                  assertSame(correct, vertical.entries.single().item)
+                  val candidates = buildLibraryPickCandidates(
+                      LibraryPickInput(vertical.entries.map { it.item }, emptySet(), { false }, { true }),
+                      "2026-12-30", checkNotNull(parseZonedIsoDateTimeToEpochMs("2026-12-30T12:00:00Z")),
+                  )
+                  assertEquals(listOf(correct), candidates)
+                  val batch = LibraryPickBatch(candidates) { true }
+                  var opened: LibraryItem? = null
+                  compose.setContent {
+                      FixtureTheme(1f, LayoutDirection.Ltr) {
+                          Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                              LibraryPickDialog(batch, { opened = it }, {})
+                          }
+                      }
+                  }
+                  compose.onNodeWithText("Moon garden").assertIsDisplayed()
+                  compose.onNodeWithTag("library_pick_another").assertDoesNotExist()
+                  capture("pick-smart-year-phone390", "library_pick_dialog")
+                  compose.onNodeWithTag("library_pick_open").performClick()
+                  compose.runOnIdle { assertSame(correct, opened) }
+              }
+          
+              @Test
+              @Config(qualifiers = "en-rUS-w800dp-h450dp-land")
+              fun actualAudioTrackModalLandscape() {
+                  showAudio(1f, LayoutDirection.Ltr)
+                  capture("audio-landscape800")
+              }
+          
+              @Test
+              @Config(qualifiers = "en-rUS-w320dp-h844dp")
+              fun actualAudioTrackModalLargeRtl() {
+                  showAudio(2f, LayoutDirection.Rtl)
+                  capture("audio-phone320-font200-rtl")
+              }
+          
+              private fun showSearch(scale: Float, direction: LayoutDirection) {
+                  val matches = listOf(
+                      MetaPreview(id = "movie-1", type = "movie", name = "Harbour at night", releaseInfo = "2024",
+                          catalogMetaProviderKey = "fixture"),
+                      MetaPreview(id = "series-2", type = "series", name = "The long road through the mountains", releaseInfo = "2021",
+                          catalogMetaProviderKey = "fixture"),
+                      MetaPreview(id = "movie-3", type = "movie", name = "A quiet morning", releaseInfo = "2019",
+                          catalogMetaProviderKey = "fixture"),
+                      MetaPreview(id = "movie-4", type = "movie", name = "Not in the compact section", releaseInfo = "2018",
+                          catalogMetaProviderKey = "fixture"),
+                  )
+                  compose.setContent {
+                      FixtureTheme(scale, direction) {
+                          Column(Modifier.fillMaxSize().testTag(ROOT)
+                              .background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState())) {
+                              RecentCatalogMatchesSection(matches, {})
+                              SearchProviderResultsHeading()
+                          }
+                      }
+                  }
+                  compose.onNodeWithText("Recently loaded matches").assertIsDisplayed()
+                  assertEquals(1, compose.onAllNodes(hasText("Harbour at night") and hasClickAction()).fetchSemanticsNodes().size)
+                  compose.onNodeWithText("Not in the compact section").assertDoesNotExist()
+              }
+          
+              private fun showPick(scale: Float, direction: LayoutDirection) {
+                  val item = LibraryItem("sample", "series", "The long road through the mountains",
+                      releaseInfo = "2021", savedAtEpochMs = 1)
+                  val second = LibraryItem("sample2", "movie", "A quiet morning", releaseInfo = "2019", savedAtEpochMs = 2)
+                  val batch = LibraryPickBatch(listOf(item, second)) { true }
+                  compose.setContent {
+                      FixtureTheme(scale, direction) {
+                          Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                              LibraryPickDialog(batch, {}, {})
+                          }
+                      }
+                  }
+                  compose.onNodeWithTag("library_pick_open").assertIsDisplayed()
+                  compose.onNodeWithTag("library_pick_dialog").assertIsDisplayed()
+              }
+          
+              private fun showAudio(scale: Float, direction: LayoutDirection) {
+                  val main = AudioTrack(0, "main", "English, 5.1 (E-AC-3)", "en", isSelected = true)
+                  val narrated = AudioTrack(1, "narrated", "English, 5.1 (E-AC-3)", "en", isAudioDescription = true)
+                  compose.setContent {
+                      FixtureTheme(scale, direction) {
+                          Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag(ROOT)) {
+                              AudioTrackModal(visible = true, audioTracks = listOf(main, narrated), selectedIndex = 0,
+                                  onTrackSelected = {}, onDismiss = {})
+                          }
+                      }
+                  }
+                  compose.onNode(hasText("Audio description", substring = true) and hasClickAction()).assertIsDisplayed()
+              }
+          
+              @Composable
+              private fun FixtureTheme(scale: Float, direction: LayoutDirection, content: @Composable () -> Unit) {
+                  val current = LocalDensity.current
+                  CompositionLocalProvider(
+                      LocalDensity provides Density(current.density, scale),
+                      LocalLayoutDirection provides direction,
+                  ) {
+                      NuvioTheme { content() }
+                  }
+              }
+          
+              private fun capture(name: String, tag: String = ROOT) {
+                  compose.waitForIdle()
+                  val bitmap = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+                  try {
+                      val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+                      val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+                      check(dir.mkdirs() || dir.isDirectory)
+                      File(dir, "combined-feature-$name.png").outputStream().use {
+                          check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                      }
+                  } finally { bitmap.recycle() }
+              }
+          
+              private companion object { const val ROOT = "combined-feature-root" }
+          }
+          KOTLIN
+          test "$(git -C "$work" hash-object "$target")" = b7711759e4430e7566fdfd7d05fead628affa405
+          git -C "$work" add -- "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/research/CombinedNewFeatureVisualEvidenceTest.kt"
+          test "$(git -C "$work" diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 60
+          test -z "$(git -C "$work" diff --name-only)"
+          printf 'research_visual_fixture=%s %s\n' b7711759e4430e7566fdfd7d05fead628affa405 'composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/research/CombinedNewFeatureVisualEvidenceTest.kt' >> "$RUNNER_TEMP/combined-feature-evidence/source-blobs.txt"
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute combined exact feature tests and actual native component renders
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$RESEARCH_PARENT"
+          test "$(git diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 60
+          test -z "$(git diff --name-only)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.features.search.RecentCatalogMatchesSectionTest'
+            --tests 'com.nuvio.app.features.search.SearchFocusRequestLifecycleTest'
+            --tests 'com.nuvio.app.features.addons.RecentCatalogProviderLeaseTest'
+            --tests 'com.nuvio.app.features.search.RecentCatalogMatchesTest'
+            --tests 'com.nuvio.app.features.search.SearchRequestStateTest'
+            --tests 'com.nuvio.app.features.library.LibraryPickDialogTest'
+            --tests 'com.nuvio.app.features.library.LibraryPickCandidatesTest'
+            --tests 'com.nuvio.app.features.player.AudioDescriptionTrackPreferenceTest'
+            --tests 'com.nuvio.app.features.player.AudioTrackRoleEvidenceTest'
+            --tests 'com.nuvio.app.features.library.LibraryTitleSearchProjectionTest'
+            --tests 'com.nuvio.app.features.library.LibraryTitleSearchQueryTest'
+            --tests 'com.nuvio.app.features.home.components.HomeContinueWatchingAccessibilityTest'
+            --tests 'com.nuvio.app.features.research.CombinedNewFeatureVisualEvidenceTest'
+            --tests 'com.nuvio.app.features.details.PersonFilmographyFilterControlTest'
+            --tests 'com.nuvio.app.features.details.PersonFilmographyProjectionTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadStorageSortHeaderTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadStorageSortTest'
+            --tests 'com.nuvio.app.features.search.SearchHistoryPreferencesTest'
+            --tests 'com.nuvio.app.features.search.SearchMediaLinkActionTest'
+            --tests 'com.nuvio.app.features.search.SearchMediaLinkTest'
+            --tests 'com.nuvio.app.features.player.PlaybackBufferReserveModalTest'
+            --tests 'com.nuvio.app.features.player.PlaybackBufferReserveTest'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+            if [[ -d "$result_dir/visual-evidence" && ! -L "$result_dir/visual-evidence" ]]; then
+              mkdir -p "$evidence/visual"
+              find "$result_dir/visual-evidence" -maxdepth 1 -type f \( -name 'combined-feature-*.png' -o -name 'person-filmography-filter-*.png' -o -name 'downloads-storage-sort-*.png' \) -exec cp -- {} "$evidence/visual/" \;
+            fi
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, struct, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+            "com.nuvio.app.features.search.RecentCatalogMatchesSectionTest": 2,
+            "com.nuvio.app.features.search.SearchFocusRequestLifecycleTest": 2,
+            "com.nuvio.app.features.addons.RecentCatalogProviderLeaseTest": 1,
+            "com.nuvio.app.features.search.RecentCatalogMatchesTest": 14,
+            "com.nuvio.app.features.search.SearchRequestStateTest": 16,
+            "com.nuvio.app.features.library.LibraryPickDialogTest": 2,
+            "com.nuvio.app.features.library.LibraryPickCandidatesTest": 5,
+            "com.nuvio.app.features.player.AudioDescriptionTrackPreferenceTest": 7,
+            "com.nuvio.app.features.player.AudioTrackRoleEvidenceTest": 7,
+            "com.nuvio.app.features.library.LibraryTitleSearchProjectionTest": 3,
+            "com.nuvio.app.features.library.LibraryTitleSearchQueryTest": 6,
+            "com.nuvio.app.features.home.components.HomeContinueWatchingAccessibilityTest": 5,
+            "com.nuvio.app.features.research.CombinedNewFeatureVisualEvidenceTest": 7,
+            "com.nuvio.app.features.details.PersonFilmographyFilterControlTest": 4,
+            "com.nuvio.app.features.details.PersonFilmographyProjectionTest": 4,
+            "com.nuvio.app.features.downloads.DownloadStorageSortHeaderTest": 2,
+            "com.nuvio.app.features.downloads.DownloadStorageSortTest": 6,
+            "com.nuvio.app.features.search.SearchHistoryPreferencesTest": 4,
+            "com.nuvio.app.features.search.SearchMediaLinkActionTest": 2,
+            "com.nuvio.app.features.search.SearchMediaLinkTest": 9,
+            "com.nuvio.app.features.player.PlaybackBufferReserveModalTest": 3,
+            "com.nuvio.app.features.player.PlaybackBufferReserveTest": 5
+          }
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              keys = {(c.get("classname"), c.get("name")) for c in cases}
+              assert len(keys) == len(cases), name
+              actual[name] = len(cases)
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, case.get("name")))
+          print("ACTUAL-FOCUSED-INVENTORY", actual)
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert actual == expected, (actual, expected)
+          assert sum(actual.values()) == 116
+          assert not failures, failures
+          expected_png = {
+              "combined-feature-search-phone390.png", "combined-feature-search-phone320-font200-rtl.png",
+              "combined-feature-pick-phone390.png", "combined-feature-pick-phone320-font200-rtl.png",
+              "combined-feature-pick-smart-year-phone390.png",
+              "combined-feature-audio-landscape800.png", "combined-feature-audio-phone320-font200-rtl.png",
+              "person-filmography-filter-narrow-large-text.png",
+              "person-filmography-filter-phone-screen-movies.png", "person-filmography-filter-phone-screen-series.png",
+              "person-filmography-filter-tablet-screen-movies.png", "person-filmography-filter-tablet-screen-series.png",
+              "downloads-storage-sort-menu-large-text.png", "downloads-storage-sort-header-large-text.png",
+          }
+          images = {p.name: p for p in (root / "visual").glob("*.png")}
+          assert set(images) == expected_png, sorted(images)
+          for name, path in images.items():
+              with path.open("rb") as f:
+                  data = f.read(24)
+              assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
+              width, height = struct.unpack(">II", data[16:24])
+              assert width > 0 and height > 0, name
+              print("ACTUAL-NATIVE-CAPTURE", name, width, height)
+          print("116 actual focused tests and 14 native component captures produced on the isolated combined graph; research only.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-combined-feature-host-and-visual-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
