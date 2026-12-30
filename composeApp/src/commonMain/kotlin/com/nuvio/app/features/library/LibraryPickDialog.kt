@@ -50,7 +50,12 @@ internal fun LibraryPickDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(item.name, style = MaterialTheme.typography.headlineSmall.copy(textDirection = TextDirection.Content), modifier = Modifier.semantics { heading() })
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.headlineSmall.copy(textDirection = TextDirection.Content),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
                 Text(
                     text = listOfNotNull(
                         stringResource(if (item.type == "movie") Res.string.media_movie else Res.string.media_series),
