@@ -16,10 +16,14 @@ actual object DownloadsStoragePlatform {
     fun initialize(context: Context) { appContext = context.applicationContext }
 
     actual fun getDeviceStorageStats(): DeviceStorageStats {
-        val context = appContext ?: return DeviceStorageStats(0L, 0L)
+        if (appContext == null) return DeviceStorageStats(0L, 0L)
         DownloadsSettingsRepository.ensureLoaded()
-        val location = DownloadsSettingsRepository.downloadLocationUri.value
-        val directory = if (location.isNullOrBlank()) context.filesDir else customLocationVolume(context, location)
+        return getDeviceStorageStats(DownloadsSettingsRepository.downloadLocationUri.value)
+    }
+
+    actual fun getDeviceStorageStats(locationUri: String?): DeviceStorageStats {
+        val context = appContext ?: return DeviceStorageStats(0L, 0L)
+        val directory = if (locationUri.isNullOrBlank()) context.filesDir else customLocationVolume(context, locationUri)
         directory ?: return DeviceStorageStats(0L, 0L)
         return runCatching {
             val stat = StatFs(directory.path)

@@ -28,6 +28,21 @@ object DownloadsSettingsRepository {
 
     private val _downloadLocationUri = MutableStateFlow<String?>(null)
     val downloadLocationUri: StateFlow<String?> = _downloadLocationUri.asStateFlow()
+    private val _storageLocationRequest = MutableStateFlow<DownloadStorageLocationRequest?>(null)
+    internal val storageLocationRequest: StateFlow<DownloadStorageLocationRequest?> = _storageLocationRequest.asStateFlow()
+
+    internal fun isStorageLocationRequestCurrent(request: DownloadStorageLocationRequest): Boolean =
+        _storageLocationRequest.value === request && _downloadLocationUri.value == request.locationUri
+
+    private fun publishDownloadLocationUri(uri: String?) {
+        // Retire the old request immediately; publish the new request only
+        // after its exact selected URI is visible to both admission checks.
+        _downloadLocationUri.value = uri
+        val previous = _storageLocationRequest.value
+        if (previous == null || previous.locationUri != uri) {
+            _storageLocationRequest.value = DownloadStorageLocationRequest(uri)
+        }
+    }
 
     private val _preferredResolution = MutableStateFlow(DownloadPreferredResolution.DEFAULT)
     val preferredResolution: StateFlow<DownloadPreferredResolution> = _preferredResolution.asStateFlow()
@@ -57,7 +72,7 @@ object DownloadsSettingsRepository {
         _concurrencyLimits.value = DownloadConcurrencyLimit.entries.associateWith { limit ->
             DownloadsSettingsStorage.loadInt(limit.storageKey)?.let(limit::clamp) ?: limit.defaultValue
         }
-        _downloadLocationUri.value = DownloadsStorage.getDownloadLocationUri()
+        publishDownloadLocationUri(DownloadsStorage.getDownloadLocationUri())
         _legacyDownloads.value = DownloadsSettingsStorage.loadString(LEGACY_DOWNLOADS_KEY) == "true"
         val autoDeleteWatched = DownloadsSettingsStorage.loadString(SMART_AUTO_DELETE_KEY) == "true"
         val autoDownloadNext = DownloadsSettingsStorage.loadString(SMART_AUTO_NEXT_KEY) == "true"
@@ -195,7 +210,7 @@ object DownloadsSettingsRepository {
 
     fun setDownloadLocationUri(uri: String?) {
         ensureLoaded()
-        _downloadLocationUri.value = uri
+        publishDownloadLocationUri(uri)
         DownloadsStorage.setDownloadLocationUri(uri)
     }
 

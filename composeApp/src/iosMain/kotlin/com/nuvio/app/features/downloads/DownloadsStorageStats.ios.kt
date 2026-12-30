@@ -8,8 +8,12 @@ import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSNumber
 
 actual object DownloadsStoragePlatform {
+    actual fun getDeviceStorageStats(): DeviceStorageStats = getDeviceStorageStats(null)
+
     @OptIn(ExperimentalForeignApi::class)
-    actual fun getDeviceStorageStats(): DeviceStorageStats {
+    actual fun getDeviceStorageStats(locationUri: String?): DeviceStorageStats {
+        // An arbitrary external destination cannot be attributed to the app home volume.
+        if (!locationUri.isNullOrBlank()) return DeviceStorageStats(0L, 0L)
         return runCatching {
             val fileManager = NSFileManager.defaultManager
             val attrs = fileManager.attributesOfFileSystemForPath(NSHomeDirectory(), null)
