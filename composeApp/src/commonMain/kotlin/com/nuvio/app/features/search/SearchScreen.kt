@@ -162,11 +162,9 @@ fun SearchScreen(
         }
     }
 
-    ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
-        if (screenActive && searchFocusRequestCount > 0) {
-            isSearchVisible = true
-            searchFocusRequest++
-        }
+    SearchFocusRequestEffect(searchFocusRequestCount) {
+        isSearchVisible = true
+        searchFocusRequest++
     }
 
     LaunchedEffect(Unit) {
@@ -537,6 +535,7 @@ fun SearchScreen(
                                     contentDescription = stringResource(Res.string.compose_nav_search),
                                     onClick = {
                                         if (searchShown) {
+                                            focusManager.clearFocus()
                                             editQuery("")
                                             isSearchFocused = false
                                             isSearchVisible = false

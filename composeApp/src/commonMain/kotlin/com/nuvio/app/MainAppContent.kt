@@ -221,6 +221,7 @@ import com.nuvio.app.features.watchprogress.toContinueWatchingItem
 import com.nuvio.app.navigation.*
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
+import com.nuvio.app.features.search.rememberSearchFocusRequests
 import com.nuvio.app.features.servers.ServerRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -308,7 +309,6 @@ internal fun MainAppContent(
         val uriHandler = LocalUriHandler.current
         val coroutineScope = rememberCoroutineScope()
         var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
-        var searchFocusRequestCount by remember { mutableStateOf(0) }
         val homeScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val searchScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val searchListState = rememberLazyListState()
@@ -469,6 +469,13 @@ internal fun MainAppContent(
     } else {
         0
     }
+    // A real retap is a one-shot request. Keep its identity separate from
+    // selected-tab resets and discard pending focus when the content owner changes.
+    val searchFocusRequests = rememberSearchFocusRequests(
+        authenticatedUserId, authenticatedIsAnonymous, activeProfileIndex, appContentGeneration,
+    )
+    val searchFocusRequestCount = searchFocusRequests.count
+    val latestSearchFocusRequests by rememberUpdatedState(searchFocusRequests)
     var initialHomeReady by rememberSaveable(ownsAppRuntime, appContentGeneration) {
         mutableStateOf(!ownsAppRuntime)
     }
@@ -528,7 +535,7 @@ internal fun MainAppContent(
         when (tab) {
             AppScreenTab.Home -> homeScrollToTopRequests.tryEmit(Unit)
             AppScreenTab.Search -> {
-                searchFocusRequestCount++
+                searchFocusRequests.request()
                 searchScrollToTopRequests.tryEmit(Unit)
             }
             AppScreenTab.Library -> libraryScrollToTopRequests.tryEmit(Unit)
@@ -611,7 +618,7 @@ internal fun MainAppContent(
         snapshotFlow { selectedTab }.collectLatest { tab ->
             NativeTabBridge.publishSelectedTab(tab.toNativeNavigationTab())
             if (tab != AppScreenTab.Search) {
-                searchFocusRequestCount = 0
+                latestSearchFocusRequests.clear()
             }
         }
     }
