@@ -8,12 +8,14 @@ import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.network.IPv4FirstDns
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -65,6 +67,75 @@ internal object PlayerPlaybackNetworking {
             }
             .build()
     }
+
+    /**
+     * Independent subtitle transport: share connection resources and existing TLS/UA
+     * behavior, never a playback source's default headers. On redirects, keep only
+     * generated transport headers after the first origin change (even if it returns).
+     */
+    private class SubtitleRedirectScope(val origin: HttpUrl) {
+        var crossedOrigin = false
+    }
+
+    private val subtitleRedirectTransportHeaders = setOf(
+        "host", "connection", "accept-encoding", "range", "icy-metadata",
+    )
+
+    private val subtitleHttpClient by lazy {
+        playbackHttpClient.newBuilder().apply {
+            // Enter before the existing UA fallback interceptor. A fallback retry
+            // of the same call must retain the origin-crossing latch.
+            interceptors().add(0, Interceptor { chain ->
+                val request = chain.request()
+                val scoped = request.newBuilder()
+                    .apply {
+                        if (request.header("User-Agent") == null) header("User-Agent", DEFAULT_USER_AGENT)
+                    }
+                    .tag(SubtitleRedirectScope::class.java, SubtitleRedirectScope(request.url))
+                    .build()
+                chain.proceed(scoped)
+            })
+            addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val scope = request.tag(SubtitleRedirectScope::class.java)
+                    ?: throw IOException("Missing subtitle redirect scope")
+                val origin = scope.origin
+                val target = request.url
+                if (origin.scheme != target.scheme || origin.host != target.host || origin.port != target.port) {
+                    scope.crossedOrigin = true
+                }
+                // If-Range belongs to the exact prior response resource, not simply
+                // its origin. Compare the actual wire path/query (fragments are not sent).
+                if (request.header("If-Range") != null &&
+                    (scope.crossedOrigin || origin.encodedPath != target.encodedPath ||
+                        origin.encodedQuery != target.encodedQuery)
+                ) {
+                    throw IOException("Different-resource subtitle validator redirect refused")
+                }
+                if (!scope.crossedOrigin) {
+                    chain.proceed(request)
+                } else {
+                    // A generated Range-only resume retains standard representation
+                    // semantics. Strip explicit provider headers at the origin boundary.
+                    val redirected = request.newBuilder()
+                    request.headers.names().forEach { name ->
+                        if (name.lowercase(Locale.ROOT) !in subtitleRedirectTransportHeaders) {
+                            redirected.removeHeader(name)
+                        }
+                    }
+                    // Do not carry a provider-supplied User-Agent across origins,
+                    // but preserve the client's ordinary fallback behavior.
+                    redirected.header("User-Agent",
+                        if (request.header("User-Agent") == FALLBACK_USER_AGENT) FALLBACK_USER_AGENT else DEFAULT_USER_AGENT,
+                    )
+                    chain.proceed(redirected.build())
+                }
+            }
+        }.build()
+    }
+
+    internal fun createSubtitleHttpDataSourceFactory(): DataSource.Factory =
+        OkHttpDataSource.Factory(subtitleHttpClient)
 
     fun createHttpDataSourceFactory(
         defaultHeaders: Map<String, String> = emptyMap(),

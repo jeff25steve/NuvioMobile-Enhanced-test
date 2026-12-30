@@ -8,6 +8,7 @@ import com.nuvio.app.features.addons.encodeAddonPathSegment
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.servers.ServerItemRef
 import com.nuvio.app.features.streams.StreamBehaviorHints
+import com.nuvio.app.features.streams.remoteSubtitleUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -157,7 +158,7 @@ internal suspend fun parseAddonSubtitles(
         val obj = element as? JsonObject ?: return@mapIndexedNotNull null
         // URL, language and optional label are textual protocol fields; numeric
         // identifiers remain accepted for compatibility with existing addons.
-        val url = obj.textValue("url") ?: return@mapIndexedNotNull null
+        val url = remoteSubtitleUrl(obj.textValue("url")) ?: return@mapIndexedNotNull null
         val language = listOf("lang", "language", "languageCode", "locale", "label")
             .firstNotNullOfOrNull(obj::textValue) ?: "unknown"
         val addonProvidedId = obj.stringValue("id")
