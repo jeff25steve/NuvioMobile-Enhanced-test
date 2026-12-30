@@ -1,6 +1,6 @@
 package com.nuvio.app.features.player
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -161,6 +161,7 @@ internal fun PlayerControlActions(
     displayedPositionMs: Long,
     showRemainingTime: Boolean,
     onRuntimeClick: () -> Unit,
+    onRuntimeLongClick: (() -> Unit)? = null,
     metrics: PlayerLayoutMetrics,
     resizeMode: PlayerResizeMode,
     onSubtitleClick: () -> Unit,
@@ -367,7 +368,9 @@ internal fun PlayerControlActions(
                         refractionHeight = 6.dp,
                         refractionAmount = 8.dp,
                     )
-                    .clickable(
+                    .combinedClickable(
+                        onLongClick = onRuntimeLongClick,
+                        onLongClickLabel = onRuntimeLongClick?.let { stringResource(Res.string.player_jump_to_time) },
                         role = Role.Button,
                         onClickLabel = stringResource(
                             if (showRemainingTime) Res.string.compose_player_show_elapsed_time else Res.string.compose_player_show_remaining_time,

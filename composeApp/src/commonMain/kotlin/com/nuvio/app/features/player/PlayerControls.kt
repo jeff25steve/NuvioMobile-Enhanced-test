@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -133,6 +134,7 @@ internal fun PlayerControlsShell(
     useLegacyLayout: Boolean = false,
     showRemainingTime: Boolean = false,
     onRuntimeClick: () -> Unit = {},
+    onRuntimeLongClick: (() -> Unit)? = null,
     releaseInfo: String? = null,
     badges: List<StreamBadge> = emptyList(),
     hideDetails: Boolean = false,
@@ -208,6 +210,7 @@ internal fun PlayerControlsShell(
             resizeMode = resizeMode,
             showRemainingTime = showRemainingTime,
             onRuntimeClick = onRuntimeClick,
+            onRuntimeLongClick = onRuntimeLongClick,
             onInteraction = onInteraction,
             onBack = onBack,
             onLockToggle = onLockToggle,
@@ -400,6 +403,7 @@ internal fun PlayerControlsShell(
                     showRemainingTime = showRemainingTime,
                     showEndTime = showEndTime,
                     onRuntimeClick = onRuntimeClick,
+                    onRuntimeLongClick = onRuntimeLongClick,
                     resizeMode = resizeMode,
                     onScrubChange = onScrubChange,
                     onScrubFinished = onScrubFinished,
@@ -501,6 +505,7 @@ internal fun PlayerControlsShell(
                         displayedPositionMs = displayedPositionMs,
                         showRemainingTime = showRemainingTime,
                         onRuntimeClick = onRuntimeClick,
+                        onRuntimeLongClick = onRuntimeLongClick,
                         metrics = metrics,
                         resizeMode = resizeMode,
                         onSubtitleClick = { onSubtitleClick?.invoke() },
@@ -982,6 +987,7 @@ private fun ProgressControls(
     showRemainingTime: Boolean = false,
     showEndTime: Boolean = true,
     onRuntimeClick: () -> Unit = {},
+    onRuntimeLongClick: (() -> Unit)? = null,
     resizeMode: PlayerResizeMode,
     onScrubChange: (Long) -> Unit,
     onScrubFinished: (Long) -> Unit,
@@ -1067,7 +1073,9 @@ private fun ProgressControls(
                     .align(Alignment.TopEnd)
                     .offset(y = (-17).dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(
+                    .combinedClickable(
+                        onLongClick = onRuntimeLongClick,
+                        onLongClickLabel = onRuntimeLongClick?.let { stringResource(Res.string.player_jump_to_time) },
                         role = Role.Button,
                         onClickLabel = stringResource(
                             if (showRemainingTime) {
