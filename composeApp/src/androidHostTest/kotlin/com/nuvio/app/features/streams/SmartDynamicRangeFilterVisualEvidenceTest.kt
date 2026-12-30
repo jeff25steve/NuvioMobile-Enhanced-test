@@ -99,6 +99,10 @@ class SmartDynamicRangeFilterVisualEvidenceTest {
                 first.bottom <= second.top + 0.5.dp || second.bottom <= first.top + 0.5.dp,
             "Dynamic-range touch targets overlap",
         )
+        assertTrue(first.bottom <= second.top + 0.5.dp || second.bottom <= first.top + 0.5.dp,
+            "Long labels should occupy independent rows at this actual width/font scale")
+        assertTrue(kotlin.math.abs(((first.right - first.left) - (second.right - second.left)).value) <= 1f,
+            "Expanded targets should have equal width")
         declared.performScrollTo()
         if (System.getenv("GITHUB_ACTIONS") == "true") {
             val bitmap = compose.onNode(isDialog(), useUnmergedTree = true).captureToImage().asAndroidBitmap()
@@ -128,7 +132,10 @@ class SmartDynamicRangeFilterVisualEvidenceTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue(layouts.isNotEmpty(), "Expected an actual text layout for $label")
-        assertTrue(layouts.none { it.hasVisualOverflow }, "Actual filter text clips at 200%: $label")
+        assertTrue(layouts.all { it.layoutInput.density.fontScale == 2f },
+            "Expected actual modal text fontScale=2 for $label; observed ${layouts.map { it.layoutInput.density.fontScale }}")
+        assertTrue(layouts.none { it.hasVisualOverflow },
+            "Actual filter text clips at 200%: $label; ${layouts.map { "size=${it.size}, constraints=${it.layoutInput.constraints}, lines=${it.lineCount}" }}")
         val geometry = node.fetchSemanticsNode()
         assertTrue(geometry.boundsInRoot.height >= geometry.size.height - 1f, "Clipped text bounds: $label")
     }

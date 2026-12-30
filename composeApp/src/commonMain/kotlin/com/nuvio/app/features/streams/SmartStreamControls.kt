@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -55,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -553,6 +555,7 @@ private fun <T> ChipSection(
     selected: Set<T>,
     label: (T) -> String,
     description: String? = null,
+    preferWideLabels: Boolean = false,
     onToggle: (T) -> Unit,
 ) {
     val colors = MaterialTheme.nuvio.colors
@@ -561,50 +564,98 @@ private fun <T> ChipSection(
         if (description != null) {
             Text(description, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
         }
+        if (preferWideLabels) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // In a narrow sheet the longer source-evidence labels should
+                // have their own row at large text, rather than compete for
+                // the remaining width of a compact FlowRow.
+                val expanded = LocalDensity.current.fontScale >= 1.3f && maxWidth < 480.dp
+                ChipSectionChoices(options, selected, label, onToggle, expanded)
+            }
+        } else {
+            ChipSectionChoices(options, selected, label, onToggle, expanded = false)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChipSectionChoices(
+    options: List<T>,
+    selected: Set<T>,
+    label: (T) -> String,
+    onToggle: (T) -> Unit,
+    expanded: Boolean,
+) {
+    val choices: @Composable () -> Unit = {
+        options.forEach { option ->
+            SmartFilterChoiceChip(
+                text = label(option),
+                isSelected = option in selected,
+                onToggle = { onToggle(option) },
+                expanded = expanded,
+            )
+        }
+    }
+    if (expanded) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) { choices() }
+    } else {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) { choices() }
+    }
+}
+
+@Composable
+private fun SmartFilterChoiceChip(
+    text: String,
+    isSelected: Boolean,
+    onToggle: () -> Unit,
+    expanded: Boolean,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    val shape = if (expanded) RoundedCornerShape(18.dp) else CircleShape
+    val width = if (expanded) Modifier.fillMaxWidth() else Modifier
+    // Keep an independent measured 48dp touch target while the visual
+    // capsule can expand vertically with its complete text.
+    Box(
+        modifier = width
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(shape)
+            .toggleable(
+                value = isSelected,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            )
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = width
+                .heightIn(min = 36.dp)
+                .clip(shape)
+                .background(if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.surfaceCard)
+                .border(
+                    1.dp,
+                    if (isSelected) colors.accent.copy(alpha = 0.6f) else colors.borderDefault,
+                    shape,
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            options.forEach { option ->
-                val isSelected = option in selected
-                // The compact visual capsule can grow with text, while the independent
-                // measured touch target always owns at least 48dp without overlapping neighbors.
-                Box(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .toggleable(
-                            value = isSelected,
-                            role = Role.Checkbox,
-                            onValueChange = { onToggle(option) },
-                        )
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 36.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.surfaceCard)
-                            .border(
-                                1.dp,
-                                if (isSelected) colors.accent.copy(alpha = 0.6f) else colors.borderDefault,
-                                CircleShape,
-                            )
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label(option),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                            color = if (isSelected) colors.textPrimary else colors.textSecondary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
+            Text(
+                text = text,
+                modifier = width,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (isSelected) colors.textPrimary else colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -744,6 +795,7 @@ private fun SmartFilterSections(filters: SmartStreamFilters, labels: SmartLabels
         selected = filters.hdr,
         label = labels::hdr,
         description = stringResource(Res.string.smart_streams_dynamic_range_evidence),
+        preferWideLabels = true,
         onToggle = { value -> updateFilters { it.copy(hdr = it.hdr.toggle(value)) } },
     )
     ChipSection(
