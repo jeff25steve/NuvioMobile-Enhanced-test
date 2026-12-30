@@ -105,6 +105,11 @@ jobs:
           path: ${{ runner.temp }}/media3-ui.aar
           key: ${{ steps.media3-ui-cache.outputs.cache-primary-key }}
 
+      - name: Prepare exact official ExoPlayer 1.11.1 for the app dependency graph
+        uses: ./.github/actions/prepare-official-exoplayer
+        with:
+          publish_cache: ${{ inputs.publish_patched_media3_ui && 'true' || 'false' }}
+
       - name: Set up Java 27 for the Nuvio application build
         uses: ./.github/actions/android-java27
 
@@ -244,6 +249,20 @@ jobs:
         with:
           name: nuvio-patched-media3-ui-1.11.1
           path: tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      - name: Verify official ExoPlayer publication for benchmark transport
+        if: ${{ success() && inputs.publish_patched_media3_ui && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main-build-testing' }}
+        run: bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+
+      - name: Upload official ExoPlayer publication
+        if: ${{ success() && inputs.publish_patched_media3_ui && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main-build-testing' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-official-exoplayer-1.11.1
+          path: tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/
           if-no-files-found: error
           retention-days: 1
           overwrite: true

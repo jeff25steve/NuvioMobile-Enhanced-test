@@ -1,0 +1,316 @@
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaExtractor.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaExtractor.java
+index 3ea7c40..ad496f0 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaExtractor.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaExtractor.java
+@@ -78,6 +78,9 @@ public interface ProgressiveMediaExtractor {
+   /**
+    * Returns the current read position in the input stream, or {@link C#INDEX_UNSET} if no input is
+    * available.
++   *
++   * <p>The returned position may still refer to the input passed to the most recent {@link #init}
++   * call, even if the caller has since stopped reading from that input.
+    */
+   long getCurrentInputPosition();
+ 
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java
+index a30c98d..7b76c61 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java
+@@ -1292,6 +1292,10 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
+       int result = Extractor.RESULT_CONTINUE;
+       String etag = null;
+       while (result == Extractor.RESULT_CONTINUE && !loadCanceled) {
++        // The extractor is shared between all loadables of the period, so until it has been
++        // initialized with an input for this load attempt, its current input position may still
++        // belong to a previous load.
++        boolean inputInitialized = false;
+         try {
+           long position = positionHolder.position;
+           dataSpec = buildDataSpec(position, etag);
+@@ -1319,6 +1323,7 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
+               position,
+               length,
+               extractorOutput);
++          inputInitialized = true;
+ 
+           if (icyHeaders != null) {
+             progressiveMediaExtractor.disableSeekingOnMp3Streams();
+@@ -1345,7 +1350,8 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
+         } finally {
+           if (result == Extractor.RESULT_SEEK) {
+             result = Extractor.RESULT_CONTINUE;
+-          } else if (progressiveMediaExtractor.getCurrentInputPosition() != C.INDEX_UNSET) {
++          } else if (inputInitialized
++              && progressiveMediaExtractor.getCurrentInputPosition() != C.INDEX_UNSET) {
+             positionHolder.position = progressiveMediaExtractor.getCurrentInputPosition();
+           }
+           DataSourceUtil.closeQuietly(dataSource);
+diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriodTest.java b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriodTest.java
+index 85cd777..c0683be 100644
+--- a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriodTest.java
++++ b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriodTest.java
+@@ -31,6 +31,8 @@ import androidx.media3.common.MimeTypes;
+ import androidx.media3.common.util.Consumer;
+ import androidx.media3.common.util.NullableType;
+ import androidx.media3.datasource.AssetDataSource;
++import androidx.media3.datasource.DataSource;
++import androidx.media3.datasource.ResolvingDataSource;
+ import androidx.media3.decoder.DecoderInputBuffer;
+ import androidx.media3.exoplayer.FormatHolder;
+ import androidx.media3.exoplayer.LoadingInfo;
+@@ -54,12 +56,15 @@ import androidx.media3.extractor.text.SubtitleParser;
+ import androidx.media3.test.utils.FakeTrackSelection;
+ import androidx.test.core.app.ApplicationProvider;
+ import androidx.test.ext.junit.runners.AndroidJUnit4;
++import java.io.IOException;
+ import java.util.List;
+ import java.util.Map;
++import java.util.concurrent.CopyOnWriteArrayList;
+ import java.util.concurrent.Executor;
+ import java.util.concurrent.Executors;
+ import java.util.concurrent.TimeoutException;
+ import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ import org.robolectric.annotation.Config;
+@@ -333,6 +338,154 @@ public final class ProgressiveMediaPeriodTest {
+     mediaPeriod.release();
+   }
+ 
++  @Test
++  public void seekToUs_outsideBufferAndFirstOpenFails_retriesLoadFromSeekPosition()
++      throws Exception {
++    List<Long> openPositions = new CopyOnWriteArrayList<>();
++    AtomicBoolean failNextOpen = new AtomicBoolean();
++    DataSource dataSource =
++        new ResolvingDataSource(
++            new AssetDataSource(ApplicationProvider.getApplicationContext()),
++            dataSpec -> {
++              openPositions.add(dataSpec.position);
++              if (failNextOpen.compareAndSet(true, false)) {
++                throw new IOException("Test open failure");
++              }
++              return dataSpec;
++            });
++    ProgressiveMediaPeriod mediaPeriod =
++        createMediaPeriod(
++            Uri.parse("asset://android_asset/media/mp4/sample.mp4"),
++            dataSource,
++            new DefaultLoadErrorHandlingPolicy() {
++              @Override
++              public long getRetryDelayMsFor(LoadErrorInfo loadErrorInfo) {
++                return 0; // Retry immediately
++              }
++            });
++    selectOnlyTrack(mediaPeriod, /* trackIndex= */ 0);
++    // Load the whole stream, then read and discard all samples so that the seek below can't be
++    // handled within the buffer and requires a new load.
++    boolean unusedLoad =
++        mediaPeriod.continueLoading(new LoadingInfo.Builder().setPlaybackPositionUs(0).build());
++    runMainLooperUntil(() -> !mediaPeriod.isLoading());
++    DecoderInputBuffer buffer =
++        new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_NORMAL);
++    int unusedSampleCount =
++        readProgressiveStreamUntilEndOfStream(mediaPeriod, /* trackIndex= */ 0, buffer);
++    mediaPeriod.discardBuffer(/* positionUs= */ Long.MAX_VALUE, /* toKeyframe= */ false);
++
++    // Fail the first open after the seek.
++    failNextOpen.set(true);
++    long unusedSeekPosition = mediaPeriod.seekToUs(/* positionUs= */ 500_000);
++    unusedLoad =
++        mediaPeriod.continueLoading(
++            new LoadingInfo.Builder().setPlaybackPositionUs(500_000).build());
++    runMainLooperUntil(() -> !mediaPeriod.isLoading());
++
++    // The initial load starts at the beginning of the stream and the load after the seek starts at
++    // the seek point. The retry after the failed open must start from the same seek point, rather
++    // than from the position at which the initial load stopped.
++    assertThat(openPositions).hasSize(3);
++    long seekPointPosition = openPositions.get(1);
++    assertThat(seekPointPosition).isGreaterThan(0);
++    assertThat(openPositions).containsExactly(0L, seekPointPosition, seekPointPosition).inOrder();
++    mediaPeriod.release();
++  }
++
++  @Test
++  public void
++      continueLoading_openFailsAfterExtractorRequestedSeek_retriesLoadFromRequestedPosition()
++          throws Exception {
++    List<Long> openPositions = new CopyOnWriteArrayList<>();
++    AtomicBoolean failNextOpen = new AtomicBoolean();
++    DataSource dataSource =
++        new ResolvingDataSource(
++            new AssetDataSource(ApplicationProvider.getApplicationContext()),
++            dataSpec -> {
++              openPositions.add(dataSpec.position);
++              if (failNextOpen.compareAndSet(true, false)) {
++                throw new IOException("Test open failure");
++              }
++              return dataSpec;
++            });
++    long seekPosition = 5000;
++    AtomicInteger initCount = new AtomicInteger();
++    AtomicInteger readCount = new AtomicInteger();
++    ProgressiveMediaExtractor extractor =
++        new FakeProgressiveMediaExtractor() {
++          @Override
++          public void init(
++              DataReader dataReader,
++              Uri uri,
++              Map<String, List<String>> responseHeaders,
++              long position,
++              long length,
++              ExtractorOutput output) {
++            currentInputPosition = position;
++            if (initCount.incrementAndGet() == 1) {
++              output
++                  .track(0, C.TRACK_TYPE_VIDEO)
++                  .format(new Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H264).build());
++              output.endTracks();
++              output.seekMap(new SeekMap.Unseekable(/* durationUs= */ 2_000_000));
++            }
++          }
++
++          @Override
++          public int read(PositionHolder positionHolder) {
++            if (readCount.incrementAndGet() == 1) {
++              // Request a seek after reading some data, and fail the open at the seek position.
++              currentInputPosition = 100;
++              positionHolder.position = seekPosition;
++              failNextOpen.set(true);
++              return Extractor.RESULT_SEEK;
++            }
++            return Extractor.RESULT_END_OF_INPUT;
++          }
++        };
++
++    ProgressiveMediaPeriod mediaPeriod =
++        createMediaPeriod(
++            Uri.parse("asset://android_asset/media/mp4/sample.mp4"),
++            dataSource,
++            new DefaultLoadErrorHandlingPolicy() {
++              @Override
++              public long getRetryDelayMsFor(LoadErrorInfo loadErrorInfo) {
++                return 0; // Retry immediately
++              }
++            },
++            extractor,
++            /* imageDurationUs= */ C.TIME_UNSET,
++            /* executor= */ null,
++            /* executorReleased= */ null);
++    selectOnlyTrack(mediaPeriod, /* trackIndex= */ 0);
++
++    boolean unusedLoad =
++        mediaPeriod.continueLoading(new LoadingInfo.Builder().setPlaybackPositionUs(0).build());
++    runMainLooperUntil(() -> readCount.get() == 2 && !mediaPeriod.isLoading());
++
++    // The retry after the failed open must start from the position requested by the extractor,
++    // rather than from the extractor's input position before the seek.
++    assertThat(openPositions).containsExactly(0L, seekPosition, seekPosition).inOrder();
++    mediaPeriod.release();
++  }
++
++  private static void selectOnlyTrack(ProgressiveMediaPeriod mediaPeriod, int trackIndex) {
++    TrackGroupArray trackGroups = mediaPeriod.getTrackGroups();
++    @NullableType ExoTrackSelection[] selections = new ExoTrackSelection[trackGroups.length];
++    @NullableType SampleStream[] streams = new SampleStream[trackGroups.length];
++    selections[trackIndex] =
++        new FakeTrackSelection(trackGroups.get(trackIndex), new int[] {0}, /* selectedIndex= */ 0);
++    long unused =
++        mediaPeriod.selectTracks(
++            selections,
++            new boolean[trackGroups.length],
++            streams,
++            new boolean[trackGroups.length],
++            /* positionUs= */ 0);
++  }
++
+   private static @SampleStream.ReadDataResult int readProgressiveStream(
+       ProgressiveMediaPeriod mediaPeriod, int trackIndex, DecoderInputBuffer buffer) {
+     return mediaPeriod.readData(trackIndex, new FormatHolder(), buffer, /* readFlags= */ 0);
+@@ -381,6 +534,38 @@ public final class ProgressiveMediaPeriodTest {
+       @Nullable Executor executor,
+       @Nullable Consumer<Executor> executorReleased)
+       throws TimeoutException {
++    return createMediaPeriod(
++        uri,
++        new AssetDataSource(ApplicationProvider.getApplicationContext()),
++        new DefaultLoadErrorHandlingPolicy(),
++        extractor,
++        imageDurationUs,
++        executor,
++        executorReleased);
++  }
++
++  private static ProgressiveMediaPeriod createMediaPeriod(
++      Uri uri, DataSource dataSource, DefaultLoadErrorHandlingPolicy errorPolicy)
++      throws TimeoutException {
++    return createMediaPeriod(
++        uri,
++        dataSource,
++        errorPolicy,
++        new BundledExtractorsAdapter(new DefaultExtractorsFactory()),
++        /* imageDurationUs= */ C.TIME_UNSET,
++        /* executor= */ null,
++        /* executorReleased= */ null);
++  }
++
++  private static ProgressiveMediaPeriod createMediaPeriod(
++      Uri uri,
++      DataSource dataSource,
++      DefaultLoadErrorHandlingPolicy errorPolicy,
++      ProgressiveMediaExtractor extractor,
++      long imageDurationUs,
++      @Nullable Executor executor,
++      @Nullable Consumer<Executor> executorReleased)
++      throws TimeoutException {
+     AtomicBoolean sourceInfoRefreshCalled = new AtomicBoolean(false);
+     ProgressiveMediaPeriod.Listener sourceInfoRefreshListener =
+         (durationUs, seekMap, isLive) -> sourceInfoRefreshCalled.set(true);
+@@ -388,12 +573,12 @@ public final class ProgressiveMediaPeriodTest {
+     ProgressiveMediaPeriod mediaPeriod =
+         new ProgressiveMediaPeriod(
+             uri,
+-            new AssetDataSource(ApplicationProvider.getApplicationContext()),
++            dataSource,
+             extractor,
+             DrmSessionManager.DRM_UNSUPPORTED,
+             new DrmSessionEventListener.EventDispatcher()
+                 .withParameters(/* windowIndex= */ 0, mediaPeriodId),
+-            new DefaultLoadErrorHandlingPolicy(),
++            errorPolicy,
+             new MediaSourceEventListener.EventDispatcher()
+                 .withParameters(/* windowIndex= */ 0, mediaPeriodId),
+             sourceInfoRefreshListener,
+@@ -508,6 +693,30 @@ public final class ProgressiveMediaPeriodTest {
+   }
+ 
+ 
++  private abstract static class FakeProgressiveMediaExtractor implements ProgressiveMediaExtractor {
++
++    long currentInputPosition;
++
++    @Override
++    public void release() {}
++
++    @Override
++    public void disableSeekingOnMp3Streams() {}
++
++    @Override
++    public long getCurrentInputPosition() {
++      return currentInputPosition;
++    }
++
++    @Override
++    public void seek(long position, long timeUs) {}
++
++    @Override
++    public int read(PositionHolder positionHolder) {
++      return Extractor.RESULT_END_OF_INPUT;
++    }
++  }
++
+   private static final class ExecutionTrackingThread extends Thread {
+     private final AtomicBoolean hasRun;
+ 

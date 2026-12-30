@@ -23,6 +23,19 @@ on:
       - 'gradlew.bat'
       - 'settings.gradle.kts'
       - 'tools/media3/prepare-patched-ui-for-app-build.sh'
+      - '.github/actions/prepare-official-exoplayer/**'
+      - 'tools/media3/prepare-patched-exoplayer-for-app-build.sh'
+      - 'tools/media3/official-exoplayer/publication.sha256'
+      - 'tools/media3/official-exoplayer/verify-publication.py'
+      - 'tools/media3/official-exoplayer/verify-attribution.sh'
+      - 'tools/media3/official-exoplayer/source-mirror.sh'
+      - 'tools/media3/official-exoplayer/LICENSE'
+      - 'tools/media3/official-exoplayer/NOTICE.md'
+      - 'tools/media3/official-exoplayer/verify-apk-notices.sh'
+      - '.github/gradle/maven-central-mirror.init.gradle'
+      - 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch'
+      - 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch'
+      - 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch'
       - 'tools/media3/repository/**'
       - 'build.gradle.kts'
       - 'scripts/**'
@@ -283,6 +296,44 @@ jobs:
           [[ -f "$aar" && ! -L "$aar" && -s "$aar" ]]
           [[ "$(sha256sum "$aar" | awk '{ print $1 }')" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
           [[ "$(git hash-object "$aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+
+      # The host producer has already verified the full four-file Maven publication.
+      - name: Download official ExoPlayer publication
+        id: download-official-exoplayer
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: nuvio-official-exoplayer-1.11.1
+          path: ${{ runner.temp }}/official-exoplayer-transport/androidx/media3/media3-exoplayer/1.11.1
+
+      - name: Admit official ExoPlayer transport or require missing-only fallback
+        id: official-exoplayer-transport
+        env:
+          DOWNLOAD_OUTCOME: ${{ steps.download-official-exoplayer.outcome }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/official-exoplayer-transport"
+          # A failed download may leave an empty destination directory. Any
+          # actual payload (even partial/linked) or successful download is
+          # treated as present and must strictly validate, never fall back.
+          payload=''
+          if [[ -d "$root" && ! -L "$root" ]]; then
+            payload="$(find "$root" -mindepth 1 ! -type d -print -quit)"
+          fi
+          if [[ "$DOWNLOAD_OUTCOME" == success || -L "$root" || -n "$payload" ]] ||
+             [[ -e "$root" && ! -d "$root" ]]; then
+            bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --admit-transport "$root"
+            echo 'prepared=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prepare fallback exact official ExoPlayer
+        if: steps.official-exoplayer-transport.outputs.prepared != 'true'
+        uses: ./.github/actions/prepare-official-exoplayer
+        with:
+          setup_source_toolchain: 'true'
+
+      - name: Verify exact official ExoPlayer before Gradle resolution
+        run: bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
 
       - name: Set up Java
         uses: ./.github/actions/android-java27
@@ -700,6 +751,7 @@ jobs:
                 expected_sentry_environment=benchmark
               fi
               printf '%s' "$manifest_xml" | python3 scripts/ci/verify-sentry-environment.py --benchmark-app "$expected_sentry_environment"
+              bash tools/media3/official-exoplayer/verify-apk-notices.sh "$app_apk"
 
               # Some AGP packaging paths can leave the app APK unsigned even though
               # the variant's signing validation task succeeds. Recover only that case
