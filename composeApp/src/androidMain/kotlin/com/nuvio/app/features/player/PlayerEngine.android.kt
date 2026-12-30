@@ -12,6 +12,7 @@ import android.util.TypedValue
 import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
+import android.os.LocaleList
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -57,6 +58,7 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.NetworkTypeObserver
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.datasource.DataSource
@@ -986,7 +988,7 @@ private fun ExoPlayerSurface(
                     parameters.build().ignoredTextSelectionFlags or C.SELECTION_FLAG_FORCED
                 )
             }
-            setParameters(parameters)
+            setParameters(parameters.build().withAudioDescriptionPreference(context.isSystemAudioDescriptionRequested()))
         }
 
         val loadControl = playerSettings.buildPlaybackLoadControl(localFileSource = isLocalFileSource)
@@ -1307,7 +1309,8 @@ private fun ExoPlayerSurface(
 
     // Keep pending selections across a same-source player rebuild, but never carry them into a new source.
     val pendingSubtitleTrackIndex = remember(playerSourceKey) { mutableListOf<Int>() }
-    val pendingAudioTrackSelection = remember(playerSourceKey) { mutableListOf<TrackSelectionSnapshot>() }
+    val pendingAudioTrackSelection = remember(playerSourceKey) { mutableListOf<PendingAudioTrackSelection>() }
+    val automaticAudioRestoreOverride = remember(exoPlayer) { AtomicBoolean(false) }
     var subtitleSelectionJob by remember { mutableStateOf<Job?>(null) }
     val isInPip = rememberIsInPictureInPicture()
     // SubtitleView content-frame size outside PiP, sharing coordinates with the video surface.
@@ -1354,7 +1357,15 @@ private fun ExoPlayerSurface(
     fun preserveAudioSelectionForReload(reason: String) {
         pendingAudioTrackSelection.clear()
         val selection = exoPlayer.captureSelectedTrack(C.TRACK_TYPE_AUDIO) ?: return
-        pendingAudioTrackSelection.add(selection)
+        val parameters = exoPlayer.trackSelectionParameters
+        pendingAudioTrackSelection.add(
+            PendingAudioTrackSelection(
+                selection = selection,
+                explicitSelection = !automaticAudioRestoreOverride.get() &&
+                    parameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO },
+                descriptionPreferred = parameters.audioDescriptionPreferred,
+            ),
+        )
         Log.d(TAG, "$reason: preserving audio track index=${selection.index} id=${selection.id}")
     }
 
@@ -1912,11 +1923,19 @@ private fun ExoPlayerSurface(
                 )
                 exoPlayer.logCurrentTracks("onTracksChanged")
                 exoPlayer.logSelectedPlaybackDetails("onTracksChanged")
-                pendingAudioTrackSelection.firstOrNull()?.let { selection ->
+                pendingAudioTrackSelection.firstOrNull()?.let { pending ->
                     if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                         pendingAudioTrackSelection.clear()
-                        val restored = exoPlayer.restoreTrackSelection(selection)
-                        Log.d(TAG, "onTracksChanged: restored pending audio selection=$restored")
+                        if (shouldRestoreAudioTrackAfterDescriptionPreferenceChange(
+                                explicitSelection = pending.explicitSelection,
+                                capturedDescriptionPreference = pending.descriptionPreferred,
+                                currentDescriptionPreference = exoPlayer.trackSelectionParameters.audioDescriptionPreferred,
+                            )
+                        ) {
+                            val restored = exoPlayer.restoreTrackSelection(pending.selection)
+                            if (restored) automaticAudioRestoreOverride.set(!pending.explicitSelection)
+                            Log.d(TAG, "onTracksChanged: restored pending audio selection=$restored")
+                        }
                     }
                 }
                 val pendingSubtitleIndex = pendingSubtitleTrackIndex.firstOrNull()
@@ -2371,6 +2390,19 @@ private fun ExoPlayerSurface(
     }
 
     DisposableEffect(exoPlayer, lifecycleOwner) {
+        val descriptionRegistration = context.observeSystemAudioDescription { requested ->
+            if (!exoPlayerReleased.get()) {
+                val current = exoPlayer.trackSelectionParameters
+                val updated = current.withAudioDescriptionPreference(
+                    requested = requested,
+                    clearAutomaticOverride = automaticAudioRestoreOverride.get(),
+                )
+                if (updated !== current) {
+                    automaticAudioRestoreOverride.set(false)
+                    exoPlayer.trackSelectionParameters = updated
+                }
+            }
+        }
         val activity = context.findActivity()
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -2398,6 +2430,7 @@ private fun ExoPlayerSurface(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            descriptionRegistration.close()
             lifecycleOwner.lifecycle.removeObserver(observer)
             InAppLogger.info(
                 "ExoPlayer/Android",
@@ -2601,10 +2634,13 @@ private fun ExoPlayerSurface(
 
                 override fun selectAudioTrack(index: Int) {
                     InAppLogger.info("ExoPlayer/Android", "select audio track index=$index")
-                    exoPlayer.selectTrackByIndex(C.TRACK_TYPE_AUDIO, index)
+                    if (exoPlayer.selectTrackByIndex(C.TRACK_TYPE_AUDIO, index)) {
+                        automaticAudioRestoreOverride.set(false)
+                    }
                 }
 
                 override fun applyAudioLanguagePreferences(languages: List<String>) {
+                    automaticAudioRestoreOverride.set(false)
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                         .buildUpon()
                         .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
@@ -5460,6 +5496,12 @@ private fun ExoPlayer.shouldKeepPlayerScreenOn(): Boolean =
         playWhenReady &&
         playbackState in setOf(Player.STATE_BUFFERING, Player.STATE_READY)
 
+private data class PendingAudioTrackSelection(
+    val selection: TrackSelectionSnapshot,
+    val explicitSelection: Boolean,
+    val descriptionPreferred: Boolean,
+)
+
 private data class TrackSelectionSnapshot(
     val trackType: Int,
     val index: Int,
@@ -5836,33 +5878,35 @@ internal fun MediaItem.isLocalFileSource(): Boolean {
  * Cheap fingerprint of the player's audio groups and their selection. The full track list is
  * only rebuilt when this signature changes, so the runtime tick does not allocate a new list.
  */
-private fun ExoPlayer.audioTrackSignature(): String {
-    val signature = StringBuilder()
-    for (group in currentTracks.groups) {
-        if (group.type != C.TRACK_TYPE_AUDIO) continue
-        signature.append(group.length).append(':')
-            .append(group.isSelected).append(':')
-        val trackCount = group.mediaTrackGroup.length
-        if (trackCount > 0) {
-            val format = group.mediaTrackGroup.getFormat(0)
-            signature.append(format.id).append(':').append(format.language)
-        }
-        signature.append(';')
-    }
-    return signature.toString()
-}
-
-/** Caches the audio track list and rebuilds it only when the track signature changes. */
-private class AudioTrackCache {
-    private var signature: String? = null
+/**
+ * Media3 publishes an immutable Tracks snapshot from its current TrackSelectorResult.
+ * Keep a weak identity fence so unchanged polling does not scan or allocate a string,
+ * and an obsolete video/subtitle metadata graph is not retained by this audio cache.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal class AudioTrackCache {
+    private var snapshot: java.lang.ref.WeakReference<Tracks>? = null
+    private var resourceLocales: LocaleList? = null
+    private var displayLocale: java.util.Locale? = null
     private var tracks: List<AudioTrack> = emptyList()
 
     fun tracks(player: ExoPlayer, context: Context): List<AudioTrack> {
-        val currentSignature = player.audioTrackSignature()
-        if (currentSignature != signature) {
-            signature = currentSignature
-            tracks = player.extractAudioTracks(context)
-        }
+        val observed = player.currentTracks
+        val currentResourceLocales = context.resources.configuration.locales
+        val currentDisplayLocale = Util.getDefaultDisplayLocale()
+        if (snapshot?.get() === observed &&
+            resourceLocales == currentResourceLocales &&
+            displayLocale == currentDisplayLocale
+        ) return tracks
+
+        // Parse the same captured snapshot once. Any changed Format field can
+        // change its displayed label; a video/subtitle-only update should not
+        // replace an equal derived audio list or trigger preference reapplication.
+        val next = observed.extractAudioTracks(context)
+        snapshot = java.lang.ref.WeakReference(observed)
+        resourceLocales = currentResourceLocales
+        displayLocale = currentDisplayLocale
+        if (next != tracks) tracks = next
         return tracks
     }
 }
@@ -5960,11 +6004,11 @@ private fun displaySupportsDolbyVision(context: Context): Boolean {
     )
 }
 
-private fun ExoPlayer.extractAudioTracks(context: Context): List<AudioTrack> {
+private fun Tracks.extractAudioTracks(context: Context): List<AudioTrack> {
     val tracks = mutableListOf<AudioTrack>()
     val trackNameProvider = CustomDefaultTrackNameProvider(context.resources)
     var idx = 0
-    for (group in currentTracks.groups) {
+    for (group in groups) {
         if (group.type != C.TRACK_TYPE_AUDIO) continue
         val format = group.mediaTrackGroup.getFormat(0)
         val label = resolvePlaybackTrackLabel(
@@ -5982,6 +6026,7 @@ private fun ExoPlayer.extractAudioTracks(context: Context): List<AudioTrack> {
                 label = label,
                 language = format.language,
                 isSelected = group.isSelected,
+                isAudioDescription = (format.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO) != 0,
             )
         )
         idx++
