@@ -16,6 +16,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MetaDetailsParserCommonTest {
+
+    @Test
+    fun `genre links are a fallback after existing details genre representations`() {
+        val links = """[{"category":"Genres","name":"Action","url":"stremio:///discover/action"},
+            {"category":"Genres","name":" action ","url":"stremio:///discover/action"},
+            {"category":"Genres","name":"Thriller","url":"stremio:///discover/thriller"},
+            {"category":"Actors","name":"Actor","url":"stremio:///discover/actor"},
+            {"category":"Genres","name":"Ignore","url":false}]"""
+        fun parse(fields: String = "") = MetaDetailsParser.parse(
+            """{"id":"one","type":"movie","name":"One","links":$links$fields}""",
+        ).genres
+        assertEquals(listOf("Drama"), parse(""","genres":["Drama"],"genre":"Comedy""""))
+        assertEquals(listOf("Comedy", "Fantasy"), parse(""","genres":[],"genre":"Comedy, Fantasy""""))
+        assertEquals(listOf("Action", "Thriller"), parse())
+    }
     @Test
     fun `episode ratings use the same finite ten-point range for strings and numbers`() {
         val cases = listOf(

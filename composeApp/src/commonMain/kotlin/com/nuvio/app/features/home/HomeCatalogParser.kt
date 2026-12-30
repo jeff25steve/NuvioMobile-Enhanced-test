@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.features.details.genreNamesFromLinks
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.json.Json
@@ -113,7 +114,7 @@ internal object HomeCatalogParser {
                     imdbRating = meta.string("imdbRating"),
                     genres = meta.array("genres").mapNotNull { genre ->
                         (genre as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                    },
+                    }.ifEmpty { meta.genreNamesFromLinks() },
                     landscapePoster = landscapePoster,
                     runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
                     status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
