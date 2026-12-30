@@ -27,9 +27,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.nuvio.app.features.shuffle.ShuffleBadge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -39,6 +44,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +140,22 @@ internal fun continueWatchingHeroViewportReserveHeight(
 
 private fun continueWatchingProgressPercent(progressFraction: Float): Int =
     (progressFraction * 100f).roundToInt().coerceIn(1, 99)
+
+@Composable
+private fun continueWatchingProgressDescription(item: ContinueWatchingItem): String? =
+    item.progressFraction.takeIf { it.isFinite() && it > 0f }?.let {
+        stringResource(Res.string.home_continue_watching_watched, "${continueWatchingProgressPercent(it)}%")
+    }
+
+private fun Modifier.continueWatchingActionSemantics(
+    actionable: Boolean,
+    progress: String?,
+    label: String? = null,
+): Modifier = if (!actionable) this else semantics {
+    role = Role.Button
+    if (progress != null) stateDescription = progress
+    if (label != null) contentDescription = label
+}
 
 @Composable
 private fun localizedContinueWatchingMetaLine(item: ContinueWatchingItem): String =
@@ -323,6 +350,37 @@ internal fun ContinueWatchingItem.shouldBlurContinueWatchingArtwork(
     return isUnwatched && artwork == thumbnail
 }
 
+/** A rendered card may remain in a lazy/animation slot after its publication has changed. */
+private class ContinueWatchingActionPublication(
+    val source: WatchProgressSource,
+    val items: List<ContinueWatchingItem>,
+)
+
+private class ContinueWatchingActionAuthority(
+    private val source: WatchProgressSource,
+    private val latestPublication: State<ContinueWatchingActionPublication>,
+    private val latestClick: State<((ContinueWatchingItem) -> Unit)?>,
+    private val latestLongClick: State<((ContinueWatchingItem) -> Unit)?>,
+) {
+    private var alive by mutableStateOf(true)
+    fun retire() { alive = false }
+    fun publication() = latestPublication.value
+    fun hasClick() = latestClick.value != null
+    fun hasLongClick() = latestLongClick.value != null
+
+    fun admits(item: ContinueWatchingItem, expected: ContinueWatchingActionPublication): Boolean =
+        alive && expected.source == source && latestPublication.value === expected &&
+            expected.items.any { it === item || (continueWatchingItemKey(it) == continueWatchingItemKey(item) && it == item) }
+
+    fun click(item: ContinueWatchingItem, expected: ContinueWatchingActionPublication) {
+        if (admits(item, expected)) latestClick.value?.invoke(item)
+    }
+
+    fun longClick(item: ContinueWatchingItem, expected: ContinueWatchingActionPublication) {
+        if (admits(item, expected)) latestLongClick.value?.invoke(item)
+    }
+}
+
 @Composable
 internal fun HomeContinueWatchingSection(
     items: List<ContinueWatchingItem>,
@@ -339,6 +397,16 @@ internal fun HomeContinueWatchingSection(
     onItemLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     disintegrationRequest: DisintegrationRequest<String>? = null,
 ) {
+    // Publish membership before the nested BoxWithConstraints/LazyRow subcomposition.
+    // The old slot reads this state directly rather than waiting for its entry to be replaced.
+    val publication = remember(dataSourceKey, items) { ContinueWatchingActionPublication(dataSourceKey, items) }
+    val latestPublication = rememberUpdatedState(publication)
+    val latestClick = rememberUpdatedState(onItemClick)
+    val latestLongClick = rememberUpdatedState(onItemLongPress)
+    val actionAuthority = remember(dataSourceKey) {
+        ContinueWatchingActionAuthority(dataSourceKey, latestPublication, latestClick, latestLongClick)
+    }
+    DisposableEffect(actionAuthority) { onDispose { actionAuthority.retire() } }
     if (items.isEmpty()) return
 
     if (sectionPadding != null && layout != null) {
@@ -353,8 +421,7 @@ internal fun HomeContinueWatchingSection(
             sectionPadding = sectionPadding,
             layout = layout,
             listState = listState,
-            onItemClick = onItemClick,
-            onItemLongPress = onItemLongPress,
+            actionAuthority = actionAuthority,
             disintegrationRequest = disintegrationRequest,
         )
     } else {
@@ -370,8 +437,7 @@ internal fun HomeContinueWatchingSection(
                 sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value),
                 layout = rememberContinueWatchingLayout(maxWidth.value, rememberPosterCardStyleUiState()),
                 listState = listState,
-                onItemClick = onItemClick,
-                onItemLongPress = onItemLongPress,
+                actionAuthority = actionAuthority,
                 disintegrationRequest = disintegrationRequest,
             )
         }
@@ -390,8 +456,7 @@ private fun HomeContinueWatchingSectionContent(
     sectionPadding: Dp,
     layout: ContinueWatchingLayout,
     listState: LazyListState,
-    onItemClick: ((ContinueWatchingItem) -> Unit)?,
-    onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
+    actionAuthority: ContinueWatchingActionAuthority,
     disintegrationRequest: DisintegrationRequest<String>?,
 ) {
     key(dataSourceKey) {
@@ -454,11 +519,24 @@ private fun HomeContinueWatchingSectionContent(
             state = listState,
         ) { entry ->
             val item = entry.item
-            val onClick = if (entry.exiting) null else onItemClick?.let { { it(item) } }
-            val onLongClick = if (entry.exiting) null else onItemLongPress?.let { { it(item) } }
+            val expected = actionAuthority.publication()
+            val admitted = !entry.exiting && actionAuthority.admits(item, expected)
+            val canInvokeAction = { isLongClick: Boolean ->
+                !entry.exiting && actionAuthority.admits(item, expected) &&
+                    (if (isLongClick) actionAuthority.hasLongClick() else actionAuthority.hasClick())
+            }
+            val onClick = if (admitted && actionAuthority.hasClick()) {
+                { actionAuthority.click(item, expected) }
+            } else null
+            val onLongClick = if (admitted && actionAuthority.hasLongClick()) {
+                { actionAuthority.longClick(item, expected) }
+            } else null
             DisintegratingContainer(
                 disintegrating = entry.exiting,
                 onDisintegrated = { disintegration.onDisintegrated(entry.key) },
+                // The old card may still be drawn for its exit animation, but
+                // must not remain a screen-reader focus target.
+                modifier = if (!admitted) Modifier.clearAndSetSemantics {} else Modifier,
             ) {
                 when (style) {
                     ContinueWatchingSectionStyle.Card -> ContinueWatchingCard(
@@ -467,6 +545,7 @@ private fun HomeContinueWatchingSectionContent(
                         blurNextUp = blurNextUp,
                         onClick = onClick,
                         onLongClick = onLongClick,
+                        canInvokeAction = canInvokeAction,
                     )
                     ContinueWatchingSectionStyle.Wide -> ContinueWatchingWideCard(
                         item = item,
@@ -483,6 +562,7 @@ private fun HomeContinueWatchingSectionContent(
                         blurNextUp = blurNextUp,
                         onClick = onClick,
                         onLongClick = onLongClick,
+                        canInvokeAction = canInvokeAction,
                     )
                 }
             }
@@ -772,6 +852,7 @@ private fun ContinueWatchingCard(
     blurNextUp: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
+    canInvokeAction: ((Boolean) -> Boolean)? = null,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val cardMetrics = remember(posterCardStyle.widthDp, posterCardStyle.cornerRadiusDp) {
@@ -807,6 +888,8 @@ private fun ContinueWatchingCard(
     }
     val episodeTitle = localizedEpisodeTitle(item.episodeTitle, item.episodeNumber) ?: airDateText
     val badgeText = continueWatchingCardBadgeText(item = item, airDateText = airDateText)
+    val actionable = onClick != null || onLongClick != null
+    val progressDescription = continueWatchingProgressDescription(item)
     val backgroundColor = MaterialTheme.colorScheme.background
     val badgeBackground = continueWatchingBadgeBackground(item)
 
@@ -823,9 +906,11 @@ private fun ContinueWatchingCard(
             .posterCardClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
+                canInvokeAction = canInvokeAction,
                 zoomImageUrl = imageUrl,
                 zoomCornerRadius = cardMetrics.cornerRadius,
-            ),
+            )
+            .continueWatchingActionSemantics(actionable, progressDescription),
     ) {
         if (imageUrl != null) {
             val cwFallbackUrl = item.fallbackUrlForArtwork(imageUrl)
@@ -835,7 +920,8 @@ private fun ContinueWatchingCard(
             )
             AsyncImage(
                 model = cwImageModel,
-                contentDescription = item.title,
+                // The visible title is already part of the one card action.
+                contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier)
@@ -917,6 +1003,9 @@ private fun ContinueWatchingCard(
         ) {
             Text(
                 text = badgeText,
+                modifier = if (actionable && (badgeText == progressDescription || badgeText == episodeTitle)) {
+                    Modifier.clearAndSetSemantics {}
+                } else Modifier,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = cardMetrics.badgeTextSize,
                     fontWeight = FontWeight.SemiBold,
@@ -997,6 +1086,8 @@ private fun ContinueWatchingWideCard(
     onLongClick: (() -> Unit)?,
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
+    val actionable = onClick != null || onLongClick != null
+    val progressDescription = continueWatchingProgressDescription(item)
     Row(
         modifier = Modifier
             .width(layout.wideCardWidth)
@@ -1012,7 +1103,8 @@ private fun ContinueWatchingWideCard(
                 enabled = onClick != null || onLongClick != null,
                 onClick = { onClick?.invoke() },
                 onLongClick = onLongClick,
-            ),
+            )
+            .continueWatchingActionSemantics(actionable, progressDescription),
     ) {
         val artworkUrl = item.continueWatchingArtworkUrl(useEpisodeThumbnails)
         val shouldBlurArtwork = item.shouldBlurContinueWatchingArtwork(
@@ -1110,6 +1202,9 @@ private fun ContinueWatchingWideCard(
                             Res.string.home_continue_watching_watched,
                             "${continueWatchingProgressPercent(item.progressFraction)}%",
                         ),
+                        modifier = if (actionable && progressDescription != null) {
+                            Modifier.clearAndSetSemantics {}
+                        } else Modifier,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = layout.progressLabelSize,
                             fontWeight = FontWeight.Medium,
@@ -1131,9 +1226,16 @@ private fun ContinueWatchingPosterCard(
     blurNextUp: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
+    canInvokeAction: ((Boolean) -> Boolean)? = null,
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val imageUrl = item.continueWatchingPosterArtworkUrl(useEpisodeThumbnails)
+    val actionable = onClick != null || onLongClick != null
+    val progressDescription = continueWatchingProgressDescription(item)
+    val episodeCode = if (item.seasonNumber != null && item.episodeNumber != null) {
+        stringResource(Res.string.streams_episode_badge, item.seasonNumber, item.episodeNumber)
+    } else null
+    val actionLabel = if (actionable) listOfNotNull(item.title, episodeCode).joinToString(", ") else null
     Column(
         modifier = Modifier.width(layout.posterCardWidth),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1151,9 +1253,11 @@ private fun ContinueWatchingPosterCard(
                 .posterCardClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
+                    canInvokeAction = canInvokeAction,
                     zoomImageUrl = imageUrl,
                     zoomCornerRadius = cornerRadius,
-                ),
+                )
+                .continueWatchingActionSemantics(actionable, progressDescription, actionLabel),
         ) {
             val shouldBlurArtwork = item.shouldBlurContinueWatchingArtwork(
                 blurUnwatchedEpisodes = blurNextUp,
@@ -1168,7 +1272,7 @@ private fun ContinueWatchingPosterCard(
                 )
                 AsyncImage(
                     model = cwImageModel,
-                    contentDescription = item.title,
+                    contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
@@ -1220,7 +1324,11 @@ private fun ContinueWatchingPosterCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 4.dp)
+                // The artwork action now carries the identical title and episode,
+                // even if its image is unavailable. Keep the text visual-only
+                // when actionable so TalkBack does not stop twice on one item.
+                .then(if (actionable) Modifier.clearAndSetSemantics {} else Modifier),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
@@ -1242,13 +1350,9 @@ private fun ContinueWatchingPosterCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (item.seasonNumber != null && item.episodeNumber != null) {
+            if (episodeCode != null) {
                 Text(
-                    text = stringResource(
-                        Res.string.streams_episode_badge,
-                        item.seasonNumber,
-                        item.episodeNumber,
-                    ),
+                    text = episodeCode,
                     modifier = Modifier.padding(start = 6.dp),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = layout.posterMetaSize,
