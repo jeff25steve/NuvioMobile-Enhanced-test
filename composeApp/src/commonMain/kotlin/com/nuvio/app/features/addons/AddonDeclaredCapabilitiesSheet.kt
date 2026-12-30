@@ -13,9 +13,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,13 +33,75 @@ import com.nuvio.app.features.details.captureMetadataAccessOwner
 import com.nuvio.app.features.details.metadataOwnershipChanges
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The rendered row owns one local grant. Retiring it is permanent, even if an
+ * identical row later appears; a retained application callback cannot rebind.
+ */
+internal class AddonCapabilityRowGrant(
+    val addon: ManagedAddon,
+    private val owner: MetadataAccessOwner?,
+    private val captureOwner: () -> MetadataAccessOwner?,
+    private val isCurrentRow: (ManagedAddon, MetadataAccessOwner) -> Boolean,
+) {
+    var admitted by mutableStateOf(owner != null && owner.isCurrent() && isCurrentRow(addon, owner))
+        private set
+    var opened by mutableStateOf(false)
+        private set
+
+    fun isCurrent(): Boolean = admitted && owner != null && owner.isCurrent() && isCurrentRow(addon, owner)
+
+    fun refresh() {
+        if (!isCurrent()) retire()
+    }
+
+    fun open() {
+        if (!isCurrent()) { retire(); return }
+        val current = captureOwner()
+        if (isCurrent() && current?.key == owner?.key) opened = true
+        else retire()
+    }
+
+    fun close() { opened = false }
+
+    fun retire() {
+        admitted = false
+        opened = false
+    }
+}
 
 /**
  * This is a local inspection of the rendered row, not a network request or provider selection.
  * Never rebind a still displayed row to a newly captured owner after an ownership transition.
  */
+@Composable
+internal fun rememberAddonCapabilityRowGrant(
+    addon: ManagedAddon,
+    rowKey: CapabilityRowIdentity,
+    captureOwner: () -> MetadataAccessOwner? = ::captureMetadataAccessOwner,
+    isCurrentRow: (ManagedAddon, MetadataAccessOwner) -> Boolean = AddonRepository::isCurrentCapabilityRow,
+    rowChanges: Flow<AddonsUiState> = AddonRepository.uiState,
+    ownerChanges: () -> Flow<Unit> = ::metadataOwnershipChanges,
+): AddonCapabilityRowGrant? {
+    if (addon.manifest == null || addon.isRefreshing) return null
+    val grant = remember(rowKey) { AddonCapabilityRowGrant(addon, captureOwner(), captureOwner, isCurrentRow) }
+    DisposableEffect(grant) {
+        onDispose { grant.retire() }
+    }
+    // A closed action is still visible and must update its enabled state on
+    // owner/row revocation; do not observe only while the sheet happens to be open.
+    LaunchedEffect(grant, rowChanges) {
+        grant.refresh()
+        if (!grant.admitted) return@LaunchedEffect
+        combine(rowChanges, ownerChanges()) { _, _ -> Unit }.first { !grant.isCurrent() }
+        grant.retire()
+    }
+    return grant
+}
+
 @Composable
 internal fun AddonDeclaredCapabilitiesAction(
     addon: ManagedAddon,
@@ -47,35 +111,31 @@ internal fun AddonDeclaredCapabilitiesAction(
     rowChanges: Flow<AddonsUiState> = AddonRepository.uiState,
     ownerChanges: () -> Flow<Unit> = ::metadataOwnershipChanges,
 ) {
+    AddonDeclaredCapabilitiesAction(
+        rememberAddonCapabilityRowGrant(addon, rowKey, captureOwner, isCurrentRow, rowChanges, ownerChanges),
+    )
+}
+
+@Composable
+internal fun AddonDeclaredCapabilitiesAction(grant: AddonCapabilityRowGrant?) {
+    if (grant == null) return
+    val addon = grant.addon
     val manifest = addon.manifest ?: return
-    if (addon.isRefreshing) return
-    val renderedOwner = remember(rowKey) { captureOwner() }
-    var opened by remember(rowKey) { mutableStateOf(false) }
-    val owner = renderedOwner
-    TextButton(
-        modifier = Modifier.heightIn(min = 48.dp).testTag("addon-declared-capabilities-action"),
-        enabled = owner != null && isCurrentRow(addon, owner),
-        onClick = {
-            val current = captureOwner()
-            opened = owner != null && current?.key == owner.key &&
-                isCurrentRow(addon, owner)
-        },
-    ) {
-        Text(stringResource(Res.string.addon_capabilities_title))
-    }
-    if (!opened || owner == null) return
-    LaunchedEffect(rowKey, owner) {
-        if (!isCurrentRow(addon, owner)) {
-            opened = false
-            return@LaunchedEffect
+    // Dispose the old pointer/semantics node on exact row replacement too;
+    // a held press must not finish against a newly bound application's grant.
+    key(grant) {
+        TextButton(
+            modifier = Modifier.heightIn(min = 48.dp).testTag("addon-declared-capabilities-action"),
+            enabled = grant.isCurrent(),
+            onClick = grant::open,
+        ) {
+            Text(stringResource(Res.string.addon_capabilities_title))
         }
-        combine(rowChanges, ownerChanges()) { _, _ -> Unit }.collect {
-            if (!isCurrentRow(addon, owner)) opened = false
+        if (grant.opened && grant.isCurrent()) {
+            val summary = remember(manifest) { manifest.declaredCapabilities() }
+            AddonDeclaredCapabilitiesSheet(summary, enabled = addon.enabled, onDismiss = grant::close)
         }
     }
-    if (!isCurrentRow(addon, owner)) return
-    val summary = remember(manifest) { manifest.declaredCapabilities() }
-    AddonDeclaredCapabilitiesSheet(summary, enabled = addon.enabled, onDismiss = { opened = false })
 }
 
 /** Equal-looking replacement rows are still new publications, not an old modal grant. */
