@@ -27,8 +27,10 @@ import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
 import com.nuvio.app.features.tracking.WatchProgressSource
+import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
+import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import org.junit.After
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -101,36 +103,48 @@ class HomeContinueWatchingAccessibilityTest {
         val opened = mutableListOf<String>()
         val longPressed = mutableListOf<String>()
         val clickAnchors = mutableListOf<PosterZoomAnchor>()
+        val renderedActions = mutableMapOf<String, ContinueWatchingRenderedAction>()
         PosterZoomAnchorHolder.consume()
         show(
             ContinueWatchingSectionStyle.Poster, items, request,
             { opened.add(it.parentMetaId) },
             { longPressed.add(it.parentMetaId) },
             onClickAnchor = { clickAnchors.add(it) },
+            onRenderedAction = { renderedActions[it.key] = it },
         )
         val originalAction = compose.onNode(role and hasClickAction() and titleMatcher(first.title)).assertIsDisplayed()
         val originalNode = originalAction.fetchSemanticsNode()
-        val originalConfig = originalNode.config
-        val staleClick = assertNotNull(originalConfig[SemanticsActions.OnClick].action)
-        val staleLongClick = assertNotNull(originalConfig[SemanticsActions.OnLongClick].action)
+        // A Compose SemanticsActions wrapper may be rebound/detached as a lazy
+        // slot is recycled. Capture the actual rendered app callbacks instead.
+        val originalActionCallbacks = compose.runOnIdle { assertNotNull(renderedActions[first.parentMetaId]) }
+        val survivingActionCallbacks = compose.runOnIdle { assertNotNull(renderedActions[second.parentMetaId]) }
+        val staleClick = assertNotNull(originalActionCallbacks.click)
+        val staleLongClick = assertNotNull(originalActionCallbacks.longClick)
+        fun assertRetiredAppActions() {
+            assertTrue(!originalActionCallbacks.canInvoke(false), "Removed action cannot publish click anchor")
+            assertTrue(!originalActionCallbacks.canInvoke(true), "Removed action cannot publish long-click anchor")
+            staleClick()
+            staleLongClick()
+            assertTrue(opened.isEmpty(), "Retired route invoked: $opened")
+            assertTrue(longPressed.isEmpty(), "Retired long press invoked: $longPressed")
+            assertTrue(clickAnchors.isEmpty())
+            assertNull(PosterZoomAnchorHolder.consume())
+        }
 
         compose.mainClock.autoAdvance = false
         compose.runOnIdle {
             request.value = DisintegrationRequest(1L, first.parentMetaId)
+            assertRetiredAppActions() // Arm revokes the old action even before feed mutation.
+            assertTrue(survivingActionCallbacks.canInvoke(false), "Unrelated item remains actionable on arm")
             items.value = listOf(second)
+            assertRetiredAppActions() // Before any new frame or subcomposition.
+            assertTrue(survivingActionCallbacks.canInvoke(false), "Unrelated item remains actionable")
         }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         // The previous accessibility service action may have been queued before the
         // removal. It must not open the removed route or publish a stale zoom anchor.
-        compose.runOnIdle {
-            staleClick()
-            staleLongClick()
-            assertTrue(opened.isEmpty())
-            assertTrue(longPressed.isEmpty())
-            assertTrue(clickAnchors.isEmpty())
-            assertNull(PosterZoomAnchorHolder.consume())
-        }
+        compose.runOnIdle { assertRetiredAppActions() }
         compose.onNode(role and hasClickAction() and titleMatcher(first.title)).assertDoesNotExist()
         compose.onNode(titleMatcher(first.title)).assertDoesNotExist()
         assertTrue(compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().none { it.id == originalNode.id },
@@ -140,6 +154,37 @@ class HomeContinueWatchingAccessibilityTest {
         compose.waitForIdle()
         compose.onNode(role and hasClickAction() and titleMatcher(second.title)).performClick()
         compose.runOnIdle { assertEquals(listOf(second.parentMetaId), opened) }
+    }
+
+    @Test
+    fun reappearedLogicalEpisodeMayRetainItsCachedPlayableIdentityButCloudFilesStayExact() {
+        val item = fixture("alias", null).copy(videoId = "cached-playable-id")
+        val raw = WatchProgressEntry(
+            contentType = "series", parentMetaId = item.parentMetaId,
+            parentMetaType = item.parentMetaType, videoId = "provider-playable-id",
+            title = item.title, seasonNumber = item.seasonNumber, episodeNumber = item.episodeNumber,
+            lastPositionMs = item.resumePositionMs, durationMs = item.durationMs, lastUpdatedEpochMs = 1L,
+        )
+        val armed = DisintegrationRequest(1L, item.parentMetaId)
+        assertTrue(item.hasMatchingContinueWatchingProgress(raw))
+        assertTrue(continueWatchingRemovalAllowsAction(armed, armed, item.parentMetaId) {
+            item.hasMatchingContinueWatchingProgress(raw)
+        })
+        assertTrue(!item.hasMatchingContinueWatchingProgress(raw.copy(episodeNumber = 3)))
+        assertTrue(!item.hasMatchingContinueWatchingProgress(raw.copy(parentMetaId = "other")))
+        assertTrue(!item.hasMatchingContinueWatchingProgress(raw.copy(parentMetaType = "movie")))
+        val movie = item.copy(parentMetaType = "movie", seasonNumber = null, episodeNumber = null)
+        assertTrue(movie.hasMatchingContinueWatchingProgress(raw.copy(
+            contentType = "movie", parentMetaType = "movie", seasonNumber = null, episodeNumber = null,
+        )))
+        val incomplete = item.copy(episodeNumber = null)
+        assertTrue(!incomplete.hasMatchingContinueWatchingProgress(raw.copy(episodeNumber = null)))
+        val cloud = item.copy(parentMetaType = CloudLibraryContentType)
+        val cloudRaw = raw.copy(contentType = CloudLibraryContentType, parentMetaType = CloudLibraryContentType)
+        assertTrue(!cloud.hasMatchingContinueWatchingProgress(cloudRaw))
+        assertTrue(cloud.hasMatchingContinueWatchingProgress(cloudRaw.copy(videoId = cloud.videoId)))
+        assertTrue(!item.hasMatchingContinueWatchingProgress(raw.copy(contentType = CloudLibraryContentType)))
+        assertEquals("cached-playable-id", item.videoId)
     }
 
     private fun assertProgressAndAction(style: ContinueWatchingSectionStyle, artwork: String?) {
@@ -184,11 +229,13 @@ class HomeContinueWatchingAccessibilityTest {
         onClick: (ContinueWatchingItem) -> Unit,
         onLongClick: ((ContinueWatchingItem) -> Unit)? = null,
         onClickAnchor: ((PosterZoomAnchor) -> Unit)? = null,
+        onRenderedAction: ((ContinueWatchingRenderedAction) -> Unit)? = null,
     ) {
         compose.setContent {
             NuvioTheme {
                 CompositionLocalProvider(LocalPosterClickAnchor provides onClickAnchor) {
                     Box(Modifier.width(390.dp)) {
+                        val renderedRequest = request.value
                         HomeContinueWatchingSection(
                             items = items.value,
                             style = style,
@@ -196,6 +243,12 @@ class HomeContinueWatchingAccessibilityTest {
                             onItemClick = onClick,
                             onItemLongPress = onLongClick,
                             disintegrationRequest = request.value,
+                            isItemActionCurrent = { item ->
+                                continueWatchingRemovalAllowsAction(renderedRequest, request.value, item.parentMetaId) {
+                                    items.value.any { it === item }
+                                } && items.value.any { it === item }
+                            },
+                            onRenderedAction = onRenderedAction,
                         )
                     }
                 }

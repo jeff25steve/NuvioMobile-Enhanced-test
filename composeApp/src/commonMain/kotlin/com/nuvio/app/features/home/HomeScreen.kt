@@ -123,6 +123,7 @@ import kotlin.time.TimeSource
 import com.nuvio.app.features.home.components.continueWatchingHeroViewportReserveHeight
 import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
 import com.nuvio.app.features.home.components.rememberContinueWatchingLayout
+import com.nuvio.app.features.home.components.hasMatchingContinueWatchingProgress
 import kotlinx.coroutines.CancellationException
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -140,6 +141,7 @@ fun HomeScreen(
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     onFirstCatalogRendered: (() -> Unit)? = null,
+    isContinueWatchingItemActionCurrent: (ContinueWatchingItem) -> Boolean = { true },
 ) {
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
@@ -670,6 +672,26 @@ fun HomeScreen(
         )
     }
     val hasContinueWatchingRows = continueWatchingItems.isNotEmpty() || upcomingItems.isNotEmpty()
+    // Capture only the inputs needed to distinguish a removed/hidden route from
+    // unrelated feed changes. Read the actual repository publications at action time.
+    val cwRenderedProgress = watchProgressUiState
+    val cwSource = effectiveWatchProgressSource
+    val cwActionCurrent = remember(cwRenderedProgress, cwSource, isContinueWatchingItemActionCurrent) {
+        { item: ContinueWatchingItem ->
+            val progress = WatchProgressRepository.uiState.value
+            val preferences = ContinueWatchingPreferencesRepository.uiState.value
+            isContinueWatchingItemActionCurrent(item) && progress.source == cwSource && preferences.isVisible &&
+                item.parentMetaId !in progress.hiddenContentIds &&
+                !WatchProgressRepository.isDroppedShow(item.parentMetaId) &&
+                (!item.isNextUp || nextUpDismissKey(item.parentMetaId, item.nextUpSeedSeasonNumber,
+                    item.nextUpSeedEpisodeNumber) !in preferences.dismissedNextUpKeys) &&
+                // Cached in-progress rows with no raw entry remain supported. An actual
+                // raw entry that was present in the rendered feed must not disappear.
+                (item.isNextUp || progress.entries === cwRenderedProgress.entries ||
+                    !cwRenderedProgress.entries.any(item::hasMatchingContinueWatchingProgress) ||
+                    progress.entries.any(item::hasMatchingContinueWatchingProgress))
+        }
+    }
 
     ScreenActivityEffect(activeProfileId, continueWatchingItems.isNotEmpty(), hasUserScrolledContinueWatching) { active ->
         if (!active) return@ScreenActivityEffect
@@ -1194,6 +1216,7 @@ fun HomeScreen(
                             upcomingListState = upcomingListState,
                             onItemClick = onContinueWatchingClick,
                             onItemLongPress = onContinueWatchingLongPress,
+                            isItemActionCurrent = cwActionCurrent,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
                         items(3, key = { "home_skeleton_row:$it" }, contentType = { HOME_SKELETON_ROW_CONTENT_TYPE }) {
@@ -1215,6 +1238,7 @@ fun HomeScreen(
                             upcomingListState = upcomingListState,
                             onItemClick = onContinueWatchingClick,
                             onItemLongPress = onContinueWatchingLongPress,
+                            isItemActionCurrent = cwActionCurrent,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
                         item(key = "home_addon_error", contentType = "home_error_state") {
@@ -1306,6 +1330,7 @@ fun HomeScreen(
                             upcomingListState = upcomingListState,
                             onItemClick = onContinueWatchingClick,
                             onItemLongPress = onContinueWatchingLongPress,
+                            isItemActionCurrent = cwActionCurrent,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
 
@@ -1369,6 +1394,7 @@ private fun LazyListScope.homeContinueWatchingSections(
     upcomingListState: LazyListState,
     onItemClick: ((ContinueWatchingItem) -> Unit)?,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
+    isItemActionCurrent: (ContinueWatchingItem) -> Boolean,
     disintegrationRequest: DisintegrationRequest<String>?,
 ) {
     if (!preferences.isVisible) return
@@ -1387,6 +1413,7 @@ private fun LazyListScope.homeContinueWatchingSections(
                 listState = continueWatchingListState,
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
+                isItemActionCurrent = isItemActionCurrent,
                 disintegrationRequest = disintegrationRequest,
             )
         }
@@ -1407,6 +1434,7 @@ private fun LazyListScope.homeContinueWatchingSections(
                 listState = upcomingListState,
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
+                isItemActionCurrent = isItemActionCurrent,
                 disintegrationRequest = disintegrationRequest,
             )
         }

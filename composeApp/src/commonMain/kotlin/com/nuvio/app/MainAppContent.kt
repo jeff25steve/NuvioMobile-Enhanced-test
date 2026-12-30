@@ -115,6 +115,7 @@ import com.nuvio.app.features.collection.CollectionSyncService
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetadataAccessOwner
 import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.details.metadataProfileRowKey
 import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadItem
@@ -129,6 +130,8 @@ import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.components.HomeHeroTrailerPlaybackController
 import com.nuvio.app.features.home.opensDetails
 import com.nuvio.app.features.home.components.shouldBlurContinueWatchingArtwork
+import com.nuvio.app.features.home.components.continueWatchingRemovalAllowsAction
+import com.nuvio.app.features.home.components.hasMatchingContinueWatchingProgress
 import com.nuvio.app.features.library.refreshLibraryReleaseScheduleIfStale
 import com.nuvio.app.features.library.warmLibraryReleaseSchedule
 import com.nuvio.app.features.library.LibraryItem
@@ -1699,6 +1702,34 @@ internal fun MainAppContent(
             }
         }
 
+        // Read the original root action lease synchronously, including the actual
+        // removal request before a retained lazy row or semantics node recomposes.
+        val cwActionRequest = continueWatchingDisintegrationRequests.current
+        val cwActionProfile = activeProfileIndex
+        val cwActionProfileRevision = ProfileRepository.profileSettingsRevocations.value
+        val cwActionAuth = AuthRepository.state.value
+        val cwActionProfileRow = metadataProfileRowKey(ProfileRepository.state.value.activeProfile)
+        val cwActionOwner = resumePromptLease?.takeIf { it.isCurrent() } ?: captureMetadataAccessOwner()
+        val isContinueWatchingItemActionCurrent = remember(
+            cwActionRequest, cwActionProfile, cwActionProfileRevision, cwActionProfileRow, cwActionAuth,
+            cwActionOwner?.key, appContentGeneration, resumeRuntimeActive,
+        ) {
+            { item: ContinueWatchingItem ->
+                val request = continueWatchingDisintegrationRequests.current
+                val currentProfile = ProfileRepository.state.value.activeProfile?.profileIndex
+                val currentProgress = WatchProgressRepository.uiState.value
+                (cwActionOwner?.isCurrent() ?: (!ownsAppRuntime && AuthRepository.state.value === cwActionAuth &&
+                    cwActionProfileRow == metadataProfileRowKey(ProfileRepository.state.value.activeProfile))) &&
+                    cwActionProfileRevision == ProfileRepository.profileSettingsRevocations.value &&
+                    currentProfile == cwActionProfile &&
+                    (!ownsAppRuntime || (resumeRuntimeActive.value &&
+                        (appGateController?.contentGeneration?.value ?: 0) == appContentGeneration)) &&
+                    selectedTab == AppScreenTab.Home && navController.currentRoute is TabsRoute &&
+                    continueWatchingRemovalAllowsAction(cwActionRequest, request, continueWatchingItemKey(item)) {
+                        item.isNextUp || currentProgress.entries.any(item::hasMatchingContinueWatchingProgress)
+                    }
+            }
+        }
         val onContinueWatchingClick: (ContinueWatchingItem) -> Unit = { item ->
             if (
                 !item.isCloudLibraryContinueWatchingItem() &&
@@ -1949,6 +1980,7 @@ internal fun MainAppContent(
                                 onOpenDownload = ::openDownloadedItem,
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
+                                isContinueWatchingItemActionCurrent = isContinueWatchingItemActionCurrent,
                                 onLiveTvChannelClick = onLiveTvChannelClick,
                                 onSwitchProfile = onSwitchProfile,
                                 onEditProfile = pushEditProfile,

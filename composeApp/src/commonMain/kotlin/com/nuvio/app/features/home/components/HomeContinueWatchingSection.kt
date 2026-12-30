@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import com.nuvio.app.features.shuffle.ShuffleBadge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -82,6 +83,7 @@ import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.cloudLibraryDisplayArtworkUrl
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
+import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 import com.nuvio.app.features.watchprogress.WatchProgressCompletionPercentThreshold
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
@@ -354,6 +356,43 @@ internal fun ContinueWatchingItem.shouldBlurContinueWatchingArtwork(
 private class ContinueWatchingActionPublication(
     val source: WatchProgressSource,
     val items: List<ContinueWatchingItem>,
+    val isCurrentItem: (ContinueWatchingItem) -> Boolean,
+)
+
+/** Raw progress membership only; never substitutes a route or playable video id.
+ * Cached enrichment can deliberately preserve an alternate playable id for the
+ * same logical movie or complete episode row. Cloud and unknown rows stay exact.
+ */
+internal fun ContinueWatchingItem.hasMatchingContinueWatchingProgress(entry: WatchProgressEntry): Boolean {
+    if (entry.parentMetaId != parentMetaId || entry.parentMetaType != parentMetaType ||
+        entry.seasonNumber != seasonNumber || entry.episodeNumber != episodeNumber
+    ) return false
+    if (entry.videoId == videoId) return true
+    if (entry.contentType.equals(CloudLibraryContentType, ignoreCase = true) ||
+        parentMetaType.equals(CloudLibraryContentType, ignoreCase = true)
+    ) return false
+    return when (parentMetaType.lowercase()) {
+        "movie" -> seasonNumber == null && episodeNumber == null
+        "series", "show", "tv", "tvshow" ->
+            seasonNumber != null && seasonNumber >= 0 && episodeNumber != null && episodeNumber >= 0
+        else -> false
+    }
+}
+
+/** The currently armed removal revokes the previous action synchronously, before the feed updates. */
+internal inline fun continueWatchingRemovalAllowsAction(
+    renderedRequest: DisintegrationRequest<String>?,
+    currentRequest: DisintegrationRequest<String>?,
+    itemKey: String,
+    hasCurrentItem: () -> Boolean,
+): Boolean = currentRequest == null || !currentRequest.isActive || currentRequest.key != itemKey ||
+    (currentRequest === renderedRequest && hasCurrentItem())
+
+internal class ContinueWatchingRenderedAction(
+    val key: String,
+    val canInvoke: (Boolean) -> Boolean,
+    val click: (() -> Unit)?,
+    val longClick: (() -> Unit)?,
 )
 
 private class ContinueWatchingActionAuthority(
@@ -369,8 +408,9 @@ private class ContinueWatchingActionAuthority(
     fun hasLongClick() = latestLongClick.value != null
 
     fun admits(item: ContinueWatchingItem, expected: ContinueWatchingActionPublication): Boolean =
-        alive && expected.source == source && latestPublication.value === expected &&
-            expected.items.any { it === item || (continueWatchingItemKey(it) == continueWatchingItemKey(item) && it == item) }
+        alive && expected.source == source && latestPublication.value.source == source &&
+            expected.isCurrentItem(item) &&
+            latestPublication.value.items.any { it === item || (continueWatchingItemKey(it) == continueWatchingItemKey(item) && it == item) }
 
     fun click(item: ContinueWatchingItem, expected: ContinueWatchingActionPublication) {
         if (admits(item, expected)) latestClick.value?.invoke(item)
@@ -396,10 +436,14 @@ internal fun HomeContinueWatchingSection(
     onItemClick: ((ContinueWatchingItem) -> Unit)? = null,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     disintegrationRequest: DisintegrationRequest<String>? = null,
+    isItemActionCurrent: (ContinueWatchingItem) -> Boolean = { true },
+    onRenderedAction: ((ContinueWatchingRenderedAction) -> Unit)? = null,
 ) {
     // Publish membership before the nested BoxWithConstraints/LazyRow subcomposition.
     // The old slot reads this state directly rather than waiting for its entry to be replaced.
-    val publication = remember(dataSourceKey, items) { ContinueWatchingActionPublication(dataSourceKey, items) }
+    val publication = remember(dataSourceKey, items, isItemActionCurrent) {
+        ContinueWatchingActionPublication(dataSourceKey, items, isItemActionCurrent)
+    }
     val latestPublication = rememberUpdatedState(publication)
     val latestClick = rememberUpdatedState(onItemClick)
     val latestLongClick = rememberUpdatedState(onItemLongPress)
@@ -423,6 +467,7 @@ internal fun HomeContinueWatchingSection(
             listState = listState,
             actionAuthority = actionAuthority,
             disintegrationRequest = disintegrationRequest,
+            onRenderedAction = onRenderedAction,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -439,6 +484,7 @@ internal fun HomeContinueWatchingSection(
                 listState = listState,
                 actionAuthority = actionAuthority,
                 disintegrationRequest = disintegrationRequest,
+                onRenderedAction = onRenderedAction,
             )
         }
     }
@@ -458,6 +504,7 @@ private fun HomeContinueWatchingSectionContent(
     listState: LazyListState,
     actionAuthority: ContinueWatchingActionAuthority,
     disintegrationRequest: DisintegrationRequest<String>?,
+    onRenderedAction: ((ContinueWatchingRenderedAction) -> Unit)?,
 ) {
     key(dataSourceKey) {
         val disintegration = remember {
@@ -531,6 +578,9 @@ private fun HomeContinueWatchingSectionContent(
             val onLongClick = if (admitted && actionAuthority.hasLongClick()) {
                 { actionAuthority.longClick(item, expected) }
             } else null
+            if (onRenderedAction != null) {
+                SideEffect { onRenderedAction(ContinueWatchingRenderedAction(entry.key, canInvokeAction, onClick, onLongClick)) }
+            }
             DisintegratingContainer(
                 disintegrating = entry.exiting,
                 onDisintegrated = { disintegration.onDisintegrated(entry.key) },
