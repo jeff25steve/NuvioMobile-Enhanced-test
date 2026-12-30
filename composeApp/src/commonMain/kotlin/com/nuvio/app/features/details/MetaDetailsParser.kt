@@ -48,7 +48,8 @@ internal object MetaDetailsParser {
             imdbRating = meta.string("imdbRating") ?: meta.numericRating("imdbRating")?.toString(),
             ageRating = meta.ageRating(),
             runtime = meta.string("runtime"),
-            genres = meta.stringList("genres").ifEmpty { meta.stringListOrCsv("genre") },
+            genres = meta.stringList("genres").ifEmpty { meta.stringListOrCsv("genre") }
+                .ifEmpty { meta.genreNamesFromLinks() },
             director = meta.directors(links),
             writer = meta.writers(links),
             cast = meta.cast(links),
