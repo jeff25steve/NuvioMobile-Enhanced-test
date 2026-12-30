@@ -1,5 +1,7 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.core.time.parseIsoCalendarDate
+import com.nuvio.app.core.time.parseZonedIsoDateTimeToEpochMs
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamProxyHeaders
@@ -104,10 +106,23 @@ internal object MetaDetailsParser {
         // Some authorized addon payloads supply the year as a JSON number.
         // Never synthesize a day or replace a meaningful provider range.
         if (primary != null && !primary.isString && primary != JsonNull) {
-            return primary.contentOrNull?.takeIf(::isExactReleaseYear)
+            return primary.contentOrNull?.takeIf(::isExactReleaseYear) ?: initialReleasedYear()
         }
         return (this["year"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(::isExactReleaseYear)
+            ?: initialReleasedYear()
             ?: string("releaseInfo")
+    }
+
+    // The full Meta Object can carry a canonical initial release date without
+    // releaseInfo. Use its own calendar year, not the viewer's time zone.
+    private fun JsonObject.initialReleasedYear(): String? {
+        when (string("type")) {
+            "movie", "series" -> Unit
+            else -> return null
+        }
+        val raw = string("released")?.takeIf { it.length <= 64 }?.trim() ?: return null
+        if (parseIsoCalendarDate(raw) == null && parseZonedIsoDateTimeToEpochMs(raw) == null) return null
+        return raw.take(4).takeIf(::isExactReleaseYear)
     }
 
     private fun isExactReleaseYear(value: String): Boolean =
