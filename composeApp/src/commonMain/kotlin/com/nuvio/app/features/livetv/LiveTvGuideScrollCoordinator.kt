@@ -86,9 +86,9 @@ internal fun rememberLiveTvGuideReturnToNow(
         val previous = if (anchorWindow == Long.MIN_VALUE) null else LiveTvGuideScrollAnchor(
             anchorWindow, anchorScale, followedOffset.takeIf { it >= 0 },
         )
-        val retainedOffset = previous?.let {
+        val retainedOffset = previous?.let { anchor ->
             pendingScale.originalOffsetPx
-                ?: offsetBeforeScaleMeasure.takeIf { it.pixelsPerMinute != pixelsPerMinute }
+                ?: offsetBeforeScaleMeasure.takeIf { anchor.pixelsPerMinute != pixelsPerMinute }
         }
         val currentOffset = retainedOffset ?: scrollState.value
         val userMovement = if (!forceNow && retainedOffset != null && wasScrollingAtMeasure) {
