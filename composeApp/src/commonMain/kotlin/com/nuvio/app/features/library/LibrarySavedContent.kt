@@ -114,6 +114,7 @@ import nuvio.composeapp.generated.resources.library_sort_added_asc
 import nuvio.composeapp.generated.resources.library_sort_added_desc
 import nuvio.composeapp.generated.resources.library_sort_title_asc
 import nuvio.composeapp.generated.resources.library_sort_title_desc
+import nuvio.composeapp.generated.resources.library_sort_rating_desc
 import nuvio.composeapp.generated.resources.library_sort_provider_order
 import nuvio.composeapp.generated.resources.library_sort_released_asc
 import nuvio.composeapp.generated.resources.library_sort_released_desc
@@ -751,6 +752,7 @@ private fun librarySortOptionLabel(option: LibrarySortOption): String =
         LibrarySortOption.RELEASED_DESC -> stringResource(Res.string.library_sort_released_desc)
         LibrarySortOption.RELEASED_ASC -> stringResource(Res.string.library_sort_released_asc)
         LibrarySortOption.TITLE_ASC -> stringResource(Res.string.library_sort_title_asc)
+        LibrarySortOption.RATING_DESC -> stringResource(Res.string.library_sort_rating_desc)
         LibrarySortOption.TITLE_DESC -> stringResource(Res.string.library_sort_title_desc)
     }
 

@@ -23,6 +23,7 @@ enum class LibrarySortOption {
     RELEASED_ASC,
     TITLE_ASC,
     TITLE_DESC,
+    RATING_DESC,
 }
 
 enum class LibraryWatchedFilter {
@@ -255,6 +256,12 @@ internal fun sortLibraryItems(
         LibrarySortOption.RELEASED_DESC, LibrarySortOption.RELEASED_ASC -> {
             val order = if (option == LibrarySortOption.RELEASED_DESC) reverseOrder<Int>() else naturalOrder()
             items.sortedByLibraryKey(nullsLast(order), breakTiesByTitle = true, key = ::libraryReleaseYear)
+        }
+        LibrarySortOption.RATING_DESC -> items.sortedByLibraryKey(
+            nullsLast(reverseOrder<Double>()),
+            breakTiesByTitle = true,
+        ) { item ->
+            item.imdbRating?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }
         }
         LibrarySortOption.TITLE_ASC -> items.sortedByLibraryKey(naturalOrder(), key = ::libraryTitleSortKey)
         LibrarySortOption.TITLE_DESC -> items.sortedByLibraryKey(reverseOrder(), key = ::libraryTitleSortKey)
