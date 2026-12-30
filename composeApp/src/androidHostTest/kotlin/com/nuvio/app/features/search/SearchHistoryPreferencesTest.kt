@@ -56,6 +56,38 @@ class SearchHistoryPreferencesTest {
     }
 
     @Test
+    fun uriPastesNeverBecomeProviderRequestsOrPersistedHistory() {
+        val ordinary = "Mission: Impossible"
+        val blocked = listOf(
+            "https://www.themoviedb.org/movie/123",
+            "nuvio://auth?token=fixture-private",
+            "https://user:fixture-private@example.test/path",
+        )
+        SearchHistoryStorage.savePayload("""["$ordinary","${blocked[1]}"]""")
+        SearchHistoryRepository.onProfileChanged()
+        assertEquals(listOf(ordinary), SearchHistoryRepository.uiState.value)
+        val before = SearchHistoryStorage.loadPayload()
+
+        SearchRepository.reset()
+        try {
+            for (input in blocked) {
+                SearchRepository.search(input, emptyList())
+                assertEquals(SearchUiState(), SearchRepository.uiState.value)
+                SearchHistoryRepository.recordSearch(input)
+                assertEquals(listOf(ordinary), SearchHistoryRepository.uiState.value)
+                assertEquals(before, SearchHistoryStorage.loadPayload())
+            }
+        } finally {
+            SearchRepository.reset()
+        }
+
+        SearchHistoryRepository.recordSearch("Star Trek: Discovery")
+        assertEquals(listOf("Star Trek: Discovery", ordinary), SearchHistoryRepository.uiState.value)
+        assertFalse(SearchHistoryStorage.loadPayload().orEmpty().contains("fixture-private"))
+        assertTrue(SearchHistoryStorage.loadPayload().orEmpty().contains(ordinary))
+    }
+
+    @Test
     fun changingPreferenceDoesNotReadOrOverwriteAnotherProfile() {
         val preferences = RuntimeEnvironment.getApplication()
             .getSharedPreferences("nuvio_search_history", Context.MODE_PRIVATE)

@@ -111,8 +111,10 @@ object SearchRepository {
         addons: List<ManagedAddon>,
         forceRefresh: Boolean = false,
     ) {
-        val normalizedQuery = query.trim()
-        if (normalizedQuery.isBlank()) {
+        // Defense in depth: no explicit URI-like paste is ever sent to
+        // provider catalogs, even if a future caller bypasses SearchScreen.
+        val normalizedQuery = planSearchInput(query, canOpen = true).providerQuery
+        if (normalizedQuery == null) {
             clear()
             return
         }

@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ import com.nuvio.app.core.ui.DuplicateSafeLazyKeysCache
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.features.details.metadataOwnershipChanges
+import com.nuvio.app.features.details.captureMetadataAccessOwner
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
@@ -117,6 +119,8 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.home_empty_no_sources_title
+import nuvio.composeapp.generated.resources.media_movie
+import nuvio.composeapp.generated.resources.media_series
 import nuvio.composeapp.generated.resources.search_empty_no_sources_message
 import nuvio.composeapp.generated.resources.compose_search_clear
 import nuvio.composeapp.generated.resources.compose_search_discover_title
@@ -135,6 +139,15 @@ import org.jetbrains.compose.resources.stringResource
 private const val SEARCH_SKELETON_CONTENT_TYPE = "search_skeleton"
 private const val SEARCH_EMPTY_CONTENT_TYPE = "search_empty"
 private const val SEARCH_CATALOG_SECTION_CONTENT_TYPE = "search_catalog_section"
+
+private val OrdinarySearchTextSaver = Saver<String, String>(
+    save = { saveableSearchText(it) },
+    restore = { saveableSearchText(it) },
+)
+private val OrdinaryRequestedSearchSaver = Saver<String?, String>(
+    save = { it?.let(::saveableSearchText).orEmpty() },
+    restore = { saveableSearchText(it).takeIf(String::isNotBlank) },
+)
 
 @Composable
 fun SearchScreen(
@@ -200,13 +213,17 @@ fun SearchScreen(
     val serverConfigurationRevision by serverRevisionFlow.collectAsStateWithLifecycle(
         initialValue = ServerRepository.uiState.value.revision,
     )
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable(stateSaver = OrdinarySearchTextSaver) { mutableStateOf("") }
+    val inputPlan = remember(query, onPosterClick != null) { planSearchInput(query, onPosterClick != null) }
     val recentCatalogSession = remember { RecentCatalogSearchSession() }
     var recentCatalogResult by remember { mutableStateOf<RecentCatalogMatchResult?>(null) }
     var recentCatalogOwnerGeneration by remember { mutableIntStateOf(0) }
     val screenActive = LocalScreenActive.current
     val currentScreenActive by rememberUpdatedState(screenActive)
     val currentRecentPosterClick by rememberUpdatedState(onPosterClick)
+    val typedLinkOwner = remember(inputPlan.mediaLink, recentCatalogOwnerGeneration, screenActive) {
+        inputPlan.mediaLink?.takeIf { screenActive }?.let { captureMetadataAccessOwner() }
+    }
     DisposableEffect(recentCatalogSession) {
         onDispose { recentCatalogSession.clear() }
     }
@@ -233,7 +250,7 @@ fun SearchScreen(
         focusManager.clearFocus()
         isSearchFocused = false
     }
-    var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastRequestedQuery by rememberSaveable(stateSaver = OrdinaryRequestedSearchSaver) { mutableStateOf<String?>(null) }
     var observedOfflineState by remember { mutableStateOf(false) }
     val discoverInFocus by remember(query, listState) {
         derivedStateOf {
@@ -262,7 +279,7 @@ fun SearchScreen(
         onPosterClick != null,
     ) { active ->
         recentCatalogResult = null
-        if (!active || onPosterClick == null) {
+        if (!active || onPosterClick == null || inputPlan.providerQuery == null) {
             recentCatalogSession.clear()
             return@ScreenActivityEffect
         }
@@ -279,19 +296,23 @@ fun SearchScreen(
     }
 
     ScreenActivityEffect(
-        query,
+        inputPlan,
         addonRefreshKey,
         homeCatalogSettingsUiState.hideUnreleasedContent,
         serverConfigurationRevision,
     ) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
-        val normalizedQuery = query.trim()
-        if (normalizedQuery.isBlank()) {
+        val normalizedQuery = inputPlan.providerQuery
+        if (normalizedQuery == null) {
+            // Recognized and rejected URI-like pastes never become provider text.
             lastRequestedQuery = null
             SearchRepository.clear()
         } else {
             SearchRepository.cancelPendingSearch()
             debounce.awaitQuery(normalizedQuery)
+            if (!currentScreenActive ||
+                planSearchInput(query, currentRecentPosterClick != null).providerQuery != normalizedQuery
+            ) return@ScreenActivityEffect
             lastRequestedQuery = normalizedQuery
             SearchRepository.search(
                 query = normalizedQuery,
@@ -315,16 +336,16 @@ fun SearchScreen(
             }
     }
 
-    ScreenActivityEffect(query, lastRequestedQuery, uiState.isLoading, uiState.sections) { screenActive ->
+    ScreenActivityEffect(inputPlan, lastRequestedQuery, uiState.isLoading, uiState.sections) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
-        val normalizedQuery = query.trim()
-        if (normalizedQuery.isBlank()) return@ScreenActivityEffect
+        val normalizedQuery = inputPlan.providerQuery ?: return@ScreenActivityEffect
+        if (planSearchInput(query, currentRecentPosterClick != null).providerQuery != normalizedQuery) return@ScreenActivityEffect
         if (lastRequestedQuery != normalizedQuery) return@ScreenActivityEffect
         if (uiState.isLoading || uiState.sections.isEmpty()) return@ScreenActivityEffect
         SearchHistoryRepository.recordSearch(normalizedQuery)
     }
 
-    ScreenActivityEffect(networkStatusUiState.condition, query, addonRefreshKey) { screenActive ->
+    ScreenActivityEffect(networkStatusUiState.condition, inputPlan, addonRefreshKey) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
@@ -337,10 +358,10 @@ fun SearchScreen(
                 if (!observedOfflineState) return@ScreenActivityEffect
                 observedOfflineState = false
 
-                val normalizedQuery = query.trim()
-                if (normalizedQuery.isBlank()) {
+                val currentPlan = planSearchInput(query, currentRecentPosterClick != null)
+                if (currentPlan.isBlank) {
                     SearchRepository.refreshDiscoverAfterReconnect(addonsUiState.addons)
-                } else {
+                } else currentPlan.providerQuery?.let { normalizedQuery ->
                     SearchRepository.search(
                         query = normalizedQuery,
                         addons = addonsUiState.addons,
@@ -445,6 +466,35 @@ fun SearchScreen(
                                 }
                             },
                         )
+                    } else if (inputPlan.mediaLink != null) {
+                        val link = inputPlan.mediaLink
+                        val admittedOwner = typedLinkOwner?.takeIf { it.isCurrent() }
+                        item(key = "typed_media_link", contentType = "search_media_link") {
+                            if (admittedOwner == null) {
+                                SearchMediaLinkHint(SearchMediaLinkBlock.OpenUnavailable)
+                            } else {
+                                val title = stringResource(if (link.type == "movie") Res.string.media_movie else Res.string.media_series)
+                                SearchMediaLinkAction(
+                                    link = link,
+                                    onOpen = { requested ->
+                                        if (currentScreenActive) currentRecentPosterClick?.let { click ->
+                                            requested.openPreviewIfCurrent(query, title) {
+                                                currentScreenActive && admittedOwner.isCurrent()
+                                            }?.let { preview ->
+                                                focusManager.clearFocus()
+                                                isSearchFocused = false
+                                                click(preview)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    } else if (inputPlan.linkBlock != null) {
+                        val block = inputPlan.linkBlock
+                        item(key = "typed_media_link_hint", contentType = "search_media_link_hint") {
+                            SearchMediaLinkHint(block)
+                        }
                     } else {
                         val normalizedQuery = query.trim()
                         val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
@@ -503,7 +553,9 @@ fun SearchScreen(
                                         errorMessage = uiState.errorMessage,
                                         networkCondition = networkStatusUiState.condition,
                                         onRetry = {
-                                            if (normalizedQuery.isNotBlank()) {
+                                            if (normalizedQuery.isNotBlank() && currentScreenActive &&
+                                                planSearchInput(query, currentRecentPosterClick != null).providerQuery == normalizedQuery
+                                            ) {
                                                 NetworkStatusRepository.requestRefresh(force = true)
                                                 if (addonsUiState.addons.firstEnabledManifestError() != null) {
                                                     AddonRepository.refreshAll()

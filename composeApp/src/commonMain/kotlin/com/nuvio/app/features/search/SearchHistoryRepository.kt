@@ -49,10 +49,11 @@ object SearchHistoryRepository {
     }
 
     fun recordSearch(query: String) {
+        // Do not load or persist history for pasted media/auth/transport URLs.
+        val normalizedQuery = planSearchInput(query, canOpen = true).providerQuery ?: return
+        if (normalizedQuery.length < 2) return
         ensureLoaded()
         if (!_enabled.value) return
-        val normalizedQuery = query.trim()
-        if (normalizedQuery.length < 2) return
 
         val updatedSearches = applySearchHistoryEntry(
             current = recentSearches,
@@ -137,7 +138,7 @@ private fun appendSearchHistoryEntry(
     entry: String,
     limit: Int,
 ) {
-    val normalized = entry.trim()
+    val normalized = planSearchInput(entry, canOpen = true).providerQuery ?: return
     if (
         normalized.length >= 2 &&
         destination.size < limit &&
