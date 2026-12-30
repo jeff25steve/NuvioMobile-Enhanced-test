@@ -7,6 +7,7 @@ import nuvio.composeapp.generated.resources.action_delete_confirm_title
 import nuvio.composeapp.generated.resources.action_no
 import nuvio.composeapp.generated.resources.action_yes
 import nuvio.composeapp.generated.resources.downloads_delete_selected_confirm
+import nuvio.composeapp.generated.resources.downloads_delete_message
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.NuvioStatusModal
 import androidx.compose.foundation.layout.size
@@ -28,11 +29,15 @@ internal fun DownloadDeleteConfirmation(
     count: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    sizeBytes: Long = 0L,
 ) {
+    val question = if (count > 1) stringResource(Res.string.downloads_delete_selected_confirm, count)
+    else stringResource(Res.string.action_delete_confirm_message)
     NuvioStatusModal(
         title = stringResource(Res.string.action_delete_confirm_title),
-        message = if (count > 1) stringResource(Res.string.downloads_delete_selected_confirm, count)
-        else stringResource(Res.string.action_delete_confirm_message),
+        message = if (sizeBytes > 0L) {
+            question + "\n" + stringResource(Res.string.downloads_delete_message, formatBytes(sizeBytes))
+        } else question,
         isVisible = true,
         destructive = true,
         confirmText = stringResource(Res.string.action_yes),

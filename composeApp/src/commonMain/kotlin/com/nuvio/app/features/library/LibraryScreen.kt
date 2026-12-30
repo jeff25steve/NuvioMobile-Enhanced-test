@@ -45,6 +45,7 @@ import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.downloads.DeviceStorageBar
 import com.nuvio.app.features.downloads.DownloadDeleteConfirmation
+import com.nuvio.app.features.downloads.selectedDownloadBytes
 import com.nuvio.app.features.downloads.OpenDownloadsFolderButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1887,8 +1888,10 @@ fun LibraryScreen(
 
     val pendingDeletionIds = downloadPendingDeletionIds
     if (!pendingDeletionIds.isNullOrEmpty()) {
+        val ids = remember(pendingDeletionIds) { pendingDeletionIds.toSet() }
         DownloadDeleteConfirmation(
             count = pendingDeletionIds.size,
+            sizeBytes = selectedDownloadBytes(downloadsUiState.items.filter { it.id in ids }),
             onConfirm = {
                 DownloadsRepository.cancelDownloads(pendingDeletionIds)
                 downloadPendingDeletionIds = null
