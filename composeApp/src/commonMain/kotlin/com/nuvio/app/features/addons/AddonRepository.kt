@@ -9,6 +9,7 @@ import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.details.MetadataAccessOwner
 import com.nuvio.app.features.details.captureMetadataAccessOwner
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -273,6 +274,15 @@ object AddonRepository {
         }
 
     /** Capture only an already installed person endpoint from a genuinely owned snapshot. */
+    /** Read-only declaration UI: exact currently published row under the admitted local owner. */
+    internal fun isCurrentCapabilityRow(addon: ManagedAddon, owner: MetadataAccessOwner): Boolean =
+        owner.readIfCurrent {
+            val operation = currentProfileOperation() ?: return@readIfCurrent false
+            readIfCurrent(operation) {
+                _uiState.value.addons.any { it === addon && it.manifest === addon.manifest }
+            } == true
+        } == true
+
     internal fun capturePersonMetaLease(
         requestId: String,
         preferredProviderKey: String?,

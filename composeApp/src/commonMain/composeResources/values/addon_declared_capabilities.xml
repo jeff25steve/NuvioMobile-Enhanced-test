@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="addon_capabilities_title">Declared capabilities</string>
+    <string name="addon_capabilities_explanation">From this installed manifest only. Declarations do not guarantee availability. Repeated and inherited ID rules are counted as entries.</string>
+    <string name="addon_capabilities_disabled">This add-on is disabled.</string>
+    <string name="addon_capabilities_catalog_count">Catalog declarations: %1$d</string>
+    <string name="addon_capabilities_default_types">Manifest default types</string>
+    <string name="addon_capabilities_id_rules">ID rule entries: %1$d</string>
+    <string name="addon_capabilities_no_id_rules">Declarations without ID rules: %1$d</string>
+    <string name="addon_capabilities_declarations">Resource declarations: %1$d</string>
+    <string name="addon_capabilities_other_types">Other type declarations: %1$d</string>
+    <string name="addon_capabilities_no_types">No types declared</string>
+    <string name="addon_capabilities_no_resources">No resources declared</string>
+    <string name="addon_capabilities_resource_catalogs">Catalogs</string>
+    <string name="addon_capabilities_resource_metadata">Metadata</string>
+    <string name="addon_capabilities_resource_streams">Streams</string>
+    <string name="addon_capabilities_resource_subtitles">Subtitles</string>
+    <string name="addon_capabilities_resource_addon_catalogs">Add-on catalogs</string>
+    <string name="addon_capabilities_resource_player">Player</string>
+    <string name="addon_capabilities_resource_library">Library</string>
+    <string name="addon_capabilities_resource_other">Other resources</string>
+    <string name="addon_capabilities_type_movie">Movies</string>
+    <string name="addon_capabilities_type_series">Series</string>
+    <string name="addon_capabilities_type_person">People</string>
+    <string name="addon_capabilities_type_tv">TV</string>
+</resources>

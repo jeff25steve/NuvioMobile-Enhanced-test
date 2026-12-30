@@ -96,7 +96,8 @@ internal fun LazyListScope.addonsPageContent(rows: List<AddonListRow>) {
         AddonsPageHeader(modifier = Modifier.fillMaxWidth())
     }
     items(rows, key = { it.reorderKey }) { row ->
-        AddonListRowItem(row)
+        val identity = (row as? AddonListRow.Installed)?.addon?.let(::CapabilityRowIdentity)
+        AddonListRowItem(row, identity)
     }
 }
 
@@ -229,15 +230,16 @@ private fun AddonsPageHeader(
 
 
 @Composable
-private fun LazyItemScope.AddonListRowItem(row: AddonListRow) {
+private fun LazyItemScope.AddonListRowItem(row: AddonListRow, capabilityIdentity: CapabilityRowIdentity?) {
     NuvioReorderableItem(key = row.reorderKey) { dragHandleScope, isDragging ->
-        AddonListRowCard(row = row, dragHandleScope = dragHandleScope, isDragging = isDragging)
+        AddonListRowCard(row = row, capabilityIdentity = capabilityIdentity, dragHandleScope = dragHandleScope, isDragging = isDragging)
     }
 }
 
 @Composable
 private fun AddonListRowCard(
     row: AddonListRow,
+    capabilityIdentity: CapabilityRowIdentity?,
     dragHandleScope: ReorderableCollectionItemScope?,
     isDragging: Boolean,
 ) {
@@ -250,6 +252,7 @@ private fun AddonListRowCard(
     when (row) {
         is AddonListRow.Installed -> InstalledAddonRow(
             addon = row.addon,
+            capabilityIdentity = checkNotNull(capabilityIdentity),
             dragHandleScope = dragHandleScope,
             modifier = cardModifier,
             compact = compact,
@@ -266,6 +269,7 @@ private fun AddonListRowCard(
 @Composable
 private fun InstalledAddonRow(
     addon: ManagedAddon,
+    capabilityIdentity: CapabilityRowIdentity,
     dragHandleScope: ReorderableCollectionItemScope?,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
@@ -277,6 +281,7 @@ private fun InstalledAddonRow(
     val configureUrl = addon.manifestUrl.toConfigureUrl()
     InstalledAddonCard(
         addon = addon,
+        capabilityIdentity = capabilityIdentity,
         dragHandleScope = dragHandleScope,
         modifier = modifier,
         compact = compact,
@@ -523,6 +528,7 @@ private fun EmptyStateCard(
 @Composable
 private fun InstalledAddonCard(
     addon: ManagedAddon,
+    capabilityIdentity: CapabilityRowIdentity,
     dragHandleScope: ReorderableCollectionItemScope?,
     onRefreshClick: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
@@ -628,6 +634,9 @@ private fun InstalledAddonCard(
                     if (it.behaviorHints.configurable) {
                         NuvioInfoBadge(text = stringResource(Res.string.addons_badge_configurable))
                     }
+                    if (it.behaviorHints.p2p) {
+                        NuvioInfoBadge(text = "P2P")
+                    }
                 }
             }
 
@@ -662,11 +671,7 @@ private fun InstalledAddonCard(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    Text(
-                        text = manifestSummary(manifest),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    AddonDeclaredCapabilitiesAction(addon, capabilityIdentity)
 
                     addon.errorMessage?.let { staleError ->
                         Spacer(modifier = Modifier.height(14.dp))
@@ -782,24 +787,6 @@ private fun AddonIconBadge(
                 tint = tint,
                 modifier = Modifier.size(34.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun manifestSummary(manifest: AddonManifest): String {
-    val resources = manifest.resources.joinToString(separator = ", ") { it.name }
-    val types = manifest.types.joinToString(separator = " / ") { it.replaceFirstChar(Char::uppercase) }
-    return buildString {
-        append(types)
-        append(" • ")
-        append(resources)
-        if (manifest.idPrefixes.isNotEmpty()) {
-            append(" • ")
-            append(stringResource(Res.string.addons_summary_id_rules, manifest.idPrefixes.size))
-        }
-        if (manifest.behaviorHints.p2p) {
-            append(" • P2P")
         }
     }
 }
