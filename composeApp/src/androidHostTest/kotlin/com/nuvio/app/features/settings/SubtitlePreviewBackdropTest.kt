@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -64,25 +65,29 @@ class SubtitlePreviewBackdropTest {
             textColor = Color.White, backgroundColor = Color.Transparent, outlineEnabled = false,
         )
         var styleWrites = 0
+        var actualFontScale = 0f
         compose.setContent {
             NuvioTheme {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                    val scale = LocalDensity.current.fontScale
+                    SideEffect { actualFontScale = scale }
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         SubtitleAppearanceSettings(style, isTablet = isTablet, onStyleChanged = { styleWrites++ })
                     }
                 }
             }
         }
+        compose.runOnIdle { assertEquals(2f, actualFontScale) }
         compose.onNodeWithText("Preview").assertIsDisplayed()
-        assertPreviewHeader("Bright scene")
         val dark = captureBackdrop("$window-dark")
-        compose.onNodeWithText("Bright scene").performClick()
-        assertPreviewHeader("Dark scene")
-        val bright = captureBackdrop("$window-bright")
-        compose.onNodeWithText("Dark scene").performClick()
         assertPreviewHeader("Bright scene")
+        compose.onNodeWithText("Bright scene").performClick()
+        val bright = captureBackdrop("$window-bright")
+        assertPreviewHeader("Dark scene")
+        compose.onNodeWithText("Dark scene").performClick()
         val restored = captureBackdrop("$window-restored")
+        assertPreviewHeader("Bright scene")
         assertTrue(bright > dark, "the native preview's actual backdrop pixels must become brighter")
         assertEquals(dark, restored, "return restores the exact original backdrop pixels")
         compose.runOnIdle { assertEquals(0, styleWrites, "preview never writes subtitle preferences") }
@@ -94,10 +99,19 @@ class SubtitlePreviewBackdropTest {
         assertTrue(button.getUnclippedBoundsInRoot().height >= 48.dp)
         for (text in listOf("Preview", action)) {
             val node = compose.onNodeWithText(text, useUnmergedTree = true)
-            val layout = mutableListOf<TextLayoutResult>()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
-            assertFalse(layout.single().hasVisualOverflow, "$text must remain readable at large font")
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertFalse(layout.hasVisualOverflow,
+                "$text must remain readable at large font: size=${layout.size}, lines=${layout.lineCount}, " +
+                    "paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height}, " +
+                    "constraints=${layout.layoutInput.constraints}, widthOverflow=${layout.didOverflowWidth}, " +
+                    "heightOverflow=${layout.didOverflowHeight}, bounds=${node.getUnclippedBoundsInRoot()}")
+            node.assertIsDisplayed()
         }
+        val labelBounds = compose.onNodeWithText("Preview", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(labelBounds.bottom <= button.getUnclippedBoundsInRoot().top,
+            "Large text header must reflow without title/action overlap")
     }
 
     private fun captureBackdrop(name: String): Int {
