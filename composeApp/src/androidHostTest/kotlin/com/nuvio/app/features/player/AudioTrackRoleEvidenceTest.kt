@@ -218,15 +218,25 @@ class AudioTrackRoleEvidenceTest {
         row.assertIsDisplayed().assertIsNotSelected()
         val bounds = row.getUnclippedBoundsInRoot()
         assertTrue(bounds.height >= 48.dp)
-        val roleText = compose.onNodeWithText("Audio description", substring = true, useUnmergedTree = true)
-        val results = mutableListOf<TextLayoutResult>()
-        roleText.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-        assertFalse(results.single().hasVisualOverflow)
-        val title = compose.onNodeWithText("English, 5.1 (E-AC-3)", useUnmergedTree = true)
-        val titleResults = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleResults) }
-        assertFalse(titleResults.single().hasVisualOverflow)
+        fun assertLabelsFit() {
+            for (label in listOf("Audio description", "English, 5.1 (E-AC-3)", "English")) {
+                val textNode = compose.onNodeWithText(label, useUnmergedTree = true)
+                textNode.assertIsDisplayed()
+                val results = mutableListOf<TextLayoutResult>()
+                textNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+                val layout = results.single()
+                assertFalse(layout.hasVisualOverflow,
+                    "$label: size=${layout.size} lines=${layout.lineCount} " +
+                        "paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height} " +
+                        "constraints=${layout.layoutInput.constraints} " +
+                        "widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight}")
+            }
+        }
+        assertLabelsFit()
         row.performClick().assertIsSelected()
+        assertEquals(bounds.height, row.getUnclippedBoundsInRoot().height)
+        assertTrue(row.getUnclippedBoundsInRoot().height >= 48.dp)
+        assertLabelsFit()
     }
 
     @Test

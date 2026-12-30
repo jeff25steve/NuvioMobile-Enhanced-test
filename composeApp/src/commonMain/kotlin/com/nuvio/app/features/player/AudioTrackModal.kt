@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -408,14 +410,57 @@ internal fun AudioTrackRow(
         Color.White.copy(alpha = 0.72f)
     }
 
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (isSelected) tokens.colors.accent else Color.Transparent)
+        .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 8.dp)
+
+    if (largeText) {
+        // At accessibility text sizes give each real label the full available width.
+        // The trailing check must not squeeze text after the track becomes selected.
+        Column(
+            modifier = rowModifier,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = localizedTrackDisplayName(track.label, track.language, track.index),
+                color = primaryColor,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (description != null) {
+                Text(
+                    text = description,
+                    color = secondaryColor,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (language != null) {
+                Text(
+                    text = language,
+                    color = secondaryColor,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = tokens.colors.onAccent,
+                    modifier = Modifier.align(Alignment.End).size(20.dp),
+                )
+            } else {
+                // Keep selection from shifting the other rows in the scrollable chooser.
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+        return
+    }
+
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isSelected) tokens.colors.accent else Color.Transparent)
-            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = rowModifier,
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -427,7 +472,7 @@ internal fun AudioTrackRow(
                 text = localizedTrackDisplayName(track.label, track.language, track.index),
                 color = primaryColor,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = if (largeText) Int.MAX_VALUE else 1,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (secondaryLabel.isNotEmpty()) {
@@ -435,7 +480,7 @@ internal fun AudioTrackRow(
                     text = secondaryLabel,
                     color = secondaryColor,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = if (largeText || description != null) Int.MAX_VALUE else 1,
+                    maxLines = if (description != null) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
