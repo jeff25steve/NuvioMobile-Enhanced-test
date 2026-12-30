@@ -71,6 +71,7 @@ fun BatchDownloadDialog(
     isEpisodeWatched: (MetaVideo) -> Boolean = { false },
     onDismissRequest: () -> Unit,
     onConfirm: () -> Unit,
+    hideUnwatchedEpisodeText: Boolean = false,
 ) {
     var overrideTargetItem by remember { mutableStateOf<PlannedEpisodeItem?>(null) }
 
@@ -79,6 +80,7 @@ fun BatchDownloadDialog(
             EpisodeSelectionDialog(
                 plan = plan,
                 isEpisodeWatched = isEpisodeWatched,
+                hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                 onDismissRequest = onDismissRequest,
             )
         }
@@ -86,6 +88,7 @@ fun BatchDownloadDialog(
             SourceSelectionDialog(
                 plan = plan,
                 seasonIndex = step.seasonIndex,
+                hideEpisodeText = { video -> hideUnwatchedEpisodeText && !plan.isSingleTitle && !isEpisodeWatched(video) },
                 onDismissRequest = onDismissRequest,
                 onConfirm = onConfirm,
                 onOverrideClicked = { overrideTargetItem = it },
@@ -118,6 +121,7 @@ fun BatchDownloadDialog(
 private fun EpisodeSelectionDialog(
     plan: BatchDownloadPlan,
     isEpisodeWatched: (MetaVideo) -> Boolean,
+    hideUnwatchedEpisodeText: Boolean,
     onDismissRequest: () -> Unit,
 ) {
     DialogSurface(
@@ -244,7 +248,7 @@ private fun EpisodeSelectionDialog(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                val episodeTitle = episode.title?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.downloads_episode_fallback_title, episodeNumber)
+                                val episodeTitle = episode.title.takeIf { (!hideUnwatchedEpisodeText || watched) && it.isNotBlank() } ?: stringResource(Res.string.downloads_episode_fallback_title, episodeNumber)
                                 Text(
                                     text = localizedEpisodeLabel(plan.visibleSeason, episodeNumber, episodeTitle),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -303,6 +307,7 @@ private fun EpisodeSelectionDialog(
 private fun SourceSelectionDialog(
     plan: BatchDownloadPlan,
     seasonIndex: Int,
+    hideEpisodeText: (MetaVideo) -> Boolean,
     onDismissRequest: () -> Unit,
     onConfirm: () -> Unit,
     onOverrideClicked: (PlannedEpisodeItem) -> Unit,
@@ -369,6 +374,7 @@ private fun SourceSelectionDialog(
                         item = item,
                         season = currentSeason,
                         defaultTitle = plan.meta.name,
+                        hideEpisodeText = hideEpisodeText(item.episode),
                         onChangeSource = { onOverrideClicked(item) },
                     )
                 }
@@ -422,9 +428,11 @@ private fun EpisodeSourcePlanRow(
     item: PlannedEpisodeItem,
     season: Int,
     defaultTitle: String,
+    hideEpisodeText: Boolean,
     onChangeSource: () -> Unit,
 ) {
-    val episodeTitle = item.episode.title?.takeIf { it.isNotBlank() } ?: defaultTitle
+    val episodeTitle = if (hideEpisodeText) episodeBrowsingTextForUi(item.episode, true).title
+        else item.episode.title?.takeIf { it.isNotBlank() } ?: defaultTitle
     val displayText = item.episode.episode?.let { episodeNumber ->
         localizedEpisodeLabel(season, episodeNumber, episodeTitle)
     } ?: episodeTitle

@@ -33,7 +33,6 @@ import com.nuvio.app.features.details.MetaVideo
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
-import com.nuvio.app.core.i18n.localizedEpisodeTitle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +55,7 @@ fun EpisodeWatchedActionSheet(
     hasActiveRewatch: Boolean = false,
     onMarkRewatched: () -> Unit = {},
     onUnmarkRewatched: () -> Unit = {},
+    hideEpisodeText: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -76,6 +76,7 @@ fun EpisodeWatchedActionSheet(
             EpisodeActionSheetHeader(
                 episode = episode,
                 seasonLabel = seasonLabel,
+                hideEpisodeText = hideEpisodeText && !isEpisodeWatched,
             )
             NuvioBottomSheetDivider()
             if (isEpisodeWatched && hasActiveRewatch) {
@@ -275,6 +276,7 @@ private fun UserRatingActionRow(
 private fun EpisodeActionSheetHeader(
     episode: MetaVideo,
     seasonLabel: String,
+    hideEpisodeText: Boolean,
 ) {
     Column(
         modifier = Modifier
@@ -283,7 +285,7 @@ private fun EpisodeActionSheetHeader(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = localizedEpisodeTitle(episode.title, episode.episode) ?: episode.title,
+            text = episodeBrowsingTextForUi(episode, hideEpisodeText).title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,

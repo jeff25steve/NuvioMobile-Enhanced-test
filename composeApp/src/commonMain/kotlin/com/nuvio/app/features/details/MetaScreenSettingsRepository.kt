@@ -480,6 +480,7 @@ object MetaScreenSettingsRepository {
     }
 
     fun resetToDefaults() {
+        EpisodeSpoilerSettingsRepository.resetCurrent()
         ensureLoaded()
         preferences.clear()
         backgroundMode = MetaScreenBackgroundMode.Normal

@@ -23,4 +23,10 @@ internal actual object MetaScreenSettingsStorage {
             ?.putString(ProfileScopedKey.of(payloadKey), payload)
             ?.apply()
     }
+    actual fun loadEpisodeSpoilerText(exactKey: String): Boolean? =
+        preferences?.let { runCatching { it.getBoolean(exactKey, false) }.getOrNull() }
+
+    actual fun saveEpisodeSpoilerText(exactKey: String, enabled: Boolean) {
+        preferences?.edit()?.putBoolean(exactKey, enabled)?.apply()
+    }
 }

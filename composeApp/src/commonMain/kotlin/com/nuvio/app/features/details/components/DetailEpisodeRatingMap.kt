@@ -186,6 +186,7 @@ fun DetailEpisodeRatingMap(
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     modifier: Modifier = Modifier,
+    hideUnwatchedEpisodeText: Boolean = false,
 ) {
     if (!episodeRatingsVisibility.showRatings) return
 
@@ -331,6 +332,7 @@ fun DetailEpisodeRatingMap(
             if (selectedCell != null) {
                 RatingMapSelectionPanel(
                     cell = selectedCell,
+                    hideEpisodeText = hideUnwatchedEpisodeText && !isEpisodeWatched(selectedCell.video),
                     shape = RoundedCornerShape(16.dp),
                     onPlay = { onEpisodeClick(selectedCell.video) },
                 )
@@ -492,10 +494,11 @@ private fun RatingMapSelectionPanel(
     cell: RatingMapCell,
     shape: RoundedCornerShape,
     onPlay: () -> Unit,
+    hideEpisodeText: Boolean,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val code = localizedSeasonEpisodeCode(cell.season, cell.episode).orEmpty()
-    val title = cell.video.title.takeIf { it.isNotBlank() }
+    val title = cell.video.title.takeIf { !hideEpisodeText && it.isNotBlank() }
     val rating = cell.visibleRating
     val subtitle = when {
         rating != null && cell.source != null && cell.source.label.isNotEmpty() ->

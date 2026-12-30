@@ -117,7 +117,6 @@ import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
 import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.core.ui.glass.liquidGlassShape
-import com.nuvio.app.core.i18n.localizedEpisodeTitle
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.EpisodeDownloadIndex
 import com.nuvio.app.features.downloads.episodeDownloadIndexKey
@@ -145,6 +144,7 @@ fun DetailSeriesContent(
     episodeRatings: Map<Pair<Int, Int>, Double> = emptyMap(),
     episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
     blurUnwatchedEpisodes: Boolean = false,
+    hideUnwatchedEpisodeText: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     onEpisodeClick: ((MetaVideo) -> Unit)? = null,
     onEpisodeLongPress: ((MetaVideo) -> Unit)? = null,
@@ -258,8 +258,8 @@ fun DetailSeriesContent(
                         val isWatched: (MetaVideo) -> Boolean = { episode ->
                             meta.isEpisodeWatchedForNavigator(episode, progressByVideoId, watchedKeys)
                         }
-                        val shownEpisodes = remember(seasonEpisodes, navigator.query, navigator.sort, progressByVideoId, watchedKeys) {
-                            seasonEpisodes.filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
+                        val shownEpisodes = remember(seasonEpisodes, navigator.query, navigator.sort, progressByVideoId, watchedKeys, hideUnwatchedEpisodeText) {
+                            seasonEpisodes.filteredAndSortedForNavigator(navigator.query, navigator.sort, hideEpisodeText = hideUnwatchedEpisodeText, isWatched = isWatched)
                         }
                         val jumpTo: (MetaVideo) -> Unit = { target ->
                             navigatorScope.launch {
@@ -269,7 +269,7 @@ fun DetailSeriesContent(
                                     withFrameNanos { }
                                 }
                                 val index = seasonEpisodes
-                                    .filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
+                                    .filteredAndSortedForNavigator(navigator.query, navigator.sort, hideEpisodeText = hideUnwatchedEpisodeText, isWatched = isWatched)
                                     .indexOfFirst { it.navigatorKey() == target.navigatorKey() }
                                 if (index >= 0) {
                                     rowState.animateScrollToItem(index)
@@ -324,6 +324,7 @@ fun DetailSeriesContent(
                             episodeRatingsVisibility = episodeRatingsVisibility,
                             rewatchedEpisodes = rewatchedEpisodes,
                             blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                            hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                             preferredEpisodeNumber = preferredEpisodeNumberForSeason(
                                 displayedSeasonNumber = seasonForContent,
                                 preferredSeasonNumber = preferredSeasonNumber,
@@ -371,6 +372,7 @@ fun DetailSeriesContent(
                                     episodeRatingsVisibility = episodeRatingsVisibility,
                                     rewatchedEpisodes = rewatchedEpisodes,
                                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                                    hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                                     isEpisodic = meta.type.isEpisodicType(),
                                     sizing = sizing,
                                     onClick = { onEpisodeClick?.invoke(episode) },
@@ -447,6 +449,7 @@ internal fun DetailSeriesListEpisode(
     episodeDownloadFor: (MetaVideo) -> DownloadItem?,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
+    hideUnwatchedEpisodeText: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     onEpisodeClick: ((MetaVideo) -> Unit)?,
     onEpisodeLongPress: ((MetaVideo) -> Unit)?,
@@ -482,6 +485,7 @@ internal fun DetailSeriesListEpisode(
             episodeRatingsVisibility = episodeRatingsVisibility,
             rewatchedEpisodes = rewatchedEpisodes,
             blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+            hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
             isEpisodic = meta.type.isEpisodicType(),
             sizing = sizing,
             modifier = Modifier.episodeJumpHighlight(jumpHighlighted),
@@ -955,6 +959,7 @@ private fun EpisodeHorizontalRow(
     episodeRatings: Map<Pair<Int, Int>, Double>,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
+    hideUnwatchedEpisodeText: Boolean = false,
     userRatingTargetFor: (MetaVideo) -> TrackingRatingTarget? = { null },
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     preferredEpisodeNumber: Int? = null,
@@ -1028,6 +1033,7 @@ private fun EpisodeHorizontalRow(
                 episodeRatingsVisibility = episodeRatingsVisibility,
                 rewatchedEpisodes = rewatchedEpisodes,
                 blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                 isEpisodic = metaType.isEpisodicType(),
                 metrics = rowMetrics,
                 onClick = { onEpisodeClick?.invoke(episode) },
@@ -1109,6 +1115,7 @@ private fun EpisodeHorizontalCard(
     downloadItem: DownloadItem? = null,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
+    hideUnwatchedEpisodeText: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     isEpisodic: Boolean,
     metrics: EpisodeHorizontalCardMetrics,
@@ -1117,6 +1124,7 @@ private fun EpisodeHorizontalCard(
     preview: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val browsingText = episodeBrowsingTextForUi(video, hideEpisodeBrowsingText(hideUnwatchedEpisodeText, isEpisodic, isWatched))
     val cardShape = RoundedCornerShape(metrics.cornerRadius)
     val showsRating = episodeRatingsVisibility.showRating(isWatched)
     val tmdbRatingLabel = remember(tmdbRating, showsRating) {
@@ -1181,7 +1189,7 @@ private fun EpisodeHorizontalCard(
         if (imageUrl != null) {
             AsyncImage(
                 model = imageUrl,
-                contentDescription = video.title,
+                contentDescription = browsingText.artworkDescription,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
@@ -1257,7 +1265,7 @@ private fun EpisodeHorizontalCard(
             }
 
             Text(
-                text = localizedEpisodeTitle(video.title, video.episode) ?: video.title,
+                text = browsingText.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = metrics.titleTextSize,
                     fontWeight = FontWeight.ExtraBold,
@@ -1268,9 +1276,9 @@ private fun EpisodeHorizontalCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (!video.overview.isNullOrBlank()) {
+            if (!browsingText.overview.isNullOrBlank()) {
                 Text(
-                    text = video.overview,
+                    text = browsingText.overview,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = metrics.bodyTextSize,
                         lineHeight = metrics.bodyLineHeight,
@@ -1729,6 +1737,7 @@ private fun EpisodeListCard(
     downloadItem: DownloadItem? = null,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
+    hideUnwatchedEpisodeText: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     isEpisodic: Boolean,
     sizing: SeriesContentSizing,
@@ -1739,12 +1748,13 @@ private fun EpisodeListCard(
 ) {
     val matchStyle = episodeMatchStyle()
     // Localized title from upstream, with the fork's search-match highlighting on top.
-    val displayTitle = localizedEpisodeTitle(video.title, video.episode) ?: video.title
+    val browsingText = episodeBrowsingTextForUi(video, hideEpisodeBrowsingText(hideUnwatchedEpisodeText, isEpisodic, isWatched))
+    val displayTitle = browsingText.title
     val titleText = remember(displayTitle, highlightQuery, matchStyle) {
         highlightEpisodeMatches(displayTitle, highlightQuery, matchStyle)
     }
-    val overviewText = remember(video.overview, highlightQuery, matchStyle) {
-        video.overview?.let { highlightEpisodeMatches(it, highlightQuery, matchStyle) }
+    val overviewText = remember(browsingText.overview, highlightQuery, matchStyle) {
+        browsingText.overview?.let { highlightEpisodeMatches(it, highlightQuery, matchStyle) }
     }
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val cardShape = RoundedCornerShape(cornerRadius)
@@ -1807,7 +1817,7 @@ private fun EpisodeListCard(
                 if (imageUrl != null) {
                     AsyncImage(
                         model = imageUrl,
-                        contentDescription = video.title,
+                        contentDescription = browsingText.artworkDescription,
                         modifier = Modifier
                             .fillMaxSize()
                             .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier),
@@ -1926,7 +1936,7 @@ private fun EpisodeListCard(
                     }
                 }
 
-                if (!video.overview.isNullOrBlank() && overviewText != null) {
+                if (!browsingText.overview.isNullOrBlank() && overviewText != null) {
                     Text(
                         text = overviewText,
                         style = MaterialTheme.typography.bodyMedium.copy(

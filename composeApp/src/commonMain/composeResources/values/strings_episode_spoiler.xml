@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_meta_hide_unwatched_episode_text">Hide unwatched episode titles and summaries</string>
+    <string name="settings_meta_hide_unwatched_episode_text_description">Use episode numbers instead in Details, including episode search and actions. This preference stays on this device for your profile.</string>
+</resources>
