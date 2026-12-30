@@ -3,6 +3,7 @@
 package com.nuvio.app.features.player
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -10,8 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -21,6 +24,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -48,6 +53,7 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -55,6 +61,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import java.util.Locale
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "en-rUS-w800dp-h600dp")
@@ -194,15 +201,24 @@ class AudioTrackRoleEvidenceTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h740dp-port")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun actualRowRemainsReadableAndSelectableAtLargeTextInRtl() {
         val selected = mutableStateOf(false)
+        var rowFontScale = 0f
+        var rowDirection = LayoutDirection.Ltr
         compose.setContent {
-            val currentDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(currentDensity.density, 2f),
-                LocalLayoutDirection provides LayoutDirection.Rtl,
-            ) {
-                NuvioTheme {
+            // NuvioTheme intentionally supplies its own fontScale=1 density.
+            // Override inside that provider to actually exercise the 200% branch.
+            NuvioTheme {
+                val currentDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(currentDensity.density, 2f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                ) {
+                    val actualScale = LocalDensity.current.fontScale
+                    val actualDirection = LocalLayoutDirection.current
+                    SideEffect { rowFontScale = actualScale; rowDirection = actualDirection }
                     Column(Modifier.width(232.dp).selectableGroup()) {
                         AudioTrackRow(
                             track = AudioTrack(7, "described", "English, 5.1 (E-AC-3)", "en",
@@ -214,14 +230,18 @@ class AudioTrackRoleEvidenceTest {
                 }
             }
         }
+        compose.runOnIdle {
+            assertEquals(2f, rowFontScale)
+            assertEquals(LayoutDirection.Rtl, rowDirection)
+        }
         val row = compose.onNode(role and hasText("Audio description", substring = true))
         row.assertIsDisplayed().assertIsNotSelected()
         val bounds = row.getUnclippedBoundsInRoot()
         assertTrue(bounds.height >= 48.dp)
+        captureRoleRow("unselected", row)
         fun assertLabelsFit() {
             for (label in listOf("Audio description", "English, 5.1 (E-AC-3)", "English")) {
                 val textNode = compose.onNodeWithText(label, useUnmergedTree = true)
-                textNode.assertIsDisplayed()
                 val results = mutableListOf<TextLayoutResult>()
                 textNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
                 val layout = results.single()
@@ -229,14 +249,30 @@ class AudioTrackRoleEvidenceTest {
                     "$label: size=${layout.size} lines=${layout.lineCount} " +
                         "paragraph=${layout.multiParagraph.width}x${layout.multiParagraph.height} " +
                         "constraints=${layout.layoutInput.constraints} " +
-                        "widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight}")
+                        "widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight} " +
+                        "bounds=${textNode.getUnclippedBoundsInRoot()}")
+                textNode.assertIsDisplayed()
             }
         }
         assertLabelsFit()
         row.performClick().assertIsSelected()
         assertEquals(bounds.height, row.getUnclippedBoundsInRoot().height)
         assertTrue(row.getUnclippedBoundsInRoot().height >= 48.dp)
+        captureRoleRow("selected", row)
         assertLabelsFit()
+    }
+
+    private fun captureRoleRow(name: String, row: SemanticsNodeInteraction) {
+        if (System.getenv("GITHUB_ACTIONS") != "true") return
+        val image = row.captureToImage().asAndroidBitmap()
+        try {
+            val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+            val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+            check(dir.mkdirs() || dir.isDirectory)
+            File(dir, "audio-role-row-phone320-font200-rtl-$name.png").outputStream().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally { image.recycle() }
     }
 
     @Test
