@@ -27,8 +27,8 @@ grep -Eq '^androidx-media3 = "1\.11\.1"$' "$CATALOG" \
 MIN_SDK="$(sed -nE 's/^android-minSdk = "([0-9]+)"$/\1/p' "$CATALOG" | head -n 1)"
 [ "$MIN_SDK" = "24" ] || fail "Expected the existing minSdk 24 baseline; found ${MIN_SDK:-missing}."
 
-# The only local override is the patched Media3 UI module. Keep its GAV at
-# 1.11.1 and verify the checked-in artifact against the qualified source build.
+# Only the separately qualified UI and official-source ExoPlayer backports
+# may override Maven modules. All other Media3 GAVs remain official.
 grep -Fq 'exclusiveContent {' "$SETTINGS" \
     || fail "Patched Media3 UI must be resolved through exclusiveContent."
 grep -Fq 'name = "nuvioPatchedMedia3"' "$SETTINGS" \
@@ -36,7 +36,11 @@ grep -Fq 'name = "nuvioPatchedMedia3"' "$SETTINGS" \
 grep -Fq 'settingsDir.resolve("tools/media3/repository")' "$SETTINGS" \
     || fail "Patched Media3 Maven repository path is incorrect."
 grep -Fq 'includeModule("androidx.media3", "media3-ui")' "$SETTINGS" \
-    || fail "Only androidx.media3:media3-ui must be overridden."
+    || fail "The qualified androidx.media3:media3-ui module must be overridden."
+grep -Fq 'includeModule("androidx.media3", "media3-exoplayer")' "$SETTINGS" \
+    || fail "The qualified official-source ExoPlayer module must be overridden."
+[ "$(grep -c 'includeModule(' "$SETTINGS")" -eq 2 ] \
+    || fail "Exactly the two reviewed Media3 modules may be overridden."
 grep -Fq '<groupId>androidx.media3</groupId>' "$PATCHED_UI_POM" \
     || fail "Patched UI POM group is incorrect."
 grep -Fq '<artifactId>media3-ui</artifactId>' "$PATCHED_UI_POM" \

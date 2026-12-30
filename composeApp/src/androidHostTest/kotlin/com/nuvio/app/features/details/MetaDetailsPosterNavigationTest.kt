@@ -16,6 +16,8 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.trakt.MoreLikeThisSourcePreference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -171,7 +173,38 @@ class MetaDetailsPosterNavigationTest {
         val online = offline.copy(name = "Online metadata", ageRating = "R")
         cache(online, source = MetaDetailsSource.Server)
         assertEquals(online.name, MetaDetailsRepository.peekForHomeHero(online.type, online.id, revision)?.name)
-        assertEquals("R", MetaDetailsRepository.fetchForHomeHero(online.type, online.id)?.ageRating)
+        assertEquals("R", MetaDetailsRepository.fetchForHomeHero(online.type, online.id, revision)?.ageRating)
+    }
+
+    @Test
+    fun queuedHeroHydrationCannotReadReplacementOwnersCache() = runBlocking {
+        val old = parent.copy(id = "tt98765432104", ageRating = "PG")
+        cache(old)
+        val oldRevision = MetaDetailsRepository.metadataRevision.value
+        val beforeFetch = CompletableDeferred<Unit>()
+        val resumeFetch = CompletableDeferred<Unit>()
+        val oldHydration = async {
+            assertTrue(MetaDetailsRepository.isCurrentMetadataOwner(oldRevision))
+            beforeFetch.complete(Unit)
+            resumeFetch.await()
+            MetaDetailsRepository.fetchForHomeHero(old.type, old.id, oldRevision)
+        }
+        beforeFetch.await()
+
+        // Recreate the owner transition's revision increment and cache
+        // replacement with the same synthetic slot fixture used above.
+        MetaDetailsRepository.clearCachedMetadata()
+        val newRevision = MetaDetailsRepository.metadataRevision.value
+        assertEquals(oldRevision + 1L, newRevision)
+        assertTrue(metadataOwnerSlot().admit(MetadataAccessOwner(Any()) { action ->
+            if (!fixtureOwnerActive) false else { action(); true }
+        }) {})
+        val replacement = old.copy(ageRating = "R")
+        cache(replacement)
+        resumeFetch.complete(Unit)
+
+        assertNull(oldHydration.await())
+        assertEquals("R", MetaDetailsRepository.fetchForHomeHero(old.type, old.id, newRevision)?.ageRating)
     }
 
     @Test

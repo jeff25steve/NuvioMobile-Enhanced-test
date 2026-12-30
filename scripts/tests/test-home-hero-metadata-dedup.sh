@@ -3,6 +3,8 @@ set -eu
 
 ROOT_DIR="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
 META_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeHeroMetaRepository.kt"
+DETAILS_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsRepository.kt"
+OWNER_TEST_SOURCE="$ROOT_DIR/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/MetaDetailsPosterNavigationTest.kt"
 RELEASE_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeHeroReleaseInfo.kt"
 HERO_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt"
 HOME_SCREEN_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt"
@@ -11,7 +13,7 @@ UNIT_TEST_SOURCE="$ROOT_DIR/composeApp/src/commonTest/kotlin/com/nuvio/app/featu
 RELEASE_TEST_SOURCE="$ROOT_DIR/composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeHeroReleaseInfoTest.kt"
 PERFORMANCE_REVIEW="$ROOT_DIR/docs/engineering/android-startup-critical-path-review.md"
 
-for source in "$META_SOURCE" "$RELEASE_SOURCE" "$HERO_SOURCE" "$HOME_SCREEN_SOURCE" "$HERO_COMPONENT_SOURCE" "$UNIT_TEST_SOURCE" "$RELEASE_TEST_SOURCE" "$PERFORMANCE_REVIEW"; do
+for source in "$META_SOURCE" "$DETAILS_SOURCE" "$OWNER_TEST_SOURCE" "$RELEASE_SOURCE" "$HERO_SOURCE" "$HOME_SCREEN_SOURCE" "$HERO_COMPONENT_SOURCE" "$UNIT_TEST_SOURCE" "$RELEASE_TEST_SOURCE" "$PERFORMANCE_REVIEW"; do
   [ -s "$source" ] || {
     echo "FAIL: Home hero metadata source is missing or empty: $source" >&2
     exit 1
@@ -28,8 +30,28 @@ count_fixed() {
 }
 
 # HomeHeroMetaRepository is the one owner of Home carousel detail loading.
-[ "$(count_fixed 'MetaDetailsRepository.fetchForHomeHero(type = item.type, id = item.id)' "$META_SOURCE")" -eq 1 ] ||
+[ "$(count_fixed 'MetaDetailsRepository.fetchForHomeHero(' "$META_SOURCE")" -eq 1 ] ||
   fail "Home hero metadata must have exactly one centralized MetaDetailsRepository fetch path."
+grep -Fq 'if (MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)) fetchDetails(item, metadataRevision)' "$META_SOURCE" ||
+  fail "Home hydration must carry its planned revision through the owner-checked provider admission."
+grep -Fq 'MetaDetailsRepository.fetchForHomeHero(type = item.type, id = item.id, expectedRevision = metadataRevision)' "$META_SOURCE" ||
+  fail "Home hydration must pass the same metadata revision to its centralized fetch."
+hero_repository_fetch="$(awk '
+  /^    internal suspend fun fetchForHomeHero\(/ { capturing = 1 }
+  capturing && /^    }/ { print; exit }
+  capturing { print }
+' "$DETAILS_SOURCE")"
+[ -n "$hero_repository_fetch" ] || fail "Could not extract the central Home hydration boundary."
+printf '%s\n' "$hero_repository_fetch" | awk '
+  index($0, "val captured = ownerSlot.currentIfValidWhen { metadataRevision.value == expectedRevision } ?: return null") { capture = NR; captures++ }
+  index($0, "fetchMetadata(") { fetch_calls++ }
+  index($0, "currentOwner(") || index($0, "ownerSlot.currentIfValid()") { recaptures++ }
+  index($0, "return fetchMetadata(type, id, cacheResult = true, useCache = true,") { fetch = NR; fetches++ }
+  index($0, "purpose = AddonMetaPurpose.Display, allowOfflineCached = false, requiredOwner = captured)") { owner = NR; owners++ }
+  END { exit !(captures == 1 && fetch_calls == 1 && recaptures == 0 && fetches == 1 && owners == 1 && fetch > capture && owner == fetch + 1) }
+' || fail "Home hydration must capture its admitted revision before fetching, reuse online details, and never recapture a replacement owner."
+grep -Fq 'queuedHeroHydrationCannotReadReplacementOwnersCache()' "$OWNER_TEST_SOURCE" ||
+  fail "The actual repository must retain the delayed Home hydration owner-replacement regression."
 grep -Fq 'needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)' "$META_SOURCE" ||
   fail "The hero repository must reuse details already loaded into its own state."
 grep -Fq 'MetaDetailsRepository.peekForHomeHero(item.type, item.id, metadataRevision)' "$META_SOURCE" ||

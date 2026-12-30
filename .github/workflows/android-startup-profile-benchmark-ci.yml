@@ -22,6 +22,19 @@ on:
       - 'gradle.properties'
       - 'settings.gradle.kts'
       - 'tools/media3/prepare-patched-ui-for-app-build.sh'
+      - '.github/actions/prepare-official-exoplayer/**'
+      - 'tools/media3/prepare-patched-exoplayer-for-app-build.sh'
+      - 'tools/media3/official-exoplayer/publication.sha256'
+      - 'tools/media3/official-exoplayer/verify-publication.py'
+      - 'tools/media3/official-exoplayer/verify-attribution.sh'
+      - 'tools/media3/official-exoplayer/source-mirror.sh'
+      - 'tools/media3/official-exoplayer/LICENSE'
+      - 'tools/media3/official-exoplayer/NOTICE.md'
+      - 'tools/media3/official-exoplayer/verify-apk-notices.sh'
+      - '.github/gradle/maven-central-mirror.init.gradle'
+      - 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch'
+      - 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch'
+      - 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch'
       - 'tools/media3/repository/**'
       - 'build.gradle.kts'
       - 'scripts/**'
@@ -40,7 +53,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
-      LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
       CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
 
     steps:
@@ -114,6 +126,9 @@ jobs:
           MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
+      - name: Prepare exact official ExoPlayer 1.11.1 for the app dependency graph
+        uses: ./.github/actions/prepare-official-exoplayer
+
       - name: Set up Java 27 for the Nuvio application build
         uses: ./.github/actions/android-java27
 
@@ -134,6 +149,8 @@ jobs:
           echo 'Temurin 27 and Gradle 9.9.4 verified.'
 
       - name: Prepare runtime properties
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
         shell: bash
         run: |
           set -euo pipefail
@@ -447,6 +464,7 @@ jobs:
                 expected_sentry_environment=benchmark
               fi
               printf '%s' "$manifest_xml" | python3 scripts/ci/verify-sentry-environment.py "$expected_sentry_environment"
+              bash tools/media3/official-exoplayer/verify-apk-notices.sh "$app_apk"
               if ! grep -Fq '<profileable' <<<"$manifest_xml" || ! grep -Fq 'android:shell="true"' <<<"$manifest_xml"; then
                 echo "$flavor/$variant app APK is missing android:profileable android:shell=true." >&2
                 exit 1

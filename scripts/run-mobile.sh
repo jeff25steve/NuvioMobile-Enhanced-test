@@ -173,6 +173,10 @@ build_android_apk() {
   flavor_task_part="$(android_flavor_task_part "$flavor")"
   apk_path="$(android_apk_path "$flavor")"
 
+  bash "$ROOT_DIR/tools/media3/prepare-patched-exoplayer-for-app-build.sh" --verify-only >&2 || {
+    echo "Prepare the exact official ExoPlayer publication with JDK 21 / SDK 36 (see Android build runbook) before building." >&2
+    exit 1
+  }
   echo "Building Android $flavor debug APK..." >&2
   "$GRADLEW" ":composeApp:assemble${flavor_task_part}Debug" >&2
 
@@ -181,6 +185,7 @@ build_android_apk() {
     exit 1
   fi
 
+  bash "$ROOT_DIR/tools/media3/official-exoplayer/verify-apk-notices.sh" "$apk_path" >&2
   printf '%s\n' "$apk_path"
 }
 

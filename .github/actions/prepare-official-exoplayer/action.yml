@@ -1,0 +1,76 @@
+name: Prepare exact official ExoPlayer
+description: Restore or reproduce independently qualified official core bytes (not a consumer opt-in)
+inputs:
+  publish_cache:
+    description: Permit a trusted main push to save the exact public publication
+    default: 'false'
+  setup_source_toolchain:
+    description: Set up Java 21 and validate Gradle wrappers only on a cold fallback
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Restore exact publication cache
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/official-exoplayer-maven
+        key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+    - name: Check whether official source reproduction is required
+      id: inspect
+      shell: bash
+      env:
+        CACHE_REPO: ${{ runner.temp }}/official-exoplayer-maven
+      run: |
+        set -euo pipefail
+        verify=tools/media3/official-exoplayer/verify-publication.py
+        repo=tools/media3/repository
+        module="$repo/androidx/media3/media3-exoplayer/1.11.1"
+        if [[ -e "$module" || -L "$module" ]]; then
+          python3 "$verify" --check "$repo"
+        elif python3 "$verify" --check "$CACHE_REPO"; then
+          echo 'Verified exact restored public publication.'
+        else
+          echo 'source_required=true' >> "$GITHUB_OUTPUT"
+        fi
+    - name: Verify wrapper before fallback source build
+      if: inputs.setup_source_toolchain == 'true' && steps.inspect.outputs.source_required == 'true'
+      uses: gradle/actions/wrapper-validation@v6
+    - name: Set up Java 21 before fallback source build
+      if: inputs.setup_source_toolchain == 'true' && steps.inspect.outputs.source_required == 'true'
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '21'
+    - name: Prepare and verify
+      shell: bash
+      env:
+        MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+      run: |
+        set -euo pipefail
+        bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+        bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+    - name: Stage exact public files for trusted save
+      id: stage
+      if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' && inputs.publish_cache == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-primary-key != '' }}
+      shell: bash
+      env:
+        CACHE_REPO: ${{ runner.temp }}/official-exoplayer-maven
+      run: |
+        set -euo pipefail
+        # A present invalid cache is never repaired or saved over.
+        if [[ -e "$CACHE_REPO" || -L "$CACHE_REPO" ]]; then
+          echo 'Skipping cache save: unexpected existing restore directory.'
+          exit 0
+        fi
+        verify=tools/media3/official-exoplayer/verify-publication.py
+        python3 "$verify" --check tools/media3/repository
+        python3 "$verify" --install tools/media3/repository "$CACHE_REPO"
+        python3 "$verify" --check "$CACHE_REPO"
+        echo 'ready=true' >> "$GITHUB_OUTPUT"
+    - name: Save exact public publication
+      if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' && inputs.publish_cache == 'true' && steps.stage.outputs.ready == 'true' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/official-exoplayer-maven
+        key: ${{ steps.cache.outputs.cache-primary-key }}
