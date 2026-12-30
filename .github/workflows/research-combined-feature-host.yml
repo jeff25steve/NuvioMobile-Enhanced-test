@@ -1,0 +1,1733 @@
+name: Qualify isolated combined feature host evidence v6
+on:
+  push:
+    branches: [dot/research-combined-feature-host-v6-20261230]
+    paths: [.github/workflows/research-combined-feature-host.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: 'ba53e92c05de83d5dc556bda4cc7f5b939a07971'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-combined-feature-host-research
+  cancel-in-progress: true
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-combined-feature-host-v6-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+      - name: Admit exact current base, 15 draft heads and source overlays
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-only "$RESEARCH_PARENT" "$GITHUB_SHA")" = ".github/workflows/research-combined-feature-host.yml"
+          # Exact current graph after official ExoPlayer activation.
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          git fetch --no-tags --depth=5 origin \
+            +refs/pull/874/head:refs/remotes/pull/874/head \
+            +refs/pull/877/head:refs/remotes/pull/877/head \
+            +refs/pull/881/head:refs/remotes/pull/881/head \
+            +refs/pull/885/head:refs/remotes/pull/885/head \
+            +refs/pull/886/head:refs/remotes/pull/886/head \
+            +refs/pull/887/head:refs/remotes/pull/887/head \
+            +refs/pull/888/head:refs/remotes/pull/888/head \
+            +refs/pull/889/head:refs/remotes/pull/889/head \
+            +refs/pull/890/head:refs/remotes/pull/890/head \
+            +refs/pull/891/head:refs/remotes/pull/891/head \
+            +refs/pull/892/head:refs/remotes/pull/892/head \
+            +refs/pull/893/head:refs/remotes/pull/893/head \
+            +refs/pull/894/head:refs/remotes/pull/894/head \
+            +refs/pull/895/head:refs/remotes/pull/895/head \
+            +refs/pull/900/head:refs/remotes/pull/900/head
+          git worktree add --detach "$work" "$RESEARCH_PARENT"
+          test "$(git -C "$work" rev-parse HEAD)" = "$RESEARCH_PARENT"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+          python3 - "$RESEARCH_PARENT" "$work" "$evidence" <<'PY'
+          import pathlib, re, subprocess, sys
+          base, work, evidence = sys.argv[1:]
+          chain = [
+            "ba53e92c05de83d5dc556bda4cc7f5b939a07971",
+            "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2",
+            "267c7cad7dd73666446cbccc4f556ec6f062e606",
+            "d08f34fe1bfa220c6b8b6adc3058247c95e4fccf",
+            "dd457bf73212f616f61160bd2ff67c9f0d189a9c"
+          ]
+          base_deltas = {
+            "ba53e92c05de83d5dc556bda4cc7f5b939a07971": [],
+            "dd457bf73212f616f61160bd2ff67c9f0d189a9c": [
+              [
+                "composeApp/src/androidFull/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt",
+                "cebc266524b1fae6342b9f5d2441dc76dd3c6e12"
+              ],
+              [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroMotionFrameTraceTest.kt",
+                "5300da9e6e8f1e70d3978fe77d08a5109bee3728"
+              ],
+              [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroWholeVisualEvidenceTest.kt",
+                "8ff4f55faf63f83d7999eca5a913b28d7b75a6cc"
+              ],
+              [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlayerSubtitleTransportIsolationTest.kt",
+                "8ece7b2ef8d8068bd8dc2812c642c3a1c83febab"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+                "4314d96fbab754aebe1bc0a0a3ae65313a8d55f6"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerPlaybackNetworking.kt",
+                "2dac859d666a635872be03d2ee60c6a03838ef41"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerSubtitleRouting.android.kt",
+                "38338c35a851ae1f2059ccc82586571419bf606b"
+              ],
+              [
+                "composeApp/src/androidPlaystore/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt",
+                "642e878e8abce144f300788bd727bba32cbb07c3"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AddonSubtitleLoader.kt",
+                "983fadec4a65d162057204f29e35913e11d19a9c"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/servers/ServerModels.kt",
+                "c71dfd7bebcbc46dab3a5117914df889dc67c86e"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/RemoteSubtitleUrl.kt",
+                "1f00d467fdabd6a27683e73edc47bcae35173362"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamFetchSupport.kt",
+                "96cce8faf5a1713d69d1285c07e780c153decd36"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamParser.kt",
+                "221f92f9eba8ab770a96652b7d3a11e012c8f887"
+              ],
+              [
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/servers/FakeServerProvider.kt",
+                "d9b86c52bf5d28e338b4158ff5312adbec96dae3"
+              ],
+              [
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/servers/ServerPlaybackTest.kt",
+                "5cda3a62dba3e9a4464bb8dc41b72e05a1facbc0"
+              ],
+              [
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/RemoteSubtitleIngressTest.kt",
+                "e9212ba6aac7e6d4c325fc821bb557c0d6293ed4"
+              ]
+            ],
+            "267c7cad7dd73666446cbccc4f556ec6f062e606": [
+              [
+                "composeApp/src/androidFull/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt",
+                "cebc266524b1fae6342b9f5d2441dc76dd3c6e12"
+              ],
+              [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlayerSubtitleTransportIsolationTest.kt",
+                "8ece7b2ef8d8068bd8dc2812c642c3a1c83febab"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+                "4314d96fbab754aebe1bc0a0a3ae65313a8d55f6"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerPlaybackNetworking.kt",
+                "2dac859d666a635872be03d2ee60c6a03838ef41"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerSubtitleRouting.android.kt",
+                "38338c35a851ae1f2059ccc82586571419bf606b"
+              ],
+              [
+                "composeApp/src/androidPlaystore/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt",
+                "642e878e8abce144f300788bd727bba32cbb07c3"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AddonSubtitleLoader.kt",
+                "983fadec4a65d162057204f29e35913e11d19a9c"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/servers/ServerModels.kt",
+                "c71dfd7bebcbc46dab3a5117914df889dc67c86e"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/RemoteSubtitleUrl.kt",
+                "1f00d467fdabd6a27683e73edc47bcae35173362"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamFetchSupport.kt",
+                "96cce8faf5a1713d69d1285c07e780c153decd36"
+              ],
+              [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamParser.kt",
+                "221f92f9eba8ab770a96652b7d3a11e012c8f887"
+              ],
+              [
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/servers/FakeServerProvider.kt",
+                "d9b86c52bf5d28e338b4158ff5312adbec96dae3"
+              ],
+              [
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/servers/ServerPlaybackTest.kt",
+                "5cda3a62dba3e9a4464bb8dc41b72e05a1facbc0"
+              ],
+              [
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/RemoteSubtitleIngressTest.kt",
+                "e9212ba6aac7e6d4c325fc821bb557c0d6293ed4"
+              ]
+            ],
+            "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2": [
+              [
+                "composeApp/src/androidFull/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt",
+                "cebc266524b1fae6342b9f5d2441dc76dd3c6e12"
+              ],
+              [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlayerSubtitleTransportIsolationTest.kt",
+                "8ece7b2ef8d8068bd8dc2812c642c3a1c83febab"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+                "4314d96fbab754aebe1bc0a0a3ae65313a8d55f6"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerPlaybackNetworking.kt",
+                "2dac859d666a635872be03d2ee60c6a03838ef41"
+              ],
+              [
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerSubtitleRouting.android.kt",
+                "38338c35a851ae1f2059ccc82586571419bf606b"
+              ],
+              [
+                "composeApp/src/androidPlaystore/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt",
+                "642e878e8abce144f300788bd727bba32cbb07c3"
+              ]
+            ]
+          }
+          features = {
+            "874": {
+              "head": "21dc11ff286463536f2c0f284ec505590d391157",
+              "base": "ba53e92c05de83d5dc556bda4cc7f5b939a07971",
+              "parents": [
+                "5e8f5051e32d4828a04d2bd411646140e9f1a91c",
+                "ba53e92c05de83d5dc556bda4cc7f5b939a07971"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryPickDialogTest.kt",
+                "composeApp/src/commonMain/composeResources/values/library_pick.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickCandidates.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickDialog.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryPickCandidatesTest.kt"
+              ]
+            },
+            "877": {
+              "head": "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "base": "dd457bf73212f616f61160bd2ff67c9f0d189a9c",
+              "parents": [
+                "20c43184ab75cf205207722c6047bd8022573975"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioDescriptionTrackPreferenceTest.kt",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioTrackRoleEvidenceTest.kt",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/AudioDescriptionPreference.kt",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+                "composeApp/src/commonMain/composeResources/values/strings.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AudioTrackModal.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt"
+              ]
+            },
+            "881": {
+              "head": "f927630a6260bc158e21e799340181255bf909c5",
+              "base": "ba53e92c05de83d5dc556bda4cc7f5b939a07971",
+              "parents": [
+                "ec17265819d90709297abc0e9c9130bd00754b94",
+                "ba53e92c05de83d5dc556bda4cc7f5b939a07971"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortHeaderTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadRows.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadStorageSort.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortTest.kt"
+              ]
+            },
+            "885": {
+              "head": "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "base": "267c7cad7dd73666446cbccc4f556ec6f062e606",
+              "parents": [
+                "847e4f2f588dc96aa1d3afc3d469bdd2193dba58"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/SmartDynamicRangeFilterVisualEvidenceTest.kt",
+                "composeApp/src/commonMain/composeResources/values-b+zh+Hant/strings_smart_streams.xml",
+                "composeApp/src/commonMain/composeResources/values-id/strings_smart_streams.xml",
+                "composeApp/src/commonMain/composeResources/values-in/strings_smart_streams.xml",
+                "composeApp/src/commonMain/composeResources/values/strings_smart_streams.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamControls.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamLabels.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamQuality.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamRanking.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamSettings.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartStreamDynamicRangeFilterTest.kt"
+              ]
+            },
+            "886": {
+              "head": "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "base": "267c7cad7dd73666446cbccc4f556ec6f062e606",
+              "parents": [
+                "267c7cad7dd73666446cbccc4f556ec6f062e606"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/calendar/CalendarAgendaTodayHostTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarAgendaContent.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarAgendaReturn.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarAgendaReturnTarget.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarCompactLayout.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarPhoneLayout.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarScreen.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarWideLayout.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/calendar/CalendarAgendaReturnTargetTest.kt"
+              ]
+            },
+            "887": {
+              "head": "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "base": "267c7cad7dd73666446cbccc4f556ec6f062e606",
+              "parents": [
+                "267c7cad7dd73666446cbccc4f556ec6f062e606"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/components/BatchQueuePreflightSummaryTest.kt",
+                "composeApp/src/commonMain/composeResources/values/batch_download_preflight.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/BatchDownloadDialog.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/BatchQueuePreflightSummary.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchDownloadCoordinator.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchQueuePreflight.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/BatchQueuePreflightTest.kt"
+              ]
+            },
+            "888": {
+              "head": "29e947b4d74154737723b06a5cbe36e3491d1c4b",
+              "base": "267c7cad7dd73666446cbccc4f556ec6f062e606",
+              "parents": [
+                "267c7cad7dd73666446cbccc4f556ec6f062e606"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/components/DetailRailPosterInteractionTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailPosterRailSection.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/components/DetailRailArtworkPresentationTest.kt"
+              ]
+            },
+            "889": {
+              "head": "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "base": "267c7cad7dd73666446cbccc4f556ec6f062e606",
+              "parents": [
+                "267c7cad7dd73666446cbccc4f556ec6f062e606"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/EntityCreditRailGridTest.kt",
+                "composeApp/src/commonMain/composeResources/values/credit_rail_grid.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/CreditRailGrid.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/EntityCreditRailSelection.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/TmdbEntityBrowseScreen.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/PosterGrid.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/EntityCreditRailSelectionTest.kt"
+              ]
+            },
+            "890": {
+              "head": "0f3d5ae7d8e0fa333bbc327e7e77bec9ea974ad3",
+              "base": "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2",
+              "parents": [
+                "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2"
+              ],
+              "paths": [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/FilenameEpisodeMatcher.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/EpisodeStreamEarlySelectorTest.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/FilenameEpisodePreferenceSafetyTest.kt"
+              ]
+            },
+            "891": {
+              "head": "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "base": "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2",
+              "parents": [
+                "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilitiesHostTest.kt",
+                "composeApp/src/commonMain/composeResources/values/addon_declared_capabilities.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilities.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilitiesSheet.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonsScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilitiesTest.kt"
+              ]
+            },
+            "892": {
+              "head": "e328d2d1a91fc4160256c9c90e68de47ac0df7fa",
+              "base": "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2",
+              "parents": [
+                "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/StreamTechnicalCopyActionTest.kt",
+                "composeApp/src/commonMain/composeResources/values/stream_technical_copy.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamLanguages.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamTechnicalCopy.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/StreamTechnicalCopyTest.kt"
+              ]
+            },
+            "893": {
+              "head": "11c049fc904abe0fd6fc45170b9d92c3afff99d4",
+              "base": "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2",
+              "parents": [
+                "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/livetv/LiveTvGuideNowTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvGuide.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvGuideScrollCoordinator.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvGuideScrollPolicy.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvGuideScrollPolicyTest.kt"
+              ]
+            },
+            "894": {
+              "head": "c0cd768c6bc6ecc27ccd317bf2fa336e67438c0e",
+              "base": "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2",
+              "parents": [
+                "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2"
+              ],
+              "paths": [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/LocalTitleMatcher.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/VoiceSequelNumber.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/VoiceSequelEquivalenceTest.kt"
+              ]
+            },
+            "895": {
+              "head": "726b87189f57c99896ba9f1b4d8513649ab899a3",
+              "base": "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2",
+              "parents": [
+                "90c8b9f1e39b059f3bfe2405f6449ae11d8850a2"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SubtitlePreviewBackdropTest.kt",
+                "composeApp/src/commonMain/composeResources/values/subtitle_preview_backdrop.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SubtitleAppearanceSettings.kt"
+              ]
+            },
+            "900": {
+              "head": "4edae3a7156ecb0b6f5d816f095bc1078db11d30",
+              "base": "ba53e92c05de83d5dc556bda4cc7f5b939a07971",
+              "parents": [
+                "ba53e92c05de83d5dc556bda4cc7f5b939a07971"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingAccessibilityTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/PosterLift.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingSection.kt"
+              ]
+            }
+          }
+          overlays = [
+            [
+              874,
+              "21dc11ff286463536f2c0f284ec505590d391157",
+              "21566bc2af4d7f427b052464d8ef3fc27f1d852b",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryPickDialogTest.kt",
+              "added"
+            ],
+            [
+              874,
+              "21dc11ff286463536f2c0f284ec505590d391157",
+              "fee3b68e2e1d46d4ae0183dcd10e77c4eb722485",
+              "composeApp/src/commonMain/composeResources/values/library_pick.xml",
+              "added"
+            ],
+            [
+              874,
+              "21dc11ff286463536f2c0f284ec505590d391157",
+              "3988c429ed011ad0fe1c1e95e45e9530f5775a7b",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickCandidates.kt",
+              "added"
+            ],
+            [
+              874,
+              "21dc11ff286463536f2c0f284ec505590d391157",
+              "a31719212e1e23f02c8527e99757967c7f84783c",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryPickDialog.kt",
+              "added"
+            ],
+            [
+              874,
+              "21dc11ff286463536f2c0f284ec505590d391157",
+              "af0ca6d1357fec08c9e30cbd21e681fbc3e228c4",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt",
+              "modified"
+            ],
+            [
+              874,
+              "21dc11ff286463536f2c0f284ec505590d391157",
+              "f7999f4fb593c40475c4286e165c640714c7e163",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryPickCandidatesTest.kt",
+              "added"
+            ],
+            [
+              877,
+              "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "4f85df3e27ac1509cb56957471afac262e99183e",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioDescriptionTrackPreferenceTest.kt",
+              "added"
+            ],
+            [
+              877,
+              "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "c928b9c807cd3efc6eae2e8a33733aefe9e63ed8",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioTrackRoleEvidenceTest.kt",
+              "added"
+            ],
+            [
+              877,
+              "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "f05d6d1ceb33cfdd596e40c208efa0c47ce3d4d4",
+              "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/AudioDescriptionPreference.kt",
+              "added"
+            ],
+            [
+              877,
+              "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "de233fc244f44acb99b5c06e25cc38c487338109",
+              "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+              "modified"
+            ],
+            [
+              877,
+              "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "86da15269e0407712ce145ab6d2c9c7891325058",
+              "composeApp/src/commonMain/composeResources/values/strings.xml",
+              "modified"
+            ],
+            [
+              877,
+              "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "fd250666d3552522e53d012a8c981a84e72d830c",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AudioTrackModal.kt",
+              "modified"
+            ],
+            [
+              877,
+              "de75fba121ad67072c4bc4823f0163137d19e24f",
+              "54ee256323f5826f22009cef550955a9d13bc2a2",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt",
+              "modified"
+            ],
+            [
+              881,
+              "f927630a6260bc158e21e799340181255bf909c5",
+              "54ee52e2afc1d746721f23e13b6dff8a76cdd8b4",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortHeaderTest.kt",
+              "added"
+            ],
+            [
+              881,
+              "f927630a6260bc158e21e799340181255bf909c5",
+              "a80e4b0063130600082ff1aaa57b67c92a659e04",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadRows.kt",
+              "modified"
+            ],
+            [
+              881,
+              "f927630a6260bc158e21e799340181255bf909c5",
+              "d6609903b2b0aed24b6d567e1d5e90f3f4f4b1a0",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadStorageSort.kt",
+              "added"
+            ],
+            [
+              881,
+              "f927630a6260bc158e21e799340181255bf909c5",
+              "d747209176271c79c6b4cf82b40dc3d268e353f9",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsScreen.kt",
+              "modified"
+            ],
+            [
+              881,
+              "f927630a6260bc158e21e799340181255bf909c5",
+              "709e31ba11f9ea2c1bb2bede92505ae017ddfebc",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadStorageSortTest.kt",
+              "added"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "202a6097ca5ea9b08f2b4fb2ca8778840391d8c6",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/SmartDynamicRangeFilterVisualEvidenceTest.kt",
+              "added"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "217ac8e593fb0c2a13f6ed4989cfdc5b020a5120",
+              "composeApp/src/commonMain/composeResources/values-b+zh+Hant/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "50932e2b2ea783abcbe4e27922060e0ac887ffc6",
+              "composeApp/src/commonMain/composeResources/values-id/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "50932e2b2ea783abcbe4e27922060e0ac887ffc6",
+              "composeApp/src/commonMain/composeResources/values-in/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "aeab07d8995b46fe659a4d92b7d0c2636cea6295",
+              "composeApp/src/commonMain/composeResources/values/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "ec2fc23ff0f35f86b64836159f782d6ee39f1bea",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamControls.kt",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "cc1cc9c63970476a84493b595ced7cdf6d7f3373",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamLabels.kt",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "553e7421ff702f19b41c234a574ea9fc94e7b380",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamQuality.kt",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "20a7381e3ee39ce74a0dd9a8a152b76594ed4f76",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamRanking.kt",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "4c4cbbe98606423eeec3d3810a963f2a0a0522de",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamSettings.kt",
+              "modified"
+            ],
+            [
+              885,
+              "453d68140460ae29d21a760e6df70f0b08ea756d",
+              "a7407da31780b7b337f827ea4b6fb66da40dba7b",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartStreamDynamicRangeFilterTest.kt",
+              "added"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "bdecd4956fbf2fbdab61eeec1e52783ec09e23bb",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/calendar/CalendarAgendaTodayHostTest.kt",
+              "added"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "85dad76cf0f482ce6a4e3b7f457c1bc0492c8465",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarAgendaContent.kt",
+              "modified"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "43e6bc080df9634e156c4649562f7f0437793150",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarAgendaReturn.kt",
+              "added"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "69aa95ebdce71b7d7266cdd02b3ac3442fe11f6a",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarAgendaReturnTarget.kt",
+              "added"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "d639f7c142be9863317766df8af697fc43d8e1cd",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarCompactLayout.kt",
+              "modified"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "cf6f734ebbbf2750125c10803cf68242fe5565e9",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarPhoneLayout.kt",
+              "modified"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "2682c28c5ceb70038089eb286df2ac990d4e1568",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarScreen.kt",
+              "modified"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "e9f4c33d9b280250417cadab6bc1b4b07408281c",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarWideLayout.kt",
+              "modified"
+            ],
+            [
+              886,
+              "7561a2d289af5d73ba8280ddbeefd986d242b8b8",
+              "72dc75c49236b60ba77f3470bbe4f88c222b9e6e",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/calendar/CalendarAgendaReturnTargetTest.kt",
+              "added"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "d88349137594c01c0bdcab534492150341433254",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/components/BatchQueuePreflightSummaryTest.kt",
+              "added"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "1b8b87b827133b3ac9a82e8a8573a573a3f1f15a",
+              "composeApp/src/commonMain/composeResources/values/batch_download_preflight.xml",
+              "added"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "7085db11edb9d3d26b1cf7f7b0fb77d330c7e1ff",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt",
+              "modified"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "f2425e014df528ff626143df58f45ca12f4f0343",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/BatchDownloadDialog.kt",
+              "modified"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "7ff3af7f288edd6b7db3b73e5b8db093faeeb28d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/BatchQueuePreflightSummary.kt",
+              "added"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "ddc50a218e7d5f4aeab1ff6c3bedcb6780cb5265",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchDownloadCoordinator.kt",
+              "modified"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "a1e92a0d02e91822069984e8334273568287bb64",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchQueuePreflight.kt",
+              "added"
+            ],
+            [
+              887,
+              "d638c3c7978959179600dfcea18b0fbf11fb1f77",
+              "3dfd2b259fb0c70169472440d04829bc20d304c6",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/BatchQueuePreflightTest.kt",
+              "added"
+            ],
+            [
+              888,
+              "29e947b4d74154737723b06a5cbe36e3491d1c4b",
+              "7b893d0d2fc48356345422067793bb49169f552b",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/components/DetailRailPosterInteractionTest.kt",
+              "added"
+            ],
+            [
+              888,
+              "29e947b4d74154737723b06a5cbe36e3491d1c4b",
+              "4a639c1b9322171d006476c0917027f656a083f6",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt",
+              "modified"
+            ],
+            [
+              888,
+              "29e947b4d74154737723b06a5cbe36e3491d1c4b",
+              "7c3003559e2fdd43901d3df1bd3e33a17c636d3e",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailPosterRailSection.kt",
+              "modified"
+            ],
+            [
+              888,
+              "29e947b4d74154737723b06a5cbe36e3491d1c4b",
+              "65c621792db67221d1ffa87a335652fb81767a1a",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/components/DetailRailArtworkPresentationTest.kt",
+              "added"
+            ],
+            [
+              889,
+              "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "c88cb9e0a03b198b2cae266f17e1b323fdcaf238",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/EntityCreditRailGridTest.kt",
+              "added"
+            ],
+            [
+              889,
+              "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "eb3d2d27a0491a1197eddabe33c071450ecb24f4",
+              "composeApp/src/commonMain/composeResources/values/credit_rail_grid.xml",
+              "added"
+            ],
+            [
+              889,
+              "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "20fb53a00afd70aedafa8a579c85a043a5b665c7",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/CreditRailGrid.kt",
+              "added"
+            ],
+            [
+              889,
+              "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "b65a43109eb3d0c1d482086cc1382e7d0e3d58b7",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/EntityCreditRailSelection.kt",
+              "added"
+            ],
+            [
+              889,
+              "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "e6ca55b0f14ebc5494f09c21973f57935e34e7c7",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/TmdbEntityBrowseScreen.kt",
+              "modified"
+            ],
+            [
+              889,
+              "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "f24ef29942d81df63db308d58fc0ece90f38e06c",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/PosterGrid.kt",
+              "modified"
+            ],
+            [
+              889,
+              "d31b2be6cb4893885647fd81c7d4ad2340da74a2",
+              "ad0f403242a753c5333eb4f461bdb06b56ffa408",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/EntityCreditRailSelectionTest.kt",
+              "added"
+            ],
+            [
+              890,
+              "0f3d5ae7d8e0fa333bbc327e7e77bec9ea974ad3",
+              "1f416844e1afd0906e5034b80de845ec5a336632",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/FilenameEpisodeMatcher.kt",
+              "modified"
+            ],
+            [
+              890,
+              "0f3d5ae7d8e0fa333bbc327e7e77bec9ea974ad3",
+              "a10b1602d0d21a6fb9864aaf4a9fb3b8eefcf50d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt",
+              "modified"
+            ],
+            [
+              890,
+              "0f3d5ae7d8e0fa333bbc327e7e77bec9ea974ad3",
+              "477a22089fe1ae806d6074d72844862498880e36",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/EpisodeStreamEarlySelectorTest.kt",
+              "added"
+            ],
+            [
+              890,
+              "0f3d5ae7d8e0fa333bbc327e7e77bec9ea974ad3",
+              "87ef309ae6d6f19518bf97f79e7945cd15ae7e28",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/FilenameEpisodePreferenceSafetyTest.kt",
+              "added"
+            ],
+            [
+              891,
+              "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "8dfc1e77a7df7b9edeb87858d4811b458f28fbd5",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilitiesHostTest.kt",
+              "added"
+            ],
+            [
+              891,
+              "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "50c66a2c82cd4daa97a59fc85e0484c0261ca415",
+              "composeApp/src/commonMain/composeResources/values/addon_declared_capabilities.xml",
+              "added"
+            ],
+            [
+              891,
+              "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "23ed4be841dea398f00cfdfda96e617d2b24c47d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilities.kt",
+              "added"
+            ],
+            [
+              891,
+              "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "39c8a43a6be6d785a1c0071596ba1fc4de63b912",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilitiesSheet.kt",
+              "added"
+            ],
+            [
+              891,
+              "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "4a1acdb7e65a28dd9c61c2fbd7dbd3495c681bf5",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonRepository.kt",
+              "modified"
+            ],
+            [
+              891,
+              "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "f5fcab0bb94b4225135d94a6cf8575e11bd1e0f2",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonsScreen.kt",
+              "modified"
+            ],
+            [
+              891,
+              "6df1cc9b76c944a5a940627a2db1fa6c2083fae5",
+              "cf89f5c3e37c95b69379099d4a73e5650bc23f8b",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/addons/AddonDeclaredCapabilitiesTest.kt",
+              "added"
+            ],
+            [
+              892,
+              "e328d2d1a91fc4160256c9c90e68de47ac0df7fa",
+              "1941c4500d9972f1b5883f87bdb849500841d006",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/StreamTechnicalCopyActionTest.kt",
+              "added"
+            ],
+            [
+              892,
+              "e328d2d1a91fc4160256c9c90e68de47ac0df7fa",
+              "2a9b2467b0ccb7c294d552becf14f47054f599b7",
+              "composeApp/src/commonMain/composeResources/values/stream_technical_copy.xml",
+              "added"
+            ],
+            [
+              892,
+              "e328d2d1a91fc4160256c9c90e68de47ac0df7fa",
+              "b54b9cc2d4dff2cc25b6c54eca2f2d39524cd72a",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamLanguages.kt",
+              "modified"
+            ],
+            [
+              892,
+              "e328d2d1a91fc4160256c9c90e68de47ac0df7fa",
+              "6d91a2ba1a7630f2deafe4c7b40aa29dc2c73dc6",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamTechnicalCopy.kt",
+              "added"
+            ],
+            [
+              892,
+              "e328d2d1a91fc4160256c9c90e68de47ac0df7fa",
+              "5e28735771090c4467f0b9b1c9f183fd0fa27c33",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt",
+              "modified"
+            ],
+            [
+              892,
+              "e328d2d1a91fc4160256c9c90e68de47ac0df7fa",
+              "8a20fcac153de3f12f92427003e12ef4f28ee567",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/StreamTechnicalCopyTest.kt",
+              "added"
+            ],
+            [
+              893,
+              "11c049fc904abe0fd6fc45170b9d92c3afff99d4",
+              "902401273e29215946682799964e71f05473ecfb",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/livetv/LiveTvGuideNowTest.kt",
+              "added"
+            ],
+            [
+              893,
+              "11c049fc904abe0fd6fc45170b9d92c3afff99d4",
+              "07138633d32119ac22d2a5e025a9d2ca406d1d13",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvGuide.kt",
+              "modified"
+            ],
+            [
+              893,
+              "11c049fc904abe0fd6fc45170b9d92c3afff99d4",
+              "f70b8c2f3d96e9fa2011315576f0adc3c436af30",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvGuideScrollCoordinator.kt",
+              "added"
+            ],
+            [
+              893,
+              "11c049fc904abe0fd6fc45170b9d92c3afff99d4",
+              "c544cbd4741168593783b8022f2bc26e0db3ef22",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvGuideScrollPolicy.kt",
+              "added"
+            ],
+            [
+              893,
+              "11c049fc904abe0fd6fc45170b9d92c3afff99d4",
+              "410c777fa55c9c163b766c676b6a3f5a354efdc0",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvScreen.kt",
+              "modified"
+            ],
+            [
+              893,
+              "11c049fc904abe0fd6fc45170b9d92c3afff99d4",
+              "30546660e60f0c27eb085b2426c826a66602dbf2",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvGuideScrollPolicyTest.kt",
+              "added"
+            ],
+            [
+              894,
+              "c0cd768c6bc6ecc27ccd317bf2fa336e67438c0e",
+              "4e08d555f053a66c692de47a3f1aaa60c8468233",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/LocalTitleMatcher.kt",
+              "modified"
+            ],
+            [
+              894,
+              "c0cd768c6bc6ecc27ccd317bf2fa336e67438c0e",
+              "176c6089e762b3b4946345028405fff701633a81",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/VoiceSequelNumber.kt",
+              "added"
+            ],
+            [
+              894,
+              "c0cd768c6bc6ecc27ccd317bf2fa336e67438c0e",
+              "f342e80d2269c944306c6e21b6739694fb3c234f",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/VoiceSequelEquivalenceTest.kt",
+              "added"
+            ],
+            [
+              895,
+              "726b87189f57c99896ba9f1b4d8513649ab899a3",
+              "ad063dabdd1836fb01c03ed2e0df850a201c187e",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/SubtitlePreviewBackdropTest.kt",
+              "added"
+            ],
+            [
+              895,
+              "726b87189f57c99896ba9f1b4d8513649ab899a3",
+              "5c3124139c40a14c0a5955b87533a2ae302b2f6c",
+              "composeApp/src/commonMain/composeResources/values/subtitle_preview_backdrop.xml",
+              "added"
+            ],
+            [
+              895,
+              "726b87189f57c99896ba9f1b4d8513649ab899a3",
+              "534bbe2e33778c795288232356761780b0157c45",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SubtitleAppearanceSettings.kt",
+              "modified"
+            ],
+            [
+              900,
+              "4edae3a7156ecb0b6f5d816f095bc1078db11d30",
+              "20a53057f246b1a63c8b8839f3c69354e61620d5",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingAccessibilityTest.kt",
+              "added"
+            ],
+            [
+              900,
+              "4edae3a7156ecb0b6f5d816f095bc1078db11d30",
+              "aa5e23e43de1cc0b0f6dab3d3026839154282e7d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/PosterLift.kt",
+              "modified"
+            ],
+            [
+              900,
+              "4edae3a7156ecb0b6f5d816f095bc1078db11d30",
+              "f5648ccf44a30b5000b0be9321979206f21d6ca2",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingSection.kt",
+              "modified"
+            ]
+          ]
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          def parents(commit):
+              header = git("cat-file", "-p", commit).split("\n\n", 1)[0].splitlines()
+              return [line.split()[1] for line in header if line.startswith("parent ")]
+          assert chain[0] == base
+          for commit, parent in zip(chain, chain[1:]):
+              assert parents(commit) == [parent], (commit, parents(commit))
+          for anchor, delta in base_deltas.items():
+              assert anchor in chain
+              assert set(git("diff", "--name-only", anchor, base).splitlines()) == {p for p, _ in delta}, anchor
+              for path, blob in delta:
+                  assert git("ls-tree", base, "--", path) == f"100644 blob {blob}\t{path}", path
+          assert len(features) == 15
+          expected_paths = {row[3] for row in overlays}
+          assert len(expected_paths) == len(overlays) == 89
+          assert expected_paths == {p for f in features.values() for p in f["paths"]}
+          rows = []
+          for pr, feature in features.items():
+              head, base_ref = feature["head"], feature["base"]
+              assert git("rev-parse", f"refs/remotes/pull/{pr}/head") == head, pr
+              assert parents(head) == feature["parents"], (pr, parents(head), feature["parents"])
+              subprocess.run(["git", "merge-base", "--is-ancestor", base_ref, head], check=True)
+              assert set(git("diff", "--name-only", base_ref, head).splitlines()) == set(feature["paths"]), pr
+              rows.append(f"pr={pr} head={head} base={base_ref} ordered_parents={','.join(feature['parents'])}")
+          engine_path = "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt"
+          old_engine = "76abfa0a506974d878549452d685e23b3fa44d2b"
+          current_engine = "4314d96fbab754aebe1bc0a0a3ae65313a8d55f6"
+          ad_engine = "de233fc244f44acb99b5c06e25cc38c487338109"
+          merged_engine = "d9b08c5aa87aee72fc0c5236187cd93cf9c97c68"
+          for pr, head, blob, path, status in overlays:
+              feature = features[str(pr)]
+              assert head == feature["head"] and path in feature["paths"], path
+              assert path.startswith("composeApp/src/") and ".." not in pathlib.PurePosixPath(path).parts
+              assert status in {"added", "modified"}, path
+              assert git("ls-tree", head, "--", path) == f"100644 blob {blob}\t{path}", path
+              preimage = git("ls-tree", feature["base"], "--", path)
+              current = git("ls-tree", base, "--", path)
+              target = pathlib.Path(work, path)
+              if path == engine_path:
+                  assert pr == 877 and blob == ad_engine
+                  assert preimage == f"100644 blob {old_engine}\t{path}"
+                  assert current == f"100644 blob {current_engine}\t{path}"
+                  # Reconstruct the reviewed old-coordinate edit blocks from
+                  # Git's exact textual diffs, independently of merge heuristics.
+                  def blob_lines(rev):
+                      raw = subprocess.check_output(["git", "show", f"{rev}:{path}"])
+                      assert raw.endswith(b"\n")
+                      return raw.decode("utf-8").split("\n")
+                  original = blob_lines(feature["base"])
+                  direct = blob_lines(base)
+                  audio = blob_lines(head)
+                  def edits(end):
+                      patch = subprocess.check_output(["git", "diff", "--no-color", "--no-ext-diff", "--unified=3", feature["base"], end, "--", path]).decode("utf-8")
+                      result, cursor, block = [], None, None
+                      def flush():
+                          nonlocal block
+                          if block is not None:
+                              result.append(block)
+                              block = None
+                      for line in patch.rstrip("\n").split("\n"):
+                          if line.startswith("@@"):
+                              flush()
+                              match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+                              assert match is not None, line
+                              cursor = int(match[1]) - (0 if match[2] == "0" else 1)
+                              continue
+                          if cursor is None:
+                              continue
+                          mark, text = line[0], line[1:]
+                          if mark == " ":
+                              flush()
+                              assert original[cursor] == text, cursor
+                              cursor += 1
+                          elif mark == "-":
+                              assert original[cursor] == text, cursor
+                              if block is None:
+                                  block = [cursor, cursor, [], []]
+                              block[1] += 1
+                              block[2].append(text)
+                              cursor += 1
+                          elif mark == "+":
+                              if block is None:
+                                  block = [cursor, cursor, [], []]
+                              block[3].append(text)
+                          else:
+                              raise AssertionError(line)
+                      flush()
+                      return result
+                  def apply(lines, changes):
+                      result = lines[:]
+                      for i, j, old, new in sorted(changes, key=lambda a: (a[0], a[1]), reverse=True):
+                          assert result[i:j] == old, (i, j)
+                          result[i:j] = new
+                      return result
+                  direct_edits, audio_edits = edits(base), edits(head)
+                  print("ENGINE-EDIT-BLOCKS", len(direct_edits), len(audio_edits))
+                  assert direct_edits and audio_edits
+                  assert apply(original, direct_edits) == direct
+                  assert apply(original, audio_edits) == audio
+                  for i, j, _, _ in direct_edits:
+                      for k, l, _, _ in audio_edits:
+                          assert not (max(i, k) < min(j, l) or i == j == k == l or
+                                      i == j and k < i < l or k == l and i < k < j), (i, j, k, l)
+                  def remap(changes, prior):
+                      result = []
+                      for i, j, old, new in changes:
+                          shift = sum(len(n) - (b - a) for a, b, _, n in prior if b <= i)
+                          result.append([i + shift, j + shift, old, new])
+                      return result
+                  merged = apply(direct, remap(audio_edits, direct_edits))
+                  assert merged == apply(audio, remap(direct_edits, audio_edits))
+                  assert target.is_file() and not target.is_symlink()
+                  target.write_bytes("\n".join(merged).encode("utf-8"))
+                  assert git("-C", work, "hash-object", str(target)) == merged_engine, path
+                  subprocess.run(["git", "-C", work, "add", "--", path], check=True)
+                  rows.append(f"{pr} combined={merged_engine} current={current_engine} candidate={blob} {path}")
+              else:
+                  assert current == preimage, (pr, path, current, preimage)
+                  assert (status == "added") == (preimage == ""), path
+                  subprocess.run(["git", "-C", work, "restore", "--source", head, "--staged", "--worktree", "--", path], check=True)
+                  assert target.is_file() and not target.is_symlink(), path
+                  assert git("-C", work, "hash-object", str(target)) == blob, path
+                  rows.append(f"{pr} {blob} {path}")
+          assert set(git("-C", work, "diff", "--cached", "--name-only", base).splitlines()) == expected_paths
+          assert not git("-C", work, "diff", "--name-only")
+          pathlib.Path(evidence, "source-blobs.txt").write_text("\n".join(rows) + "\n")
+          PY
+      - name: Apply exact detached actual dialog and corrected visual host fixtures
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          batch_path="composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/components/BatchQueuePreflightSummaryTest.kt"
+          test "$(git -C "$work" hash-object "$work/$batch_path")" = d88349137594c01c0bdcab534492150341433254
+          cat > "$work/$batch_path" <<'KOTLIN'
+          package com.nuvio.app.features.details.components
+          
+          import android.app.Application
+          import android.graphics.Bitmap
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.width
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.runtime.CompositionLocalProvider
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.asAndroidBitmap
+          import androidx.compose.ui.platform.LocalDensity
+          import androidx.compose.ui.platform.testTag
+          import androidx.compose.ui.test.assertIsDisplayed
+          import androidx.compose.ui.test.assertHasClickAction
+          import androidx.compose.ui.test.assertIsEnabled
+          import androidx.compose.ui.test.isDialog
+          import androidx.compose.ui.test.SemanticsNodeInteraction
+          import androidx.compose.ui.test.performClick
+          import androidx.compose.ui.test.performScrollTo
+          import androidx.compose.ui.test.captureToImage
+          import androidx.compose.ui.test.junit4.createComposeRule
+          import androidx.compose.ui.test.onNodeWithTag
+          import androidx.compose.ui.test.onNodeWithText
+          import androidx.compose.ui.unit.Density
+          import androidx.compose.ui.unit.dp
+          import com.nuvio.app.core.ui.NuvioTheme
+          import com.nuvio.app.features.details.MetaDetails
+          import com.nuvio.app.features.details.MetaVideo
+          import com.nuvio.app.features.downloads.BatchDownloadPlan
+          import com.nuvio.app.features.downloads.BatchDialogStep
+          import com.nuvio.app.features.downloads.EpisodePlanStatus
+          import com.nuvio.app.features.downloads.PlannedEpisodeItem
+          import com.nuvio.app.features.downloads.PlannedSeasonEpisodes
+          import com.nuvio.app.features.downloads.buildBatchQueuePreflight
+          import com.nuvio.app.features.streams.StreamItem
+          import java.io.File
+          import kotlin.test.Test
+          import kotlin.test.assertEquals
+          import kotlin.test.assertSame
+          import org.junit.Rule
+          import org.junit.runner.RunWith
+          import org.robolectric.RobolectricTestRunner
+          import org.robolectric.annotation.Config
+          import org.robolectric.annotation.GraphicsMode
+          
+          @RunWith(RobolectricTestRunner::class)
+          @Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w320dp-h720dp")
+          @GraphicsMode(GraphicsMode.Mode.NATIVE)
+          class BatchQueuePreflightSummaryTest {
+              @get:Rule val compose = createComposeRule()
+          
+              private fun plan(vararg sizes: Long?): BatchDownloadPlan {
+                  val source = StreamItem(addonName = "Fixture", addonId = "fixture")
+                  val episodes = sizes.mapIndexed { index, size ->
+                      PlannedEpisodeItem(
+                          MetaVideo("fixture:${index + 1}", "Episode ${index + 1}", season = 1, episode = index + 1),
+                          EpisodePlanStatus.Ready,
+                          streamCandidate = source,
+                          sizeBytes = size,
+                      )
+                  }
+                  return BatchDownloadPlan(
+                      MetaDetails("fixture-show", "series", "Fixture show"),
+                      seasonsToSource = listOf(1),
+                      selectedEpisodeKeys = episodes.indices.map { "1_${it + 1}" }.toSet(),
+                      seasonPlans = mapOf(1 to PlannedSeasonEpisodes(1, episodes)),
+                  )
+              }
+          
+              @Test
+              fun finalSummaryUpdatesDeclaredAndUnavailableSizesWithoutGuessingAtLargeText() {
+                  val current = mutableStateOf(plan(1L, 2L, null))
+                  compose.setContent {
+                      MaterialTheme {
+                          val density = LocalDensity.current
+                          CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                              Box(Modifier.width(272.dp).testTag("batch-preflight")) {
+                                  BatchQueuePreflightSummary(buildBatchQueuePreflight(current.value))
+                              }
+                          }
+                      }
+                  }
+                  compose.onNodeWithText("3 items selected to queue").assertIsDisplayed()
+                  compose.onNodeWithText("Known source-declared size: 3 B").assertIsDisplayed()
+                  compose.onNodeWithText("Size unavailable for 1 item").assertIsDisplayed()
+                  capture("partial")
+                  compose.runOnIdle { current.value = plan(null, 0L) }
+                  compose.onNodeWithText("2 items selected to queue").assertIsDisplayed()
+                  compose.onNodeWithText("Size unavailable for 2 items").assertIsDisplayed()
+                  compose.onNodeWithText("Known source-declared size:", substring = true).assertDoesNotExist()
+                  capture("unknown")
+                  compose.runOnIdle { current.value = plan(4L) }
+                  compose.onNodeWithText("1 item selected to queue").assertIsDisplayed()
+                  compose.onNodeWithText("Known source-declared size: 4 B").assertIsDisplayed()
+                  compose.onNodeWithText("Size unavailable", substring = true).assertDoesNotExist()
+                  compose.runOnIdle { current.value = plan(Long.MAX_VALUE, 1L, null) }
+                  compose.onNodeWithText("Declared sizes exceed the supported total").assertIsDisplayed()
+                  compose.onNodeWithText("Size unavailable for 1 item").assertIsDisplayed()
+                  compose.runOnIdle { current.value = plan() }
+                  compose.onNodeWithText("items selected to queue", substring = true).assertDoesNotExist()
+              }
+          
+              @Test
+              fun actualFinalDialogShowsCurrentPreviewAndConfirmsExactlyTheRenderedPlanAtLargeText() {
+                  val initial = plan(1L, null).copy(step = BatchDialogStep.SourceSelection(0))
+                  val current = mutableStateOf(initial)
+                  val confirmed = mutableListOf<BatchDownloadPlan>()
+                  compose.setContent {
+                      NuvioTheme {
+                          val density = LocalDensity.current
+                          CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                              BatchDownloadDialog(
+                                  plan = current.value,
+                                  onDismissRequest = {},
+                                  onConfirm = { confirmed += it },
+                              )
+                          }
+                      }
+                  }
+                  compose.onNodeWithText("2 items selected to queue").performScrollTo().assertIsDisplayed()
+                  compose.onNodeWithText("Known source-declared size: 1 B").performScrollTo().assertIsDisplayed()
+                  compose.onNodeWithText("Size unavailable for 1 item").performScrollTo().assertIsDisplayed()
+                  val queue = compose.onNodeWithText("Queue download")
+                  queue.performScrollTo().assertIsDisplayed().assertHasClickAction().assertIsEnabled()
+                  capture("final-dialog-partial", compose.onNode(isDialog(), useUnmergedTree = true))
+                  queue.performClick()
+                  compose.runOnIdle {
+                      assertEquals(1, confirmed.size)
+                      assertSame(initial, confirmed.single())
+                      // The same open plan receives revised source sizes. The callback
+                      // must confirm the new immutable render, not the old preview.
+                      current.value = initial.copy(seasonPlans = plan(4L, 5L).seasonPlans)
+                  }
+                  compose.onNodeWithText("Known source-declared size: 9 B").performScrollTo().assertIsDisplayed()
+                  compose.onNodeWithText("Size unavailable", substring = true).assertDoesNotExist()
+                  queue.performScrollTo().assertIsDisplayed().assertHasClickAction().assertIsEnabled()
+                  capture("final-dialog-updated", compose.onNode(isDialog(), useUnmergedTree = true))
+                  queue.performClick()
+                  compose.runOnIdle {
+                      assertEquals(2, confirmed.size)
+                      assertSame(current.value, confirmed.last())
+                  }
+              }
+          
+              private fun capture(name: String, node: SemanticsNodeInteraction = compose.onNodeWithTag("batch-preflight")) {
+                  if (System.getenv("GITHUB_ACTIONS") != "true") return
+                  val bitmap = node.captureToImage().asAndroidBitmap()
+                  try {
+                      val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+                      val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+                      check(dir.mkdirs() || dir.isDirectory)
+                      File(dir, "batch-queue-preflight-$name.png").outputStream().use {
+                          check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                      }
+                  } finally { bitmap.recycle() }
+              }
+          }
+          KOTLIN
+          test "$(git -C "$work" hash-object "$work/$batch_path")" = ed80942fed1f145e7c779dc3b5231aa979532dfa
+          visual_path="composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/research/CorrectedFeatureVisualEvidenceTest.kt"
+          test ! -e "$work/$visual_path"
+          mkdir -p "$(dirname "$work/$visual_path")"
+          cat > "$work/$visual_path" <<'KOTLIN'
+          package com.nuvio.app.features.research
+          
+          import android.app.Application
+          import android.graphics.Bitmap
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.CompositionLocalProvider
+          import androidx.compose.runtime.SideEffect
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.asAndroidBitmap
+          import androidx.compose.ui.graphics.toArgb
+          import androidx.compose.ui.platform.LocalDensity
+          import androidx.compose.ui.platform.LocalLayoutDirection
+          import androidx.compose.ui.platform.testTag
+          import androidx.compose.ui.test.assertIsDisplayed
+          import androidx.compose.ui.test.captureToImage
+          import androidx.compose.ui.test.hasClickAction
+          import androidx.compose.ui.test.hasText
+          import androidx.compose.ui.test.junit4.createComposeRule
+          import androidx.compose.ui.test.onNodeWithTag
+          import androidx.compose.ui.test.onNodeWithText
+          import androidx.compose.ui.unit.Density
+          import androidx.compose.ui.unit.LayoutDirection
+          import com.nuvio.app.core.ui.NuvioTheme
+          import com.nuvio.app.features.library.LibraryItem
+          import com.nuvio.app.features.library.LibraryPickBatch
+          import com.nuvio.app.features.library.LibraryPickDialog
+          import com.nuvio.app.features.player.AudioTrack
+          import com.nuvio.app.features.player.AudioTrackModal
+          import java.io.File
+          import org.junit.Rule
+          import org.junit.runner.RunWith
+          import org.robolectric.RobolectricTestRunner
+          import org.robolectric.annotation.Config
+          import org.robolectric.annotation.GraphicsMode
+          import kotlin.test.Test
+          import kotlin.test.assertTrue
+          
+          /**
+           * Research-only actual native rendering of the exact candidate components. The
+           * data is deliberately local synthetic text, not a private user screenshot,
+           * actual provider result, or claim of physical-device performance.
+           */
+          @RunWith(RobolectricTestRunner::class)
+          @Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w390dp-h844dp")
+          @GraphicsMode(GraphicsMode.Mode.NATIVE)
+          class CorrectedFeatureVisualEvidenceTest {
+              @get:Rule val compose = createComposeRule()
+              private var expectedPrimaryInk = 0
+          
+              @Test
+              fun actualLibraryPickDialogPhone() {
+                  showPick(1f, LayoutDirection.Ltr)
+                  capture("pick-phone390", "library_pick_dialog")
+              }
+          
+              @Test
+              @Config(qualifiers = "en-rUS-w320dp-h844dp")
+              fun actualLibraryPickDialogLargeRtl() {
+                  showPick(2f, LayoutDirection.Rtl)
+                  capture("pick-phone320-font200-rtl", "library_pick_dialog")
+              }
+          
+              @Test
+              @Config(qualifiers = "en-rUS-w800dp-h450dp-land")
+              fun actualAudioTrackModalLandscape() {
+                  showAudio(1f, LayoutDirection.Ltr)
+                  capture("audio-landscape800")
+              }
+          
+              @Test
+              @Config(qualifiers = "en-rUS-w320dp-h844dp")
+              fun actualAudioTrackModalLargeRtl() {
+                  showAudio(2f, LayoutDirection.Rtl)
+                  capture("audio-phone320-font200-rtl")
+              }
+          
+              private fun showPick(scale: Float, direction: LayoutDirection) {
+                  val item = LibraryItem("sample", "series", "The long road through the mountains",
+                      releaseInfo = "2021", savedAtEpochMs = 1)
+                  val second = LibraryItem("sample2", "movie", "A quiet morning", releaseInfo = "2019", savedAtEpochMs = 2)
+                  val batch = LibraryPickBatch(listOf(item, second)) { true }
+                  compose.setContent {
+                      FixtureTheme(scale, direction) {
+                          Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                              val primary = MaterialTheme.colorScheme.onSurface.toArgb()
+                              SideEffect { expectedPrimaryInk = primary }
+                              LibraryPickDialog(batch, {}, {})
+                          }
+                      }
+                  }
+                  compose.onNodeWithTag("library_pick_open").assertIsDisplayed()
+                  compose.onNodeWithTag("library_pick_dialog").assertIsDisplayed()
+                  val title = compose.onNodeWithText(item.name, useUnmergedTree = true).assertIsDisplayed()
+                  val image = title.captureToImage().asAndroidBitmap()
+                  try {
+                      val pixels = IntArray(image.width * image.height)
+                      image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                      assertTrue(pixels.any { it == expectedPrimaryInk }, "Picked title must render actual primary theme ink")
+                  } finally { image.recycle() }
+              }
+          
+              private fun showAudio(scale: Float, direction: LayoutDirection) {
+                  val main = AudioTrack(0, "main", "English, 5.1 (E-AC-3)", "en", isSelected = true)
+                  val narrated = AudioTrack(1, "narrated", "English, 5.1 (E-AC-3)", "en", isAudioDescription = true)
+                  compose.setContent {
+                      FixtureTheme(scale, direction) {
+                          Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag(ROOT)) {
+                              AudioTrackModal(visible = true, audioTracks = listOf(main, narrated), selectedIndex = 0,
+                                  onTrackSelected = {}, onDismiss = {})
+                          }
+                      }
+                  }
+                  compose.onNode(hasText("Audio description", substring = true) and hasClickAction()).assertIsDisplayed()
+              }
+          
+              @Composable
+              private fun FixtureTheme(scale: Float, direction: LayoutDirection, content: @Composable () -> Unit) {
+                  val current = LocalDensity.current
+                  CompositionLocalProvider(
+                      LocalDensity provides Density(current.density, scale),
+                      LocalLayoutDirection provides direction,
+                  ) {
+                      NuvioTheme { content() }
+                  }
+              }
+          
+              private fun capture(name: String, tag: String = ROOT) {
+                  compose.waitForIdle()
+                  val bitmap = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+                  try {
+                      val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+                      val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+                      check(dir.mkdirs() || dir.isDirectory)
+                      File(dir, "corrected-feature-$name.png").outputStream().use {
+                          check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                      }
+                  } finally { bitmap.recycle() }
+              }
+          
+              private companion object { const val ROOT = "combined-feature-root" }
+          }
+          KOTLIN
+          test "$(git -C "$work" hash-object "$work/$visual_path")" = 8aaf23b67aa44192a83db9af36021392a30d26c5
+          git -C "$work" add -- "$batch_path" "$visual_path"
+          test "$(git -C "$work" diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 90
+          test -z "$(git -C "$work" diff --name-only)"
+          printf 'detached_batch_host=%s %s\nresearch_visual_fixture=%s %s\n' ed80942fed1f145e7c779dc3b5231aa979532dfa "$batch_path" 8aaf23b67aa44192a83db9af36021392a30d26c5 "$visual_path" >> "$RUNNER_TEMP/combined-feature-evidence/source-blobs.txt"
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute combined exact feature tests and actual native component renders
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$RESEARCH_PARENT"
+          test "$(git diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 90
+          test -z "$(git diff --name-only)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.features.library.LibraryPickDialogTest'
+            --tests 'com.nuvio.app.features.library.LibraryPickCandidatesTest'
+            --tests 'com.nuvio.app.features.player.AudioDescriptionTrackPreferenceTest'
+            --tests 'com.nuvio.app.features.player.AudioTrackRoleEvidenceTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadStorageSortHeaderTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadStorageSortTest'
+            --tests 'com.nuvio.app.features.streams.SmartDynamicRangeFilterVisualEvidenceTest'
+            --tests 'com.nuvio.app.features.streams.SmartStreamDynamicRangeFilterTest'
+            --tests 'com.nuvio.app.features.calendar.CalendarAgendaTodayHostTest'
+            --tests 'com.nuvio.app.features.calendar.CalendarAgendaReturnTargetTest'
+            --tests 'com.nuvio.app.features.details.components.BatchQueuePreflightSummaryTest'
+            --tests 'com.nuvio.app.features.downloads.BatchQueuePreflightTest'
+            --tests 'com.nuvio.app.features.details.components.DetailRailPosterInteractionTest'
+            --tests 'com.nuvio.app.features.details.components.DetailRailArtworkPresentationTest'
+            --tests 'com.nuvio.app.features.details.EntityCreditRailGridTest'
+            --tests 'com.nuvio.app.features.details.EntityCreditRailSelectionTest'
+            --tests 'com.nuvio.app.features.streams.EpisodeStreamEarlySelectorTest'
+            --tests 'com.nuvio.app.features.streams.FilenameEpisodePreferenceSafetyTest'
+            --tests 'com.nuvio.app.features.addons.AddonDeclaredCapabilitiesHostTest'
+            --tests 'com.nuvio.app.features.addons.AddonDeclaredCapabilitiesTest'
+            --tests 'com.nuvio.app.features.streams.StreamTechnicalCopyActionTest'
+            --tests 'com.nuvio.app.features.streams.StreamTechnicalCopyTest'
+            --tests 'com.nuvio.app.features.livetv.LiveTvGuideNowTest'
+            --tests 'com.nuvio.app.features.livetv.LiveTvGuideScrollPolicyTest'
+            --tests 'com.nuvio.app.features.voice.VoiceSequelEquivalenceTest'
+            --tests 'com.nuvio.app.features.settings.SubtitlePreviewBackdropTest'
+            --tests 'com.nuvio.app.features.home.components.HomeContinueWatchingAccessibilityTest'
+            --tests 'com.nuvio.app.features.research.CorrectedFeatureVisualEvidenceTest'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+            if [[ -d "$result_dir/visual-evidence" && ! -L "$result_dir/visual-evidence" ]]; then
+              mkdir -p "$evidence/visual"
+              find "$result_dir/visual-evidence" -maxdepth 1 -type f \( -name 'corrected-feature-*.png' -o -name 'downloads-storage-sort-*.png' -o -name 'smart-dynamic-range-filter-*.png' -o -name 'calendar-agenda-today-*.png' -o -name 'batch-queue-preflight-*.png' -o -name 'entity-credit-grid-*.png' -o -name 'addon-capabilities-*.png' -o -name 'subtitle-preview-*.png' \) -exec cp -- {} "$evidence/visual/" \;
+            fi
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, struct, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+            "com.nuvio.app.features.library.LibraryPickDialogTest": 2,
+            "com.nuvio.app.features.library.LibraryPickCandidatesTest": 5,
+            "com.nuvio.app.features.player.AudioDescriptionTrackPreferenceTest": 7,
+            "com.nuvio.app.features.player.AudioTrackRoleEvidenceTest": 7,
+            "com.nuvio.app.features.downloads.DownloadStorageSortHeaderTest": 2,
+            "com.nuvio.app.features.downloads.DownloadStorageSortTest": 6,
+            "com.nuvio.app.features.streams.SmartDynamicRangeFilterVisualEvidenceTest": 1,
+            "com.nuvio.app.features.streams.SmartStreamDynamicRangeFilterTest": 6,
+            "com.nuvio.app.features.calendar.CalendarAgendaTodayHostTest": 3,
+            "com.nuvio.app.features.calendar.CalendarAgendaReturnTargetTest": 3,
+            "com.nuvio.app.features.details.components.BatchQueuePreflightSummaryTest": 2,
+            "com.nuvio.app.features.downloads.BatchQueuePreflightTest": 6,
+            "com.nuvio.app.features.details.components.DetailRailPosterInteractionTest": 4,
+            "com.nuvio.app.features.details.components.DetailRailArtworkPresentationTest": 2,
+            "com.nuvio.app.features.details.EntityCreditRailGridTest": 3,
+            "com.nuvio.app.features.details.EntityCreditRailSelectionTest": 6,
+            "com.nuvio.app.features.streams.EpisodeStreamEarlySelectorTest": 1,
+            "com.nuvio.app.features.streams.FilenameEpisodePreferenceSafetyTest": 7,
+            "com.nuvio.app.features.addons.AddonDeclaredCapabilitiesHostTest": 3,
+            "com.nuvio.app.features.addons.AddonDeclaredCapabilitiesTest": 4,
+            "com.nuvio.app.features.streams.StreamTechnicalCopyActionTest": 2,
+            "com.nuvio.app.features.streams.StreamTechnicalCopyTest": 4,
+            "com.nuvio.app.features.livetv.LiveTvGuideNowTest": 6,
+            "com.nuvio.app.features.livetv.LiveTvGuideScrollPolicyTest": 7,
+            "com.nuvio.app.features.voice.VoiceSequelEquivalenceTest": 5,
+            "com.nuvio.app.features.settings.SubtitlePreviewBackdropTest": 2,
+            "com.nuvio.app.features.home.components.HomeContinueWatchingAccessibilityTest": 5,
+            "com.nuvio.app.features.research.CorrectedFeatureVisualEvidenceTest": 4
+          }
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              keys = {(c.get("classname"), c.get("name")) for c in cases}
+              assert len(keys) == len(cases), name
+              actual[name] = len(cases)
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, case.get("name")))
+          print("ACTUAL-FOCUSED-INVENTORY", actual)
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert actual == expected, (actual, expected)
+          assert sum(actual.values()) == 115
+          expected_png = {"downloads-storage-sort-screen-initial-large-text.png", "downloads-storage-sort-menu-large-text.png", "downloads-storage-sort-header-large-text.png", "downloads-storage-sort-screen-large-text.png", "smart-dynamic-range-filter-phone-font200.png", "calendar-agenda-today-phone.png", "calendar-agenda-today-wide.png", "calendar-agenda-today-compact.png", "batch-queue-preflight-partial.png", "batch-queue-preflight-unknown.png", "batch-queue-preflight-final-dialog-partial.png", "batch-queue-preflight-final-dialog-updated.png", "entity-credit-grid-phone-large-text.png", "entity-credit-grid-tablet.png", "addon-capabilities-phone-top.png", "addon-capabilities-phone-details.png", "addon-capabilities-tablet-top.png", "addon-capabilities-tablet-details.png", "subtitle-preview-phone-dark.png", "subtitle-preview-phone-bright.png", "subtitle-preview-phone-restored.png", "subtitle-preview-tablet-dark.png", "subtitle-preview-tablet-bright.png", "subtitle-preview-tablet-restored.png", "corrected-feature-pick-phone390.png", "corrected-feature-pick-phone320-font200-rtl.png", "corrected-feature-audio-landscape800.png", "corrected-feature-audio-phone320-font200-rtl.png"}
+          images = {p.name: p for p in (root / "visual").glob("*.png")}
+          assert set(images) == expected_png, sorted(images)
+          for name, path in images.items():
+              with path.open("rb") as f:
+                  data = f.read(24)
+              assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
+              width, height = struct.unpack(">II", data[16:24])
+              assert width > 0 and height > 0, name
+              print("ACTUAL-NATIVE-CAPTURE", name, width, height)
+          assert not failures, failures
+          print("115 actual focused tests and 28 native component captures produced on the isolated combined graph; research only.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-combined-v6-feature-host-and-visual-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
