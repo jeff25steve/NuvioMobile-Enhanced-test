@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -29,21 +30,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.PlatformBackHandler
@@ -67,9 +78,33 @@ internal fun PlayerChaptersPanel(
 ) {
     val currentIndex = PlayerChapters.indexAt(chapters, positionMs)
     val listState = rememberLazyListState()
+    val currentKey = chapters.getOrNull(currentIndex)?.startMs
+    val currentOutsideViewport by remember(visible, currentKey, chapters.size, listState) {
+        derivedStateOf { visible && listState.currentChapterOffscreen(currentKey, chapters.size) }
+    }
+    val latestIndex by rememberUpdatedState(currentIndex)
+    val latestChapters by rememberUpdatedState(chapters)
+    val latestVisible by rememberUpdatedState(visible)
+    // An explicit return belongs to one open panel lifetime, not a later reopen.
+    var returnRequest by remember(visible) { mutableIntStateOf(0) }
+    var handledReturn by remember(visible) { mutableIntStateOf(0) }
 
-    LaunchedEffect(visible) {
-        if (visible) listState.scrollToItem((currentIndex - 1).coerceAtLeast(0))
+    LaunchedEffect(visible, chapters.isNotEmpty()) {
+        if (visible && latestChapters.isNotEmpty()) {
+            // A large-text/short viewport may show only one chapter row.
+            // Start on the playing chapter rather than assuming its predecessor fits too.
+            listState.scrollToItem(latestIndex.coerceAtLeast(0))
+        }
+    }
+
+    LaunchedEffect(visible, chapters, returnRequest) {
+        if (!visible || returnRequest == handledReturn) return@LaunchedEffect
+        handledReturn = returnRequest
+        val index = latestIndex
+        val current = latestChapters.getOrNull(index) ?: return@LaunchedEffect
+        if (latestVisible && listState.currentChapterOffscreen(current.startMs, latestChapters.size)) {
+            listState.scrollToItem(index)
+        }
     }
 
     val tokens = MaterialTheme.nuvio
@@ -94,8 +129,9 @@ internal fun PlayerChaptersPanel(
                     onClick = onDismiss,
                 ),
         ) {
-            val panelWidth = maxWidth * 0.38f
-            val panelHeight = maxHeight * 0.68f
+            val layout = playerChapterPanelLayout(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+            val panelWidth = layout.widthDp.dp
+            val panelHeight = layout.heightDp.dp
             val shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
 
             AnimatedVisibility(
@@ -108,6 +144,7 @@ internal fun PlayerChaptersPanel(
                     modifier = Modifier
                         .width(panelWidth)
                         .height(panelHeight)
+                        .testTag("player_chapters_panel")
                         .playerLiquidGlass(
                             isControl = false,
                             shape = shape,
@@ -129,10 +166,35 @@ internal fun PlayerChaptersPanel(
                     PlayerPanelHeader(
                         title = stringResource(Res.string.compose_player_panel_chapters, chapters.size),
                     ) {
+                        if (currentOutsideViewport && layout.inlineReturnAction) {
+                            IconButton(
+                                onClick = { returnRequest++ },
+                                modifier = Modifier.size(48.dp).testTag("player_chapter_return_current"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = stringResource(Res.string.compose_player_current_chapter),
+                                    tint = tokens.colors.textPrimary,
+                                )
+                            }
+                        }
                         PlayerDialogButton(
                             label = stringResource(Res.string.action_close),
                             onClick = onDismiss,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
+                    }
+                    if (currentOutsideViewport && !layout.inlineReturnAction) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            PlayerDialogButton(
+                                label = stringResource(Res.string.compose_player_current_chapter),
+                                onClick = { returnRequest++ },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("player_chapter_return_current"),
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(12.dp))
@@ -140,7 +202,7 @@ internal fun PlayerChaptersPanel(
                     LazyColumn(
                         state = listState,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("player_chapter_list"),
                     ) {
                         itemsIndexed(chapters, key = { _, chapter -> chapter.startMs }) { index, chapter ->
                             val endMs = chapters.getOrNull(index + 1)?.startMs ?: durationMs
@@ -155,6 +217,7 @@ internal fun PlayerChaptersPanel(
                                     null
                                 },
                                 remainingMs = if (isCurrent) (endMs - positionMs).coerceAtLeast(0L) else null,
+                                stack = layout.stackRows,
                                 onClick = { onChapterSelected(index) },
                             )
                         }
@@ -165,6 +228,19 @@ internal fun PlayerChaptersPanel(
     }
 }
 
+private fun LazyListState.currentChapterOffscreen(startMs: Long?, expectedCount: Int): Boolean {
+    if (startMs == null || expectedCount <= 0) return false
+    val info = layoutInfo
+    if (info.totalItemsCount != expectedCount) return false
+    var anyVisible = false
+    for (row in info.visibleItemsInfo) {
+        if (!chapterRowIntersectsViewport(row.offset, row.size, info.viewportStartOffset, info.viewportEndOffset)) continue
+        anyVisible = true
+        if (row.key == startMs) return false
+    }
+    return anyVisible
+}
+
 @Composable
 private fun ChapterRow(
     number: Int,
@@ -172,6 +248,7 @@ private fun ChapterRow(
     isCurrent: Boolean,
     progress: Float?,
     remainingMs: Long?,
+    stack: Boolean,
     onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -180,6 +257,8 @@ private fun ChapterRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("player_chapter_row_${chapter.startMs}")
             .clip(shape)
             .background(Color.White.copy(alpha = 0.08f))
             .then(if (isCurrent) Modifier.border(2.dp, tokens.colors.focusRing, shape) else Modifier)
@@ -206,47 +285,78 @@ private fun ChapterRow(
                     )
                 }
             }
-            Text(
-                text = chapter.title ?: stringResource(Res.string.compose_player_chapter_number, number),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) accent else tokens.colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = formatPlaybackTime(chapter.startMs),
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.colors.textSecondary,
-            )
-        }
-        if (progress != null && remainingMs != null) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(start = 40.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.2f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progress)
-                            .background(accent),
+            val title = chapter.title?.takeIf { it.isNotBlank() }
+                ?: stringResource(Res.string.compose_player_chapter_number, number)
+            val start = formatPlaybackTime(chapter.startMs)
+            if (stack) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (isCurrent) accent else tokens.colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = start,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textSecondary,
                     )
                 }
+            } else {
                 Text(
-                    text = stringResource(Res.string.compose_player_chapter_remaining, formatPlaybackTime(remainingMs)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.colors.textMuted,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isCurrent) accent else tokens.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = start,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary,
                 )
             }
         }
+        if (progress != null && remainingMs != null) {
+            Spacer(Modifier.height(8.dp))
+            val remaining = stringResource(Res.string.compose_player_chapter_remaining, formatPlaybackTime(remainingMs))
+            if (stack) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(start = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ChapterProgressBar(progress, accent, Modifier.fillMaxWidth())
+                    Text(remaining, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textMuted)
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(start = 40.dp),
+                ) {
+                    ChapterProgressBar(progress, accent, Modifier.weight(1f))
+                    Text(remaining, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChapterProgressBar(progress: Float, accent: Color, modifier: Modifier) {
+    Box(
+        modifier = modifier
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color.White.copy(alpha = 0.2f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(progress)
+                .background(accent),
+        )
     }
 }
