@@ -401,7 +401,11 @@ private fun SmartSheet(
     LaunchedEffect(closing) {
         if (closing) scrollState.stopScroll()
     }
-    NuvioModalBottomSheet(onDismissRequest = close, sheetState = sheetState) {
+    NuvioModalBottomSheet(
+        scrollContent = false,
+        onDismissRequest = close,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

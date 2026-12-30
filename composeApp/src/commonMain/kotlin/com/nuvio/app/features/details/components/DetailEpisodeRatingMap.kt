@@ -373,6 +373,7 @@ fun DetailEpisodeRatingMap(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val scope = rememberCoroutineScope()
         NuvioModalBottomSheet(
+            scrollContent = false,
             onDismissRequest = { showSeasonSheet = false },
             sheetState = sheetState,
         ) {
