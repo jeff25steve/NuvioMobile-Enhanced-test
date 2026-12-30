@@ -271,3 +271,46 @@ PY
     exit 1
   fi
 done
+
+
+# Strict comparison collection keeps inconclusive raw reports/traces intact.
+# The ordinary generic collector remains available to other report scenarios.
+STRICT_SOURCE="$TMP/strict-source"
+STRICT_VARIANT="$STRICT_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
+STRICT_DEST="$TMP/strict-results"
+STRICT_MARKER="$TMP/strict-started"
+mkdir -p "$STRICT_VARIANT"
+touch "$STRICT_MARKER"
+sleep 1
+write_valid_report "$STRICT_VARIANT/comparison-benchmarkData.json"
+python3 - "$STRICT_VARIANT" <<'PY'
+import json, math, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+path = root / "comparison-benchmarkData.json"
+report = json.loads(path.read_text(encoding="utf-8"))
+def metric(values):
+    mean = sum(values) / len(values)
+    cv = math.sqrt(sum((value - mean) ** 2 for value in values) / (len(values) - 1)) / mean
+    ordered = sorted(values)
+    return dict(minimum=ordered[0], median=(ordered[4] + ordered[5]) / 2,
+                maximum=ordered[-1], coefficientOfVariation=cv, runs=values)
+for index, case in enumerate(report["benchmarks"]):
+    case.update(className="com.nuvio.android.baselineprofile.StartupBenchmark",
+                repeatIterations=10, warmupIterations=3 if index == 1 else 0)
+    case.pop("sampledMetrics", None)
+    case["metrics"] = {name: metric(list(range(10, 20))) for name in case["metrics"]}
+    case["profilerOutputs"] = []
+    for iteration in range(10):
+        filename = f'{case["name"]}_{iteration}.perfetto-trace'
+        (root / filename).write_text("fixture trace", encoding="utf-8")
+        case["profilerOutputs"].append(dict(type="PerfettoTrace",
+                                           label=f"Trace Iteration {iteration}", filename=filename))
+report["benchmarks"][0]["metrics"]["timeToFullDisplayMs"] = metric([9, *range(11, 20)])
+path.write_text(json.dumps(report), encoding="utf-8")
+PY
+bash "$COLLECTOR" "$STRICT_SOURCE" "$STRICT_DEST" "$STRICT_MARKER" full --startup-comparison
+grep -Fq 'Comparison integrity: INCONCLUSIVE' "$STRICT_DEST/startup-comparison-integrity.txt"
+cmp "$STRICT_VARIANT/comparison-benchmarkData.json" "$STRICT_DEST/fullBenchmarkReleaseAndroidTest/connected/device/comparison-benchmarkData.json"
+[[ "$(wc -l < "$STRICT_DEST/copied-results.txt" | tr -d " ")" -eq 31 ]]
+[[ "$(find "$STRICT_DEST" -name '*.perfetto-trace' | wc -l | tr -d " ")" -eq 30 ]]
+printf 'PASS: strict comparison preserves inconclusive raw JSON and all thirty traces with explicit evidence status.\n'

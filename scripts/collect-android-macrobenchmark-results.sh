@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-[[ $# -eq 4 ]] || { echo "Usage: collector SOURCE DESTINATION MARKER FLAVOR" >&2; exit 2; }
+[[ $# -eq 4 || ( $# -eq 5 && "$5" == --startup-comparison ) ]] || { echo "Usage: collector SOURCE DESTINATION MARKER FLAVOR [--startup-comparison]" >&2; exit 2; }
+comparison_mode="${5:-}"
 source_root="$(cd "$1" && pwd)"
 destination="$2"
 marker="$3"
@@ -27,7 +28,11 @@ for source_file in "${result_files[@]}"; do
   [[ -s "$source_file" ]] || { echo "Empty Macrobenchmark result: $source_file" >&2; exit 1; }
   case "$source_file" in
     *benchmarkData.json)
-      if ! python3 "$validator" "$source_file"; then
+      if [[ "$comparison_mode" == --startup-comparison ]]; then
+        if ! python3 "$validator" --startup-comparison "$source_file" | tee "$staging/startup-comparison-integrity.txt"; then
+          echo "Rejected incomplete or inconsistent startup comparison report: $source_file" >&2; exit 1
+        fi
+      elif ! python3 "$validator" "$source_file"; then
         echo "Rejected incomplete or inconsistent Macrobenchmark report: $source_file" >&2; exit 1
       fi
       # AndroidX records one PerfettoTrace output per measured iteration.

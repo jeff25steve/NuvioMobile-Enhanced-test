@@ -23,6 +23,7 @@ DEVICE_ABI="$(adb -s "$DEVICE_SERIAL" shell getprop ro.product.cpu.abi | tr -d '
 KERNEL_QEMU="$(adb -s "$DEVICE_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')"
 HARDWARE="$(adb -s "$DEVICE_SERIAL" shell getprop ro.hardware | tr -d '\r')"
 [[ "$API_LEVEL" =~ ^[0-9]+$ ]] || fail "Could not determine Android API level."
+(( API_LEVEL >= 33 )) || fail "Startup comparison requires Android API 33 or newer. Device API: $API_LEVEL."
 [[ "$DEVICE_ABI" == "arm64-v8a" ]] || fail "This phone-only benchmark bundle contains arm64-v8a APKs. Connected device ABI is '$DEVICE_ABI'."
 [[ "$KERNEL_QEMU" != "1" && "$HARDWARE" != "ranchu" && "$HARDWARE" != "goldfish" && "$HARDWARE" != "qemu" ]] || fail "A physical device is required."
 if (( API_LEVEL <= 33 )); then
@@ -33,7 +34,7 @@ if (( API_LEVEL <= 33 )); then
   if [[ "$ROOT_ID" != *"uid=0"* ]]; then
     ROOT_ID="$(adb -s "$DEVICE_SERIAL" shell su root id 2>/dev/null | tr -d '\r' || true)"
   fi
-  [[ "$ROOT_ID" == *"uid=0"* ]] || fail "Authenticated Home measurement requires API 34+ or a rooted API 28-33 device. AndroidX Macrobenchmark reinstalls the target app on unrooted pre-34 devices and clears sign-in data. Device API: $API_LEVEL."
+  [[ "$ROOT_ID" == *"uid=0"* ]] || fail "Authenticated Home measurement requires API 34+ or a rooted API 33 device. AndroidX Macrobenchmark reinstalls the target app on unrooted pre-34 devices and clears sign-in data. Device API: $API_LEVEL."
 fi
 
 TIMESTAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
@@ -98,7 +99,7 @@ collect_macrobenchmark_results() {
   local source_root="$ROOT_DIR/baselineProfile/build/outputs/connected_android_test_additional_output"
   local destination="$OUTPUT_DIR/macrobenchmark/$flavor"
   [[ -d "$source_root" ]] || fail "AndroidX Macrobenchmark output directory is missing: $source_root"
-  bash scripts/collect-android-macrobenchmark-results.sh "$source_root" "$destination" "$marker" "$flavor" || fail "Could not preserve fresh Macrobenchmark JSON and traces for $flavor."
+  bash scripts/collect-android-macrobenchmark-results.sh "$source_root" "$destination" "$marker" "$flavor" --startup-comparison || fail "Could not preserve fresh Macrobenchmark JSON and traces for $flavor."
 }
 printf 'Physical device: %s (API %s)\n' "$DEVICE_MODEL" "$API_LEVEL"
 printf 'Benchmark package: %s (production com.nuvio.media remains installed)\n' "$BENCHMARK_PACKAGE"
@@ -145,6 +146,7 @@ touch "$full_results_marker"
 run_gradle_step "03-benchmark-full-benchmarkRelease" \
   :baselineProfile:connectedFullBenchmarkReleaseAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=macrobenchmark \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.baselineprofile.StartupBenchmark \
   -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore
 collect_macrobenchmark_results full "$full_results_marker"
 require_startup_metrics "03-benchmark-full-benchmarkRelease"
@@ -153,11 +155,13 @@ touch "$playstore_results_marker"
 run_gradle_step "04-benchmark-playstore-benchmarkRelease" \
   :baselineProfile:connectedPlaystoreBenchmarkReleaseAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=macrobenchmark \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.baselineprofile.StartupBenchmark \
   -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
 collect_macrobenchmark_results playstore "$playstore_results_marker"
 require_startup_metrics "04-benchmark-playstore-benchmarkRelease"
 
 : > "$OUTPUT_DIR/summary.txt"
+comparison_inconclusive=0
 for flavor in full playstore; do
   apk="$(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/benchmarkRelease/*" -print | head -n 1)"
   [[ -n "$apk" ]] || fail "Missing optimized $flavor benchmark APK."
@@ -166,9 +170,20 @@ for flavor in full playstore; do
   printf '%s benchmark APK: %s\n%s packaged binary Baseline Profile: %s bytes\n' "$flavor" "$apk" "$flavor" "$profile_bytes" >> "$OUTPUT_DIR/summary.txt"
   (( profile_bytes > 0 )) || fail "$flavor APK does not contain assets/dexopt/baseline.prof."
   (( profile_bytes < 1572864 )) || fail "$flavor compiled Baseline Profile is at least 1.5 MB."
+  integrity="$OUTPUT_DIR/macrobenchmark/$flavor/startup-comparison-integrity.txt"
+  [[ -s "$integrity" ]] || fail "$flavor comparison integrity report missing."
+  { printf '\n--- %s startup comparison integrity ---\n' "$flavor"; cat "$integrity"; } >> "$OUTPUT_DIR/summary.txt"
+  if grep -Fq 'Comparison integrity: INCONCLUSIVE' "$integrity"; then
+    comparison_inconclusive=1
+  elif ! grep -Fq 'Comparison integrity: timing order consistent' "$integrity"; then
+    fail "$flavor comparison integrity status unknown."
+  fi
 done
 for label in 03-benchmark-full-benchmarkRelease 04-benchmark-playstore-benchmarkRelease; do
   { printf '\n--- %s ---\n' "$label"; grep -E 'StartupBenchmark|timeToInitialDisplayMs|timeToFullDisplayMs|median|min|max|Median' "$OUTPUT_DIR/$label.log" || true; } >> "$OUTPUT_DIR/summary.txt"
 done
+if (( comparison_inconclusive )); then
+  printf '\nSTARTUP COMPARISON INCONCLUSIVE. Do not claim an improvement or qualify generated profiles from these timings. Inspect the retained raw JSON and traces.\n' >> "$OUTPUT_DIR/summary.txt"
+fi
 cat "$OUTPUT_DIR/summary.txt"
 printf '\nDo not commit generated profiles unless both TTID and TTFD improve repeatably without regressions.\nOutput directory: %s\n' "$OUTPUT_DIR"
