@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
@@ -132,12 +133,16 @@ import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.player.MiniPlayerController
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -220,6 +225,7 @@ internal data class HomeHeroLayout(
     val logoWidthFraction: Float,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 internal fun HomeHeroSection(
     items: List<MetaPreview>,
@@ -262,7 +268,8 @@ internal fun HomeHeroSection(
             itemKeys[autoScrollPage % itemKeys.size]
         } else null
     }
-    val reducedMotion = systemReduceMotionEnabled
+    val reducedMotion = coroutineScope.homeHeroReduceMotionEnabled()
+    val latestReducedMotion by rememberUpdatedState(reducedMotion)
     val heroIsRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val physicalSwipeDirection = if (heroIsRtl) -1f else 1f
     var indicatorFocused by remember(selectionSessionEpoch) { mutableStateOf(false) }
@@ -283,19 +290,44 @@ internal fun HomeHeroSection(
     }
 
     var touchDwell by remember(selectionSessionEpoch) { mutableStateOf(HomeHeroTouchDwell()) }
-    ScreenActivityEffect(pagerState, autoScrollPage, items.size, effectiveTrailerPlaybackEnabled, touchDwell, reducedMotion, indicatorFocused) { active ->
+    ScreenActivityEffect(pagerState, autoScrollPage, items.size, effectiveTrailerPlaybackEnabled, touchDwell, indicatorFocused) { active ->
         val scheduledGeneration = touchDwell.generation
-        if (!active || items.size <= 1 || effectiveTrailerPlaybackEnabled || reducedMotion || indicatorFocused ||
+        if (!active || items.size <= 1 || effectiveTrailerPlaybackEnabled || indicatorFocused ||
             !touchDwell.canAdvance(scheduledGeneration)
         ) return@ScreenActivityEffect
-        delay(HERO_AUTO_SCROLL_INTERVAL_MS)
-        while (pagerState.isScrollInProgress) {
-            if (!touchDwell.canAdvance(scheduledGeneration)) return@ScreenActivityEffect
-            delay(100L)
+
+        while (true) {
+            // Only the pending dwell observes the live motion policy. A change
+            // to reduced motion cancels this timeout and re-enabling starts a
+            // fresh interval. It must not cancel an already started pager
+            // animation at a fractional offset: Compose's window duration
+            // scale will finish that animation on its next frame at scale 0.
+            snapshotFlow {
+                val composedPreference = latestReducedMotion
+                val currentPreference = coroutineScope.homeHeroReduceMotionEnabled()
+                composedPreference || currentPreference
+            }.transformLatest { reduce ->
+                if (!reduce) {
+                    delay(HERO_AUTO_SCROLL_INTERVAL_MS)
+                    while (pagerState.isScrollInProgress) {
+                        if (!touchDwell.canAdvance(scheduledGeneration)) return@transformLatest
+                        delay(100L)
+                    }
+                    emit(Unit)
+                }
+            }.buffer(0).first()
+
+            // A quick tap can finish within one composition frame; the generation
+            // still invalidates the timeout even when the finger is off the screen.
+            if (indicatorFocused || !touchDwell.canAdvance(scheduledGeneration)) return@ScreenActivityEffect
+            // If preference changed exactly as the dwell became eligible,
+            // wait for another fresh dwell rather than advancing or going idle.
+            if (!latestReducedMotion && !coroutineScope.homeHeroReduceMotionEnabled()) break
         }
-        // A quick tap can finish within one composition frame; the generation still
-        // invalidates this old timeout even when the finger is already off the screen.
-        if (systemReduceMotionEnabled || indicatorFocused || !touchDwell.canAdvance(scheduledGeneration)) return@ScreenActivityEffect
+
+        // No motion-policy effect key or active observer here. Route, feed,
+        // touch, focus and settled-page keys still have their existing
+        // cancellation semantics, and the pager has only one animation clock.
         val nextPage = pagerState.currentPage + 1
         pagerState.animateScrollToPage(nextPage, animationSpec = tween(durationMillis = 720))
     }
@@ -1034,7 +1066,7 @@ private fun HeroPageIndicator(
                 onSelectionInteraction()
                 coroutineScope.launch {
                     val target = heroPageForItem(pagerState.currentPage, index, itemCount)
-                    if (reducedMotion || systemReduceMotionEnabled) pagerState.scrollToPage(target)
+                    if (coroutineScope.homeHeroReduceMotionEnabled()) pagerState.scrollToPage(target)
                     else pagerState.animateScrollToPage(target)
                 }
             },
@@ -1042,6 +1074,7 @@ private fun HeroPageIndicator(
             backdrop = stripBackdrop,
             reduceMotion = reducedMotion,
             gestureIdentity = pagerState,
+            neutralBackground = fadeColor?.let { state -> { state.value } },
         )
     }
 }
@@ -1489,6 +1522,14 @@ private fun heroBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
     return scrollOffsetPx * HERO_SCROLL_PARALLAX
 }
 
+// Read the window's observable Compose motion scale even when the platform
+// fallback already reports reduced motion. A live scale change must invalidate
+// the hero's composition and rearm/cancel its existing dwell policy.
+private fun CoroutineScope.homeHeroReduceMotionEnabled(): Boolean {
+    val reduceComposeMotion = coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    return reduceComposeMotion || systemReduceMotionEnabled
+}
+
 // Observe without consuming input: clicks, vertical scrolling and the existing pager
 // gesture remain independent. Wait for every finger to lift, not just the first pointer.
 internal fun Modifier.observeHomeHeroTouch(
@@ -1553,7 +1594,7 @@ private fun Modifier.homeHeroPagerGesture(
                             widthPx = widthPx,
                         )
                         coroutineScope.launch {
-                            if (systemReduceMotionEnabled) pagerState.scrollToPage(targetPage)
+                            if (coroutineScope.homeHeroReduceMotionEnabled()) pagerState.scrollToPage(targetPage)
                             else pagerState.animateScrollToPage(targetPage)
                         }
                     }

@@ -784,6 +784,7 @@ class HomeHeroGlassRendererEvidenceTest {
                             contentLabel = "Featured items", positionLabel = "Page ${page.intValue + 1} of 8",
                             previousLabel = "Previous", nextLabel = "Next",
                             onSelect = {}, backdrop = backdrop, modifier = Modifier.testTag(INDICATOR),
+                            neutralBackground = { base.value },
                         )
                     }
                 }
@@ -900,6 +901,16 @@ class HomeHeroGlassRendererEvidenceTest {
                     nonTextContrastRatio(default.getPixel(x, sy), source.getPixel(x, sy))
                 }
                 val selectedContrast = nonTextContrastRatio(default.getPixel(sx, sy), source.getPixel(sx, sy))
+                // Verify actual opaque neutral cores, not anti-aliased edges, at
+                // the same registered source pixels for either optical amount.
+                val neutralCoreContrasts = listOf(default, zero).flatMap { frame ->
+                    neutralXs.map { x ->
+                        (-1..1).minOf { dy -> (-1..1).minOf { dx ->
+                            nonTextContrastRatio(frame.getPixel(x + dx, sy + dy), source.getPixel(x + dx, sy + dy))
+                        } }
+                    }
+                }
+                println("HERO-TONAL $name neutralCoreMin=${neutralCoreContrasts.min()} neutralCoreContrasts=$neutralCoreContrasts")
                 val sourceSamples = listOf(-3f, 0f, 3f).map { y ->
                     val pixel = source.getPixel(sx, (cy + y * unit).toInt())
                     listOf(AndroidColor.red(pixel), AndroidColor.green(pixel), AndroidColor.blue(pixel))
@@ -909,6 +920,10 @@ class HomeHeroGlassRendererEvidenceTest {
                 println("HERO-TONAL $name default-vs-zero ${summarize(signal)} default-repeat ${summarize(interior(repeatDefault, default))} zero-repeat ${summarize(interior(repeatZero, zero))} outsideMean=${outsideSum.toDouble() / outsideChannels} outsideMax=$outsideMax")
                 saveEvidence("production-tonal-$name-zero", zero)
                 saveEvidence("production-tonal-$name-default", default)
+                assertTrue(neutralCoreContrasts.all { it >= 3.0 },
+                    "$name every inactive core must meet 3:1 against its actual tonal source: $neutralCoreContrasts")
+                assertTrue(selectedContrast > neutralContrast.max(),
+                    "$name selected lens must remain stronger than all inactive marks: $selectedContrast vs $neutralContrast")
                 return signal
             } finally { frames.forEach(Bitmap::recycle) }
         }
