@@ -295,6 +295,34 @@ object AddonRepository {
         }
     }
 
+    /**
+     * Read-only admission for on-device catalogue matches. Never initialize,
+     * refresh or wait for a manifest to establish this optional lease.
+     */
+    internal fun captureRecentCatalogProviders(): RecentCatalogProviderLease? {
+        val operation = currentProfileOperation() ?: return null
+        val snapshot = readIfCurrent(operation) { personMetaSnapshot } ?: return null
+        if (!snapshot.owner.isCurrent()) return null
+        fun eligible(): List<ManagedAddon> = _uiState.value.addons.filter { addon ->
+            snapshot.includes(addon) && addon.enabled && addon.manifest?.transportUrl == addon.manifestUrl
+        }
+        val selected = readIfCurrent(operation) {
+            if (personMetaSnapshot === snapshot) eligible() else null
+        } ?: return null
+        if (selected.isEmpty() || !snapshot.owner.isCurrent()) return null
+        return RecentCatalogProviderLease(selected) {
+            if (!snapshot.owner.isCurrent()) false else {
+                val retained = readIfCurrent(operation) {
+                    if (personMetaSnapshot !== snapshot) false else {
+                        val current = eligible()
+                        current.size == selected.size && current.indices.all { current[it] === selected[it] }
+                    }
+                } == true
+                retained && snapshot.owner.isCurrent()
+            }
+        }
+    }
+
     /** One genuinely owned installed-URL snapshot, shared by optional metadata capabilities. */
     private fun captureOwnedAddonSnapshotLease(
         select: (List<ManagedAddon>) -> ManagedAddon?,

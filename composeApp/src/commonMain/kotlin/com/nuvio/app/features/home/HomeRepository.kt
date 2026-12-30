@@ -15,6 +15,11 @@ import com.nuvio.app.features.collection.TmdbCollectionSourceResolver
 import com.nuvio.app.features.collection.catalogRouteKey
 import com.nuvio.app.features.collection.findCollectionCatalog
 import com.nuvio.app.features.servers.ServerCatalog
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.search.RecentCatalogCollector
+import com.nuvio.app.features.search.RECENT_HOME_CATALOG_SECTION_LIMIT
+import com.nuvio.app.features.search.RecentCatalogSearchInput
+import com.nuvio.app.features.search.RecentCatalogSourceStore
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +111,10 @@ object HomeRepository {
     private var currentRequestKey: String? = null
     private var currentDefinitions: List<HomeCatalogDefinition> = emptyList()
     private val cachedSections = HomeSectionStore()
+    private val recentCatalogSource = RecentCatalogSourceStore()
+
+    internal fun captureRecentCatalogSearchInput(): RecentCatalogSearchInput? = recentCatalogSource.capture()
+    internal fun recentCatalogSourceChanges() = recentCatalogSource.changes
     private val posterOverlayCache = HomePosterOverlayCache()
     private val collectionHeroFallback = HomeCollectionHeroFallback<MetaPreview>(scope)
     private var lastPublishedCatalogHeroEmpty: Boolean = true
@@ -124,10 +133,11 @@ object HomeRepository {
     fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
         lastRefreshAddonSignature = buildAddonCatalogRefreshSignature(addons)
         val generation = refreshPreparationGeneration.incrementAndGet()
+        val recentSourceToken = recentCatalogSource.begin()
         refreshPreparationJob?.cancel()
         refreshPreparationJob = scope.launch(Dispatchers.Main) {
             try {
-                refreshInternal(addons, force, generation)
+                refreshInternal(addons, force, generation, recentSourceToken)
             } finally {
                 if (generation == refreshPreparationGeneration.value) {
                     refreshPreparationJob = null
@@ -140,8 +150,13 @@ object HomeRepository {
         addons: List<ManagedAddon>,
         force: Boolean,
         generation: Long,
+        recentSourceToken: Any,
     ) {
         if (generation != refreshPreparationGeneration.value) return
+        // Capture the exact ready account/profile and current owned provider cohort
+        // before any async Home fetch. No restored or retained row is admitted.
+        val recentOwner = captureMetadataAccessOwner()
+        val recentProviders = recentOwner?.let { AddonRepository.captureRecentCatalogProviders() }
         val activeAddons = addons.enabledAddons()
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         val requests = try {
@@ -200,6 +215,22 @@ object HomeRepository {
                 definitions = requests,
                 snapshot = settingsSnapshot,
             )
+            val recentDefinitions = if (recentOwner?.isCurrent() == true && recentProviders?.isCurrent() == true) {
+                prioritizedRequests.asSequence().filter { request ->
+                    request.serverConnectionId == null && recentProviders.allowsCatalog(
+                        request.manifestUrl, request.type, request.catalogId, request.key,
+                    ) && settingsSnapshot.preferences[request.key]?.enabled != false
+                }.take(RECENT_HOME_CATALOG_SECTION_LIMIT).toList()
+            } else emptyList()
+            val recentDefinitionsByKey = recentDefinitions.associateBy { it.cacheKey }
+            val recentVisibleKeys = recentDefinitions.mapTo(mutableSetOf()) { it.key }
+            fun ownsRecentSource(): Boolean = recentCatalogSource.isCurrent(recentSourceToken) &&
+                generation == refreshPreparationGeneration.value &&
+                recentOwner?.isCurrent() == true && recentProviders?.isCurrent() == true &&
+                HomeCatalogSettingsRepository.uiState.value.items.none { item -> !item.enabled && item.key in recentVisibleKeys }
+            val recentCollector = recentProviders?.takeIf { recentDefinitions.isNotEmpty() }?.let { providers ->
+                RecentCatalogCollector(recentDefinitions.map { it.cacheKey }, providers.manifestUrls, ::ownsRecentSource)
+            }
             fun ownsRefresh(): Boolean = cachedSections.current === loadedSections
             val pendingHeroKeys = prioritizedRequests
                 .filter { definition ->
@@ -223,6 +254,11 @@ object HomeRepository {
                     val section = result.getOrNull()
                     if (section != null) {
                         loadedSections.record(key, section)
+                        // Only the freshly completed successful request, never a row retained
+                        // from the previous Home buffer or an unowned/disabled provider.
+                        if (recentDefinitionsByKey[key] === request) {
+                            recentCollector?.recordSuccess(key, request.manifestUrl, request.type, request.catalogId, section)
+                        }
                     }
                     if (firstErrorMessage == null) {
                         firstErrorMessage = result.exceptionOrNull()?.message
@@ -257,6 +293,13 @@ object HomeRepository {
                 owner = loadedSections,
             )
             if (!cachedSections.commit(loadedSections, publish = ::scheduleSnapshotSave)) return@launch
+            // No owner locks while holding the Home buffer or source-slot lock.
+            val recentSections = recentCollector?.finish().orEmpty()
+            if (recentSections.isNotEmpty() && recentProviders != null && ownsRefresh() && ownsRecentSource()) {
+                recentCatalogSource.publish(recentSourceToken, RecentCatalogSearchInput(
+                    recentSections, recentProviders.manifestUrls, ::ownsRecentSource,
+                ))
+            }
             ensureCollectionHeroFallback(
                 addons = activeAddons,
                 forceRefresh = force,
@@ -282,6 +325,7 @@ object HomeRepository {
 
     fun clear() {
         refreshPreparationGeneration.incrementAndGet()
+        recentCatalogSource.begin()
         val empty = HomeSectionBuffer()
         cachedSections.replace(empty)
         refreshPreparationJob?.cancel()

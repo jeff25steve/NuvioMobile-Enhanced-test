@@ -36,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.runtime.derivedStateOf
@@ -73,6 +75,8 @@ import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.DuplicateSafeLazyKeysCache
 import com.nuvio.app.core.ui.ScreenActivityEffect
+import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
@@ -92,6 +96,7 @@ import com.nuvio.app.withCatalogDetailsProviderKey
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
@@ -107,6 +112,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_nav_search
@@ -195,6 +201,27 @@ fun SearchScreen(
         initialValue = ServerRepository.uiState.value.revision,
     )
     var query by rememberSaveable { mutableStateOf("") }
+    val recentCatalogSession = remember { RecentCatalogSearchSession() }
+    var recentCatalogResult by remember { mutableStateOf<RecentCatalogMatchResult?>(null) }
+    var recentCatalogOwnerGeneration by remember { mutableIntStateOf(0) }
+    val screenActive = LocalScreenActive.current
+    val currentScreenActive by rememberUpdatedState(screenActive)
+    val currentRecentPosterClick by rememberUpdatedState(onPosterClick)
+    DisposableEffect(recentCatalogSession) {
+        onDispose { recentCatalogSession.clear() }
+    }
+    ScreenActivityEffect(recentCatalogSession) { active ->
+        if (!active) {
+            recentCatalogSession.clear()
+            recentCatalogResult = null
+            return@ScreenActivityEffect
+        }
+        merge(metadataOwnershipChanges(), HomeRepository.recentCatalogSourceChanges()).collect {
+            recentCatalogSession.clear()
+            recentCatalogResult = null
+            recentCatalogOwnerGeneration++
+        }
+    }
     val debounce = remember { SearchDebounce() }
     val focusManager = LocalFocusManager.current
     val editQuery: (String) -> Unit = { value ->
@@ -225,6 +252,22 @@ fun SearchScreen(
         buildAddonCatalogRefreshSignature(addonsUiState.addons)
     }
     val addonManifestsLoading = addonsUiState.addons.hasPendingEnabledManifests()
+
+    ScreenActivityEffect(
+        query,
+        addonRefreshKey,
+        homeCatalogSettingsUiState.hideUnreleasedContent,
+        recentCatalogOwnerGeneration,
+        homeCatalogSettingsUiState.items,
+        onPosterClick != null,
+    ) { active ->
+        recentCatalogResult = null
+        if (!active || onPosterClick == null) {
+            recentCatalogSession.clear()
+            return@ScreenActivityEffect
+        }
+        recentCatalogResult = recentCatalogSession.find(query, homeCatalogSettingsUiState.hideUnreleasedContent)
+    }
 
     ScreenActivityEffect(
         addonRefreshKey,
@@ -405,6 +448,37 @@ fun SearchScreen(
                     } else {
                         val normalizedQuery = query.trim()
                         val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
+                        val localResult = recentCatalogResult?.takeIf {
+                            screenActive && onPosterClick != null &&
+                                it.isCurrent(query, homeCatalogSettingsUiState.hideUnreleasedContent)
+                        }
+                        val localMatches = localResult?.items.orEmpty().let { matches ->
+                            if (!isWaitingForSearch && SearchRepository.isCurrentSearchResult(
+                                    query, homeCatalogSettingsUiState.hideUnreleasedContent, uiState,
+                                )
+                            ) filterRecentCatalogMatchesAlreadyRemote(matches, uiState.sections)
+                            else matches
+                        }.let(::compactRecentCatalogSuggestions)
+                        if (localResult != null && localMatches.isNotEmpty()) {
+                            item(key = "recent_catalog_matches", contentType = "search_recent_catalog_matches") {
+                                RecentCatalogMatchesSection(
+                                    matches = localMatches,
+                                    onOpen = { match ->
+                                        if (currentScreenActive) currentRecentPosterClick?.let { click ->
+                                            localResult.openIfCurrent(
+                                                match,
+                                                query,
+                                                HomeCatalogSettingsRepository.uiState.value.hideUnreleasedContent,
+                                                click,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            item(key = "provider_search_heading", contentType = "search_provider_heading") {
+                                SearchProviderResultsHeading()
+                            }
+                        }
                         when {
                             isWaitingForSearch -> {
                                 items(2, key = { "search-waiting-skeleton:$it" }, contentType = { SEARCH_SKELETON_CONTENT_TYPE }) {
