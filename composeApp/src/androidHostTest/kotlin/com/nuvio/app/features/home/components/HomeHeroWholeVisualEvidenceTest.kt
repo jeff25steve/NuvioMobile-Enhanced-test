@@ -158,14 +158,43 @@ class HomeHeroWholeVisualEvidenceTest {
     @Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp")
     fun settledPageShowsOnlyActiveTitleAndLeavesFirstShelfVisible() {
         val first = series("Synthetic first title").copy(banner = artwork(960, 540))
-        show(listOf(first, first.copy(id = "second", name = "Synthetic second title")), 390, 844, 1f)
-        compose.onNodeWithText(first.name).assertIsDisplayed()
-        compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
-        assertFacts()
-        assertFirstShelf()
-        capture("phone390-settled-page-with-dots", first, checkSoftSceneSeam = true)
-        compose.onNodeWithText(first.name).assertIsDisplayed()
-        compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+        try {
+            // This fixture qualifies a settled page, not the autonomous dwell.
+            // Compose's test clock can advance 8s during asynchronous decode
+            // in much less wall time. Keep the selected page deterministic.
+            show(listOf(first, first.copy(id = "second", name = "Synthetic second title")),
+                390, 844, 1f, staticPage = true)
+            val selector = compose.onNodeWithContentDescription("Featured titles")
+            selector.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 of 2"))
+            compose.onNodeWithText(first.name).assertIsDisplayed()
+            compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+            assertFacts()
+            assertFirstShelf()
+            capture("phone390-settled-page-with-dots", first, checkSoftSceneSeam = true)
+            selector.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 of 2"))
+            compose.onNodeWithText(first.name).assertIsDisplayed()
+            compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+        } catch (failure: Throwable) {
+            // Preserve observed active-layer evidence rather than retrying or
+            // accepting an unmerged, invisible title as proof of presentation.
+            runCatching {
+                println("HERO-SETTLED failure clock=${compose.mainClock.currentTime}ms")
+                val witness = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
+                for (unmerged in listOf(false, true)) {
+                    compose.onAllNodes(witness, useUnmergedTree = unmerged).fetchSemanticsNodes().take(32).forEach { node ->
+                        println("HERO-SETTLED unmerged=$unmerged config=${node.config} bounds=${node.boundsInRoot}")
+                    }
+                }
+            }.onFailure(failure::addSuppressed)
+            runCatching {
+                val bitmap = compose.onNodeWithTag(FIXTURE).captureToImage().asAndroidBitmap()
+                try {
+                    saveBitmap("home-hero-whole-phone390-settled-page-failure", bitmap)
+                } finally { bitmap.recycle() }
+            }.onFailure(failure::addSuppressed)
+            throw failure
+        }
     }
 
     @Test
@@ -594,10 +623,15 @@ class HomeHeroWholeVisualEvidenceTest {
         imdbRating = "7.8", ageRating = "TV-MA", status = "Ended", language = "en",
     )
 
-    private fun show(items: List<MetaPreview>, widthDp: Int, viewportDp: Int, fontScale: Float) {
+    private fun show(
+        items: List<MetaPreview>, widthDp: Int, viewportDp: Int, fontScale: Float, staticPage: Boolean = false,
+    ) {
         compose.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale),
+                LocalScreenActive provides (!staticPage && LocalScreenActive.current),
+            ) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
                     BoxWithConstraints(Modifier.width(widthDp.dp).height(viewportDp.dp)
                         .background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {
