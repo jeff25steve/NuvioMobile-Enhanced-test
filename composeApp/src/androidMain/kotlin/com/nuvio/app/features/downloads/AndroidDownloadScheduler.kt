@@ -269,12 +269,30 @@ internal class AndroidDownloadScheduler(
     }
 
     suspend fun execute(
-        transfer: AndroidDownloadTransfer,
+        requestedTransfer: AndroidDownloadTransfer,
         network: Network? = null,
         onProgress: (AndroidDownloadTransfer) -> Unit,
-    ): Boolean = locks.withLock(transfer.item.fileName) {
+    ): Boolean = locks.withLock(requestedTransfer.item.fileName) {
+        // A redelivery can capture the same generation while the prior worker
+        // still owns this lock. Its proof/source/length may have changed before
+        // that worker settled the partial. Read the actual current record only
+        // after acquiring the file lock; an old snapshot cannot admit bytes.
+        val transfer = store.get(requestedTransfer.item.fileName)?.takeIf {
+            it.generation == requestedTransfer.generation &&
+                it.item.status == DownloadStatus.Downloading
+        } ?: return@withLock false
         val fileName = transfer.item.fileName
         if (!isActive(transfer)) return@withLock false
+        // Legacy scheduled records have no keyed representation proof. Persist
+        // a new key before the first network request, never invent a proof
+        // for bytes downloaded under the old record.
+        val resumeKey = transfer.resumeKey ?: updateActive(transfer) {
+            if (it.resumeKey != null) it else it.copy(
+                resumeKey = DownloadResumeKey.generate(),
+                validatorFingerprint = null,
+            )
+        }?.resumeKey ?: return@withLock false
+        val resumeFingerprint = transfer.validatorFingerprint.takeIf { transfer.resumeKey != null }
         val destination = File(directory, fileName)
         val client = if (network != null) {
             downloadHttpClient.newBuilder()
@@ -296,8 +314,19 @@ internal class AndroidDownloadScheduler(
             var lastProgressAt = 0L
             var lastReportedProgressBytes = -1L
             var hasReportedProgressReset = false
-            val onHeaders: (Long?, String?) -> Unit = { total, validator ->
-                updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
+            val onHeaders: (Long?, String?, String?) -> Unit = { total, validator, fingerprint ->
+                val updated = updateActive(transfer) {
+                    check(it.resumeKey === resumeKey) { "Download resume key changed" }
+                    it.copy(
+                        validator = validator,
+                        validatorFingerprint = fingerprint,
+                        item = it.item.copy(totalBytes = total),
+                    )
+                }
+                if (updated == null || updated.item.status != DownloadStatus.Downloading ||
+                    updated.resumeKey !== resumeKey || updated.validator != validator ||
+                    updated.validatorFingerprint != fingerprint
+                ) throw CancellationException("Download retired before response admission")
             }
             val reportProgress: (Long, Long?) -> Unit = { bytes, total ->
                 val now = SystemClock.elapsedRealtime()
@@ -335,6 +364,8 @@ internal class AndroidDownloadScheduler(
                     item = transfer.item,
                     sink = AndroidDownloadExport.sink(partialDocument),
                     validator = transfer.validator,
+                    resumeKey = resumeKey,
+                    validatorFingerprint = resumeFingerprint,
                     client = client,
                     onHeaders = onHeaders,
                     onProgress = reportProgress,
@@ -348,6 +379,9 @@ internal class AndroidDownloadScheduler(
                         .getOrDefault(current.item.downloadedBytes)
                     current.copy(
                         partialDocumentUri = null,
+                        validator = null,
+                        validatorFingerprint = null,
+                        resumeKey = null,
                         item = current.item.copy(
                             status = DownloadStatus.Completed,
                             localFileUri = finalUri,
@@ -366,6 +400,8 @@ internal class AndroidDownloadScheduler(
                     item = transfer.item,
                     sink = FileDownloadSink(partialFile),
                     validator = transfer.validator,
+                    resumeKey = resumeKey,
+                    validatorFingerprint = resumeFingerprint,
                     client = client,
                     onHeaders = onHeaders,
                     onProgress = reportProgress,
@@ -384,7 +420,11 @@ internal class AndroidDownloadScheduler(
                     AndroidDownloadExport.moveSubtitles(destination, exportedUri)
                     destination.delete()
                 }
-                current.copy(item = current.item.copy(
+                current.copy(
+                    validator = null,
+                    validatorFingerprint = null,
+                    resumeKey = null,
+                    item = current.item.copy(
                     status = DownloadStatus.Completed,
                     localFileUri = exportedUri ?: destination.toURI().toString(),
                     downloadedBytes = bytes,

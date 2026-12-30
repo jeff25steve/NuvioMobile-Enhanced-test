@@ -5,11 +5,13 @@ import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.servers.ServerStorage
 import com.nuvio.app.features.streams.StreamSubtitle
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -23,6 +25,8 @@ internal data class AndroidDownloadTransfer(
     val exportTreeUri: String? = null,
     val partialDocumentUri: String? = null,
     val directWrite: Boolean = true,
+    val validatorFingerprint: String? = null,
+    @Transient val resumeKey: DownloadResumeKey? = null,
 )
 
 /**
@@ -49,10 +53,14 @@ private data class PersistedDownloadSourceData(
     val sourceResponseHeaders: Map<String, String> = emptyMap(),
     val sourceSubtitles: List<StreamSubtitle> = emptyList(),
     val subtitleRequests: List<SubtitleAddonRequest> = emptyList(),
+    val resumeKey: String? = null,
 ) {
     val isEmpty: Boolean
         get() = sourceUrl.isBlank() && sourceHeaders.isEmpty() &&
-            sourceResponseHeaders.isEmpty() && sourceSubtitles.isEmpty() && subtitleRequests.isEmpty()
+            sourceResponseHeaders.isEmpty() && sourceSubtitles.isEmpty() && subtitleRequests.isEmpty() &&
+            resumeKey == null
+
+    override fun toString(): String = "PersistedDownloadSourceData(redacted)"
 }
 
 internal class AndroidDownloadStore(private val directory: File) {
@@ -73,6 +81,8 @@ internal class AndroidDownloadStore(private val directory: File) {
             jobId = previous?.jobId ?: nextAvailableDownloadJobId(stateFlow.value.values.map { it.jobId }),
             generation = UUID.randomUUID().toString(),
             validator = previous?.validator,
+            validatorFingerprint = previous?.validatorFingerprint?.takeIf { previous?.resumeKey != null },
+            resumeKey = previous?.resumeKey ?: DownloadResumeKey.generate(),
             exportTreeUri = exportTreeUri,
             partialDocumentUri = previous?.takeIf { it.exportTreeUri == exportTreeUri }?.partialDocumentUri,
             directWrite = previous?.takeIf { it.exportTreeUri == exportTreeUri }?.directWrite ?: true,
@@ -119,16 +129,29 @@ internal class AndroidDownloadStore(private val directory: File) {
 
     private fun save(transfer: AndroidDownloadTransfer) {
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create download state directory" }
+        require(transfer.validatorFingerprint == null ||
+            (transfer.resumeKey != null && transfer.validator != null &&
+                isDownloadRepresentationFingerprint(transfer.validatorFingerprint))) {
+            "Invalid download representation proof"
+        }
         val sourcePayload = PersistedDownloadSourceData(
             sourceUrl = transfer.item.sourceUrl,
             sourceHeaders = transfer.item.sourceHeaders,
             sourceResponseHeaders = transfer.item.sourceResponseHeaders,
             sourceSubtitles = transfer.item.sourceSubtitles,
             subtitleRequests = transfer.item.subtitleRequests,
+            resumeKey = transfer.resumeKey?.encodeForEncryptedStorage(),
         )
         val sourceJson = sourcePayload.takeUnless { it.isEmpty }?.let { json.encodeToString(it) }
         val storageKey = sourceStorageKey(transfer.item.fileName)
-        if (ServerStorage.read(storageKey) != sourceJson) ServerStorage.write(storageKey, sourceJson)
+        if (ServerStorage.read(storageKey) != sourceJson) {
+            ServerStorage.write(storageKey, sourceJson)
+            // The keyed proof must never be published before its secret can be
+            // recovered. A missing key after a crash can only force a restart.
+            if (sourcePayload.resumeKey != null && ServerStorage.read(storageKey) != sourceJson) {
+                throw IOException("Unable to persist download resume key")
+            }
+        }
 
         // These fields are @Transient on DownloadItem by design. Credentials, signed URLs and
         // subtitle headers live separately in the AES-GCM / Android Keystore-backed store.
@@ -174,15 +197,23 @@ internal class AndroidDownloadStore(private val directory: File) {
                     null
                 }
                 val payload = storedPayload ?: legacyPayload
-                val restored = payload?.let {
-                    transfer.copy(item = transfer.item.copy(
-                        sourceUrl = it.sourceUrl,
-                        sourceHeaders = it.sourceHeaders,
-                        sourceResponseHeaders = it.sourceResponseHeaders,
-                        sourceSubtitles = it.sourceSubtitles,
-                        subtitleRequests = it.subtitleRequests,
-                    ))
-                } ?: transfer
+                val resumeKey = DownloadResumeKey.fromEncryptedStorage(payload?.resumeKey)
+                val restoredProof = transfer.validatorFingerprint?.takeIf {
+                    resumeKey != null && transfer.validator != null && isDownloadRepresentationFingerprint(it)
+                }
+                val restored = transfer.copy(
+                    validatorFingerprint = restoredProof,
+                    resumeKey = resumeKey,
+                    item = payload?.let {
+                        transfer.item.copy(
+                            sourceUrl = it.sourceUrl,
+                            sourceHeaders = it.sourceHeaders,
+                            sourceResponseHeaders = it.sourceResponseHeaders,
+                            sourceSubtitles = it.sourceSubtitles,
+                            subtitleRequests = it.subtitleRequests,
+                        )
+                    } ?: transfer.item,
+                )
                 if (transfer.item.subtitleRequests.isNotEmpty() || transfer !== rawTransfer) {
                     runCatching {
                         if (storedPayload == null && legacyPayload != null) {
