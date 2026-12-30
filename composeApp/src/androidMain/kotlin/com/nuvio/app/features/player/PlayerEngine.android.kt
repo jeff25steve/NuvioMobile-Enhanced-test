@@ -605,7 +605,13 @@ private fun ExoPlayerSurface(
     var selectedExternalSubtitleMimeType by remember(playerSourceKey) { mutableStateOf<String?>(null) }
     // Addon subtitle attached by media reload. A player rebuild (libass VIDEO_EFFECT) prepares
     // resolvedMediaItem again, so it must carry this subtitle or the selection is lost.
-    var attachedAddonSubtitleConfig by remember(playerSourceKey) {
+    val subtitleRouteAuthority = remember(context, playerSourceKey, liveStream, diskCacheOwner) {
+        SubtitleRouteAuthority(capturePlaybackSubtitleOwnerFence())
+    }
+    DisposableEffect(subtitleRouteAuthority) {
+        onDispose { subtitleRouteAuthority.retire() }
+    }
+    var attachedAddonSubtitleConfig by remember(playerSourceKey, subtitleRouteAuthority) {
         mutableStateOf<MediaItem.SubtitleConfiguration?>(null)
     }
     val latestSubtitleDelayMs = rememberUpdatedState(subtitleDelayMs)
@@ -720,6 +726,7 @@ private fun ExoPlayerSurface(
         liveStream,
         networkBytesRead,
         diskCacheOwner,
+        subtitleRouteAuthority,
     ) {
         val loopbackSource = isLoopbackPlaybackSource(sourceUrl)
         PlatformPlaybackDataSourceFactory.create(
@@ -729,6 +736,7 @@ private fun ExoPlayerSurface(
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             useLongReadTimeout = loopbackSource,
             externalSubtitlesProvider = { externalSubtitlesRef.get() },
+            subtitleRouteAuthority = subtitleRouteAuthority,
         ).let { factory ->
             // Reuse the resolved item from this composition. MIME resolution can inspect local
             // provider content synchronously; constructing another item here repeats that work.
@@ -840,6 +848,9 @@ private fun ExoPlayerSurface(
         } else {
             setMediaItem(videoMediaItem)
         }
+        // A marked config may survive a concrete player rebuild for this source,
+        // but once the actual MediaItem removes/replaces it, retire its route.
+        subtitleRouteAuthority.retainOnly(videoMediaItem.localConfiguration?.subtitleConfigurations.orEmpty().map { it.uri })
     }
 
     // Identity belongs to this concrete ExoPlayer build, not just its URL.
@@ -859,6 +870,9 @@ private fun ExoPlayerSurface(
         animeRebuildGeneration,
         decoderExclusionGeneration,
         liveStream,
+        // A replaced source authority owns a different DataSource.Factory.
+        // Never keep a concrete player bound to its retired predecessor.
+        subtitleRouteAuthority,
     ) { Any() }
 
     // Each concrete player gets a fresh meter-maturity window; the session key changes on rebuild.
@@ -2635,6 +2649,19 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun setSubtitleUri(url: String) {
+                    if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return
+                    val isLocalSubtitle = url.isLocalSubtitleUri()
+                    if (isLocalSubtitle) {
+                        // Local startup/download subtitles come from the current local launch,
+                        // not an arbitrary addon file/content URI.
+                        if (!isLocalFileSource || externalSubtitlesRef.get().none { it.url == url }) {
+                            InAppLogger.warn("ExoPlayer/Android", "Rejected unauthorized local external subtitle")
+                            return
+                        }
+                    } else if (validatedSubtitleHttpUri(url) == null) {
+                        InAppLogger.warn("ExoPlayer/Android", "Rejected invalid external subtitle URI")
+                        return
+                    }
                     Log.d(TAG, "setSubtitleUri: url=${url.redactedForLogs()}")
                     InAppLogger.info("ExoPlayer/Android", "set external subtitle url=${InAppLogger.redactUrl(url)}")
                     subtitleSelectionJob?.cancel()
@@ -2675,6 +2702,7 @@ private fun ExoPlayerSurface(
                         }
                     }
                     subtitleSelectionJob = coroutineScope.launch {
+                        if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return@launch
                         val currentPosition = exoPlayer.currentPosition
                         val wasPlaying = exoPlayer.isPlaying
                         val currentMediaItem = exoPlayer.currentMediaItem ?: run {
@@ -2690,7 +2718,9 @@ private fun ExoPlayerSurface(
                             "external subtitle resolved mime=$resolvedMime positionMs=$currentPosition wasPlaying=$wasPlaying",
                         )
                         Log.d(TAG, "setSubtitleUri: currentPosition=$currentPosition, wasPlaying=$wasPlaying")
-                        val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(markedSubtitleUri(url))
+                        val subtitleUri = if (isLocalSubtitle) Uri.parse(url) else subtitleRouteAuthority.mark(url)
+                            ?: return@launch
+                        val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(subtitleUri)
                             .setId(addonSubtitleTrackId(url))
                             .setMimeType(resolvedMime)
                             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
@@ -2721,6 +2751,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun clearExternalSubtitle() {
+                    if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return
                     Log.d(TAG, "clearExternalSubtitle called")
                     InAppLogger.info("ExoPlayer/Android", "clear external subtitle")
                     subtitleSelectionJob?.cancel()
@@ -2750,6 +2781,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
+                    if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return
                     Log.d(TAG, "clearExternalSubtitleAndSelect: trackIndex=$trackIndex")
                     InAppLogger.info("ExoPlayer/Android", "clear external subtitle and select builtInIndex=$trackIndex")
                     subtitleSelectionJob?.cancel()
