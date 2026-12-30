@@ -1074,6 +1074,7 @@ private fun HeroPageIndicator(
             backdrop = stripBackdrop,
             reduceMotion = reducedMotion,
             gestureIdentity = pagerState,
+            neutralBackground = fadeColor?.let { state -> { state.value } },
         )
     }
 }
