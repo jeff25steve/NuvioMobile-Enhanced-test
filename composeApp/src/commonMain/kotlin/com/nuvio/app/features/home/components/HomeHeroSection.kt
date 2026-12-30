@@ -505,7 +505,11 @@ internal fun HomeHeroSection(
                 }
             }
 
-            val adaptiveForeground = !isCardStyle && !layout.isTablet && density.fontScale >= 1.3f
+            // Tablet-width split-screen and landscape windows can have very
+            // little height. At accessible font scales, measure actual
+            // foreground needs regardless of width; keep the normal base
+            // geometry as the floor rather than clipping facts or pagination.
+            val adaptiveForeground = !isCardStyle && density.fontScale >= 1.3f
             val heroFadeColorState = LocalDynamicArtworkBackgroundColor.current
             val themeBackground = MaterialTheme.colorScheme.background
             // The typography and logo request policy remain keyed to the
