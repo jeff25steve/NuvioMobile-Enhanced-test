@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -52,6 +53,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -88,6 +91,36 @@ fun ProfileSelectionScreen(
     startupUnlockProfileIndex: Int? = null,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { AvatarRepository.refreshAvatars() }
+    ProfileSelectionContent(
+        profileState = profileState,
+        onProfileSelected = onProfileSelected,
+        onEditProfile = onEditProfile,
+        onAddProfile = onAddProfile,
+        onBack = onBack,
+        interactionEnabled = interactionEnabled,
+        activeProfileIndex = activeProfileIndex,
+        contentVisible = contentVisible,
+        onSignInWithAccount = onSignInWithAccount,
+        modifier = modifier,
+        startupUnlockProfileIndex = startupUnlockProfileIndex,
+    )
+}
+
+@Composable
+internal fun ProfileSelectionContent(
+    profileState: ProfileState,
+    onProfileSelected: (NuvioProfile, Offset) -> Unit,
+    onEditProfile: (NuvioProfile) -> Unit,
+    onAddProfile: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    interactionEnabled: Boolean = true,
+    activeProfileIndex: Int? = null,
+    contentVisible: Boolean = true,
+    onSignInWithAccount: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    startupUnlockProfileIndex: Int? = null,
+) {
     val scope = rememberCoroutineScope()
     // Paired with the tapped avatar's on-screen center at the moment of the tap, so once the PIN
     // is verified the caller can still glide the transition emblem out from that exact spot.
@@ -168,10 +201,6 @@ fun ProfileSelectionScreen(
     }
 
     LaunchedEffect(Unit) {
-        AvatarRepository.refreshAvatars()
-    }
-
-    LaunchedEffect(Unit) {
         launch { titleAlpha.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
         launch { titleOffset.animateTo(0f, tween(600, easing = FastOutSlowInEasing)) }
         delay(300)
@@ -190,6 +219,9 @@ fun ProfileSelectionScreen(
             .fillMaxSize(),
     ) {
         val isTabletLayout = maxWidth >= 768.dp
+        val fontScale = LocalDensity.current.fontScale
+        val grid = profileSelectionGrid(maxWidth.value, fontScale, isTabletLayout)
+        val cardWidth = grid.cardWidthDp.dp
         ProfileBackgroundBackdrop(
             profile = backgroundProfile,
             modifier = Modifier.fillMaxSize(),
@@ -200,13 +232,9 @@ fun ProfileSelectionScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = statusBarTop)
-                    .then(
-                        if (isTabletLayout) {
-                            Modifier
-                        } else {
-                            Modifier.verticalScroll(rememberScrollState())
-                        },
-                    )
+                    // Fill the viewport minimum, center tablet content only when it fits,
+                    // and allow overflow to scroll in compact height or large text.
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp),
                 verticalArrangement = if (isTabletLayout) Arrangement.Center else Arrangement.Top,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -250,6 +278,7 @@ fun ProfileSelectionScreen(
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.graphicsLayer {
                         alpha = titleAlpha.value
                         translationY = titleOffset.value
@@ -270,7 +299,7 @@ fun ProfileSelectionScreen(
                             modifier = Modifier
                                 .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(grid.gapDp.dp),
                         ) {
                             for (currentIndex in 0 until items) {
                                 if (currentIndex < profiles.size) {
@@ -278,6 +307,7 @@ fun ProfileSelectionScreen(
                                     ProfileAvatarCard(
                                         profile = profile,
                                         isEditMode = isEditMode,
+                                        cardWidth = cardWidth,
                                         animDelay = currentIndex * 80,
                                         enabled = interactionEnabled,
                                         onClick = { tapCenter ->
@@ -286,6 +316,7 @@ fun ProfileSelectionScreen(
                                     )
                                 } else {
                                     AddProfileCard(
+                                        cardWidth = cardWidth,
                                         animDelay = currentIndex * 80,
                                         enabled = interactionEnabled,
                                         onClick = onAddProfile,
@@ -303,10 +334,10 @@ fun ProfileSelectionScreen(
                         var index = 0
                         while (index < items) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+                                horizontalArrangement = Arrangement.spacedBy(grid.gapDp.dp, Alignment.CenterHorizontally),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                for (col in 0..1) {
+                                repeat(grid.columns) {
                                     if (index < items) {
                                         val currentIndex = index
                                         if (currentIndex < profiles.size) {
@@ -314,6 +345,7 @@ fun ProfileSelectionScreen(
                                             ProfileAvatarCard(
                                                 profile = profile,
                                                 isEditMode = isEditMode,
+                                                cardWidth = cardWidth,
                                                 animDelay = currentIndex * 80,
                                                 enabled = interactionEnabled,
                                                 onClick = { tapCenter ->
@@ -322,6 +354,7 @@ fun ProfileSelectionScreen(
                                             )
                                         } else {
                                             AddProfileCard(
+                                                cardWidth = cardWidth,
                                                 animDelay = currentIndex * 80,
                                                 enabled = interactionEnabled,
                                                 onClick = onAddProfile,
@@ -330,7 +363,7 @@ fun ProfileSelectionScreen(
                                         index++
                                     } else {
                                         if (profiles.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.width(150.dp))
+                                            Spacer(modifier = Modifier.width(cardWidth))
                                         }
                                     }
                                 }
@@ -355,8 +388,11 @@ fun ProfileSelectionScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
                             shape = RoundedCornerShape(24.dp),
                         )
+                        .heightIn(min = 48.dp)
                         .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
+                        .testTag("profile-selection-manage")
                         .padding(horizontal = 24.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = if (isEditMode) {
@@ -368,22 +404,30 @@ fun ProfileSelectionScreen(
                         color = if (isEditMode) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
                     )
                 }
 
                 if (onSignInWithAccount != null) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = stringResource(Res.string.settings_account_sign_in_with_account),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
+                    Box(
                         modifier = Modifier
                             .graphicsLayer { alpha = manageAlpha.value }
                             .clip(RoundedCornerShape(24.dp))
+                            .heightIn(min = 48.dp)
                             .clickable(enabled = interactionEnabled, onClick = onSignInWithAccount)
+                            .testTag("profile-selection-sign-in")
                             .padding(horizontal = 24.dp, vertical = 10.dp),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.settings_account_sign_in_with_account),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(if (isTabletLayout) 0.dp else 32.dp))
@@ -423,6 +467,7 @@ fun ProfileSelectionScreen(
 private fun ProfileAvatarCard(
     profile: NuvioProfile,
     isEditMode: Boolean,
+    cardWidth: androidx.compose.ui.unit.Dp,
     animDelay: Int,
     enabled: Boolean,
     onClick: (Offset) -> Unit,
@@ -460,7 +505,7 @@ private fun ProfileAvatarCard(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(150.dp)
+            .width(cardWidth)
             .graphicsLayer {
                 alpha = animAlpha.value
                 scaleX = animScale.value * pressScale
@@ -484,11 +529,13 @@ private fun ProfileAvatarCard(
             .semantics {
                 role = Role.Button
             }
+            .testTag("profile-selection-card-${profile.profileIndex}")
             .padding(8.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(110.dp)
+                .testTag("profile-selection-avatar-${profile.profileIndex}")
                 .onGloballyPositioned { coordinates ->
                     avatarCenterInWindow = coordinates.positionInWindow() + Offset(
                         coordinates.size.width / 2f,
@@ -598,7 +645,7 @@ private fun ProfileAvatarCard(
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -606,6 +653,7 @@ private fun ProfileAvatarCard(
 
 @Composable
 private fun AddProfileCard(
+    cardWidth: androidx.compose.ui.unit.Dp,
     animDelay: Int,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -628,7 +676,7 @@ private fun AddProfileCard(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(150.dp)
+            .width(cardWidth)
             .graphicsLayer {
                 alpha = animAlpha.value
                 scaleX = animScale.value * pressScale
@@ -642,6 +690,7 @@ private fun AddProfileCard(
                 indication = null,
                 onClick = onClick,
             )
+            .testTag("profile-selection-add")
             .padding(8.dp),
     ) {
         Box(
