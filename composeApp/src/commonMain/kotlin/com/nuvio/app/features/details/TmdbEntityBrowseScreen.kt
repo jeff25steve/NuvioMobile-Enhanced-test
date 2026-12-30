@@ -31,11 +31,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +60,7 @@ import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.landscapePosterHeightForWidth
 import com.nuvio.app.core.ui.landscapePosterWidth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.core.ui.skeleton
 import com.nuvio.app.features.details.components.DetailPosterRailSection
@@ -63,13 +69,15 @@ import com.nuvio.app.features.tmdb.TmdbEntityBrowseData
 import com.nuvio.app.features.tmdb.TmdbEntityKind
 import com.nuvio.app.features.tmdb.TmdbEntityMediaType
 import com.nuvio.app.features.tmdb.TmdbEntityRailType
+import com.nuvio.app.features.tmdb.TmdbEntityRail
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.watched.WatchedRepository
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 
-private sealed interface EntityBrowseUiState {
+internal sealed interface EntityBrowseUiState {
     data object Loading : EntityBrowseUiState
     data class Error(val message: String) : EntityBrowseUiState
     data class Success(val data: TmdbEntityBrowseData) : EntityBrowseUiState
@@ -148,42 +156,192 @@ fun TmdbEntityBrowseScreen(
         ?: if (!ownerAccess.admitted) EntityBrowseUiState.Error(loadFailedMessage)
         else EntityBrowseUiState.Loading
 
-    Box(modifier = modifier.fillMaxSize()) {
-        key(currentOwner?.key, entityKind, entityId, entityName, sourceType, creditSource) {
-            Crossfade(
-                targetState = visibleState,
-                label = "EntityBrowseCrossfade",
-            ) { state ->
-                when (state) {
-                    is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
-                    is EntityBrowseUiState.Error -> EntityBrowseError(
-                        message = state.message,
-                        onRetry = { retry++ },
-                    )
-                    is EntityBrowseUiState.Success -> EntityBrowseContent(
-                        data = state.data,
-                        sourceType = sourceType,
-                        watchedKeys = watchedUiState.watchedKeys,
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                        onOpenMeta = { preview -> if (owner?.isCurrent() == true) onOpenMeta(preview) },
-                    )
-                }
+    // Observe the existing settings while this route is visible; no new
+    // metadata requests are introduced by the local expanded grid.
+    val tmdbSettings by remember {
+        TmdbSettingsRepository.ensureLoaded()
+        TmdbSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val playerSettings by remember {
+        PlayerSettingsRepository.ensureLoaded()
+        PlayerSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val visibleData = (visibleState as? EntityBrowseUiState.Success)?.data
+    val gridConsentObserved = visibleData?.let { data ->
+        entityCreditGridConsent(
+            data.header.kind, data.header.id,
+            tmdbSettings.enabled, tmdbSettings.useProductions, tmdbSettings.useNetworks,
+            playerSettings.privateViewingEnabled, TmdbSettingsRepository.hasEffectiveApiCredential(),
+        )
+    } == true
+
+    EntityBrowseSurface(
+        visibleState = visibleState,
+        sourceType = sourceType,
+        routeIdentity = listOf(entityKind, entityId, entityName, sourceType, creditSource),
+        ownerKey = currentOwner?.key,
+        ownerAdmitted = ownerAccess.admitted,
+        watchedKeys = watchedUiState.watchedKeys,
+        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+        gridConsentObserved = gridConsentObserved,
+        ownerIsCurrent = { owner?.isCurrent() == true },
+        gridConsentIsCurrent = { data ->
+            val settings = TmdbSettingsRepository.snapshot()
+            entityCreditGridConsent(
+                data.header.kind, data.header.id,
+                settings.enabled, settings.useProductions, settings.useNetworks,
+                PlayerSettingsRepository.uiState.value.privateViewingEnabled,
+                TmdbSettingsRepository.hasEffectiveApiCredential(),
+            )
+        },
+        onBack = onBack,
+        onOpenMeta = onOpenMeta,
+        onRetry = { retry++ },
+        modifier = modifier,
+    )
+}
+
+/** Presentation-only surface: the selected key is saveable, the rail itself never is. */
+@Composable
+internal fun EntityBrowseSurface(
+    visibleState: EntityBrowseUiState,
+    sourceType: String,
+    routeIdentity: Any,
+    ownerKey: Any?,
+    ownerAdmitted: Boolean,
+    watchedKeys: Set<String>,
+    fullyWatchedSeriesKeys: Set<String>,
+    gridConsentObserved: Boolean,
+    ownerIsCurrent: () -> Boolean,
+    gridConsentIsCurrent: (TmdbEntityBrowseData) -> Boolean,
+    onBack: () -> Unit,
+    onOpenMeta: (MetaPreview) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // The complete local selection belongs to this exact route/owner subtree.
+    // A replacement owner gets fresh state; same-owner configuration restore
+    // uses the ordinary saveable key without storing the owner or any media list.
+    key(routeIdentity, ownerKey) {
+        var selectedRailKey by rememberSaveable { mutableStateOf<String?>(null) }
+        val visibleData = (visibleState as? EntityBrowseUiState.Success)?.data
+        val ownerCurrent = ownerIsCurrent()
+        val gridAllowed = visibleData != null && gridConsentObserved && gridConsentIsCurrent(visibleData)
+        val selectedRail = findAdmittedEntityCreditRail(visibleData, selectedRailKey, ownerCurrent, gridAllowed)
+
+        // Preserve referential publication equality. Equal-looking replacement
+        // data must not accidentally admit a queued click from the old rail.
+        val latestData = remember { mutableStateOf<TmdbEntityBrowseData?>(null, referentialEqualityPolicy()) }
+        latestData.value = visibleData
+        val surfaceAlive = remember { mutableStateOf(true) }
+        DisposableEffect(Unit) {
+            onDispose {
+                surfaceAlive.value = false
+                latestData.value = null
             }
         }
+        val latestOwnerCheck by rememberUpdatedState(ownerIsCurrent)
+        val latestConsentCheck by rememberUpdatedState(gridConsentIsCurrent)
+        val latestConsentObserved by rememberUpdatedState(gridConsentObserved)
+        val latestOpenMeta by rememberUpdatedState(onOpenMeta)
+        val selectionEpoch = remember(selectedRailKey, ownerKey, routeIdentity, ownerCurrent, gridAllowed) { Any() }
+        val latestEpoch = remember { mutableStateOf(selectionEpoch, referentialEqualityPolicy()) }
+        latestEpoch.value = selectionEpoch
 
-        if (!LocalUseNativeNavigation.current) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(start = 4.dp, top = 4.dp)
-                    .align(Alignment.TopStart),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(Res.string.action_back),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
+        LaunchedEffect(selectedRailKey, visibleData, ownerCurrent, ownerAdmitted, gridAllowed) {
+            if (selectedRailKey != null &&
+                ((!ownerCurrent && ownerAdmitted) || (visibleData != null && selectedRail == null))
+            ) selectedRailKey = null
+        }
+        PlatformBackHandler(enabled = selectedRail != null) {
+            if (surfaceAlive.value) selectedRailKey = null
+        }
+
+        fun consentNow(data: TmdbEntityBrowseData?): Boolean =
+            surfaceAlive.value && data != null && latestConsentObserved && latestConsentCheck(data)
+
+        Box(modifier = modifier.fillMaxSize()) {
+            // Keep the page's ordinary vertical and shelf scroll state while the
+            // local grid owns the viewport. The holder is retired with the owner.
+            val railPageState = rememberSaveableStateHolder()
+            if (selectedRail != null && visibleData != null) {
+                val renderedKey = selectedRail.creditRailKey()
+                key(renderedKey) {
+                    CreditRailGrid(
+                        title = entityRailTitle(selectedRail, visibleData.header.id == 0),
+                        subtitle = visibleData.header.name,
+                        items = selectedRail.items,
+                        watchedKeys = watchedKeys,
+                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                        onBack = {
+                            if (surfaceAlive.value && latestEpoch.value === selectionEpoch && selectedRailKey == renderedKey) {
+                                selectedRailKey = null
+                            }
+                        },
+                        onOpenMeta = { requested ->
+                            if (surfaceAlive.value && latestEpoch.value === selectionEpoch) {
+                                val current = latestData.value
+                                admitEntityCreditRailItem(
+                                    current, selectedRailKey, selectedRail, requested,
+                                    ownerCurrent = latestOwnerCheck(),
+                                    consentCurrent = consentNow(current),
+                                )?.let(latestOpenMeta)
+                            }
+                        },
+                    )
+                }
+            } else {
+                railPageState.SaveableStateProvider("entity-rail-page") {
+                    Crossfade(
+                        targetState = visibleState,
+                        label = "EntityBrowseCrossfade",
+                    ) { state ->
+                        when (state) {
+                            is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
+                            is EntityBrowseUiState.Error -> EntityBrowseError(
+                                message = state.message,
+                                onRetry = onRetry,
+                            )
+                            is EntityBrowseUiState.Success -> EntityBrowseContent(
+                                data = state.data,
+                                sourceType = sourceType,
+                                watchedKeys = watchedKeys,
+                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                onOpenMeta = { preview ->
+                                    if (surfaceAlive.value && latestOwnerCheck()) latestOpenMeta(preview)
+                                },
+                                onViewAllRail = if (gridAllowed && ownerCurrent && visibleData === state.data) {
+                                    { renderedRail ->
+                                        val current = latestData.value
+                                        val requestedKey = renderedRail.creditRailKey()
+                                        if (surfaceAlive.value && latestEpoch.value === selectionEpoch && selectedRailKey == null &&
+                                            findAdmittedEntityCreditRail(
+                                                current, requestedKey, latestOwnerCheck(), consentNow(current),
+                                            ) === renderedRail
+                                        ) selectedRailKey = requestedKey
+                                    }
+                                } else null,
+                            )
+                        }
+                    }
+
+                }
+
+                if (!LocalUseNativeNavigation.current) {
+                    IconButton(
+                        onClick = { if (surfaceAlive.value) onBack() },
+                        modifier = Modifier
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(start = 4.dp, top = 4.dp)
+                            .align(Alignment.TopStart),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(Res.string.action_back),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }
@@ -196,6 +354,7 @@ private fun EntityBrowseContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
     onOpenMeta: (MetaPreview) -> Unit,
+    onViewAllRail: ((TmdbEntityRail) -> Unit)?,
 ) {
     val backgroundUrl = remember(data.rails, sourceType) {
         val preferredMediaType = if (sourceType.trim().equals("movie", ignoreCase = true)) {
@@ -239,6 +398,7 @@ private fun EntityBrowseContent(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     onOpenMeta = onOpenMeta,
+                    onViewAllRail = onViewAllRail,
                 )
             } else if (data.rails.isEmpty()) {
                 Box(
@@ -273,6 +433,9 @@ private fun EntityBrowseContent(
                             watchedKeys = watchedKeys,
                             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                             headerHorizontalPadding = 20.dp,
+                            onViewAllClick = onViewAllRail?.takeIf {
+                                findAdmittedEntityCreditRail(data, rail.creditRailKey(), true, true) === rail
+                            }?.let { open -> { open(rail) } },
                             onPosterClick = onOpenMeta,
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -291,6 +454,7 @@ private fun WideEntityBrowseContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
     onOpenMeta: (MetaPreview) -> Unit,
+    onViewAllRail: ((TmdbEntityRail) -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -342,6 +506,9 @@ private fun WideEntityBrowseContent(
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         headerHorizontalPadding = 0.dp,
+                        onViewAllClick = onViewAllRail?.takeIf {
+                            findAdmittedEntityCreditRail(data, rail.creditRailKey(), true, true) === rail
+                        }?.let { open -> { open(rail) } },
                         onPosterClick = onOpenMeta,
                     )
                 }
