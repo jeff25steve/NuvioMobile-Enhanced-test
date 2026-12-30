@@ -28,6 +28,7 @@ import com.nuvio.app.features.home.MetaPreview
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.After
@@ -79,6 +80,8 @@ class HomeHeroReduceMotionAutoplayInterruptionTest {
         }
         compose.mainClock.advanceTimeBy(600L)
         compose.mainClock.autoAdvance = false
+        waitForPausedDraw()
+        assertEquals("1 of 2", selectedState())
         val hero = compose.onNodeWithTag(HERO)
         val firstBlue = upperBlue("first-settled")
 
@@ -90,6 +93,8 @@ class HomeHeroReduceMotionAutoplayInterruptionTest {
             up()
         }
         compose.mainClock.advanceTimeBy(500L)
+        waitForPausedDraw()
+        assertEquals("2 of 2", selectedState())
         compose.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
         val secondBlue = upperBlue("second-settled")
         assertTrue(secondBlue - firstBlue > 50, "Art mixture witness must distinguish the pages")
@@ -99,20 +104,41 @@ class HomeHeroReduceMotionAutoplayInterruptionTest {
             up()
         }
         compose.mainClock.advanceTimeBy(500L)
+        waitForPausedDraw()
+        assertEquals("1 of 2", selectedState())
         compose.onNodeWithText(FIRST_TITLE).assertIsDisplayed()
+        assertTrue(abs(upperBlue("first-return-settled") - firstBlue) <= 4,
+            "Manual return must settle the first artwork before starting autoplay")
 
         // Re-enable in place; no synthetic touch, direct page request or
         // separate animator is involved in the scheduled transition.
         compose.runOnIdle { scale.floatValue = 1f }
         compose.mainClock.advanceTimeByFrame()
+        waitForPausedDraw()
+        assertEquals("1 of 2", selectedState())
+        val enabledAt = compose.mainClock.currentTime
         compose.mainClock.advanceTimeBy(7_500L)
+        waitForPausedDraw()
         var witness: Float? = null
-        repeat(30) {
+        var minBlue = Int.MAX_VALUE
+        var maxBlue = Int.MIN_VALUE
+        // Same 1,920 ms observation budget, now inspect every drawn frame
+        // with automatic clock advancement still disabled.
+        repeat(120) {
             if (witness != null) return@repeat
-            compose.mainClock.advanceTimeBy(64L)
+            compose.mainClock.advanceTimeBy(16L)
+            waitForPausedDraw()
             val sample = upperBlue()
+            minBlue = minOf(minBlue, sample)
+            maxBlue = maxOf(maxBlue, sample)
             val mixture = (sample - firstBlue).toFloat() / (secondBlue - firstBlue)
+            val elapsed = compose.mainClock.currentTime - enabledAt
+            println("HERO-REDUCED-AUTOPLAY sample elapsedMs=$elapsed selected=${selectedState()} blue=$sample mixture=$mixture")
             if (mixture in 0.25f..0.75f) witness = mixture
+        }
+        if (witness == null) {
+            upperBlue("missing-mixed-frame")
+            println("HERO-REDUCED-AUTOPLAY no mixed frame: first=$firstBlue second=$secondBlue min=$minBlue max=$maxBlue elapsedMs=${compose.mainClock.currentTime - enabledAt}")
         }
         assertTrue(witness != null, "Autoplay did not actually enter a mixed artwork frame")
         val before = upperBlue("before-scale-zero")
@@ -121,11 +147,11 @@ class HomeHeroReduceMotionAutoplayInterruptionTest {
 
         compose.runOnIdle { scale.floatValue = 0f }
         compose.mainClock.advanceTimeByFrame()
+        waitForPausedDraw()
         compose.mainClock.advanceTimeBy(800L)
-        compose.waitForIdle()
+        waitForPausedDraw()
         val after = upperBlue("after-scale-zero")
-        val state = compose.onNodeWithContentDescription("Featured titles")
-            .fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        val state = selectedState()
         val expectedBlue: Int
         when (state) {
             "1 of 2" -> {
@@ -144,8 +170,26 @@ class HomeHeroReduceMotionAutoplayInterruptionTest {
         assertTrue(abs(after - expectedBlue) <= 4,
             "Settled selected artwork differs from actual endpoint: $after vs $expectedBlue")
         compose.mainClock.advanceTimeBy(10_000L)
+        waitForPausedDraw()
+        assertEquals(state, selectedState())
         assertTrue(abs(upperBlue("after-disabled-dwell") - expectedBlue) <= 4,
             "Autoplay must stay disabled after a live scale change")
+    }
+
+    private fun waitForPausedDraw() {
+        val frameTime = compose.mainClock.currentTime
+        compose.waitForIdle()
+        assertEquals(frameTime, compose.mainClock.currentTime, "Awaiting Android draw advanced the paused clock")
+    }
+
+    private fun selectedState(): String {
+        val frameTime = compose.mainClock.currentTime
+        val state = compose.onNodeWithContentDescription("Featured titles")
+            .fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        if (!compose.mainClock.autoAdvance) {
+            assertEquals(frameTime, compose.mainClock.currentTime, "Reading semantics advanced the paused clock")
+        }
+        return state
     }
 
     private fun localArt(upper: Int): String {
@@ -164,8 +208,12 @@ class HomeHeroReduceMotionAutoplayInterruptionTest {
     }
 
     private fun upperBlue(evidenceName: String? = null): Int {
+        val frameTime = compose.mainClock.currentTime
         val bitmap = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
         return try {
+            if (!compose.mainClock.autoAdvance) {
+                assertEquals(frameTime, compose.mainClock.currentTime, "Capturing artwork advanced the paused clock")
+            }
             if (evidenceName != null && System.getenv("GITHUB_ACTIONS") == "true") {
                 val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
                 val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
