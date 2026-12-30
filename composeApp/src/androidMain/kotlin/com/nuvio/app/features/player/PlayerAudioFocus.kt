@@ -5,6 +5,7 @@ import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioFocusRequestCompat
 import androidx.media3.common.audio.AudioManagerCompat
 import androidx.media3.common.util.UnstableApi
@@ -24,6 +25,11 @@ internal class AudioFocusResumePolicy {
 
     fun onUserPause() {
         resumeOnGain = false
+    }
+
+    /** A route-loss pause is terminal for any deferred focus-resume intent. */
+    fun onExoPause(reason: Int) {
+        if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) onUserPause()
     }
 
     fun consumeResumeOnGain(): Boolean {
@@ -84,6 +90,11 @@ internal class PlayerAudioFocus(
     /** Clears an automatic-resume request when the user explicitly pauses playback. */
     fun onUserPause() {
         resumePolicy.onUserPause()
+    }
+
+    /** Ignore ordinary pause notifications from our own transient focus callback. */
+    fun onExoPause(reason: Int) {
+        resumePolicy.onExoPause(reason)
     }
 
     fun abandon() {

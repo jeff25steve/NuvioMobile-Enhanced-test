@@ -1032,6 +1032,7 @@ private fun ExoPlayerSurface(
         val playerBuilder = ExoPlayer.Builder(context)
             .setBandwidthMeter(bandwidthMeter)
             .setAudioAttributes(playbackAudioAttributes, false)
+            .setHandleAudioBecomingNoisy(true)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
 
@@ -1828,6 +1829,7 @@ private fun ExoPlayerSurface(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 updateAlwaysFrameRateState(playWhenReady = playWhenReady)
                 if (playWhenReady) audioFocus.request()
+                else audioFocus.onExoPause(reason)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
