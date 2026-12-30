@@ -3,6 +3,8 @@ package com.nuvio.app.features.details.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,11 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.format.formatUsdAmountForDisplay
@@ -23,6 +31,10 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+
+// Provider metadata fields are not individually capped by every source. Do not
+// increase the existing layout cost for exceptionally large raw values.
+private const val MAX_FULL_DETAIL_FACT_CODE_UNITS = 1_024
 
 @Composable
 fun DetailAdditionalInfoSection(
@@ -60,6 +72,7 @@ fun DetailAdditionalInfoSection(
     }
     if (rows.isEmpty()) return
 
+    val textMeasurer = rememberTextMeasurer(cacheSize = 0)
     DetailSection(
         title = title,
         modifier = modifier,
@@ -70,6 +83,7 @@ fun DetailAdditionalInfoSection(
                 label = label,
                 value = value,
                 showDivider = index < rows.lastIndex,
+                textMeasurer = textMeasurer,
             )
         }
     }
@@ -80,36 +94,80 @@ private fun DetailInfoRow(
     label: String,
     value: String,
     showDivider: Boolean,
+    textMeasurer: TextMeasurer,
 ) {
-    androidx.compose.foundation.layout.Column(
+    val labelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+    val valueStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+    val valueColor = MaterialTheme.colorScheme.onSurface
+    val density = LocalDensity.current
+    val gapPx = with(density) { 16.dp.roundToPx() }
+    Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = value,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.End,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val widthPx = constraints.maxWidth
+            val stack = if (value.length > MAX_FULL_DETAIL_FACT_CODE_UNITS || !constraints.hasBoundedWidth) {
+                false
+            } else if (widthPx <= gapPx) {
+                true
+            } else remember(label, value, labelStyle, valueStyle, widthPx, gapPx, textMeasurer) {
+                val measuredLabel = textMeasurer.measure(
+                    text = AnnotatedString(label),
+                    style = labelStyle,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = widthPx),
+                )
+                val valueWidth = widthPx - measuredLabel.size.width - gapPx
+                if (measuredLabel.hasVisualOverflow || valueWidth <= 0) true
+                else {
+                    val measuredValue = textMeasurer.measure(
+                        text = AnnotatedString(value),
+                        style = valueStyle.copy(textAlign = TextAlign.End),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        constraints = Constraints(minWidth = valueWidth, maxWidth = valueWidth),
+                    )
+                    measuredValue.hasVisualOverflow ||
+                        (0 until measuredValue.lineCount).any(measuredValue::isLineEllipsized)
+                }
+            }
+
+            if (stack) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(text = label, style = labelStyle, color = labelColor)
+                    Text(
+                        text = value,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = valueStyle,
+                        color = valueColor,
+                        textAlign = TextAlign.Start,
+                    )
+                }
+            } else {
+                // Keep the existing compact geometry when both facts fit, and
+                // the existing bounded presentation for pathological raw values.
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = label, style = labelStyle, color = labelColor)
+                    Text(
+                        text = value,
+                        modifier = Modifier.weight(1f).padding(start = 16.dp),
+                        style = valueStyle,
+                        color = valueColor,
+                        textAlign = TextAlign.End,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
 
         if (showDivider) {
