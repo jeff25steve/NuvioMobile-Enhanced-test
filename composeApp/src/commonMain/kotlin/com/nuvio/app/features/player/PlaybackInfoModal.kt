@@ -50,6 +50,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_playback_info
+import nuvio.composeapp.generated.resources.player_playback_buffer_estimate_title
+import nuvio.composeapp.generated.resources.player_playback_buffer_reported_ahead
+import nuvio.composeapp.generated.resources.player_playback_buffer_speed_reserve
+import nuvio.composeapp.generated.resources.player_playback_buffer_seconds
+import nuvio.composeapp.generated.resources.player_playback_buffer_under_tenth
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.liquidGlassForSurface
@@ -64,6 +69,7 @@ internal fun PlaybackInfoModal(
     selectedQualityIsAuto: Boolean = false,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    bufferReserve: PlaybackBufferReserve? = null,
 ) {
     val parsed = remember(mediaInfoJson) {
         runCatching { Json.parseToJsonElement(mediaInfoJson).jsonObject }
@@ -151,7 +157,7 @@ internal fun PlaybackInfoModal(
 
                         HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
 
-                        if (parsed == null && !hasSelectedQuality) {
+                        if (parsed == null && !hasSelectedQuality && bufferReserve == null) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -170,6 +176,7 @@ internal fun PlaybackInfoModal(
                                 parsed = parsed,
                                 selectedQualityVariant = selectedQualityVariant,
                                 selectedQualityIsAuto = selectedQualityIsAuto,
+                                bufferReserve = bufferReserve,
                                 modifier = Modifier
                                     .weight(1f)
                                     .verticalScroll(rememberScrollState()),
@@ -187,6 +194,7 @@ private fun PlaybackInfoContent(
     parsed: JsonObject?,
     selectedQualityVariant: PlayerQualityVariant?,
     selectedQualityIsAuto: Boolean,
+    bufferReserve: PlaybackBufferReserve?,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -225,6 +233,25 @@ private fun PlaybackInfoContent(
                 }
             if (variant.codecs.isNotBlank()) {
                 InfoRow(label = "Declared Codecs", value = variant.codecs)
+            }
+        }
+
+        bufferReserve?.let { reserve ->
+            SectionHeader(title = stringResource(Res.string.player_playback_buffer_estimate_title))
+            InfoRow(
+                label = stringResource(Res.string.player_playback_buffer_reported_ahead),
+                value = playbackBufferDurationLabel(reserve.mediaAheadMs),
+            )
+            val wallAheadMs = reserve.wallAheadMs
+            val speed = reserve.playbackSpeed
+            if (wallAheadMs != null && speed != null) {
+                InfoRow(
+                    label = stringResource(
+                        Res.string.player_playback_buffer_speed_reserve,
+                        formatPlaybackSpeedLabel(speed),
+                    ),
+                    value = playbackBufferDurationLabel(wallAheadMs),
+                )
             }
         }
 
@@ -466,6 +493,16 @@ private fun PlaybackInfoContent(
             }
         }
     }
+}
+
+@Composable
+private fun playbackBufferDurationLabel(ms: Long): String {
+    if (ms >= 60_000L) return formatPlaybackTime(ms)
+    if (ms in 1L..99L) return stringResource(Res.string.player_playback_buffer_under_tenth)
+    val tenths = ms / 100L
+    val seconds = if (tenths % 10L == 0L) (tenths / 10L).toString()
+    else "${tenths / 10L}.${tenths % 10L}"
+    return stringResource(Res.string.player_playback_buffer_seconds, seconds)
 }
 
 @Composable
