@@ -251,7 +251,7 @@ internal class AiostreamsAssEngine(
         if (released || !current()) return false
         // This is the existing enqueue contract, not confirmation of native parse.
         // The worker checks this same selection and file generation before parsing.
-        ass.addScript(EXTERNAL_KEY, script, current)
+        ass.addExternalScript(EXTERNAL_KEY, script, current)
         externalKey = EXTERNAL_KEY
         readBack = null
         show()
