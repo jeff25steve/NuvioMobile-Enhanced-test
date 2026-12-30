@@ -1,0 +1,208 @@
+name: Qualify isolated full-bleed hero motion without press ripple
+on:
+  push:
+    branches: [dot/research-home-hero-motion-no-ripple-20261230]
+    paths: [.github/workflows/research-home-hero-motion-no-ripple.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: 'df40aa9ad196643771cab9e8c085a0825d65cfd4'
+  FIX_HEAD: 'efea8090a39c46299e9af9aa6daf1f68d24c8d62'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-home-hero-no-ripple-motion-evidence
+  cancel-in-progress: true
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-home-hero-motion-no-ripple-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Admit exact current hero repair and isolated research parent
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nfix_head=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" "$FIX_HEAD" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-only "$RESEARCH_PARENT" "$GITHUB_SHA")" = ".github/workflows/research-home-hero-motion-no-ripple.yml"
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          git fetch --no-tags --depth=2 origin +refs/pull/904/head:refs/remotes/pull/904/head
+          test "$(git rev-parse refs/remotes/pull/904/head)" = "$FIX_HEAD"
+          test "$(git cat-file -p "$FIX_HEAD" | sed -n '/^$/q; s/^parent //p')" = "$RESEARCH_PARENT"
+          test "$(git rev-parse "$FIX_HEAD^{tree}")" = b8f2453ff7146d2df0fe477d0ad32aa79c69b116
+          source_path="composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt"
+          test_path="composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroMotionFrameTraceTest.kt"
+          printf '%s\n' "$source_path" "$test_path" | sort > "$evidence/expected-source-paths.txt"
+          git diff --name-only "$RESEARCH_PARENT" "$FIX_HEAD" | sort > "$evidence/actual-source-paths.txt"
+          cmp "$evidence/expected-source-paths.txt" "$evidence/actual-source-paths.txt"
+          test "$(git rev-parse "$RESEARCH_PARENT:$source_path")" = aff9523c73bf6e7279b8d20115e1881a00c55502
+          test "$(git rev-parse "$RESEARCH_PARENT:$test_path")" = 5300da9e6e8f1e70d3978fe77d08a5109bee3728
+          test "$(git rev-parse "$FIX_HEAD:$source_path")" = c262216c8ad9f65469319a13121b2df4ae459a78
+          test "$(git rev-parse "$FIX_HEAD:$test_path")" = 4c3c8efe3b8098603256932ee355a4c4b7fe4953
+          git worktree add --detach "$work" "$FIX_HEAD"
+          test "$(git -C "$work" rev-parse HEAD)" = "$FIX_HEAD"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+          printf '%s %s\n%s %s\n' c262216c8ad9f65469319a13121b2df4ae459a78 "$source_path" 4c3c8efe3b8098603256932ee355a4c4b7fe4953 "$test_path" > "$evidence/source-blobs.txt"
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute exact native hero motion and deliberate tap qualification
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$FIX_HEAD"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.features.home.components.HomeHeroMotionFrameTraceTest.preservesReadableSelectedTitleInkAndActionDuringSwipeAndReversal'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+            if [[ -d "$result_dir/visual-evidence" && ! -L "$result_dir/visual-evidence" ]]; then
+              mkdir -p "$evidence/visual"
+              find "$result_dir/visual-evidence" -maxdepth 1 -type f -name 'home-hero-motion-trace-*.png' -exec cp -- {} "$evidence/visual/" \;
+            fi
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, struct, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {"com.nuvio.app.features.home.components.HomeHeroMotionFrameTraceTest": 1}
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              keys = {(c.get("classname"), c.get("name")) for c in cases}
+              assert len(keys) == len(cases), name
+              actual[name] = len(cases)
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, case.get("name")))
+          print("ACTUAL-FOCUSED-INVENTORY", actual)
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert actual == expected, (actual, expected)
+          assert sum(actual.values()) == 1
+          expected_png = {"home-hero-motion-trace-first-settled.png", "home-hero-motion-trace-second-settled.png", "home-hero-motion-trace-forward-32.png", "home-hero-motion-trace-forward-40.png", "home-hero-motion-trace-forward-45.png", "home-hero-motion-trace-forward-50.png", "home-hero-motion-trace-forward-55.png", "home-hero-motion-trace-forward-60.png", "home-hero-motion-trace-forward-68.png", "home-hero-motion-trace-reverse-40.png"}
+          images = {p.name: p for p in (root / "visual").glob("*.png")}
+          assert set(images) == expected_png, sorted(images)
+          for name, path in images.items():
+              with path.open("rb") as f:
+                  data = f.read(24)
+              assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
+              width, height = struct.unpack(">II", data[16:24])
+              assert width > 0 and height > 0, name
+              print("ACTUAL-NATIVE-CAPTURE", name, width, height)
+          assert not failures, failures
+          print("One actual focused hero motion test and ten exact native frame captures produced; research only.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-home-hero-motion-no-ripple-host-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
