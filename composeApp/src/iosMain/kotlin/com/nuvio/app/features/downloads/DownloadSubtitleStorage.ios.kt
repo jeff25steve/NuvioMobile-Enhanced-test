@@ -13,6 +13,8 @@ import platform.Foundation.writeToFile
 internal actual class DownloadSubtitleStorage actual constructor(localVideoUri: String) {
     private val directory = requireNotNull(NSURL(string = localVideoUri).path) + ".subtitles"
 
+    actual val directoryIdentity: String get() = directory
+
     actual fun read(fileName: String): String? =
         NSString.stringWithContentsOfFile(path(fileName), NSUTF8StringEncoding, null)
 
@@ -26,7 +28,9 @@ internal actual class DownloadSubtitleStorage actual constructor(localVideoUri: 
             ?.let { NSURL.fileURLWithPath(it).absoluteString }
 
     actual fun remove() {
-        NSFileManager.defaultManager.removeItemAtPath(directory, null)
+        DownloadSubtitleManifestIo.withDirectory(directoryIdentity) {
+            NSFileManager.defaultManager.removeItemAtPath(directory, null)
+        }
     }
 
     private fun path(fileName: String): String {
@@ -34,3 +38,5 @@ internal actual class DownloadSubtitleStorage actual constructor(localVideoUri: 
         return "$directory/$fileName"
     }
 }
+
+internal actual fun scrubExportedDownloadSubtitleManifest(localVideoUri: String) = Unit

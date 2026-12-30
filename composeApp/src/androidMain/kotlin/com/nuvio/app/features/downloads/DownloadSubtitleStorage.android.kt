@@ -11,6 +11,8 @@ internal actual class DownloadSubtitleStorage actual constructor(localVideoUri: 
         File(File(URI(localVideoUri)).path + ".subtitles")
     }
 
+    actual val directoryIdentity: String get() = directory.absoluteFile.normalize().path
+
     actual fun read(fileName: String): String? =
         runCatching { AtomicFile(file(fileName)).readFully().decodeToString() }.getOrNull()
 
@@ -31,11 +33,17 @@ internal actual class DownloadSubtitleStorage actual constructor(localVideoUri: 
         file(fileName).takeIf { it.isFile }?.toURI()?.toString()
 
     actual fun remove() {
-        directory.deleteRecursively()
+        DownloadSubtitleManifestIo.withDirectory(directoryIdentity) { directory.deleteRecursively() }
     }
 
     private fun file(fileName: String): File {
         require(fileName.isNotBlank() && File(fileName).name == fileName && fileName != "." && fileName != "..")
         return File(directory, fileName)
+    }
+}
+
+internal actual fun scrubExportedDownloadSubtitleManifest(localVideoUri: String) {
+    if (AndroidDownloadExport.isContentUri(localVideoUri)) {
+        runCatching { DownloadSubtitles.scrubLegacyManifest(DownloadSubtitleStorage(localVideoUri)) }
     }
 }

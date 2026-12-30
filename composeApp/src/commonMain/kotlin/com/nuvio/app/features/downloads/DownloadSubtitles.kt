@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
 
 internal object DownloadSubtitles {
     private val json = Json { ignoreUnknownKeys = true }
@@ -29,15 +30,19 @@ internal object DownloadSubtitles {
         val addonSubtitles = loadAddonSubtitles(item.subtitleRequests).map {
             StreamSubtitle(url = it.url, language = it.language, name = it.display)
         }
+        val savedIdentities = saved.mapNotNull { it.sourceIdentity }.toHashSet()
         val pending = (item.sourceSubtitles + addonSubtitles)
             .distinctBy { it.url }
-            .filter { subtitle ->
-                (subtitle.url.startsWith("https://", true) || subtitle.url.startsWith("http://", true)) &&
-                    saved.none { it.sourceUrl == subtitle.url }
+            .mapNotNull { subtitle ->
+                if (!subtitle.url.startsWith("https://", true) && !subtitle.url.startsWith("http://", true)) {
+                    return@mapNotNull null
+                }
+                val identity = downloadSubtitleSourceIdentity(subtitle.url)
+                if (identity in savedIdentities) null else subtitle to identity
             }
         for (batch in pending.chunked(4)) {
             val fetched = coroutineScope {
-                batch.map { subtitle ->
+                batch.map { (subtitle, identity) ->
                     async {
                         val body = try {
                             withTimeoutOrNull(15_000L) {
@@ -47,19 +52,19 @@ internal object DownloadSubtitles {
                             if (error is CancellationException) throw error
                             null
                         }
-                        subtitle to body
+                        Triple(subtitle, identity, body)
                     }
                 }.awaitAll()
             }
-            for ((subtitle, body) in fetched) {
+            for ((subtitle, identity, body) in fetched) {
                 currentCoroutineContext().ensureActive()
                 if (body == null) continue
                 val extension = PlayerSubtitleCueParser.fileExtension(body, subtitle.url)
                 val fileName = "${nextFileIndex++}.$extension"
                 try {
                     storage.write(fileName, body)
-                    saved += DownloadedSubtitle(subtitle.url, fileName, subtitle.language, subtitle.name)
-                    storage.write("manifest.json", json.encodeToString(SubtitleManifest(tracks = saved.toList())))
+                    saved += DownloadedSubtitle(identity, fileName, subtitle.language, subtitle.name)
+                    writeManifest(storage, SubtitleManifest(tracks = saved.toList()))
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                 }
@@ -67,13 +72,18 @@ internal object DownloadSubtitles {
         }
         currentCoroutineContext().ensureActive()
         runCatching {
-            storage.write("manifest.json", json.encodeToString(SubtitleManifest(complete = true, tracks = saved)))
+            writeManifest(storage, SubtitleManifest(complete = true, tracks = saved))
         }
         Unit
     }
 
     fun localSubtitles(localVideoUri: String): List<StreamSubtitle> {
-        if (!localVideoUri.startsWith("file:")) return emptyList()
+        if (!localVideoUri.startsWith("file:")) {
+            // Exported Android videos retain their existing playback behavior;
+            // still scrub an old private subtitle manifest if that row is opened.
+            scrubExportedDownloadSubtitleManifest(localVideoUri)
+            return emptyList()
+        }
         val storage = DownloadSubtitleStorage(localVideoUri)
         return readManifest(storage).tracks.mapNotNull { track ->
             val uri = storage.localFileUri(track.fileName) ?: return@mapNotNull null
@@ -81,10 +91,42 @@ internal object DownloadSubtitles {
         }
     }
 
-    private fun readManifest(storage: DownloadSubtitleStorage): SubtitleManifest =
-        runCatching {
-            storage.read("manifest.json")?.let { json.decodeFromString<SubtitleManifest>(it) }
-        }.getOrNull() ?: SubtitleManifest()
+    private fun writeManifest(storage: DownloadSubtitleStorage, manifest: SubtitleManifest) {
+        val encoded = json.encodeToString(manifest)
+        DownloadSubtitleManifestIo.withDirectory(storage.directoryIdentity) { storage.write("manifest.json", encoded) }
+    }
+
+    /** A moved legacy manifest can be scrubbed without opening or fetching subtitles. */
+    internal fun scrubLegacyManifest(storage: DownloadSubtitleStorage) {
+        readAdmittedManifest(storage)
+    }
+
+    private fun readAdmittedManifest(storage: DownloadSubtitleStorage): DownloadSubtitleManifestAdmission? {
+        val raw = runCatching {
+            DownloadSubtitleManifestIo.withDirectory(storage.directoryIdentity) { storage.read("manifest.json") }
+        }.getOrNull() ?: return null
+        val admitted = runCatching { admitDownloadSubtitleManifest(raw) }.getOrNull() ?: return null
+        // Rewrite only an actually changed legacy record. Failure to rewrite
+        // does not prevent already-downloaded local subtitles from playing.
+        admitted.rewritten?.let { clean ->
+            runCatching {
+                DownloadSubtitleManifestIo.rewriteIfCurrent(
+                    directory = storage.directoryIdentity,
+                    expected = raw,
+                    replacement = clean,
+                    read = { storage.read("manifest.json") },
+                    write = { storage.write("manifest.json", it) },
+                )
+            }
+        }
+        return admitted
+    }
+
+    private fun readManifest(storage: DownloadSubtitleStorage): SubtitleManifest {
+        val admitted = readAdmittedManifest(storage) ?: return SubtitleManifest()
+        return runCatching { json.decodeFromJsonElement<SubtitleManifest>(admitted.root) }
+            .getOrNull() ?: SubtitleManifest()
+    }
 }
 
 @Serializable
@@ -95,15 +137,19 @@ private data class SubtitleManifest(
 
 @Serializable
 private data class DownloadedSubtitle(
-    val sourceUrl: String,
+    val sourceIdentity: String? = null,
     val fileName: String,
     val language: String,
     val name: String? = null,
 )
 
 internal expect class DownloadSubtitleStorage(localVideoUri: String) {
+    val directoryIdentity: String
     fun read(fileName: String): String?
     fun write(fileName: String, text: String)
     fun localFileUri(fileName: String): String?
     fun remove()
 }
+
+/** Only Android's existing private content-URI subtitle storage supports this migration. */
+internal expect fun scrubExportedDownloadSubtitleManifest(localVideoUri: String)

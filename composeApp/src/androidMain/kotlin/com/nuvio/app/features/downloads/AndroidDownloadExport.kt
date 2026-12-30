@@ -136,12 +136,22 @@ internal object AndroidDownloadExport {
         val from = File(privateVideo.path + ".subtitles")
         if (!from.isDirectory) return
         val to = subtitleDirectory(contentUri)
-        to.deleteRecursively()
-        to.parentFile?.mkdirs()
-        if (!from.renameTo(to)) {
-            from.copyRecursively(to, overwrite = true)
-            from.deleteRecursively()
+        val moved = DownloadSubtitleManifestIo.withDirectories(
+            from.absoluteFile.normalize().path,
+            to.absoluteFile.normalize().path,
+        ) {
+            if (!from.isDirectory) return@withDirectories false
+            to.deleteRecursively()
+            to.parentFile?.mkdirs()
+            if (!from.renameTo(to)) {
+                from.copyRecursively(to, overwrite = true)
+                from.deleteRecursively()
+            }
+            true
         }
+        // A legacy reader could have held the old path while this move won.
+        // Scrub the actual destination after releasing the directory locks.
+        if (moved) DownloadSubtitles.scrubLegacyManifest(DownloadSubtitleStorage(contentUri))
     }
 
     fun treeDocumentUri(treeUri: String): Uri? = runCatching {
