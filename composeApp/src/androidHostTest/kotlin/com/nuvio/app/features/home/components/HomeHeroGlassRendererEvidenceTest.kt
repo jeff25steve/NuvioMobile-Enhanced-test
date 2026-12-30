@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.RuntimeShader
 import android.graphics.RenderEffect
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
@@ -48,6 +49,7 @@ import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewSettings
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewOverrides
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
+import com.nuvio.app.core.ui.glass.liquidGlassSurfaceRecipe
 import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
 import java.io.File
 import org.junit.Rule
@@ -81,7 +83,8 @@ class HomeHeroGlassRendererEvidenceTest {
     private val realRootMode = TestRule { base, description ->
         object : Statement() {
             override fun evaluate() {
-                if (description.methodName?.startsWith("realLensChangesProceduralPixelsAndFollowsTheSamePagerFrame") != true) {
+                if (description.methodName?.startsWith("realLensChangesProceduralPixelsAndFollowsTheSamePagerFrame") != true &&
+                    description.methodName?.startsWith("productionTonalSourceDefaultRecipeDiagnostic") != true) {
                     base.evaluate()
                     return
                 }
@@ -700,6 +703,226 @@ class HomeHeroGlassRendererEvidenceTest {
                 previousCenter = center
             }
         } finally { frames.forEach(Bitmap::recycle) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-xxhdpi")
+    fun productionTonalSourceDefaultRecipeDiagnostic() {
+        // Complement the strong displacement witness with the actual hero painter,
+        // eight-page geometry and inherited Liquid recipe. This is diagnostic:
+        // establish native signal/noise before choosing a visual improvement.
+        assertTrue(isLiquidGlassAvailable() && isLiquidRefractionSupported())
+        RuntimeShader("uniform shader content; half4 main(float2 p) { return content.eval(p); }")
+        val surface = LiquidGlassSurface.HOME_HERO_INDICATOR
+        assertTrue(surface.defaultMaterial == LiquidGlassMaterial.LIQUID)
+        println("HERO-TONAL default recipe=${liquidGlassSurfaceRecipe(surface)}")
+        val dark = mutableStateOf(true)
+        val base = mutableStateOf(Color(0xFF0D0D0D))
+        val flatSourceControl = mutableStateOf(false)
+        val visible = mutableStateOf(true)
+        val page = mutableIntStateOf(2)
+        val marker = mutableIntStateOf(0)
+        val drawn = AtomicInteger()
+        val sourceMounts = AtomicInteger()
+        lateinit var actualBackdrop: HeroIndicatorProceduralBackdrop
+        fun applyRecipe(positive: Boolean) {
+            // Inherit exactly the production recipe. Zero changes only the
+            // refraction amount (and its existing resolved effect topology).
+            LiquidGlassSettings.surfaceOverrides = LiquidGlassSettings.surfaceOverrides.withSurface(
+                surface, LiquidGlassSurfaceOverrides(enabled = true, refractionAmountDp = if (positive) null else 0f),
+            )
+        }
+        compose.runOnUiThread {
+            LiquidGlassSettings.enabled = true
+            applyRecipe(true)
+        }
+        val colors = listOf(Color.Red, Color.Green, Color.Blue)
+        val markerPixels = listOf(AndroidColor.RED, AndroidColor.GREEN, AndroidColor.BLUE)
+        compose.setContent {
+            val view = LocalView.current
+            DisposableEffect(view) {
+                val listener = ViewTreeObserver.OnDrawListener { drawn.incrementAndGet() }
+                view.viewTreeObserver.addOnDrawListener(listener)
+                onDispose {
+                    if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnDrawListener(listener)
+                }
+            }
+            // Representative near-black/warm/light washes, not a physical
+            // device theme or a particular piece of film artwork.
+            MaterialTheme(colorScheme = if (dark.value) darkColorScheme(
+                background = Color(0xFF0D0D0D), onBackground = Color(0xFFF5F5F5),
+            ) else lightColorScheme(
+                background = Color(0xFFF5F7FA), onBackground = Color(0xFF171717),
+            )) {
+                val onBackground = MaterialTheme.colorScheme.onBackground
+                val backdrop = rememberHeroIndicatorTonalBackdrop(
+                    baseColor = { base.value },
+                    // Matched flat-control only: same actual painter, source
+                    // geometry, base and renderer tint; remove tonal contrast.
+                    onBackground = if (flatSourceControl.value) base.value else onBackground,
+                )
+                actualBackdrop = backdrop
+                DisposableEffect(backdrop) {
+                    sourceMounts.incrementAndGet()
+                    onDispose {}
+                }
+                check(LocalLiquidGlassPreviewOverrides.current == null &&
+                    LocalLiquidGlassPreviewSettings.current == null)
+                Box(
+                    Modifier.width((heroIndicatorSpan(8) + 32f).dp).height(48.dp)
+                        .background(base.value).testTag(TONAL_FIXTURE).drawWithContent {
+                            drawContent()
+                            drawRect(colors[marker.intValue], size = Size(6f, 6f))
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.matchParentSize().heroIndicatorProceduralSource(backdrop))
+                    if (visible.value) {
+                        AccessibleHeroPageIndicator(
+                            itemCount = 8, selectedIndex = page.intValue,
+                            currentPage = { page.intValue }, currentOffset = { 0f },
+                            contentLabel = "Featured items", positionLabel = "Page ${page.intValue + 1} of 8",
+                            previousLabel = "Previous", nextLabel = "Next",
+                            onSelect = {}, backdrop = backdrop, modifier = Modifier.testTag(INDICATOR),
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag(INDICATOR).assertIsDisplayed()
+        val initialSource = compose.runOnIdle {
+            assertTrue(actualBackdrop.isReady)
+            actualBackdrop
+        }
+        val unit = with(compose.density) { 1.dp.toPx() }
+        assertTrue(unit >= 2.5f)
+        fun captureTonal(name: String, show: Boolean, positive: Boolean): Bitmap {
+            var before = 0
+            compose.runOnIdle {
+                before = drawn.get()
+                visible.value = show
+                marker.intValue = (marker.intValue + 1) % colors.size
+                applyRecipe(positive)
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            ShadowLooper.idleMainLooper()
+            assertTrue(drawn.get() > before, "$name requires an independent root traversal")
+            val bitmap = compose.onNodeWithTag(TONAL_FIXTURE).captureToImage().asAndroidBitmap()
+            try {
+                assertTrue(bitmap.getPixel(2, 2) == markerPixels[marker.intValue], "$name stale draw marker")
+                compose.runOnIdle {
+                    assertTrue(actualBackdrop === initialSource && actualBackdrop.isReady && sourceMounts.get() == 1,
+                        "$name must retain the actual measured tonal source")
+                }
+                return bitmap
+            } catch (failure: Throwable) {
+                bitmap.recycle()
+                throw failure
+            }
+        }
+        fun rgbDelta(a: Int, b: Int) = intArrayOf(
+            AndroidColor.red(a) - AndroidColor.red(b), AndroidColor.green(a) - AndroidColor.green(b),
+            AndroidColor.blue(a) - AndroidColor.blue(b),
+        )
+        fun summarize(values: IntArray): String {
+            var sum = 0L
+            var max = 0
+            var count = 0
+            for (value in values) {
+                val magnitude = abs(value)
+                sum += magnitude
+                max = maxOf(max, magnitude)
+                if (magnitude > 0) count++
+            }
+            return "meanAbs=${sum.toDouble() / values.size} maxAbs=$max changedChannels=$count/${values.size}"
+        }
+        fun observe(name: String, isDark: Boolean, wash: Color, selected: Int, flat: Boolean = false): IntArray {
+            compose.runOnIdle {
+                dark.value = isDark
+                base.value = wash
+                page.intValue = selected
+                flatSourceControl.value = flat
+            }
+            val frames = mutableListOf<Bitmap>()
+            fun sample(label: String, show: Boolean, positive: Boolean): Bitmap =
+                captureTonal("$name-$label", show, positive).also { frames += it }
+            try {
+                val source = sample("visible-source", false, false)
+                val zero = sample("zero", true, false)
+                val default = sample("default", true, true)
+                val repeatDefault = sample("default-repeat", true, true)
+                val repeatZero = sample("zero-repeat", true, false)
+                assertTrue(frames.all { it.width == source.width && it.height == source.height })
+                val root = compose.onNodeWithTag(TONAL_FIXTURE).fetchSemanticsNode().boundsInRoot
+                val box = compose.onNodeWithTag(INDICATOR).fetchSemanticsNode().boundsInRoot
+                assertTrue(box.height.roundToInt() == (48f * unit).roundToInt())
+                val geometry = checkNotNull(heroIndicatorLensGeometry(8, selected, 0f, box.width, unit, false))
+                val x0 = box.left - root.left
+                val cy = (box.top - root.top + box.height / 2f)
+                val sx = (x0 + (geometry.left + geometry.right) / 2f).toInt()
+                val sy = cy.toInt()
+                val left = (x0 + geometry.left + unit).toInt().coerceIn(0, source.width)
+                val right = (x0 + geometry.right - unit).toInt().coerceIn(left, source.width)
+                val top = (cy - 3f * unit).toInt().coerceIn(0, source.height)
+                val bottom = (cy + 3f * unit).toInt().coerceIn(top, source.height)
+                assertTrue(left < right && top < bottom)
+                fun interior(a: Bitmap, b: Bitmap): IntArray =
+                    IntArray((right - left) * (bottom - top) * 3).also { values ->
+                        var index = 0
+                        for (y in top until bottom) for (x in left until right)
+                            for (channel in rgbDelta(a.getPixel(x, y), b.getPixel(x, y))) values[index++] = channel
+                    }
+                var outsideChannels = 0
+                var outsideSum = 0L
+                var outsideMax = 0
+                for (y in 0 until source.height) for (x in 0 until source.width) {
+                    if (x < 6 && y < 6) continue // independent root marker
+                    if (x >= x0 + geometry.left - unit && x < x0 + geometry.right + unit &&
+                        y >= cy - 5f * unit && y < cy + 5f * unit) continue
+                    val a = default.getPixel(x, y)
+                    val b = zero.getPixel(x, y)
+                    val red = abs(AndroidColor.red(a) - AndroidColor.red(b))
+                    val green = abs(AndroidColor.green(a) - AndroidColor.green(b))
+                    val blue = abs(AndroidColor.blue(a) - AndroidColor.blue(b))
+                    outsideMax = maxOf(outsideMax, red, green, blue)
+                    outsideSum += red + green + blue
+                    outsideChannels += 3
+                }
+                val neutralXs = mutableListOf<Int>()
+                forEachHeroIndicatorDot(8, selected, 0f, box.width, unit, false) { index, l, r, _ ->
+                    if (index != selected) neutralXs += (x0 + (l + r) / 2f).toInt()
+                }
+                assertTrue(neutralXs.size == 7)
+                // Same registered physical source positions, not y+6dp:
+                // a concentrated tonal field may have a different color there.
+                val neutralContrast = neutralXs.map { x ->
+                    nonTextContrastRatio(default.getPixel(x, sy), source.getPixel(x, sy))
+                }
+                val selectedContrast = nonTextContrastRatio(default.getPixel(sx, sy), source.getPixel(sx, sy))
+                val sourceSamples = listOf(-3f, 0f, 3f).map { y ->
+                    val pixel = source.getPixel(sx, (cy + y * unit).toInt())
+                    listOf(AndroidColor.red(pixel), AndroidColor.green(pixel), AndroidColor.blue(pixel))
+                }
+                val signal = interior(default, zero)
+                println("HERO-TONAL $name page=$selected sourceSamples=$sourceSamples selectedContrast=$selectedContrast neutralContrast=$neutralContrast")
+                println("HERO-TONAL $name default-vs-zero ${summarize(signal)} default-repeat ${summarize(interior(repeatDefault, default))} zero-repeat ${summarize(interior(repeatZero, zero))} outsideMean=${outsideSum.toDouble() / outsideChannels} outsideMax=$outsideMax")
+                saveEvidence("production-tonal-$name-zero", zero)
+                saveEvidence("production-tonal-$name-default", default)
+                return signal
+            } finally { frames.forEach(Bitmap::recycle) }
+        }
+        val night = observe("night-third", true, Color(0xFF0D0D0D), 2)
+        val flat = observe("night-flat-control", true, Color(0xFF0D0D0D), 2, flat = true)
+        assertTrue(night.size == flat.size)
+        // The default lens also has depth/film. A source-dependent delta
+        // removes the matched flat-control contribution; it is not itself
+        // proof of a first-submitted-frame displacement on physical devices.
+        println("HERO-TONAL matched source-dependent delta ${summarize(IntArray(night.size) { night[it] - flat[it] })}")
+        observe("night-first", true, Color(0xFF0D0D0D), 0)
+        observe("night-last", true, Color(0xFF0D0D0D), 7)
+        observe("warm-third", true, Color(0xFF51462D), 2)
+        observe("light-third", false, Color(0xFFF5F7FA), 2)
     }
 
     private fun nonTextContrastRatio(first: Int, second: Int): Double {
