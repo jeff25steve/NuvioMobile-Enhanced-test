@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -218,6 +219,7 @@ internal fun EntityBrowseSurface(
     onOpenMeta: (MetaPreview) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onGridActionBound: (((MetaPreview) -> Unit) -> Unit)? = null,
 ) {
     // The complete local selection belongs to this exact route/owner subtree.
     // A replacement owner gets fresh state; same-owner configuration restore
@@ -267,6 +269,19 @@ internal fun EntityBrowseSurface(
             if (selectedRail != null && visibleData != null) {
                 val renderedKey = selectedRail.creditRailKey()
                 key(renderedKey) {
+                    // The application action is bound to this exact selected publication.
+                    // Observing it does not hold a mutable/detached Compose click node.
+                    val openGridItem: (MetaPreview) -> Unit = { requested ->
+                        if (surfaceAlive.value && latestEpoch.value === selectionEpoch) {
+                            val current = latestData.value
+                            admitEntityCreditRailItem(
+                                current, selectedRailKey, selectedRail, requested,
+                                ownerCurrent = latestOwnerCheck(),
+                                consentCurrent = consentNow(current),
+                            )?.let(latestOpenMeta)
+                        }
+                    }
+                    if (onGridActionBound != null) SideEffect { onGridActionBound(openGridItem) }
                     CreditRailGrid(
                         title = entityRailTitle(selectedRail, visibleData.header.id == 0),
                         subtitle = visibleData.header.name,
@@ -278,16 +293,7 @@ internal fun EntityBrowseSurface(
                                 selectedRailKey = null
                             }
                         },
-                        onOpenMeta = { requested ->
-                            if (surfaceAlive.value && latestEpoch.value === selectionEpoch) {
-                                val current = latestData.value
-                                admitEntityCreditRailItem(
-                                    current, selectedRailKey, selectedRail, requested,
-                                    ownerCurrent = latestOwnerCheck(),
-                                    consentCurrent = consentNow(current),
-                                )?.let(latestOpenMeta)
-                            }
-                        },
+                        onOpenMeta = openGridItem,
                     )
                 }
             } else {

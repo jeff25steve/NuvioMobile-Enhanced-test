@@ -141,6 +141,7 @@ class EntityCreditRailGridTest {
         val owner = mutableStateOf<String?>("A")
         val data = mutableStateOf(fixture(), referentialEqualityPolicy())
         val opened = mutableListOf<MetaPreview>()
+        var boundGridAction: ((MetaPreview) -> Unit)? = null
         compose.setContent {
             NuvioTheme {
                 EntityBrowseSurface(
@@ -157,6 +158,7 @@ class EntityCreditRailGridTest {
                     onBack = {},
                     onOpenMeta = { opened += it },
                     onRetry = {},
+                    onGridActionBound = { boundGridAction = it },
                 )
             }
         }
@@ -164,8 +166,16 @@ class EntityCreditRailGridTest {
         compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed()
         val previous = data.value.rails.first().items.first()
         val previousNode = compose.onNodeWithTag("poster_grid_title_${previous.id}")
-        val queuedClick = assertNotNull(previousNode.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-        compose.runOnIdle { owner.value = null }
+        // While attached, the actual semantics click must deny the revoked owner.
+        val attachedClick = assertNotNull(previousNode.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        // Capture the exact application action before disposal, not the framework's
+        // mutable click-sound wrapper whose Modifier node cannot be used after detachment.
+        val queuedClick = assertNotNull(boundGridAction)
+        compose.runOnIdle {
+            owner.value = null
+            attachedClick()
+            assertTrue(opened.isEmpty())
+        }
         compose.onNodeWithTag("credit_rail_grid").assertDoesNotExist()
         compose.runOnIdle {
             data.value = fixture()
@@ -177,7 +187,7 @@ class EntityCreditRailGridTest {
         compose.onNodeWithContentDescription("View All").performClick()
         compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed()
         compose.runOnIdle {
-            queuedClick()
+            queuedClick(previous)
             assertTrue(opened.isEmpty())
         }
         val current = data.value.rails.first().items.first()
