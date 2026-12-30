@@ -201,6 +201,35 @@ class SearchMediaLinkTest {
     }
 
     @Test
+    fun explicitlyEncodedKnownSchemesNeverBecomeOrdinaryQueries() {
+        val rejected = listOf(
+            "file%3A%2Fprivate%2Ffixture",
+            "content%3a%2fprivate%2fmedia",
+            "mailto%3Afixture%40example.test",
+            "nuvio%3Aauth%3Ftoken%3Dfixture-private",
+            "stremio%3Ainstall%3Fkey%3Dfixture",
+            "magnet%3A%3Fxt%3Dfixture",
+            "data%3Atext%2Fplain%2Cfixture",
+            "tel%3A%2B123456789",
+            "intent%3Aprivate",
+            "javascript%3Avoid%280%29",
+        )
+        val ordinary = listOf("Mission: Impossible", "Star Trek: Discovery", "Title%3APart",
+            "File: The Movie", "File%3A The Movie", "Data: The Movie")
+        for (input in rejected) {
+            for (canOpen in listOf(true, false)) {
+                val plan = planSearchInput(input, canOpen)
+                assertNull(plan.providerQuery)
+                assertNull(plan.mediaLink)
+                assertEquals(SearchMediaLinkBlock.Unsupported, plan.linkBlock)
+            }
+            assertEquals("", saveableSearchText(input))
+            assertEquals(ordinary, applySearchHistoryEntry(ordinary, input, 10))
+        }
+        for (title in ordinary) assertEquals(title, planSearchInput(title, true).providerQuery)
+    }
+
+    @Test
     fun explicitActionStillRequiresExactCurrentInputAndAvailableCallback() {
         val first = parseSearchMediaLink("https://www.themoviedb.org/movie/123")!!
         assertEquals(first, searchMediaLinkForInput("https://www.themoviedb.org/movie/123", canOpen = true))

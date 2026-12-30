@@ -14,7 +14,7 @@ private val canonicalImdbTitleId = Regex("""tt[0-9]{7,12}""")
 // A URL-like paste is not a title query. Do not send rejected transport URLs,
 // credentials or app/auth/install links to third-party catalogue searches.
 private val explicitUriLookingInput = Regex(
-    """(?:^|[^A-Za-z0-9+.-])(?:[A-Za-z][A-Za-z0-9+.-]{0,63}(?::|%3[aA])(?:/|%2[fF])(?:/|%2[fF])|(?i:https?|ftp|file|content|nuvio|stremio):(?:[^\s]|\s*/)|(?i:https?|ftp|file|content|nuvio|stremio)\s+:\s*/|//(?=[A-Za-z0-9\[])|(?i:www\.)[A-Za-z0-9]|(?i:mailto:)[^\s]|(?i:magnet:\?)|(?i:data:)(?=[^\s,]{0,128},)|(?i:tel:)[+0-9]|(?i:intent|javascript):[^\s])""",
+    """(?:^|[^A-Za-z0-9+.-])(?:[A-Za-z][A-Za-z0-9+.-]{0,63}(?::|%3[aA])(?:/|%2[fF])(?:/|%2[fF])|(?i:https?|ftp|file|content|nuvio|stremio)(?::|%3[aA])(?:[^\s]|\s*/)|(?i:https?|ftp|file|content|nuvio|stremio)\s+:\s*/|//(?=[A-Za-z0-9\[])|(?i:www\.)[A-Za-z0-9]|(?i:mailto)(?::|%3[aA])[^\s]|(?i:magnet)(?::|%3[aA])(?:\?|%3[fF])|(?i:data)(?::|%3[aA])(?=[^\s,]{0,128}(?:,|%2[cC]))|(?i:tel)(?::|%3[aA])(?:[+0-9]|%2[bB])|(?i:intent|javascript)(?::|%3[aA])[^\s])""",
 )
 
 /** Only canonical public typed identity survives parsing, never the pasted URL. */
