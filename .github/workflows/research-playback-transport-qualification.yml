@@ -1,0 +1,283 @@
+name: Research - Playback transport qualification
+
+on:
+  push:
+    branches:
+      - research/playback-transport-qualification-20261230
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-playback-transport-qualification-20261230
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  qualify:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [full, playstore]
+    env:
+      DISTRIBUTION: ${{ matrix.distribution }}
+      HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+      KOTLIN_DAEMON_JVMARGS: '-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Admit exact isolated source
+        run: |
+          set -euo pipefail
+          original=dd457bf73212f616f61160bd2ff67c9f0d189a9c
+          test "$(git rev-parse HEAD^)" = "$original"
+          test "$(git rev-parse "$original^{tree}")" = 723b61e8423631ab02c4bbdc72ea7ed5bc252cd4
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          diff -u <(printf '%s\n' \
+            .github/workflows/research-playback-transport-qualification.yml \
+            .github/research/transport-baseline.kt \
+            composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt \
+            composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerSubtitleRouting.android.kt \
+            composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerPlaybackNetworking.kt \
+            composeApp/src/androidFull/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt \
+            composeApp/src/androidPlaystore/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt \
+            composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlayerSubtitleTransportIsolationTest.kt | sort) \
+            <(git diff --name-only --no-renames "$original" HEAD | sort)
+          test "$(git hash-object composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt)" = 4314d96fbab754aebe1bc0a0a3ae65313a8d55f6
+          test "$(git rev-parse "$original:composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt")" = 76abfa0a506974d878549452d685e23b3fa44d2b
+          test "$(git hash-object composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerSubtitleRouting.android.kt)" = 38338c35a851ae1f2059ccc82586571419bf606b
+          test "$(git rev-parse "$original:composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerSubtitleRouting.android.kt")" = 7c6cf91c1e75c5a3e1e0b6a519b1940168d38d0b
+          test "$(git hash-object composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerPlaybackNetworking.kt)" = 2dac859d666a635872be03d2ee60c6a03838ef41
+          test "$(git rev-parse "$original:composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerPlaybackNetworking.kt")" = 4930e77c0ad1e43f7acfee7aeed191aba6e0a231
+          test "$(git hash-object composeApp/src/androidFull/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt)" = cebc266524b1fae6342b9f5d2441dc76dd3c6e12
+          test "$(git rev-parse "$original:composeApp/src/androidFull/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt")" = 83c4c7189fba9ec04286d582cc11a1e2defd553e
+          test "$(git hash-object composeApp/src/androidPlaystore/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt)" = 642e878e8abce144f300788bd727bba32cbb07c3
+          test "$(git rev-parse "$original:composeApp/src/androidPlaystore/kotlin/com/nuvio/app/features/player/PlatformPlaybackDataSourceFactory.android.kt")" = b9acbd10acd22091a6c41231f0eaf02c3f044102
+          test "$(git hash-object composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlayerSubtitleTransportIsolationTest.kt)" = 8ece7b2ef8d8068bd8dc2812c642c3a1c83febab
+          test "$(git hash-object .github/research/transport-baseline.kt)" = 3ec35709bb7dfcf6b8a70f3f27b5e81c11240301
+          test "$(git hash-object .github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          test "$(git hash-object tools/media3/official-exoplayer/publication.sha256)" = de450d049bcfcf2cb1f88997902c9113d282877b
+          test "$(git hash-object scripts/ci/prepare-host-runtime-properties.py)" = 29911474f136fa338b62c2c6710cb1aa160dfa71
+          test -z "$(git status --porcelain=v1)"
+          case "$DISTRIBUTION" in full|playstore) ;; *) exit 1 ;; esac
+          mkdir -p "$RUNNER_TEMP/qualification-evidence"
+          git rev-parse HEAD HEAD^ > "$RUNNER_TEMP/qualification-evidence/source.txt"
+          printf '%s\n' "$DISTRIBUTION" > "$RUNNER_TEMP/qualification-evidence/distribution.txt"
+
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK packages
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          timeout 480s sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0" "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+      - name: Route Maven Central through existing trusted mirror
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Prepare exact pinned public UI AAR
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: |
+          set -euo pipefail
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          [[ -f "$aar" && ! -L "$aar" && -s "$aar" ]]
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+      - name: Prepare exact pinned public core publication
+        uses: ./.github/actions/prepare-official-exoplayer
+        with:
+          publish_cache: 'false'
+      - uses: ./.github/actions/android-java27
+      - name: Verify toolchain and materialize both isolated fixtures
+        run: |
+          set -euo pipefail
+          java -XshowSettings:properties -version 2>&1 | tee "$RUNNER_TEMP/qualification-evidence/java.txt"
+          grep -Fq 'java.specification.version = 27' "$RUNNER_TEMP/qualification-evidence/java.txt"
+          grep -Fq 'java.vendor = Eclipse Adoptium' "$RUNNER_TEMP/qualification-evidence/java.txt"
+          ./gradlew --version | tee "$RUNNER_TEMP/qualification-evidence/gradle.txt"
+          grep -Fx 'Gradle 9.9.4' "$RUNNER_TEMP/qualification-evidence/gradle.txt"
+          bash scripts/tests/test-host-task-outcome-init.sh
+          old="$RUNNER_TEMP/qualification-baseline"
+          git worktree add --detach "$old" HEAD^
+          test "$(git -C "$old" rev-parse HEAD)" = dd457bf73212f616f61160bd2ff67c9f0d189a9c
+          test -z "$(git -C "$old" status --porcelain=v1)"
+          probe="$old/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/LegacySubtitleDirectRouteRegressionProbeTest.kt"
+          test ! -e "$probe"
+          install -m 0644 .github/research/transport-baseline.kt "$probe"
+          test "$(git -C "$old" hash-object "$probe")" = 3ec35709bb7dfcf6b8a70f3f27b5e81c11240301
+          ui=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          install -m 0644 "$ui" "$old/$ui"
+          test "$(git -C "$old" hash-object "$old/$ui")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          python3 tools/media3/official-exoplayer/verify-publication.py --check tools/media3/repository
+          python3 tools/media3/official-exoplayer/verify-publication.py --install tools/media3/repository "$old/tools/media3/repository"
+          python3 "$old/tools/media3/official-exoplayer/verify-publication.py" --check "$old/tools/media3/repository"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/qualification-evidence/publication.sha256"
+          for work in "$old" "$GITHUB_WORKSPACE"; do
+            (
+              cd "$work"
+              python3 scripts/ci/prepare-host-runtime-properties.py
+              python3 - <<'PY'
+          import os
+          from pathlib import Path
+          blocked = {
+              'SENTRY_AUTH_TOKEN', 'SENTRY_ORG', 'SENTRY_PROJECT',
+              'NUVIO_RELEASE_STORE_FILE', 'NUVIO_RELEASE_STORE_PASSWORD',
+              'NUVIO_RELEASE_KEY_ALIAS', 'NUVIO_RELEASE_KEY_PASSWORD',
+          }
+          if blocked.intersection(os.environ):
+              raise SystemExit('Unexpected release environment')
+          p = Path('local.properties')
+          data = p.read_bytes()
+          old = b'NUVIO_ANDROID_DISTRIBUTION=playstore\n'
+          new = b'NUVIO_ANDROID_DISTRIBUTION=full\n'
+          if data.count(old) != 1 or new in data:
+              raise SystemExit('Unexpected synthetic fixture')
+          if os.environ['DISTRIBUTION'] == 'full':
+              candidate = data.replace(old, new)
+              if candidate.replace(new, old) != data:
+                  raise SystemExit('Non-distribution fixture change')
+              p.write_bytes(candidate)
+          PY
+            )
+          done
+          cmp "$old/local.properties" local.properties >/dev/null
+
+      - name: Execute and validate isolated baseline and candidate
+        timeout-minutes: 28
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qualification-evidence"
+          export QUALIFICATION_EVIDENCE="$out"
+          prefix=com.nuvio.app.features.player
+          for phase in baseline candidate; do
+            if [[ "$phase" == baseline ]]; then
+              work="$RUNNER_TEMP/qualification-baseline"
+              class="$prefix.LegacySubtitleDirectRouteRegressionProbeTest"
+            else
+              work="$GITHUB_WORKSPACE"
+              class="$prefix.PlayerSubtitleTransportIsolationTest"
+            fi
+            export PHASE="$phase" TEST_CLASS="$class"
+            cd "$work"
+            test ! -e composeApp/build/test-results/testAndroidHostTest
+            log="$RUNNER_TEMP/qualification-$phase.log"
+            set +e
+            ./gradlew :composeApp:testAndroidHostTest \
+              "-Pnuvio.android.distribution=$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
+              --tests "$class" --configuration-cache --configure-on-demand --no-build-cache \
+              --init-script scripts/gradle/host-test-outcome.init.gradle \
+              "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" \
+              "-Pkotlin.daemon.jvmargs=$KOTLIN_DAEMON_JVMARGS" \
+              -Dorg.gradle.vfs.watch=false --max-workers=2 --stacktrace --console=plain >"$log" 2>&1
+            status=$?
+            set -e
+            export STATUS="$status" LOG_FILE="$log"
+            # Keep raw fixture output on the ephemeral runner. The bounded evidence
+            # contains exact identities, outcome markers and hashes only.
+            python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, xml.etree.ElementTree as ET
+          phase = os.environ['PHASE']
+          cls = os.environ['TEST_CLASS']
+          status = int(os.environ['STATUS'])
+          log_path = pathlib.Path(os.environ['LOG_FILE'])
+          log = log_path.read_text(errors='replace')
+          expected = {
+              'actualFlavorFactoryDirectSubtitleRequestDoesNotInheritMediaCredentials',
+              'actualFlavorFactoryPreservesMediaHeadersButUsesOnlyCurrentSubtitleHeadersAndExactUrl',
+              'subtitleSpecificHeadersStayOnSameOriginButNeverCrossOrReappearAfterReturning',
+              'routingRestoresExactUrlAndTransportRangeWithoutInheritedCredentials',
+              'malformedOrAlteredInternalMarkerDoesNotReachEitherDelegateAndLocalUriStaysLocal',
+              'anotherSourceOrRetiredSelectionCannotReplayValidMarkerEvenAtSameUrl',
+              'sameOriginConditionalRetryPreservesExactObservedValidatorAndRange',
+              'conditionalRetryMustNotForwardValidatorToDifferentSameOriginResource',
+              'redirectedCdnConditionalRetryUsesExactPriorTargetAndNeverLeaksValidatorOrCredentials',
+              'rangeOnlyCdnRedirectStillResumesAndStripsExplicitHeaders',
+              'recurringValidatorAcrossDifferentResponseTargetsCannotAuthorizeConditionalRetry',
+              'retainingActualConfigurationsDoesNotAcquireOwnerFenceUntilAdmission',
+              'revokedOwnerCannotRegainAuthorityEvenIfSameOwnerSignalReturns',
+          }
+          if phase == 'baseline':
+              expected = {'actualFlavorFactoryDirectSubtitleRequestDoesNotInheritMediaCredentials'}
+          root = pathlib.Path('composeApp/build/test-results/testAndroidHostTest')
+          files = sorted(root.glob('TEST-*.xml'))
+          if len(files) != 1 or files[0].is_symlink() or files[0].name != f'TEST-{cls}.xml':
+              raise SystemExit(f'{phase}: exact focused JUnit suite absent')
+          raw = files[0].read_bytes()
+          suite = ET.fromstring(raw)
+          cases = list(suite.iter('testcase'))
+          names = [tc.get('name') for tc in cases]
+          if len(names) != len(expected) or set(names) != expected or any(tc.get('classname') != cls for tc in cases):
+              raise SystemExit(f'{phase}: unexpected test identity/count')
+          for tc in cases:
+              if any(tc.find(k) is not None for k in ('error','skipped','flakyFailure','flakyError')):
+                  raise SystemExit(f'{phase}: test was skipped, errored or flaky')
+          failures = [tc.find('failure') for tc in cases if tc.find('failure') is not None]
+          outcomes = re.findall(r'^NUVIO_HOST_TASK_OUTCOME=([A-Z-]+)$', log, re.M)
+          if phase == 'baseline':
+              if (status != 1 or outcomes != ['FAILED'] or len(failures) != 1 or
+                  failures[0].get('type') != 'java.lang.AssertionError' or
+                  'media credential must never reach subtitle source' not in failures[0].get('message','') or
+                  'fixture-media-only' not in failures[0].get('message','')):
+                  raise SystemExit('Baseline did not reach the exact expected synthetic assertion')
+          elif status != 0 or outcomes != ['SUCCESS'] or failures:
+              raise SystemExit('Candidate did not execute all exact cases successfully')
+          if (suite.get('tests') != str(len(expected)) or
+              suite.get('failures') != str(len(failures)) or
+              suite.get('errors') != '0' or suite.get('skipped') != '0'):
+              raise SystemExit(f'{phase}: inconsistent suite totals')
+          result = {
+              'phase': phase, 'distribution': os.environ['DISTRIBUTION'],
+              'exit_status': status, 'task_outcome': outcomes[0],
+              'tests': len(expected), 'failures': len(failures), 'skips': 0, 'errors': 0,
+              'case_names': sorted(names),
+              'expected_baseline_assertion_observed': phase == 'baseline',
+              'junit_sha256': hashlib.sha256(raw).hexdigest(),
+              'gradle_log_sha256': hashlib.sha256(log_path.read_bytes()).hexdigest(),
+          }
+          path = pathlib.Path(os.environ['QUALIFICATION_EVIDENCE']) / f'{phase}.json'
+          path.write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
+          print(f'{phase}: actual expected focused outcome, {len(expected)} cases')
+          PY
+          done
+
+      - name: Record bounded evidence checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/qualification-evidence"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          sha256sum --check --status SHA256SUMS
+
+      - name: Upload bounded qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playback-transport-qualification-${{ matrix.distribution }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualification-evidence
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 9
