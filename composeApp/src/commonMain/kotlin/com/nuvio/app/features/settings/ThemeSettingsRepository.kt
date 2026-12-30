@@ -21,6 +21,7 @@ import com.nuvio.app.core.ui.parseHexColor
 import com.nuvio.app.core.ui.nativeAccentGradientHex
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.features.membership.resolveCustomThemeColors
 import com.nuvio.app.features.membership.resolveAppTheme
 import kotlinx.coroutines.CancellationException
@@ -706,6 +707,22 @@ object ThemeSettingsRepository {
         if (updated == _liquidGlassSurfaceSettings.value) return
         _liquidGlassSurfaceSettings.value = updated
         LiquidGlassSettings.surfaceOverrides = updated
+    }
+
+    internal fun updateLinkedLiquidGlassSurfaceOverrides(
+        owner: ProfileSettingsOwner?,
+        updates: List<Pair<LiquidGlassSurface, LiquidGlassSurfaceOverrides>>,
+    ): Boolean {
+        if (owner == null || updates.isEmpty() || ProfileRepository.captureProfileSettingsOwner(owner.profileId) != owner) {
+            return false
+        }
+        // Keep loading outside the local settings ownership boundary.
+        ensureLoaded()
+        return publishLinkedLiquidGlassSurfaceUpdates(
+            owner, _liquidGlassSurfaceSettings, updates,
+            withCurrentOwner = { expected, commit -> ProfileRepository.runIfCurrentSettingsOwner(expected, commit) },
+            publishGlobal = { LiquidGlassSettings.surfaceOverrides = it },
+        )
     }
 
     internal fun saveLiquidGlassSurfaceSettings() {

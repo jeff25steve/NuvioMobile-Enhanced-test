@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -292,11 +293,23 @@ internal fun LazyListScope.appearanceSettingsContent(
         }
 
         if (showLiquidGlassSurfacesSheet) {
+            val linkedEditorOwner = remember {
+                ProfileRepository.captureProfileSettingsOwner(ProfileRepository.activeProfileId)
+            }
+            val linkedEditorAlive = remember { mutableStateOf(false) }
+            DisposableEffect(Unit) {
+                linkedEditorAlive.value = true
+                onDispose { linkedEditorAlive.value = false }
+            }
             LiquidGlassSurfaceSettingsDrafts { surfaceSettings ->
                 LiquidGlassSurfacesSettingsSheet(
                     isTablet = isTablet,
                     settings = surfaceSettings,
                     onSurfaceChanged = ThemeSettingsRepository::updateLiquidGlassSurfaceOverrides,
+                    onLinkedSurfacesChanged = { updates ->
+                        showLiquidGlassSurfacesSheet && linkedEditorAlive.value &&
+                            ThemeSettingsRepository.updateLinkedLiquidGlassSurfaceOverrides(linkedEditorOwner, updates)
+                    },
                     onSave = ThemeSettingsRepository::saveLiquidGlassSurfaceSettings,
                     onDismiss = { showLiquidGlassSurfacesSheet = false },
                 )
