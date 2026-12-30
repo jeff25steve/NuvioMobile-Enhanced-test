@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,12 +34,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,9 +87,6 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 
-internal fun personFilmographyCredits(movieCredits: List<MetaPreview>, tvCredits: List<MetaPreview>): List<MetaPreview> =
-    (movieCredits + tvCredits).distinctBy(MetaPreview::stableKey)
-
 private fun isPersonAddonAllowedNow(): Boolean {
     val settings = TmdbSettingsRepository.snapshot()
     return settings.useCredits && OpenMetadata.enabled(settings)
@@ -114,6 +116,8 @@ fun PersonDetailScreen(
     var retry by remember { mutableStateOf(0) }
     val ownerAccess = rememberCreditPageOwner(listOf(personId, personName, preferCrew, creditSource), retry)
     val owner = ownerAccess.owner
+    // Filter choice is route/owner-local, never persisted across another person.
+    val filmographyIdentity = remember(personId, personName, preferCrew, creditSource, owner?.key) { Any() }
     var uiState by remember(personId, personName, preferCrew, creditSource, owner?.key) {
         mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading)
     }
@@ -214,6 +218,7 @@ fun PersonDetailScreen(
             is PersonDetailUiState.Success -> PersonDetailContent(
                 person = state.personDetail,
                 providerOrderedKeys = state.providerOrderedKeys,
+                filmographyIdentity = filmographyIdentity,
                 watchedKeys = watchedUiState.watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 onOpenMeta = { preview ->
@@ -246,9 +251,10 @@ fun PersonDetailScreen(
 
 @Composable
 @OptIn(ExperimentalSharedTransitionApi::class)
-private fun PersonDetailContent(
+internal fun PersonDetailContent(
     person: PersonDetail,
     providerOrderedKeys: List<String>?,
+    filmographyIdentity: Any,
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onOpenMeta: (MetaPreview) -> Unit,
@@ -271,9 +277,12 @@ private fun PersonDetailContent(
     }
     val accentColor = MaterialTheme.colorScheme.primary
 
-    val allCredits = remember(person.movieCredits, person.tvCredits) {
-        personFilmographyCredits(person.movieCredits, person.tvCredits)
+    val projection = remember(person.movieCredits, person.tvCredits) {
+        personFilmographyProjection(person.movieCredits, person.tvCredits)
     }
+    val filmographySelection = rememberPersonFilmographySelection(filmographyIdentity, projection.canFilter)
+    val selectedKind = projection.effective(filmographySelection.value)
+    val allCredits = projection.allCredits
 
     val todayDate = remember { CurrentDateProvider.todayIsoDate() }
 
@@ -299,6 +308,12 @@ private fun PersonDetailContent(
             }
             .sortedBy { it.rawReleaseDate ?: "" }
     }
+
+    // Filter the existing admitted rails after their established provider/date ordering.
+    // The All view reuses the original lists, and switching type never refetches or resorts.
+    val visiblePopular = remember(projection, popularCredits, selectedKind) { projection.filterRail(popularCredits, selectedKind) }
+    val visibleLatest = remember(projection, latestCredits, selectedKind) { projection.filterRail(latestCredits, selectedKind) }
+    val visibleUpcoming = remember(projection, upcomingCredits, selectedKind) { projection.filterRail(upcomingCredits, selectedKind) }
 
     val scrollState = rememberScrollState()
     val haptic = LocalHapticFeedback.current
@@ -353,9 +368,12 @@ private fun PersonDetailContent(
                     WidePersonDetailContent(
                         person = person,
                         providerOrdered = providerOrdered,
-                        popularCredits = popularCredits,
-                        latestCredits = latestCredits,
-                        upcomingCredits = upcomingCredits,
+                        popularCredits = visiblePopular,
+                        latestCredits = visibleLatest,
+                        upcomingCredits = visibleUpcoming,
+                        filmographyCanFilter = projection.canFilter,
+                        filmographyKind = selectedKind,
+                        onFilmographyKind = { filmographySelection.value = it },
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         onOpenMeta = onOpenMeta,
@@ -381,11 +399,21 @@ private fun PersonDetailContent(
                             animatedVisibilityScope = animatedVisibilityScope,
                         )
 
-                        if (popularCredits.isNotEmpty()) {
+                        if (projection.canFilter) {
                             Spacer(modifier = Modifier.height(24.dp))
+                            PersonFilmographyFilterControl(
+                                canFilter = true,
+                                selected = selectedKind,
+                                onSelect = { filmographySelection.value = it },
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                        }
+
+                        if (visiblePopular.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(if (projection.canFilter) 12.dp else 24.dp))
                             DetailPosterRailSection(
                                 title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
-                                items = popularCredits,
+                                items = visiblePopular,
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                 headerHorizontalPadding = 20.dp,
@@ -393,11 +421,11 @@ private fun PersonDetailContent(
                             )
                         }
 
-                        if (latestCredits.isNotEmpty()) {
+                        if (visibleLatest.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(24.dp))
                             DetailPosterRailSection(
                                 title = stringResource(Res.string.person_latest),
-                                items = latestCredits,
+                                items = visibleLatest,
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                 headerHorizontalPadding = 20.dp,
@@ -405,11 +433,11 @@ private fun PersonDetailContent(
                             )
                         }
 
-                        if (upcomingCredits.isNotEmpty()) {
+                        if (visibleUpcoming.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(24.dp))
                             DetailPosterRailSection(
                                 title = stringResource(Res.string.person_upcoming),
-                                items = upcomingCredits,
+                                items = visibleUpcoming,
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                 headerHorizontalPadding = 20.dp,
@@ -422,6 +450,45 @@ private fun PersonDetailContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A narrowing to one kind also retires the previous inaccessible selection. */
+@Composable
+internal fun rememberPersonFilmographySelection(
+    ownerIdentity: Any,
+    canFilter: Boolean,
+): MutableState<PersonFilmographyKind> = remember(ownerIdentity, canFilter) {
+    mutableStateOf(PersonFilmographyKind.All)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PersonFilmographyFilterControl(
+    canFilter: Boolean,
+    selected: PersonFilmographyKind,
+    onSelect: (PersonFilmographyKind) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!canFilter) return
+    FlowRow(
+        modifier = modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (kind in PersonFilmographyKind.entries) {
+            FilterChip(
+                selected = selected == kind,
+                onClick = { onSelect(kind) },
+                label = {
+                    Text(stringResource(when (kind) {
+                        PersonFilmographyKind.All -> Res.string.library_filter_all_types
+                        PersonFilmographyKind.Movies -> Res.string.media_movies
+                        PersonFilmographyKind.Series -> Res.string.media_series
+                    }))
+                },
+            )
         }
     }
 }
@@ -440,6 +507,9 @@ private fun WidePersonDetailContent(
     popularCredits: List<MetaPreview>,
     latestCredits: List<MetaPreview>,
     upcomingCredits: List<MetaPreview>,
+    filmographyCanFilter: Boolean,
+    filmographyKind: PersonFilmographyKind,
+    onFilmographyKind: (PersonFilmographyKind) -> Unit,
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onOpenMeta: (MetaPreview) -> Unit,
@@ -479,15 +549,25 @@ private fun WidePersonDetailContent(
                 .padding(start = 40.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(34.dp),
         ) {
-            if (popularCredits.isNotEmpty()) {
-                DetailPosterRailSection(
-                    title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
-                    items = popularCredits,
-                    watchedKeys = watchedKeys,
-                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    headerHorizontalPadding = 0.dp,
-                    onPosterClick = onOpenMeta,
-                )
+            if (filmographyCanFilter || popularCredits.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PersonFilmographyFilterControl(
+                        canFilter = filmographyCanFilter,
+                        selected = filmographyKind,
+                        onSelect = onFilmographyKind,
+                        modifier = Modifier.padding(end = 20.dp),
+                    )
+                    if (popularCredits.isNotEmpty()) {
+                        DetailPosterRailSection(
+                            title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
+                            items = popularCredits,
+                            watchedKeys = watchedKeys,
+                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                            headerHorizontalPadding = 0.dp,
+                            onPosterClick = onOpenMeta,
+                        )
+                    }
+                }
             }
 
             if (latestCredits.isNotEmpty()) {
