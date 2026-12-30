@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,10 +20,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.NuvioShelfSection
-import com.nuvio.app.core.ui.PosterLandscapeAspectRatio
-import com.nuvio.app.core.ui.SkeletonPoster
-import com.nuvio.app.core.ui.landscapePosterWidth
+import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.components.HomePosterCard
@@ -32,6 +32,10 @@ import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 
 @Composable
 fun DetailPosterRailSection(
@@ -55,6 +59,17 @@ fun DetailPosterRailSection(
         TmdbSettingsRepository.ensureLoaded()
         TmdbSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    // Bind optional enrichment to the first ready owner captured by this rail.
+    // Do not re-admit a replacement owner on a changed item list while an
+    // existing rail is still leaving composition.
+    val railOwner = remember { captureMetadataAccessOwner() }
+    var ownerCurrent by remember(railOwner?.key) { mutableStateOf(railOwner?.isCurrent() == true) }
+    LaunchedEffect(railOwner?.key) {
+        if (railOwner == null) return@LaunchedEffect
+        metadataOwnershipChanges().collect {
+            if (!railOwner.isCurrent()) ownerCurrent = false
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         NuvioShelfSection(
@@ -69,37 +84,29 @@ fun DetailPosterRailSection(
             key = { item -> item.stableKey() },
         ) { item ->
             val landscape = posterCardStyle.catalogLandscapeModeEnabled || item.posterShape == PosterShape.Landscape
-            val localizedBackdrop = rememberDetailBackdrop(
+            val language = tmdbSettings.language
+            val localizedEnabled = allowLocalizedBackdrop && landscape &&
+                (item.id.startsWith("tmdb:") || tmdbSettings.enabled && tmdbSettings.useArtwork)
+            DetailRailPoster(
                 item = item,
-                language = tmdbSettings.language,
-                enabled = allowLocalizedBackdrop && landscape && (item.id.startsWith("tmdb:") || tmdbSettings.enabled && tmdbSettings.useArtwork),
+                landscape = landscape,
+                posterCardStyle = posterCardStyle,
+                isWatched = WatchingState.isPosterWatched(
+                    watchedKeys = watchedKeys,
+                    item = item,
+                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                ),
+                language = language,
+                localizedBackdropEnabled = localizedEnabled && ownerCurrent,
+                owner = railOwner,
+                onPosterClick = onPosterClick,
+                onPosterLongClick = onPosterLongClick,
+                isArtworkPolicyCurrent = {
+                    val current = TmdbSettingsRepository.uiState.value
+                    current.language == language && allowLocalizedBackdrop &&
+                        (item.id.startsWith("tmdb:") || current.enabled && current.useArtwork)
+                },
             )
-            if (localizedBackdrop.isLoading) {
-                SkeletonPoster(
-                    modifier = Modifier.width(landscapePosterWidth(posterCardStyle.widthDp)),
-                    aspectRatio = PosterLandscapeAspectRatio,
-                    cornerRadius = posterCardStyle.cornerRadiusDp.dp,
-                    showLabels = !posterCardStyle.hideLabelsEnabled,
-                    showDetail = false,
-                )
-            } else {
-                val cardItem = remember(item, localizedBackdrop.url) {
-                    localizedBackdrop.url?.let { item.copy(banner = it) } ?: item
-                }
-                HomePosterCard(
-                    item = cardItem,
-                    useLandscapeBackdropMode = landscape,
-                    showLandscapeOverlay = false,
-                    posterCardStyle = posterCardStyle,
-                    isWatched = WatchingState.isPosterWatched(
-                        watchedKeys = watchedKeys,
-                        item = item,
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    ),
-                    onClick = onPosterClick?.let { { it(item) } },
-                    onLongClick = onPosterLongClick?.let { { it(item) } },
-                )
-            }
         }
 
         sourceLabel
@@ -119,15 +126,92 @@ fun DetailPosterRailSection(
     }
 }
 
+/**
+ * The title and original click target do not depend on optional artwork.
+ * During lookup use the existing local missing-art card rather than starting
+ * a potentially redundant network image request for artwork about to change.
+ */
 @Composable
-private fun rememberDetailBackdrop(item: MetaPreview, language: String, enabled: Boolean): DetailBackdrop {
-    var backdrop by remember(item.id, item.type, language, enabled) {
+internal fun DetailRailPoster(
+    item: MetaPreview,
+    landscape: Boolean,
+    posterCardStyle: PosterCardStyleUiState,
+    isWatched: Boolean,
+    language: String,
+    localizedBackdropEnabled: Boolean,
+    owner: MetadataAccessOwner?,
+    onPosterClick: ((MetaPreview) -> Unit)? = null,
+    onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    isArtworkPolicyCurrent: () -> Boolean = { true },
+    loadLocalizedBackdrop: suspend (String, String, String) -> String? = TmdbMetadataService::fetchLocalizedBackdrop,
+) {
+    val canInteract = owner == null || owner.isCurrent()
+    val allowed = localizedBackdropEnabled && owner != null && canInteract && isArtworkPolicyCurrent()
+    val localizedBackdrop = rememberDetailBackdrop(
+        item = item,
+        language = language,
+        enabled = allowed,
+        owner = owner,
+        isArtworkPolicyCurrent = isArtworkPolicyCurrent,
+        load = loadLocalizedBackdrop,
+    )
+    val cardItem = remember(item, localizedBackdrop, canInteract) {
+        // Revocation also suppresses the retained row's image URLs. Do not
+        // replace a cancelled optional lookup with a new old-owner image load.
+        detailRailArtworkItem(item, localizedBackdrop.isLoading || !canInteract, localizedBackdrop.url)
+    }
+    HomePosterCard(
+        item = cardItem,
+        useLandscapeBackdropMode = landscape,
+        showLandscapeOverlay = false,
+        posterCardStyle = posterCardStyle,
+        isWatched = isWatched,
+        onClick = onPosterClick?.takeIf { canInteract }?.let { click ->
+            { if (owner == null || owner.isCurrent()) click(item) }
+        },
+        onLongClick = onPosterLongClick?.takeIf { canInteract }?.let { click ->
+            { if (owner == null || owner.isCurrent()) click(item) }
+        },
+    )
+}
+
+internal fun detailRailArtworkItem(item: MetaPreview, pending: Boolean, localizedUrl: String?): MetaPreview =
+    if (pending) {
+        // Preserve media identity, title, labels, shape and all callbacks.
+        // No visible or fallback image URL is admitted until lookup settles.
+        item.copy(
+            poster = null, banner = null, landscapePoster = null,
+            rawPosterUrl = null, rawLandscapePosterUrl = null,
+        )
+    } else {
+        localizedUrl?.let { item.copy(banner = it) } ?: item
+    }
+
+@Composable
+private fun rememberDetailBackdrop(
+    item: MetaPreview,
+    language: String,
+    enabled: Boolean,
+    owner: MetadataAccessOwner?,
+    isArtworkPolicyCurrent: () -> Boolean,
+    load: suspend (String, String, String) -> String?,
+): DetailBackdrop {
+    var backdrop by remember(item.id, item.type, language, enabled, owner?.key) {
         mutableStateOf(DetailBackdrop(isLoading = enabled))
     }
-    LaunchedEffect(item.id, item.type, language, enabled) {
-        if (enabled) {
+    LaunchedEffect(item.id, item.type, language, enabled, owner?.key) {
+        if (enabled && owner != null) {
+            val url = try {
+                if (owner.isCurrent() && isArtworkPolicyCurrent()) load(item.id, item.type, language)
+                else null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null // Optional artwork never prevents reaching the existing card.
+            }
+            currentCoroutineContext().ensureActive()
             backdrop = DetailBackdrop(
-                url = TmdbMetadataService.fetchLocalizedBackdrop(item.id, item.type, language),
+                url = url?.takeIf { owner.isCurrent() && isArtworkPolicyCurrent() },
                 isLoading = false,
             )
         }
