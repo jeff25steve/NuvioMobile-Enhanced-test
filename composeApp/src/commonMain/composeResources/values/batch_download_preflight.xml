@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="batch_download_preflight_items">
+        <item quantity="one">%1$d item selected to queue</item>
+        <item quantity="other">%1$d items selected to queue</item>
+    </plurals>
+    <string name="batch_download_preflight_known_size">Known source-declared size: %1$s</string>
+    <string name="batch_download_preflight_overflow">Declared sizes exceed the supported total</string>
+    <plurals name="batch_download_preflight_unknown_size">
+        <item quantity="one">Size unavailable for %1$d item</item>
+        <item quantity="other">Size unavailable for %1$d items</item>
+    </plurals>
+</resources>
