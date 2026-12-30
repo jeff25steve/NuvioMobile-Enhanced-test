@@ -98,7 +98,7 @@ internal class AndroidDownloadStore(private val directory: File) {
         transform: (AndroidDownloadTransfer) -> AndroidDownloadTransfer,
     ): AndroidDownloadTransfer? = synchronized(lock) {
         val current = get(fileName)?.takeIf { it.generation == generation } ?: return@synchronized null
-        transform(current).also { updated ->
+        transform(current).withSafeFailureMessage().also { updated ->
             require(updated.generation == current.generation) {
                 "A download update cannot replace its transfer generation"
             }
@@ -159,9 +159,10 @@ internal class AndroidDownloadStore(private val directory: File) {
         .distinct()
         .mapNotNull { file ->
             runCatching {
-                val transfer = json.decodeFromString<AndroidDownloadTransfer>(
+                val rawTransfer = json.decodeFromString<AndroidDownloadTransfer>(
                     AtomicFile(file).readFully().decodeToString(),
                 )
+                val transfer = rawTransfer.withSafeFailureMessage()
                 val storageKey = sourceStorageKey(transfer.item.fileName)
                 val storedPayload = runCatching { ServerStorage.read(storageKey) }
                     .getOrNull()
@@ -182,7 +183,7 @@ internal class AndroidDownloadStore(private val directory: File) {
                         subtitleRequests = it.subtitleRequests,
                     ))
                 } ?: transfer
-                if (transfer.item.subtitleRequests.isNotEmpty()) {
+                if (transfer.item.subtitleRequests.isNotEmpty() || transfer !== rawTransfer) {
                     runCatching {
                         if (storedPayload == null && legacyPayload != null) {
                             ServerStorage.write(storageKey, json.encodeToString(legacyPayload))
@@ -203,6 +204,11 @@ internal class AndroidDownloadStore(private val directory: File) {
                 } else restored
             }.getOrNull()
         }.associateBy { it.item.fileName }
+
+    private fun AndroidDownloadTransfer.withSafeFailureMessage(): AndroidDownloadTransfer {
+        val safe = safeDownloadFailureMessage(item.errorMessage)
+        return if (safe == item.errorMessage) this else copy(item = item.copy(errorMessage = safe))
+    }
 
     private fun sourceStorageKey(fileName: String): String =
         "android_download_source_v1:${sha256(directory.absolutePath + "\u0000" + fileName)}"
