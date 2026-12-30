@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.stopScroll
@@ -55,7 +57,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -563,27 +567,42 @@ private fun <T> ChipSection(
         ) {
             options.forEach { option ->
                 val isSelected = option in selected
+                // The compact visual capsule can grow with text, while the independent
+                // measured touch target always owns at least 48dp without overlapping neighbors.
                 Box(
                     modifier = Modifier
-                        .height(36.dp)
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.surfaceCard)
-                        .border(
-                            1.dp,
-                            if (isSelected) colors.accent.copy(alpha = 0.6f) else colors.borderDefault,
-                            CircleShape,
+                        .toggleable(
+                            value = isSelected,
+                            role = Role.Checkbox,
+                            onValueChange = { onToggle(option) },
                         )
-                        .clickable { onToggle(option) }
-                        .padding(horizontal = 14.dp),
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = label(option),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = if (isSelected) colors.textPrimary else colors.textSecondary,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.surfaceCard)
+                            .border(
+                                1.dp,
+                                if (isSelected) colors.accent.copy(alpha = 0.6f) else colors.borderDefault,
+                                CircleShape,
+                            )
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label(option),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (isSelected) colors.textPrimary else colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
