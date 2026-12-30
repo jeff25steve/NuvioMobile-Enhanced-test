@@ -885,10 +885,13 @@ object MetaDetailsRepository {
             purpose = AddonMetaPurpose.Display, requiredOwner = captured)
     }
 
-    /** Hero display hydration reuses online details, never a basic cached offline fallback. */
-    internal suspend fun fetchForHomeHero(type: String, id: String): MetaDetails? =
-        fetchMetadata(type, id, cacheResult = true, useCache = true,
-            purpose = AddonMetaPurpose.Display, allowOfflineCached = false)
+    /** Hero hydration must use its already-admitted revision, never a replacement owner. */
+    internal suspend fun fetchForHomeHero(type: String, id: String, expectedRevision: Long): MetaDetails? {
+        val captured = ownerSlot.currentIfValidWhen { metadataRevision.value == expectedRevision } ?: return null
+        // Still reuse online details, never a basic cached offline fallback.
+        return fetchMetadata(type, id, cacheResult = true, useCache = true,
+            purpose = AddonMetaPurpose.Display, allowOfflineCached = false, requiredOwner = captured)
+    }
 
     // Use a full cached result when present. A badge lookup must never populate the
     // display cache with a response that has skipped presentation enrichment.
