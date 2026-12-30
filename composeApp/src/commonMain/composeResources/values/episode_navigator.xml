@@ -17,4 +17,5 @@
     <string name="episode_navigator_sort_highest_rated">Highest rated</string>
     <string name="episode_navigator_sort_newest_aired">Newest aired</string>
     <string name="episode_navigator_sort_unwatched_first">Unwatched first</string>
+    <string name="episode_navigator_sort_shortest_first">Shortest first</string>
 </resources>
