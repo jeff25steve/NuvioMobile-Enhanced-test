@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -88,8 +89,10 @@ class DownloadStorageSortHeaderTest {
         val trigger = compose.onNodeWithTag("downloads_storage_sort")
         title.assertIsDisplayed()
         trigger.assertIsDisplayed()
-        assertTrue(trigger.getUnclippedBoundsInRoot().height >= 48.dp)
         capture("screen-initial-large-text", compose.onRoot())
+        val target = trigger.getUnclippedBoundsInRoot()
+        assertTrue(target.width >= 48.dp && target.height >= 48.dp,
+            "Sort target must remain at least 48dp in both dimensions, actual $target")
         assertTitleInk(title, expectedBackground)
         assertTrue(title.fetchSemanticsNode().boundsInRoot.right <= trigger.fetchSemanticsNode().boundsInRoot.left,
             "The title and trailing sort action must not overlap")

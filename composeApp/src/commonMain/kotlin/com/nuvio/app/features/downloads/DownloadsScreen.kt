@@ -446,7 +446,7 @@ internal fun DownloadedSectionHeader(
             Box {
                 IconButton(
                     onClick = { expanded = true },
-                    modifier = Modifier.testTag("downloads_storage_sort").semantics {
+                    modifier = Modifier.size(48.dp).testTag("downloads_storage_sort").semantics {
                         stateDescription = orderLabel
                     },
                 ) {
