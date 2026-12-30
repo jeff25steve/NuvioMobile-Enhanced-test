@@ -383,12 +383,29 @@ internal object MetaDetailsParser {
     }
 
     private fun mergePeople(vararg groups: List<MetaPerson>): List<MetaPerson> {
-        val merged = linkedMapOf<String, MetaPerson>()
-        groups.forEach { group ->
-            group.forEach { person ->
+        // The addon can supply separately identified people with the same
+        // display name. Establish ambiguity before using any name-only fields.
+        val firstTypedId = mutableMapOf<String, Int>()
+        val ambiguousNames = mutableSetOf<String>()
+        for (group in groups) {
+            for (person in group) {
+                val id = person.tmdbId ?: continue
+                val name = person.name.trim().lowercase()
+                if (name.isBlank()) continue
+                if (firstTypedId.getOrPut(name) { id } != id) ambiguousNames.add(name)
+            }
+        }
+
+        val merged = linkedMapOf<Pair<String, Int?>, MetaPerson>()
+        for (group in groups) {
+            for (person in group) {
                 val normalizedName = person.name.trim()
-                if (normalizedName.isBlank()) return@forEach
-                val key = normalizedName.lowercase()
+                if (normalizedName.isBlank()) continue
+                val name = normalizedName.lowercase()
+                // In an ambiguous group only an exact typed ID can identify
+                // a credit. A name-only row cannot lend its role or portrait.
+                val identity = if (name in ambiguousNames) person.tmdbId ?: continue else null
+                val key = name to identity
                 val existing = merged[key]
                 merged[key] = if (existing == null) {
                     person.copy(name = normalizedName)
