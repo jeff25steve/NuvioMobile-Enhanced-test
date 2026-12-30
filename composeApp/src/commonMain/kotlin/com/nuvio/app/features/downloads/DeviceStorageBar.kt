@@ -122,7 +122,7 @@ internal fun SelectedStorageBarContent(
                 if (volume != null) {
                     Text(
                         text = stringResource(
-                            Res.string.downloads_storage_free_of_total,
+                            Res.string.downloads_storage_available_of_total,
                             formatBytes(volume.freeBytes),
                             formatBytes(volume.totalBytes),
                         ),
@@ -163,7 +163,7 @@ internal fun SelectedStorageBarContent(
                     )
                     StorageLegendItem(
                         color = freeSpaceColor,
-                        label = stringResource(Res.string.downloads_storage_free),
+                        label = stringResource(Res.string.downloads_storage_available_on_volume),
                         value = formatBytes(volume.freeBytes),
                     )
                 }

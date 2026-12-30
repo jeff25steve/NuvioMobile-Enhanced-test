@@ -61,7 +61,8 @@ class SelectedStorageBarHostTest {
         val used = compose.onNodeWithTag("selected-storage-used").assertIsDisplayed()
         assertEquals(bar.getUnclippedBoundsInRoot().width, used.getUnclippedBoundsInRoot().width)
         assertReadableText("Selected storage", cardBackground)
-        assertReadableText("Used on this storage", cardBackground)
+        assertReadableText("Used or unavailable", cardBackground)
+        assertReadableText("Available", cardBackground)
         assertReadableText("Recorded downloads (all locations)", cardBackground)
         capture("full-dark-phone200")
     }
@@ -112,7 +113,8 @@ class SelectedStorageBarHostTest {
         val free = compose.onNodeWithTag("selected-storage-free").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(abs(used.width.value - bar.width.value * 0.75f) <= 1f)
         assertTrue(abs(free.width.value - bar.width.value * 0.25f) <= 1f)
-        assertReadableText("Used on this storage", cardBackground)
+        assertReadableText("Used or unavailable", cardBackground)
+        assertReadableText("Available", cardBackground)
         assertReadableText("Recorded downloads (all locations)", cardBackground)
         capture("partial-light-phone200")
 
