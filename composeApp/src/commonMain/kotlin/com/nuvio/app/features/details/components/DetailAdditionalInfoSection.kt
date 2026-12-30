@@ -35,6 +35,8 @@ import org.jetbrains.compose.resources.stringResource
 // Provider metadata fields are not individually capped by every source. Do not
 // increase the existing layout cost for exceptionally large raw values.
 private const val MAX_FULL_DETAIL_FACT_CODE_UNITS = 1_024
+// A short raw string can still contain hundreds of explicit line breaks.
+private const val MAX_FULL_DETAIL_FACT_LINES = 24
 
 @Composable
 fun DetailAdditionalInfoSection(
@@ -146,6 +148,8 @@ private fun DetailInfoRow(
                         style = valueStyle,
                         color = valueColor,
                         textAlign = TextAlign.Start,
+                        maxLines = MAX_FULL_DETAIL_FACT_LINES,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             } else {

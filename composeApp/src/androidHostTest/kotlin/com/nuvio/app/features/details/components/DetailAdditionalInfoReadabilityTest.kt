@@ -111,6 +111,21 @@ class DetailAdditionalInfoReadabilityTest {
         assertTrue(layouts.single().lineCount <= 2, "Unbounded provider value must not expand the section")
     }
 
+    @Test
+    fun shortRawValueWithManyLineBreaksCannotCreateUnboundedVisualHeight() {
+        val raw = "country\n".repeat(120)
+        assertTrue(raw.length <= 1_024)
+        show(
+            MetaDetails("fixture", "movie", "Fixture", country = raw),
+            width = 272.dp,
+            fontScale = 2f,
+        )
+        val node = compose.onNodeWithText(raw, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue(layouts.single().lineCount <= 24, "Explicit line breaks must not expand the section without a visual bound")
+    }
+
     private fun show(meta: MetaDetails, width: Dp, fontScale: Float) {
         compose.setContent {
             NuvioTheme {
