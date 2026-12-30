@@ -90,6 +90,7 @@ import com.nuvio.app.core.ui.NuvioToastHost
 import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
 import com.nuvio.app.core.ui.PosterZoomOverlayAction
+import com.nuvio.app.core.ui.copyPosterTitleAction
 import com.nuvio.app.core.ui.PosterZoomOverlayExitAnimation
 import com.nuvio.app.core.ui.TrackingListPickerDialog
 import com.nuvio.app.core.ui.isLiquidGlassNativeTabBarSupported
@@ -2484,6 +2485,7 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
+                            copyPosterTitleAction(preview.name, preview.releaseInfo),
                         ),
                         backdrop = posterOverlayBackdrop,
                         onDismissed = {

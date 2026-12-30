@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,7 +53,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.poster_copy_title
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +117,25 @@ class PosterZoomOverlayAction(
     },
     val onSelected: () -> Unit,
 )
+
+private val PosterReleaseYear = Regex("""\b(?:18|19|20)\d{2}\b""")
+
+internal fun posterTitleForClipboard(title: String, releaseInfo: String?): String {
+    val name = title.trim()
+    val year = PosterReleaseYear.find(releaseInfo.orEmpty())?.value ?: return name
+    return if (name.endsWith("($year)")) name else "$name ($year)"
+}
+
+@Composable
+internal fun copyPosterTitleAction(title: String, releaseInfo: String?): PosterZoomOverlayAction {
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    return PosterZoomOverlayAction(
+        icon = Icons.Rounded.ContentCopy,
+        label = stringResource(Res.string.poster_copy_title),
+        onSelected = { clipboard.setText(AnnotatedString(posterTitleForClipboard(title, releaseInfo))) },
+    )
+}
 
 private enum class PosterZoomPhase {
     Open,
@@ -334,7 +362,8 @@ fun NuvioPosterZoomActionOverlay(
                         shape = RoundedCornerShape(NuvioTokens.Space.s20.toPx())
                         clip = true
                     }
-                    .background(tokens.colors.surfaceElevated),
+                    .background(tokens.colors.surfaceElevated)
+                    .verticalScroll(rememberScrollState()),
             ) {
                 frozenActions.forEachIndexed { index, action ->
                     if (index > 0) {
