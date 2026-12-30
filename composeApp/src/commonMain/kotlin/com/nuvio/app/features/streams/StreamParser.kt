@@ -74,7 +74,7 @@ object StreamParser {
     private fun JsonObject.subtitles(): List<StreamSubtitle> =
         (this["subtitles"] as? JsonArray)?.mapNotNull { element ->
             val subtitle = element as? JsonObject ?: return@mapNotNull null
-            val url = subtitle.subtitleText("url") ?: return@mapNotNull null
+            val url = remoteSubtitleUrl(subtitle.subtitleText("url")) ?: return@mapNotNull null
             StreamSubtitle(
                 url = url,
                 language = subtitle.subtitleText("lang") ?: subtitle.subtitleText("language") ?: "und",
