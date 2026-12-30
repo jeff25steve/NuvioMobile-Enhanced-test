@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -51,6 +51,8 @@ class LiveTvGuideNowTest {
     private val fontScale = mutableStateOf(2f)
     private lateinit var scroll: ScrollState
     private lateinit var browse: (Int) -> Unit
+    private lateinit var currentReturnToNow: () -> Unit
+    private var actualNowButtonCalls = 0
     private lateinit var beginUserScroll: (CompletableDeferred<Unit>, CompletableDeferred<Float>, CompletableDeferred<Float>) -> Unit
     private var pixelsPerMinute = 0f
     private var density = 0f
@@ -77,9 +79,13 @@ class LiveTvGuideNowTest {
                         scroll, isGuide.value, hasChannels.value, screenActive.value,
                         window.value, now.value, pixelsPerMinute,
                     )
+                    SideEffect { currentReturnToNow = returnToNow }
                     Box(Modifier.fillMaxWidth()) {
                         if (isGuide.value && hasChannels.value) {
-                            LiveTvGuideTimeRuler(scroll, window.value, now.value, screenActive.value, returnToNow)
+                            LiveTvGuideTimeRuler(scroll, window.value, now.value, screenActive.value) {
+                                actualNowButtonCalls++
+                                returnToNow()
+                            }
                         }
                     }
                 }
@@ -89,9 +95,20 @@ class LiveTvGuideNowTest {
     }
 
     private fun expectMinutes(minutes: Int) {
+        // Effect-driven window/Now changes need the same real Compose/Android
+        // idle synchronization as density transitions before asserting pixels.
+        compose.waitForIdle()
         val expected = (minutes * pixelsPerMinute).roundToInt()
-        compose.waitUntil(5_000) { scroll.value == expected }
-        compose.runOnIdle { assertEquals(expected, scroll.value) }
+        try {
+            compose.waitUntil(5_000) { scroll.value == expected }
+            compose.runOnIdle { assertEquals(expected, scroll.value) }
+        } catch (failure: Throwable) {
+            println("Guide expected=$expected actual=${scroll.value} max=${scroll.maxValue} " +
+                "viewport=${scroll.viewportSize} scale=$pixelsPerMinute active=${screenActive.value} " +
+                "guide=${isGuide.value} populated=${hasChannels.value} inScroll=${scroll.isScrollInProgress} " +
+                "window=${window.value} now=${now.value} actualNowButtonCalls=$actualNowButtonCalls")
+            throw failure
+        }
     }
 
     private fun browseMinutes(minutes: Int) {
@@ -194,8 +211,10 @@ class LiveTvGuideNowTest {
         fixture()
         expectMinutes(30)
         browseMinutes(180)
-        val stale = checkNotNull(compose.onNodeWithTag("live_tv_guide_now")
-            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.onNodeWithTag("live_tv_guide_now").assertIsDisplayed()
+        // Retain the actual app callback, not a detached Compose ClickableNode
+        // which reads a CompositionLocal for click sound before dispatching it.
+        val stale = compose.runOnIdle { currentReturnToNow }
         compose.runOnIdle {
             stale()
             screenActive.value = false
@@ -207,8 +226,8 @@ class LiveTvGuideNowTest {
         compose.runOnIdle { stale() }
         compose.waitForIdle()
         expectMinutes(180)
-        val beforeEmpty = checkNotNull(compose.onNodeWithTag("live_tv_guide_now")
-            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.onNodeWithTag("live_tv_guide_now").assertIsDisplayed()
+        val beforeEmpty = compose.runOnIdle { currentReturnToNow }
         compose.runOnIdle {
             beforeEmpty()
             hasChannels.value = false
@@ -219,6 +238,7 @@ class LiveTvGuideNowTest {
         expectMinutes(180)
         compose.onNodeWithTag("live_tv_guide_now").performClick()
         expectMinutes(30)
+        assertEquals(1, actualNowButtonCalls)
     }
 
     @Test
