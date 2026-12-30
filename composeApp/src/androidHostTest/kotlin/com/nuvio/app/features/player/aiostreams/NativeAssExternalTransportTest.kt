@@ -150,7 +150,7 @@ class NativeAssExternalTransportTest {
     }
 
     @Test
-    fun cancellationIsNotConvertedIntoSuccessfulPreparedBytes() = runBlocking {
+    fun cancellationIsNotConvertedIntoSuccessfulPreparedBytes(): Unit = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val task = async {
