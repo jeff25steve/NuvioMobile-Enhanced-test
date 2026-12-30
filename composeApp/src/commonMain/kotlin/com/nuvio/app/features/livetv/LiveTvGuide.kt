@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,21 +22,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.nuvio
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_epg_now
+import org.jetbrains.compose.resources.stringResource
 
 internal const val LIVE_TV_GUIDE_SLOT_MILLIS = 30L * 60L * 1000L
 internal const val LIVE_TV_GUIDE_WINDOW_MILLIS = 12L * 60L * 60L * 1000L
@@ -61,14 +76,54 @@ internal fun LiveTvGuideTimeRuler(
     scrollState: ScrollState,
     windowStart: Long,
     nowMillis: Long,
+    returnEnabled: Boolean,
+    onReturnToNow: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val pixelsPerMinute = with(LocalDensity.current) { LiveTvGuideDpPerMinute.toPx() }
+    val showReturnToNow by remember(scrollState, nowMillis, windowStart, pixelsPerMinute) {
+        derivedStateOf {
+            liveTvGuideNowIsOutsideViewport(scrollState.value, scrollState.viewportSize, nowMillis, windowStart, pixelsPerMinute)
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp),
+            .height(48.dp),
     ) {
-        Box(modifier = Modifier.width(LiveTvGuideChannelColumnWidth))
+        Box(
+            modifier = Modifier.width(LiveTvGuideChannelColumnWidth).fillMaxHeight(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (returnEnabled && showReturnToNow) {
+                val label = stringResource(Res.string.live_tv_epg_now)
+                val density = LocalDensity.current
+                val labelStyle = MaterialTheme.typography.labelLarge
+                val measurer = rememberTextMeasurer()
+                val useIcon = remember(label, labelStyle, density, measurer) {
+                    density.fontScale >= 1.5f || measurer.measure(
+                        text = AnnotatedString(label),
+                        style = labelStyle,
+                        softWrap = false,
+                        maxLines = 1,
+                        constraints = with(density) {
+                            Constraints(maxWidth = 88.dp.roundToPx(), maxHeight = 32.dp.roundToPx())
+                        },
+                    ).hasVisualOverflow
+                }
+                TextButton(
+                    onClick = onReturnToNow,
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight().testTag("live_tv_guide_now"),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                ) {
+                    if (useIcon) {
+                        Icon(Icons.Rounded.Schedule, contentDescription = label, tint = tokens.colors.accent)
+                    } else {
+                        Text(label, color = tokens.colors.accent, textAlign = TextAlign.Center, maxLines = 1)
+                    }
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .weight(1f)

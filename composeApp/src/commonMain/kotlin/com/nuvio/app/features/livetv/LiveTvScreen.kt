@@ -73,6 +73,7 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.features.profiles.ProfileRepository
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundActive
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioScreen
@@ -130,12 +131,9 @@ import nuvio.composeapp.generated.resources.live_tv_sports_empty_title
 import nuvio.composeapp.generated.resources.live_tv_sports_filter_live
 import nuvio.composeapp.generated.resources.live_tv_sports_load_failed
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.live_tv_section_guide
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
@@ -298,15 +296,16 @@ fun LiveTvScreen(
             .filter { liveTvGuideHasPrograms(uiState.epgPrograms[it.id], guideWindowStart) }
             .sortedByDescending { it.id in uiState.favoriteChannelIds }
     }
-    LaunchedEffect(section, guideWindowStart, guideChannels.isNotEmpty()) {
-        if (section != LiveTvSection.Guide || guideChannels.isEmpty()) return@LaunchedEffect
-        withTimeoutOrNull(3_000L) {
-            snapshotFlow { guideScrollState.maxValue }.first { it in 1 until Int.MAX_VALUE }
-        }
-        val minutesBeforeNow = ((epgNowMillis - guideWindowStart) / 60_000L - 15L).coerceAtLeast(0L)
-        val target = with(guideDensity) { (LiveTvGuideDpPerMinute * minutesBeforeNow.toFloat()).roundToPx() }
-        guideScrollState.scrollTo(target)
-    }
+    val guideScreenActive = LocalScreenActive.current
+    val returnGuideToNow = rememberLiveTvGuideReturnToNow(
+        scrollState = guideScrollState,
+        isGuide = section == LiveTvSection.Guide,
+        hasChannels = guideChannels.isNotEmpty(),
+        screenActive = guideScreenActive,
+        windowStart = guideWindowStart,
+        nowMillis = epgNowMillis,
+        pixelsPerMinute = with(guideDensity) { LiveTvGuideDpPerMinute.toPx() },
+    )
 
     // Sports -----------------------------------------------------------------------------------
     LaunchedEffect(section) {
@@ -548,6 +547,8 @@ fun LiveTvScreen(
                             scrollState = guideScrollState,
                             windowStart = guideWindowStart,
                             nowMillis = epgNowMillis,
+                            returnEnabled = guideScreenActive,
+                            onReturnToNow = returnGuideToNow,
                         )
                     }
                     if (section == LiveTvSection.Sports && sportsState.events.isNotEmpty()) {
