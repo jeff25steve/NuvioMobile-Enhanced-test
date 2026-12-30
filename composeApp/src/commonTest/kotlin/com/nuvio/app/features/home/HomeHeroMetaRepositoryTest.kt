@@ -240,7 +240,7 @@ class HomeHeroMetaRepositoryTest {
             id = "tt1",
             type = "series",
             name = "Show",
-        )
+        ).toHomeHeroFacts()
 
         assertFalse(needsHomeHeroDetailsFetch(null, repositoryCachedDetails))
     }
@@ -252,7 +252,7 @@ class HomeHeroMetaRepositoryTest {
         val fallback = HomeHeroMeta(details = offline, detailsFromOffline = true)
         assertTrue(needsHomeHeroDetailsFetch(fallback))
         assertEquals("Saved synopsis", preview.withHeroMeta(fallback, useOriginalTitle = false).description)
-        val online = offline.copy(ageRating = "TV-MA", imdbRating = "8.4")
+        val online = offline.copy(ageRating = "TV-MA", imdbRating = "8.4").toHomeHeroFacts()
         assertFalse(needsHomeHeroDetailsFetch(fallback, online))
         assertFalse(needsHomeHeroDetailsFetch(fallback.copy(details = online, detailsFromOffline = false)))
         assertEquals("TV-MA", preview.withHeroMeta(fallback.copy(details = online, detailsFromOffline = false),

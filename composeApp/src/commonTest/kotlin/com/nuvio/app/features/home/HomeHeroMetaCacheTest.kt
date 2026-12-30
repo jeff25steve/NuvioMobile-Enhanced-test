@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class HomeHeroMetaCacheTest {
     private val key = "series:tt1"
     private val other = "series:tt2"
-    private val old = MetaDetails("tt1", "series", "old")
+    private val old = MetaDetails("tt1", "series", "old").toHomeHeroFacts()
     private val fresh = old.copy(name = "fresh")
 
     @Test

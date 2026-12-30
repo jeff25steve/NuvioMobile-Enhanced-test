@@ -31,8 +31,8 @@ class HomeHeroAddonRatingsTest {
         assertEquals(details.addonRatings, hydrated.homeHeroAddonRatings)
         assertTrue(hydrated.externalRatings.isEmpty())
         assertTrue(merge(meta.copy(detailsFromOffline = true), allSources).homeHeroAddonRatings.isEmpty())
-        assertTrue(merge(meta.copy(details = details.copy(id = "tt2")), allSources).homeHeroAddonRatings.isEmpty())
-        assertTrue(merge(meta.copy(details = details.copy(type = "series")), allSources).homeHeroAddonRatings.isEmpty())
+        assertTrue(merge(meta.copy(details = details.copy(id = "tt2").toHomeHeroFacts()), allSources).homeHeroAddonRatings.isEmpty())
+        assertTrue(merge(meta.copy(details = details.copy(type = "series").toHomeHeroFacts()), allSources).homeHeroAddonRatings.isEmpty())
         assertEquals(listOf(MetaExternalRating(PROVIDER_TOMATOES, 92.0)),
             merge(meta, setOf(PROVIDER_TOMATOES)).homeHeroAddonRatings)
         assertTrue(hydrated.withHeroMeta(meta, false).homeHeroAddonRatings.isEmpty())
