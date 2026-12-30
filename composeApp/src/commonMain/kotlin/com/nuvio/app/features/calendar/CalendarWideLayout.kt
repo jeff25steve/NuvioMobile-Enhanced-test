@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.time.isoDateFromEpochDay
@@ -48,6 +50,8 @@ internal fun CalendarWideLayout(
     val tokens = MaterialTheme.nuvio
     val horizontal = tokens.spacing.screenHorizontal
     val bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom)
+    val agendaListState = rememberLazyListState()
+    val agendaReturn = rememberCalendarAgendaReturn(state, viewMode, agendaListState, CalendarAgendaLayout.Wide)
     CalendarPage(
         state = state,
         header = {
@@ -56,6 +60,7 @@ internal fun CalendarWideLayout(
                 onViewModeChange = onViewModeChange,
                 onBack = onBack,
                 modifier = Modifier.padding(horizontal = horizontal),
+                onAgendaToday = agendaReturn,
             )
         },
     ) {
@@ -92,6 +97,7 @@ internal fun CalendarWideLayout(
         } else {
             AgendaRows(
                 state = state,
+                listState = agendaListState,
                 bottomPadding = bottom,
                 onEntryClick = onEntryClick,
                 modifier = Modifier.weight(1f),
@@ -103,11 +109,11 @@ internal fun CalendarWideLayout(
 @Composable
 private fun AgendaRows(
     state: CalendarUiState,
+    listState: LazyListState,
     bottomPadding: Dp,
     onEntryClick: (CalendarEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
     val horizontal = MaterialTheme.nuvio.spacing.screenHorizontal
     val todayIso = remember(state.today) { isoDateFromEpochDay(state.today) }
 
@@ -117,12 +123,15 @@ private fun AgendaRows(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag("calendar_agenda_list"),
         contentPadding = PaddingValues(top = ContentTop, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         items(state.days, key = { it.epochDay }) { day ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.testTag("calendar_agenda_day_${day.epochDay}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 DateBadge(
                     epochDay = day.epochDay,
                     today = state.today,

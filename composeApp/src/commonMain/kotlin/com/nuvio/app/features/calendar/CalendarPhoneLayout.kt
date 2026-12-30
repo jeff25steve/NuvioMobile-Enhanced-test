@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioScreen
@@ -45,6 +46,9 @@ internal fun CalendarPhoneLayout(
     val collapse = remember { MonthCollapse() }
     var headerHeight by remember { mutableIntStateOf(0) }
     val showMonth = viewMode == CalendarViewMode.MONTH && state.daysByDate.isNotEmpty()
+    val agendaReturn = rememberCalendarAgendaReturn(
+        state, viewMode, listState, CalendarAgendaLayout.Phone, headerHeight,
+    )
 
     LaunchedEffect(viewMode, state.days.isNotEmpty()) {
         when {
@@ -78,7 +82,11 @@ internal fun CalendarPhoneLayout(
 
     NuvioScreen(
         listState = listState,
-        modifier = if (showMonth) Modifier.nestedScroll(collapse.connection) else Modifier,
+        modifier = when {
+            showMonth -> Modifier.nestedScroll(collapse.connection)
+            viewMode == CalendarViewMode.AGENDA -> Modifier.testTag("calendar_agenda_list")
+            else -> Modifier
+        },
     ) {
         stickyHeader(key = CALENDAR_HEADER_KEY) {
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -94,6 +102,8 @@ internal fun CalendarPhoneLayout(
                         onViewModeChange = onViewModeChange,
                         onBack = onBack,
                         modifier = Modifier.onSizeChanged { headerHeight = it.height },
+                        onAgendaToday = agendaReturn,
+                        agendaTodayIconOnly = true,
                     )
                     if (showMonth) {
                         MonthPanel(

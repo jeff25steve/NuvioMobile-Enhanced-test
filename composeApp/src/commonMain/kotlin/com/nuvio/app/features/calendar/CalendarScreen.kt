@@ -160,12 +160,17 @@ internal fun CalendarHeader(
     onViewModeChange: (CalendarViewMode) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onAgendaToday: (() -> Unit)? = null,
+    agendaTodayIconOnly: Boolean = false,
 ) {
     NuvioScreenHeader(
         title = stringResource(Res.string.calendar_title),
         modifier = modifier,
         onBack = onBack,
-        actions = { ViewModeButton(viewMode, onViewModeChange) },
+        actions = {
+            onAgendaToday?.let { CalendarAgendaTodayAction(it, iconOnly = agendaTodayIconOnly) }
+            ViewModeButton(viewMode, onViewModeChange)
+        },
     )
 }
 
