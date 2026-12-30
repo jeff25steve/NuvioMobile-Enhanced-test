@@ -19,6 +19,11 @@ on:
       - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-verify-apk-provenance.py'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
+      - 'settings.gradle.kts'
+      - 'tools/media3/official-exoplayer/**'
+      - 'tools/media3/prepare-patched-exoplayer-for-app-build.sh'
+      - 'androidApp/src/main/assets/licenses/media3-exoplayer.txt'
+      - 'androidApp/src/main/assets/licenses/media3-exoplayer_NOTICE.md'
       - 'docs/superpowers/specs/*pr-validation*'
       - 'docs/superpowers/plans/*pr-validation*'
       - 'docs/engineering/pr-validation-shadow-trial.md'
@@ -43,6 +48,11 @@ on:
       - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-verify-apk-provenance.py'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
+      - 'settings.gradle.kts'
+      - 'tools/media3/official-exoplayer/**'
+      - 'tools/media3/prepare-patched-exoplayer-for-app-build.sh'
+      - 'androidApp/src/main/assets/licenses/media3-exoplayer.txt'
+      - 'androidApp/src/main/assets/licenses/media3-exoplayer_NOTICE.md'
       - 'docs/superpowers/specs/*pr-validation*'
       - 'docs/superpowers/plans/*pr-validation*'
       - 'docs/engineering/pr-validation-shadow-trial.md'
@@ -86,6 +96,13 @@ jobs:
           python3 scripts/tests/test-apk-provenance.py
           python3 scripts/tests/test-verify-apk-provenance.py
           sh scripts/tests/test-media3-build-pipeline-contract.sh
+          python3 tools/media3/official-exoplayer/test-verify-publication.py
+          python3 tools/media3/official-exoplayer/test-verify-source-tests.py
+          python3 tools/media3/official-exoplayer/test-prepare-contract.py
+          python3 tools/media3/official-exoplayer/test-integration-contract.py
+          python3 tools/media3/official-exoplayer/test-official-metadata.py
+          bash tools/media3/official-exoplayer/test-verify-attribution.sh
+          bash tools/media3/official-exoplayer/test-verify-apk-notices.sh
           python3 scripts/ci/summarize-media3-junit.py --self-test
           python3 -m py_compile scripts/ci/pr-validation-plan.py scripts/ci/apk_provenance.py scripts/ci/verify_apk_provenance.py
 

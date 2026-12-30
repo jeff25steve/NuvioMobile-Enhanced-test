@@ -151,7 +151,14 @@ git clone --branch main-build-testing https://github.com/jeff25steve/NuvioMobile
 cd NuvioMobile-Enhanced-test
 ```
 
-Install the Android SDK, native toolchain and Java versions documented in the [Android build runbook](docs/engineering/android-build-workflow-runbook-2026-11-26.md). The branch uses the pinned Gradle wrapper; the Android application bytecode target is separate from the JDK used to run Gradle. Media3/native preparation and application builds may need different Java/toolchain settings.
+Install the Android SDK, native toolchain and Java versions documented in the [Android build runbook](docs/engineering/android-build-workflow-runbook-2026-11-26.md). The branch uses the pinned Gradle wrapper; the Android application bytecode target is separate from the JDK used to run Gradle. Media3/native preparation and application builds may need different Java/toolchain settings. With JDK 21 and Android SDK 36 installed, prepare both exact public Media3 backports once (no API keys or prebuilt private artifact needed):
+
+```bash
+sh tools/media3/prepare-patched-ui-for-app-build.sh
+bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+```
+
+Switch to the application build JDK in the runbook before compiling. The ExoPlayer preparation is idempotent and strictly checks the four qualified publication files; no unpatched Maven fallback is allowed.
 
 ```bash
 ./gradlew :androidApp:assembleFullDebug

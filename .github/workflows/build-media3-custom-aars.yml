@@ -330,6 +330,9 @@ jobs:
           print("PASS: Full/Play Store app dependency directory contains the exact three verified decoder AARs.")
           PY
 
+      - name: Prepare exact official ExoPlayer 1.11.1 for the app dependency graph
+        uses: ./.github/actions/prepare-official-exoplayer
+
       - name: Prepare app runtime properties
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
@@ -389,6 +392,12 @@ jobs:
         run: |
           set -euo pipefail
           sh tools/media3/verify-apk-16k.sh \
+            androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk \
+            androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+
+      - name: Verify the official ExoPlayer notices in both rebuilt-decoder app APKs
+        run: |
+          bash tools/media3/official-exoplayer/verify-apk-notices.sh \
             androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk \
             androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
 

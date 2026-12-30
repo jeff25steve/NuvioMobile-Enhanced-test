@@ -1,0 +1,93 @@
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
+
+// Qualification only. No settings/dependency override: inspect the actual
+// normal Android app runtime classpath selected by production settings.
+def sha256 = { File f ->
+    MessageDigest digest = MessageDigest.getInstance("SHA-256")
+    f.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        for (int n = input.read(buffer); n >= 0; n = input.read(buffer)) {
+            if (n > 0) digest.update(buffer, 0, n)
+        }
+    }
+    digest.digest().encodeHex().toString()
+}
+
+gradle.projectsEvaluated {
+    if (!gradle.startParameter.taskNames.any { it.endsWith("verifyOfficialExoplayerRuntime") }) return
+    def app = gradle.rootProject.findProject(":androidApp")
+    if (app == null) throw new GradleException("Android app project missing")
+    def manifest = new File(gradle.rootProject.projectDir, "tools/media3/official-exoplayer/publication.sha256")
+    def required = ["media3-exoplayer-1.11.1.aar", "media3-exoplayer-1.11.1.pom",
+        "media3-exoplayer-1.11.1.module", "media3-exoplayer-1.11.1-sources.jar"] as Set
+    def rows = [:]
+    manifest.readLines().each { line ->
+        def match = line =~ /([0-9a-f]{64})  ([a-z0-9.-]+)/
+        if (!match.matches() || !required.contains(match.group(2)) || rows.containsKey(match.group(2))) {
+            throw new GradleException("Invalid pinned ExoPlayer publication manifest")
+        }
+        rows[match.group(2)] = match.group(1)
+    }
+    if (rows.keySet() != required) throw new GradleException("Incomplete pinned ExoPlayer publication manifest")
+    def expected = rows["media3-exoplayer-1.11.1.aar"]
+    app.tasks.register("verifyOfficialExoplayerRuntime") {
+        doLast {
+            def distribution = app.providers.gradleProperty("nuvio.android.distribution").orNull
+            def variant = app.providers.gradleProperty("nuvioOfficialExoplayerVariant").orNull
+            if (!(distribution in ["full", "playstore"]) || !(variant in ["debug", "benchmarkRelease", "nonMinifiedRelease", "release", "both", "qualified"])) {
+                throw new GradleException("Exact Android distribution and runtime variant selection required")
+            }
+            def requestedVariants = variant == "both" ? ["debug", "benchmarkRelease"] : (
+                variant == "qualified" ? (distribution == "full" ?
+                    ["debug", "benchmarkRelease", "nonMinifiedRelease", "release"] :
+                    ["debug", "benchmarkRelease", "nonMinifiedRelease"]) : [variant])
+            requestedVariants.each { actualVariant ->
+                def configurationName = distribution + actualVariant.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + actualVariant.substring(1) + "RuntimeClasspath"
+                def configuration = app.configurations.getByName(configurationName)
+                def media3 = configuration.incoming.resolutionResult.allComponents.collect { it.id }.findAll {
+                    it instanceof ModuleComponentIdentifier && it.group == "androidx.media3"
+                }
+                def declaredModules = ["exoplayer", "exoplayer-hls", "exoplayer-dash", "exoplayer-smoothstreaming",
+                    "exoplayer-rtsp", "datasource", "database", "datasource-okhttp", "decoder", "effect", "ui",
+                    "session", "common", "container", "extractor", "inspector"].collect { "media3-" + it }
+                if (!media3.collect { it.module }.containsAll(declaredModules) ||
+                    media3.any { it.version != "1.11.1" }) {
+                    throw new GradleException("Actual Android runtime lost a declared Media3 module or selected a different version")
+                }
+                def coordinates = media3.collect { "${it.group}:${it.module}:${it.version}" }.toSet().sort()
+                def artifacts = configuration.incoming.artifactView {
+                    componentFilter { component ->
+                        component instanceof ModuleComponentIdentifier &&
+                            component.group == "androidx.media3" &&
+                            (component.module in ["media3-exoplayer", "media3-ui"])
+                    }
+                    attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+                }.artifacts.artifacts
+                if (artifacts.size() != 2) {
+                    throw new GradleException("Expected one qualified ExoPlayer AAR and one qualified UI AAR in the actual Android runtime graph")
+                }
+                def artifact = artifacts.find { it.id.componentIdentifier.module == "media3-exoplayer" }
+                def ui = artifacts.find { it.id.componentIdentifier.module == "media3-ui" }
+                if (artifact == null || ui == null) {
+                    throw new GradleException("Missing exact core/UI artifact identity")
+                }
+                def component = artifact.id.componentIdentifier
+                def actual = sha256(artifact.file)
+                def uiSha = sha256(ui.file)
+                if (component.version != "1.11.1" || actual != expected ||
+                    ui.id.componentIdentifier.version != "1.11.1" ||
+                    uiSha != "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab") {
+                    throw new GradleException("Actual Android runtime selected an unqualified ExoPlayer or patched UI artifact")
+                }
+                def proof = new File(gradle.rootProject.projectDir,
+                    "build/official-exoplayer-runtime/${distribution}-${actualVariant}.txt")
+                proof.parentFile.mkdirs()
+                proof.text = "configuration=${configurationName}\ncomponent=${component.displayName}\nsha256=${actual}\nui_sha256=${uiSha}\n" +
+                    coordinates.collect { "media3_coordinate=${it}\n" }.join("")
+                logger.lifecycle("PASS: verified the actual ${distribution}/${actualVariant} ExoPlayer AAR SHA-256")
+            }
+        }
+    }
+}
