@@ -6,6 +6,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.app.core.ui.NuvioTheme
@@ -191,9 +194,11 @@ class EntityPublicCataloguePagingHostTest {
             ),
         )
         val actions = mutableListOf<PublicEntityPageAction>()
+        var actualDensity = 0f
         compose.setContent {
             NuvioTheme {
                 val density = LocalDensity.current
+                actualDensity = density.density
                 CompositionLocalProvider(
                     LocalDensity provides Density(density.density, fontScale = 2f),
                     LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -214,18 +219,41 @@ class EntityPublicCataloguePagingHostTest {
                 }
             }
         }
-        compose.onNodeWithTag("credit_rail_back").assertIsDisplayed()
-        compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed()
-        compose.onNodeWithText("Could not load this page. You can try again.").assertIsDisplayed()
-        compose.onNodeWithTag("public_entity_first").assertIsDisplayed()
-        compose.onNodeWithTag("public_entity_previous").assertIsDisplayed()
-        compose.onNodeWithTag("public_entity_retry").assertIsDisplayed().performClick()
+        fun assertFullTarget(tag: String) {
+            val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+            val bounds = node.boundsInRoot
+            val minimum = 48f * actualDensity - 1f // one physical rounding pixel
+            assertTrue(bounds.width >= minimum && bounds.height >= minimum, "Undersized action: $tag")
+            assertTrue(bounds.width >= node.size.width - 1f && bounds.height >= node.size.height - 1f,
+                "Clipped action: $tag")
+        }
+        fun assertGridViewport() {
+            val viewport = compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed().fetchSemanticsNode()
+            assertTrue(viewport.boundsInRoot.height >= 48f * actualDensity - 1f,
+                "Pagination and title consumed the whole poster viewport")
+        }
+        fun assertStatus(text: String) {
+            val layout = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(layout)) }
+            val result = layout.single()
+            assertEquals(2f, result.layoutInput.density.fontScale)
+            assertEquals(LayoutDirection.Rtl, result.layoutInput.layoutDirection)
+            assertTrue(!result.hasVisualOverflow, "Status text clipped: $text")
+        }
+        assertFullTarget("credit_rail_back")
+        assertGridViewport()
+        assertStatus("Could not load this page. You can try again.")
+        assertFullTarget("public_entity_first")
+        assertFullTarget("public_entity_previous")
+        assertFullTarget("public_entity_retry")
+        compose.onNodeWithTag("public_entity_retry").performClick()
         compose.runOnIdle { assertEquals(listOf(PublicEntityPageAction.RETRY), actions) }
-        compose.onNodeWithText("No more verified titles from this source.").assertIsDisplayed()
-        compose.onNodeWithTag("public_entity_previous").assertIsDisplayed()
-        compose.onNodeWithTag("public_entity_first").assertIsDisplayed()
+        assertStatus("No more verified titles from this source.")
+        assertFullTarget("public_entity_previous")
+        assertFullTarget("public_entity_first")
         compose.onNodeWithTag("public_entity_retry").assertDoesNotExist()
-        compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed()
+        assertGridViewport()
         capture("landscape-rtl-terminal")
     }
 
