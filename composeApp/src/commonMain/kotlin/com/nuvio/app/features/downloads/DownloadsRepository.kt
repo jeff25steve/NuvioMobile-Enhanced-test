@@ -966,7 +966,7 @@ object DownloadsRepository {
             onSuccess = { localFileUri, totalBytes ->
                 completeDownloadOperation(key, generation) {
                     updateOwnedDownload(owner, item.id) { current ->
-                        if (current.status != DownloadStatus.Downloading) current
+                        if (!current.isActive) current
                         else current.copy(
                             status = DownloadStatus.Completed,
                             localFileUri = localFileUri,
@@ -982,7 +982,7 @@ object DownloadsRepository {
             onFailure = { message ->
                 completeDownloadOperation(key, generation) {
                     updateOwnedDownload(owner, item.id) { current ->
-                        if (current.status != DownloadStatus.Downloading) current
+                        if (!current.isActive) current
                         else current.copy(
                             status = DownloadStatus.Failed,
                             errorMessage = safeDownloadFailureMessage(message),
@@ -994,7 +994,7 @@ object DownloadsRepository {
             onPaused = {
                 completeDownloadOperation(key, generation) {
                     updateOwnedDownload(owner, item.id) { current ->
-                        if (current.status != DownloadStatus.Downloading && current.status != DownloadStatus.Queued) current
+                        if (!current.isActive) current
                         else current.copy(status = DownloadStatus.Paused, errorMessage = null)
                     }
                 }

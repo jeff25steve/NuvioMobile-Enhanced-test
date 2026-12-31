@@ -4,6 +4,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -216,6 +222,45 @@ class DownloadQueueTerminalHandoffHostTest {
             assertEquals(1, maxConcurrent.get())
             gate.request(ownerA, { true }) { passes.incrementAndGet() }
             assertEquals(3, passes.get())
+        }
+    }
+
+    @Test
+    fun conflatedNativeProgressStillCommitsTheExactQueuedTerminalState() = runBlocking {
+        for (terminal in listOf(DownloadStatus.Completed, DownloadStatus.Failed)) {
+            val key = DownloadOperationKey(ownerA, "episode")
+            val operations = mutableMapOf(key to 1L)
+            val handles = mutableMapOf(key to Any())
+            val states = MutableStateFlow(DownloadStatus.Queued)
+            var row = item("episode", 1)
+            var wakes = 0
+            val observed = mutableListOf<DownloadStatus>()
+            val observer = launch(start = CoroutineStart.UNDISPATCHED) {
+                states.takeWhile { status ->
+                    observed += status
+                    if (status == terminal) {
+                        repeat(2) {
+                            completeOwnedDownloadOperation(key, 1L, operations, handles, {
+                                if (row.isActive) {
+                                    row = row.copy(status = status)
+                                    true
+                                } else false
+                            }) { wakes++ }
+                        }
+                    }
+                    status == DownloadStatus.Queued || status == DownloadStatus.Downloading
+                }.collect()
+            }
+            // StateFlow, as used in the actual Android transfer observer, conflates intermediate
+            // writes before the main dispatcher resumes the collector.
+            states.value = DownloadStatus.Downloading
+            states.value = terminal
+            observer.join()
+            assertEquals(listOf(DownloadStatus.Queued, terminal), observed)
+            assertEquals(terminal, row.status)
+            assertEquals(1, wakes)
+            assertTrue(operations.isEmpty())
+            assertTrue(handles.isEmpty())
         }
     }
 }
