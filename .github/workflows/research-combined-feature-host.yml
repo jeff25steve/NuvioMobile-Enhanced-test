@@ -1,0 +1,1055 @@
+name: Qualify isolated major app architecture host evidence v14
+on:
+  push:
+    branches: [dot/research-major-app-architecture-host-v14-20261231]
+    paths: [.github/workflows/research-combined-feature-host.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: '04eafb80d2e1557ec1d202a893baf03d946c6d46'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-major-app-architecture-host-v14
+  cancel-in-progress: false
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-major-app-architecture-host-v14-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 14
+          persist-credentials: false
+      - name: Admit exact current base and five disjoint major draft stacks
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-only "$RESEARCH_PARENT" "$GITHUB_SHA")" = ".github/workflows/research-combined-feature-host.yml"
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/android-java27/action.yml)" = 37ee4f486f7f44c31fb5e5f8122ee5a92980f773
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/gradle/maven-central-mirror.init.gradle)" = 5f5f22f1191d773de23e2de590e0bd68c1b674a8
+          test "$(git rev-parse "$RESEARCH_PARENT":scripts/ci/prepare-host-runtime-properties.py)" = 29911474f136fa338b62c2c6710cb1aa160dfa71
+          test "$(git rev-parse "$RESEARCH_PARENT":scripts/gradle/host-test-outcome.init.gradle)" = 2ab27c7c9a785728f2eac00e6a760e7137216367
+          test "$(git rev-parse "$RESEARCH_PARENT":gradle/wrapper/gradle-wrapper.properties)" = 1768ef23d1bfb3a581afb6131787c3080fa5ae5c
+          git fetch --no-tags --depth=20 origin \
+            +refs/pull/935/head:refs/remotes/pull/935/head \
+            +refs/pull/937/head:refs/remotes/pull/937/head \
+            +refs/pull/938/head:refs/remotes/pull/938/head \
+            +refs/pull/939/head:refs/remotes/pull/939/head \
+            +refs/pull/941/head:refs/remotes/pull/941/head \
+            +refs/pull/942/head:refs/remotes/pull/942/head
+          git worktree add --detach "$work" "$RESEARCH_PARENT"
+          test "$(git -C "$work" rev-parse HEAD)" = "$RESEARCH_PARENT"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+          python3 - "$RESEARCH_PARENT" "$work" "$evidence" <<'PY'
+          import pathlib, subprocess, sys
+          base, work, evidence = sys.argv[1:]
+          features = {
+            "937": {
+              "head": "478065dc11582b18db27373fa42340b3c848b80d",
+              "base": "04eafb80d2e1557ec1d202a893baf03d946c6d46",
+              "paths": [
+                "composeApp/src/androidFull/kotlin/com/nuvio/app/features/plugins/PluginPlatform.android.kt",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/StreamSearchSessionsTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/StreamDestination.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonModels.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/debrid/DebridSettingsRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/debrid/LocalDebridAvailabilityService.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerStreamsRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/plugins/PluginModels.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/plugins/PluginSettingsSearchRevision.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/servers/ServerStreams.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/OwnedStreamSearch.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamFetchSupport.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamLaunchStore.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamSearchIdentity.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamSearchSessions.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/usenet/UsenetSources.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/usenet/UsenetStreams.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/player/PlayerStreamStateOwnershipTest.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/StreamSearchAuthorityTest.kt",
+                "composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/plugins/PluginRepository.kt",
+                "composeApp/src/iosFull/kotlin/com/nuvio/app/features/plugins/PluginPlatform.ios.kt"
+              ]
+            },
+            "938": {
+              "head": "756f0858a3a2eaa95992accac6fb822a778057ee",
+              "base": "04eafb80d2e1557ec1d202a893baf03d946c6d46",
+              "paths": [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryReleaseCalendarTargets.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryCalendarOutputSensitiveTest.kt"
+              ]
+            },
+            "939": {
+              "head": "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "base": "4cfe4bb0281c7bf7069be8f3af08dd9dc2138a46",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/BatchQueueOwnerHostTest.kt",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/BatchSourceWorkersHostTest.kt",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/OfflineBatchMetadataMemoHostTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchDownloadCoordinator.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchDownloadQueuer.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchQueueOwner.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchSourceWorkers.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/OfflineShowMetadata.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/BatchDownloadPlanOwnershipTest.kt"
+              ]
+            },
+            "941": {
+              "head": "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "base": "04eafb80d2e1557ec1d202a893baf03d946c6d46",
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/trakt/TraktAuthStorageTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/tracking/AuthOperationGeneration.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktAuthRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktLibraryMediaPaging.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktLibraryProjection.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktLibraryRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktModels.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktLibraryMediaPagingTest.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktLibraryProjectionTest.kt"
+              ]
+            },
+            "942": {
+              "head": "772b94bceda30d3b2a21c7d057760743075bf866",
+              "base": "04eafb80d2e1557ec1d202a893baf03d946c6d46",
+              "paths": [
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/OpenMetadata.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicDetails.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicDetailsQuery.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicDetailsGroupedQueryTest.kt"
+              ]
+            }
+          }
+          overlays = [
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "c10070345b4a79e495f780c797b5ae0b0c88ec6f",
+              "composeApp/src/androidFull/kotlin/com/nuvio/app/features/plugins/PluginPlatform.android.kt",
+              "modified",
+              "613f767cd72f7eff95821955c6735ef28154e1b0"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "e28d699fd7c0551543f5dd392f167923fcb9ac99",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/StreamSearchSessionsTest.kt",
+              "modified",
+              "75d02d32c4f74cd62ab3e078af47e7e0140ee679"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "27402eaaad8bc363614fe2de8faee3cb2919fab8",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/StreamDestination.kt",
+              "modified",
+              "425baa262266446a90a6de410a34ed9826af9b2c"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "8ad822191d0273ec702ed6a1ac96dbfc360b3c21",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonModels.kt",
+              "modified",
+              "21326b40639e462a8f1d183cf682fd8a4de98cd9"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "33e04623af4987216acb0a72dadfd15a7f8bc41b",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonRepository.kt",
+              "modified",
+              "e1f08377686b175012e746d76817b4d6ac69480d"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "b6ab9c3f2b174af72970cadd96e98b89e8962c1d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/debrid/DebridSettingsRepository.kt",
+              "modified",
+              "c1fede7aec0acbbcfbf14b9ef75500a05abc7a41"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "ea00868c8776905d1dce5eba3467201c957f1deb",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/debrid/LocalDebridAvailabilityService.kt",
+              "modified",
+              "c43452b9001df97adc6edb2a02acafe57eb75adc"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "62cff7b1b43e25d756a92bbb1412be3d83963899",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerStreamsRepository.kt",
+              "modified",
+              "e9e3c939a9be0ecb1c629de77d2a7e56cee6347b"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "730e6ac58f841e1fc8ae11b46997fcfb6f32754c",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/plugins/PluginModels.kt",
+              "modified",
+              "84df152a2e7da0003ba45dd1f0aca364b977a0d3"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "81a742a20b5dcc3d83f286ca5a55e130687e24b0",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/plugins/PluginSettingsSearchRevision.kt",
+              "added",
+              ""
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "9866733144c56b5303d0f85a35884d6a07400b22",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/servers/ServerStreams.kt",
+              "modified",
+              "c8dc32114a29295df7e1f72e12847fbc5133b285"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "fcd991b025517bc64f6b9787bd6673694278efce",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/OwnedStreamSearch.kt",
+              "added",
+              ""
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "459472d7b3ca61af89e196fedcab1f455c7938e0",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamFetchSupport.kt",
+              "modified",
+              "f49717018f663bbf1636d7e368b8ff88e54248d0"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "ee42aa9ea6092ea6ae2af63f633c2f3685ce4c38",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamLaunchStore.kt",
+              "modified",
+              "11597dc3c21a9cc64679d547854bf5a26022ed06"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "c5c7d7b1ffaf2ef8bdf9da248362f44efa47309f",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamSearchIdentity.kt",
+              "added",
+              ""
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "31823a1d902dc34668abf4c37c07c6c48fd3c887",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamSearchSessions.kt",
+              "modified",
+              "30b5fc3ba62fcd40b49b4849150e611d8e073948"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "65203af789a44b50d30fcf554c9e32ab753f7196",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt",
+              "modified",
+              "516c0c60b30ca20604af092b042dd0bf35089caa"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "f2e5fd69a2a16d027ebecaa5232ace684649af32",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt",
+              "modified",
+              "055d05a29c2766a420be7646f0e2ffad2d5c4a6e"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "f311df3f7ba2a596f809fa20e33160667277dc94",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/usenet/UsenetSources.kt",
+              "modified",
+              "2d2593fffef7a31b52c2b0ce2bad081a09e07f6a"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "5327cc81e781383c334a501966444cfe40336a4b",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/usenet/UsenetStreams.kt",
+              "modified",
+              "18bde66897b943ab6fbe1c45d50b5c1211af48a0"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "4cba8dd4b2745fc61222822b06310711a274ef7b",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/player/PlayerStreamStateOwnershipTest.kt",
+              "modified",
+              "2f868a06d55b4a084ee35ea29785ef4137bbc691"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "d7a1a09576962dcd12744eb5da4b780435a69fd0",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/StreamSearchAuthorityTest.kt",
+              "added",
+              ""
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "28f003994f0c027dae379b5be21c6bb92f190153",
+              "composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/plugins/PluginRepository.kt",
+              "modified",
+              "d901470f1b1287ebd4412cc97064af5d36e9ebe0"
+            ],
+            [
+              "937",
+              "478065dc11582b18db27373fa42340b3c848b80d",
+              "28036f5322ff6e9ab308913ce1f4146f0b253a46",
+              "composeApp/src/iosFull/kotlin/com/nuvio/app/features/plugins/PluginPlatform.ios.kt",
+              "modified",
+              "a359eea65f02e3605eaab341a43f7b9b780ff9d2"
+            ],
+            [
+              "938",
+              "756f0858a3a2eaa95992accac6fb822a778057ee",
+              "7802f1ed6c8897fb77fc57fc6cbb22db09f7b252",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryReleaseCalendarTargets.kt",
+              "modified",
+              "893fea48e950307e6a6c27997aa4251098dde73b"
+            ],
+            [
+              "938",
+              "756f0858a3a2eaa95992accac6fb822a778057ee",
+              "8b776d87c650e37525a1440febcfbbe99a3be9f7",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryCalendarOutputSensitiveTest.kt",
+              "added",
+              ""
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "7c416bb35063a22f993fa81c3fde12d0774b6f5b",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/BatchQueueOwnerHostTest.kt",
+              "added",
+              ""
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "7f946e3f86c6757e6e4643b097186b8252fb7dd4",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/BatchSourceWorkersHostTest.kt",
+              "added",
+              ""
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "cfcd6239aae5481a73b4440ced080c10c7aef6c8",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/OfflineBatchMetadataMemoHostTest.kt",
+              "added",
+              ""
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "38d4eb56ce4faf0124bdd79680083517b6c7532e",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt",
+              "modified",
+              "43874954c9b67a5f5375f1b3e6e1276bc025af04"
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "97dcaf48d6b024f2997ae30db6375a3f8ad941cf",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchDownloadCoordinator.kt",
+              "modified",
+              "f2a9b3bdae1f9bd6ef194298493cef29f4ba0f07"
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "4f932157dd68d816442c4f0a37f71fcd9a1637a3",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchDownloadQueuer.kt",
+              "modified",
+              "b2d48b44e1e8c1d3c2e1ec975ee6ee51af733350"
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "edfb495dd3c45cbfa4aeaa1106e3b75913c2a000",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchQueueOwner.kt",
+              "added",
+              ""
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "45a5adb3b4c0eaa49270b0292a116eb1463160e5",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/BatchSourceWorkers.kt",
+              "added",
+              ""
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "93ecced0e0e33d4225d46c87857cc5a146e2f370",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsRepository.kt",
+              "modified",
+              "6cc2250468cbcd4b530b0fc4322c4ffac75f0041"
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "96b95614156e2e30257962e03c43f0fa3ab5438e",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/OfflineShowMetadata.kt",
+              "modified",
+              "c0368a96807b6c38401580c3d1162bfd63827c67"
+            ],
+            [
+              "939",
+              "0eaffd4cb59ec57d47e115ac038ad91e92167e37",
+              "8b1e20a6ab86ffd4d5bb7de8a721becdfc1db133",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/BatchDownloadPlanOwnershipTest.kt",
+              "modified",
+              "6f5686758b3b1a758e3fd2de2813221db7147b6c"
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "55266794945b0f1503aa7e286d75c56c42108eba",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/trakt/TraktAuthStorageTest.kt",
+              "modified",
+              "d25df5cf2e977a27443059e56235e1e1dd0327bc"
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "af4dda59f1d955a9d40b0fae94416caf5473beab",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/tracking/AuthOperationGeneration.kt",
+              "modified",
+              "0f7773e740e935b7f48f7c18daaa6efeb3a34815"
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "b7146d5f198af764c9e88a02e7af705fbd481061",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktAuthRepository.kt",
+              "modified",
+              "ba5d55748226f4743570c6f2d274d390157b191b"
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "7b4afd0f5bfb90d6769561981612f62a2956cc58",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktLibraryMediaPaging.kt",
+              "added",
+              ""
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "6c4461651b828c65abb6a884bdbb23901b3e8856",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktLibraryProjection.kt",
+              "added",
+              ""
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "a839ddcd80c43d6df68e7f21145281f4e8d99d19",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktLibraryRepository.kt",
+              "modified",
+              "f4545561c1c80aedcf6446a8f582c943b047a1d3"
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "e76af4c234702b9cd893f733d43b7a2e9c782b5e",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktModels.kt",
+              "modified",
+              "12901809cf98aecd9d75169852339f1b129b4ff8"
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "c77c50e90af817f1646bcfe84d810959c1c6fc7a",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktLibraryMediaPagingTest.kt",
+              "added",
+              ""
+            ],
+            [
+              "941",
+              "f6b67e7b5e66b232edf90287da4e017310589f94",
+              "a40229d81c059052949690f2e717f31037d39887",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktLibraryProjectionTest.kt",
+              "added",
+              ""
+            ],
+            [
+              "942",
+              "772b94bceda30d3b2a21c7d057760743075bf866",
+              "317933efc2b75e70fd955bdac1a6a1f7608b09dc",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/OpenMetadata.kt",
+              "modified",
+              "d7190a8f0cd411e0330b4ae752237ec7a48a451a"
+            ],
+            [
+              "942",
+              "772b94bceda30d3b2a21c7d057760743075bf866",
+              "d9c9f423c7b60761fb1f00ccdce85be94009cdf8",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicDetails.kt",
+              "modified",
+              "a98cab7b49666655a4421b72e1e9290dde0bb1b7"
+            ],
+            [
+              "942",
+              "772b94bceda30d3b2a21c7d057760743075bf866",
+              "4482e230e8f72db8f36d981cd0e173497cb2b146",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicDetailsQuery.kt",
+              "added",
+              ""
+            ],
+            [
+              "942",
+              "772b94bceda30d3b2a21c7d057760743075bf866",
+              "18cfdb70deea833a55d8f7ba976c6fa069756bdf",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicDetailsGroupedQueryTest.kt",
+              "added",
+              ""
+            ]
+          ]
+          controls = {
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryReleaseCalendarTargetsTest.kt": "65cdc040c350f5b19c149d869b0d846c3ded7b9c",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/ProgressiveAddonAvailabilityTest.kt": "ce672f9b5edd7e1d954b7a7a3e578e7554e6583c",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/StreamAutoPlaySelectorTest.kt": "2bb950ee89bfed36ca5c89a41942f35eb3c5aa7d",
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/usenet/UsenetReuseTest.kt": "d4ffef14b1a1b6fe24f9e39d4f0f07cf226a4516",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktLibraryRequestGuardTest.kt": "921aceac4eb153bfcfb8cfa1c8196fa52104b2be",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/OfflineMetadataRecoveryTest.kt": "de9a57279fdc276794f54ceaa4f5036f42857140",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/tracking/AuthOperationGenerationTest.kt": "41c41f63f0dc0b8c3780dc25043a1e3fb53ec7a4",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktAuthParsingTest.kt": "b8042c9cff8642abc91e0c88b323fd29bf61c11d",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktAuthRepositoryTest.kt": "7bb1c7e27acb63137d3fe6cb4bc11b366eb4a093",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktSyncEngineTest.kt": "4e57f0bd750b30387311075ae0afc958a9d74546",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktSyncRepositoryTest.kt": "46d385ac2ceb467890aa83cbf51ef48e6057fc80",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadProfileOwnershipTest.kt": "e04056df4b57e7da11b77de9c5d750636c95eb31",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadQueuePolicyTest.kt": "786ef14e07ff9c4b8787ff401c1fb907a0c3b6f1",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicDetailsTest.kt": "c22945109a15ae53568fb7d7fe27a779faf062cc",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicMovieFactsTest.kt": "8d2416b07bb79d41fcc450e4cf8c2cd288a78e0c"
+          }
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          assert base == "04eafb80d2e1557ec1d202a893baf03d946c6d46"
+          expected_paths = {row[3] for row in overlays}
+          assert len(expected_paths) == len(overlays) == 50
+          assert expected_paths == {p for f in features.values() for p in f["paths"]}
+          assert not (expected_paths & controls.keys())
+          assert git("rev-parse", "refs/remotes/pull/935/head") == "1eb42ccb7ce6a7e79e5842192fffdce27419184e"
+          subprocess.run(["git", "merge-base", "--is-ancestor", "1eb42ccb7ce6a7e79e5842192fffdce27419184e", features["939"]["head"]], check=True)
+          rows = []
+          for pr, feature in features.items():
+              head, base_ref = feature["head"], feature["base"]
+              assert git("rev-parse", f"refs/remotes/pull/{pr}/head") == head, pr
+              subprocess.run(["git", "merge-base", "--is-ancestor", base_ref, head], check=True)
+              subprocess.run(["git", "merge-base", "--is-ancestor", base_ref, base], check=True)
+              assert set(git("diff", "--name-only", base_ref, head).splitlines()) == set(feature["paths"]), pr
+              rows.append(f"pr={pr} head={head} base={base_ref} current={base}")
+          for pr, head, blob, path, status, pre_blob in overlays:
+              feature = features[pr]
+              assert head == feature["head"] and path in feature["paths"], path
+              assert path.startswith("composeApp/src/") and ".." not in pathlib.PurePosixPath(path).parts
+              assert status in {"added", "modified"}, path
+              assert git("ls-tree", head, "--", path) == f"100644 blob {blob}\t{path}", path
+              preimage = f"100644 blob {pre_blob}\t{path}" if pre_blob else ""
+              assert git("ls-tree", feature["base"], "--", path) == preimage, path
+              assert git("ls-tree", base, "--", path) == preimage, path
+              assert (status == "added") == (preimage == ""), path
+              target = pathlib.Path(work, path)
+              subprocess.run(["git", "-C", work, "restore", "--source", head, "--staged", "--worktree", "--", path], check=True)
+              assert target.is_file() and not target.is_symlink()
+              assert git("-C", work, "hash-object", str(target)) == blob
+              rows.append(f"{pr} {blob} {path}")
+          for path, blob in controls.items():
+              assert git("ls-tree", base, "--", path) == f"100644 blob {blob}\t{path}", path
+              target = pathlib.Path(work, path)
+              assert target.is_file() and not target.is_symlink()
+              assert git("-C", work, "hash-object", str(target)) == blob
+              rows.append(f"control {blob} {path}")
+          assert set(git("-C", work, "diff", "--cached", "--name-only", base).splitlines()) == expected_paths
+          assert not git("-C", work, "diff", "--name-only")
+          pathlib.Path(evidence, "source-blobs.txt").write_text("\n".join(rows) + "\n")
+          PY
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute exact major candidate and original control tests
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$RESEARCH_PARENT"
+          test "$(git diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 50
+          test -z "$(git diff --name-only)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.features.streams.StreamSearchSessionsTest'
+            --tests 'com.nuvio.app.features.player.PlayerStreamStateOwnershipTest'
+            --tests 'com.nuvio.app.features.streams.StreamSearchAuthorityTest'
+            --tests 'com.nuvio.app.features.library.LibraryCalendarOutputSensitiveTest'
+            --tests 'com.nuvio.app.features.downloads.BatchQueueOwnerHostTest'
+            --tests 'com.nuvio.app.features.downloads.BatchSourceWorkersHostTest'
+            --tests 'com.nuvio.app.features.downloads.OfflineBatchMetadataMemoHostTest'
+            --tests 'com.nuvio.app.features.downloads.BatchDownloadPlanOwnershipTest'
+            --tests 'com.nuvio.app.features.trakt.TraktAuthStorageTest'
+            --tests 'com.nuvio.app.features.trakt.TraktLibraryMediaPagingTest'
+            --tests 'com.nuvio.app.features.trakt.TraktLibraryProjectionTest'
+            --tests 'com.nuvio.app.features.details.PublicDetailsGroupedQueryTest'
+            --tests 'com.nuvio.app.features.library.LibraryReleaseCalendarTargetsTest'
+            --tests 'com.nuvio.app.features.streams.ProgressiveAddonAvailabilityTest'
+            --tests 'com.nuvio.app.features.streams.StreamAutoPlaySelectorTest'
+            --tests 'com.nuvio.app.features.usenet.UsenetReuseTest'
+            --tests 'com.nuvio.app.features.trakt.TraktLibraryRequestGuardTest'
+            --tests 'com.nuvio.app.features.downloads.OfflineMetadataRecoveryTest'
+            --tests 'com.nuvio.app.features.tracking.AuthOperationGenerationTest'
+            --tests 'com.nuvio.app.features.trakt.TraktAuthParsingTest'
+            --tests 'com.nuvio.app.features.trakt.TraktAuthRepositoryTest'
+            --tests 'com.nuvio.app.features.trakt.TraktSyncEngineTest'
+            --tests 'com.nuvio.app.features.trakt.TraktSyncRepositoryTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadProfileOwnershipTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadQueuePolicyTest'
+            --tests 'com.nuvio.app.features.details.PublicDetailsTest'
+            --tests 'com.nuvio.app.features.details.MazeRequestTest'
+            --tests 'com.nuvio.app.features.details.PublicMovieFactsTest'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+            "com.nuvio.app.features.streams.StreamSearchSessionsTest": [
+              "aSecondSearchForTheSameEpisodeReusesTheResults",
+              "forceRefreshStartsANewSearch",
+              "anotherEpisodeIsASeparateSearch",
+              "anotherProfileIsASeparateSearch",
+              "aChangedSourceSetupIsASeparateSearch",
+              "immediateRetryAfterEmptyResultFetchesAgain",
+              "differentConsumersShareOneInFlightSearchAndCompletedResult",
+              "staleSameIndexOwnerCannotStartOrEvictReplacementSearch",
+              "sameVideoIdDifferentTypedParentAndCredentialAreSeparateSearches",
+              "revokedOwnerCancelsInFlightProviderAndCannotPublishLateRows",
+              "equivalentServerSnapshotRevisionSharesButChangedRevisionFetchesAgain",
+              "sourceInstanceTokensAreStableButReplacementSnapshotsInvalidateWithoutRawKeys",
+              "obsoleteConfigurationCannotStartOrEvictCurrentInFlightSearch",
+              "actualPresentationRenameInvalidatesButHarmlessStatusAndEquivalentManifestRetain"
+            ],
+            "com.nuvio.app.features.player.PlayerStreamStateOwnershipTest": [
+              "lateCompletionFromPriorEpisodeCannotEndNewSearch",
+              "cancelledPreparationCannotModifyRetainedCacheOrClearedState",
+              "replacementDuringCompareAndSetCannotCommitOldMutation",
+              "currentRequestCanStillPublishProgressively",
+              "exactRequestTokenStillRejectsRevokedOwnerBeforeAndDuringMutation"
+            ],
+            "com.nuvio.app.features.streams.StreamSearchAuthorityTest": [
+              "equivalentSameOwnerConsumerPlansReuseOneExactKey",
+              "sameIndexReplacementCannotReuseOrAdmitOldAsyncPlan",
+              "typedParentIsPartOfExactMediaIdentityEvenWhenVideoIdIsReused",
+              "credentialAndSourceTokensAreExactNotHashOnly",
+              "localCacheCannotSkipSearchAfterOwnerSourceOrTypedParentChanges",
+              "uiRequestTokenRetainsTypedParentAndUnambiguousFields",
+              "queuedOldPlanCannotMutateEitherReplacementRequestLane",
+              "pluginSettingsOpaqueRevisionChangesOnlyAfterActualChangedSave",
+              "queuedLaunchActionsCannotUseRetiredEntryOrSameIndexReplacement",
+              "sameTitleForceRefreshCannotAdmitPreviousPreparedAutomaticSource"
+            ],
+            "com.nuvio.app.features.library.LibraryCalendarOutputSensitiveTest": [
+              "nonUpcomingHistoryStillClaimsAliasesBeforeLaterUpcomingCandidate",
+              "sortedThenDistinctPremiereKeepsNewestGroupAndStableTimeTiesEvenAfterEviction",
+              "distinctThenSortedPremiereKeepsOriginalFirstAliasEvenIfLaterDuplicateIsNewer",
+              "rankBucketsKeepStableTiesAndCompletedAfterOlderHistory",
+              "largePremiereSelectionMatchesStableReferenceAcrossManyEqualTimestamps"
+            ],
+            "com.nuvio.app.features.downloads.BatchQueueOwnerHostTest": [
+              "retiredOwnerCannotStartResolver",
+              "sameIndexReplacementAndAwayBackCannotActOnDelayedResolver",
+              "legitimateCurrentOwnerStillReceivesExactlyOneResolvedSource",
+              "cancellationDoesNotPublishAResolvedValue"
+            ],
+            "com.nuvio.app.features.downloads.BatchSourceWorkersHostTest": [
+              "twoThousandEpisodesUseOnlyTwoJobsAndExactlyOneRequestEach",
+              "differentSeasonWorkersShareGlobalPermitsWithoutWaitingForEntireOlderSeason",
+              "retiredPlanOrOwnerStartsNothingAfterWaitingForPermit",
+              "cancelledPlanRetiresWorkersAndAllUnstartedEpisodes",
+              "actualResultsCopyOnceButFinallyNoOpRetainsExactListAcrossLargeSeason",
+              "matchingDuplicatesPreserveOrderAndEqualReplacementIsExactNoOp",
+              "planOwnerRejectsSameIndexReloadReplacementAndAccountSwitch"
+            ],
+            "com.nuvio.app.features.downloads.OfflineBatchMetadataMemoHostTest": [
+              "twoThousandFreshRowsAndOneHundredEpisodesNeedOnlyOneCanonicalMerge",
+              "richerRetainedMetadataAndOmittedDownloadedRowsUseCanonicalMerge",
+              "duplicateCoordinatesAndOverCapNeverAdmitProof",
+              "missingCoordinateNeverReusesEvenWhenProviderHasNoSavedOmittedRow",
+              "changedInputRowsAndMutableMetadataCollectionsInvalidateProof",
+              "reloadEpochStoreReplacementAndRetiredOwnerFallBackCanonically",
+              "mutableStoredBackingRowsCannotBypassCanonicalRepair",
+              "proofConstructionFailureNeverTurnsSuccessfulCanonicalMergeIntoFailure"
+            ],
+            "com.nuvio.app.features.downloads.BatchDownloadPlanOwnershipTest": [
+              "closed plan cannot mark a reopened same title episode unavailable",
+              "old plan completion cannot stop a reopened same title lookup",
+              "copies of the current open plan continue receiving source updates",
+              "closed or different title plan ignores old results",
+              "unchanged season projection retains exact open plan reference"
+            ],
+            "com.nuvio.app.features.trakt.TraktAuthStorageTest": [
+              "legacyPlaintextPayloadMigratesToAuthenticatedEncryptedPreferences",
+              "durableOpaqueBindingRejectsOlderRemoteProjectionAcrossIndependentStores",
+              "encryptedPayloadsRemainProfileScopedAndCanBeRemoved"
+            ],
+            "com.nuvio.app.features.trakt.TraktLibraryMediaPagingTest": [
+              "mixedRequestKeepsMovieFirstAndStableWithinType",
+              "providerClampAndShortInteriorPageDoNotTruncate",
+              "emptyDatasetAndMissingHeadersAreHandledWithoutFalseSuccess",
+              "malformedConflictingAndOversizedHeadersFailClosed",
+              "ownerRevocationStopsBeforeAnotherPageOrResult",
+              "largeListUsesAtMostTwoPageRequestsAndKeepsSourceOrder",
+              "capturedAuthFenceNeverAdmitsReplacementSameProfile",
+              "replacingAuthorizationWithinSameConnectGenerationRetiresOldReadAndCache",
+              "durableBindingRejectsCrossFileCrashPermutationsAndPreservesLegacyConnectedCache",
+              "retiredCredentialCannotInvalidateReplacementOperationGeneration",
+              "inconsistentCountsOrFinalItemCountDoNotPublishPartialData"
+            ],
+            "com.nuvio.app.features.trakt.TraktLibraryProjectionTest": [
+              "duplicateWinnerAndInsertionTieOrderAreExactlyPreserved",
+              "randomDuplicateListsAliasesAndExtremeTimestampsMatchLegacy",
+              "noTabsAndRepeatedTabKeysKeepExistingEmptyAndIgnoredLists",
+              "manyListsWithSharedTitlesPreserveAllMembershipAndExactOrder"
+            ],
+            "com.nuvio.app.features.details.PublicDetailsGroupedQueryTest": [
+              "independentRelationsAndGroupedCastAreBoundedBeforeTheLabelService",
+              "groupedCastBillingOrderIsUsedOnlyForVerifiedPositiveOrdinalAndExistingCreditsKeepPriority",
+              "groupedCollectionRetainsYearOnlyWithoutInventingADay"
+            ],
+            "com.nuvio.app.features.library.LibraryReleaseCalendarTargetsTest": [
+              "history checks visibility per show and keeps the winning rows in stable time order",
+              "a full target list skips provider work for later history unless upcoming shows need it",
+              "premiere exclusions still see rows beyond the history cap",
+              "recent progress and watched history add shows outside the saved library",
+              "dropped shows and read only mdblist entries are not followed",
+              "local paused and dropped series cannot be restored by alias history or upcoming retention",
+              "provider id aliases collapse history to the canonical library item",
+              "first library item wins when provider aliases collide",
+              "upcoming shows beyond the normal target limit are retained",
+              "tracking provider sibling IDs resolve history to canonical library item",
+              "new never watched library premieres are retained beyond the normal target cap",
+              "never watched premiere candidates are excluded when a sibling ID has progress",
+              "targeted premiere refresh includes only recent never watched and visible followable shows",
+              "targeted premiere refresh excludes local paused dropped and alias duplicates",
+              "targeted premiere refresh excludes shows with sibling provider progress",
+              "the recent boundary separates active follows from older history",
+              "completed library shows are ordered after active follows"
+            ],
+            "com.nuvio.app.features.streams.ProgressiveAddonAvailabilityTest": [
+              "directRowsAreAvailableDuringSuspendedCacheCheckAndFinalOrderIsExact",
+              "noPendingAvailabilityPublishesOriginalOnceWithoutAnyCheck",
+              "noIndependentlyDirectRowsKeepsOriginalSingleCompletionPolicy",
+              "cancellationDuringAvailabilityDoesNotPublishFinalCompletion",
+              "completedOrInvalidatedSessionNeverReplaysObsoletePreview",
+              "invalidatedSearchRejectsLateFinalEvenWhenAvailabilityReturns",
+              "suspendedCatchUpSkipsPreviewWhenFinalArrivesBeforeReplayResumes",
+              "previewKeepsAllSourceWaitAndDoesNotChangeFinalGroupRanking",
+              "boundedTimeoutCannotSettleNullFromNonmatchingPreviewWhileResolverIsPending"
+            ],
+            "com.nuvio.app.features.streams.StreamAutoPlaySelectorTest": [
+              "boundedTimeoutPreservesActualRegexMatchWhenAvailabilityPreviewOmitsPendingRows",
+              "bingeEvaluationStopsAtTheFirstAdmittedReadyStream",
+              "progressiveOrderReadsEachStableSourceOnceAndPromotesLateDirectStreams",
+              "scraperMergesProbeOnlyIncomingRowsWhenThePriorGroupMatches",
+              "progressiveOrderingMatchesStableBucketsForMixedProviders",
+              "first-only selection does not inspect unused stream tail in first or regex mode",
+              "manual mode avoids scanning unused sources unless binge-only was requested",
+              "first-only regex selection preserves invalid-pattern rejection even with preferred group",
+              "binge-only evaluation keeps pending matching debrid candidates open",
+              "manual mode can select only a ready preferred binge group when explicitly requested",
+              "orders preferred groups before direct addon and plugin groups while preserving ties",
+              "local downloads stay first when progressive groups are reordered",
+              "without installed order keeps non-debrid group order",
+              "installed addon source respects selected addon filters",
+              "binge group preference stays first and excludes structurally equal duplicates",
+              "bingeGroup-first selects matching stream before first stream mode",
+              "falls back to normal mode when no bingeGroup match exists",
+              "bingeGroup-first respects source and addon plugin filters",
+              "blank preferredBingeGroup behaves as disabled",
+              "manual mode remains manual even with matching bingeGroup",
+              "first stream mode can select direct debrid candidate without resolved URL",
+              "first stream mode does not auto select external url browser link",
+              "timeout evaluation keeps pending regex debrid candidate open",
+              "timeout evaluation still selects direct link while debrid candidate is pending",
+              "direct debrid candidate must match active resolver",
+              "nested exclusions do not crash regex selection"
+            ],
+            "com.nuvio.app.features.usenet.UsenetReuseTest": [
+              "aKeptNzbIsAValidCacheEntryWithoutAUrl",
+              "aKeptReleaseOpensWithTodaysProvidersAndKey",
+              "aKeptReleaseDoesNotOpenWhenItsSourcesAreGone"
+            ],
+            "com.nuvio.app.features.trakt.TraktLibraryRequestGuardTest": [
+              "request is current only for the same active profile and generation"
+            ],
+            "com.nuvio.app.features.downloads.OfflineMetadataRecoveryTest": [
+              "partialProviderRefreshPreservesDownloadedEpisodeDetails",
+              "downloadedEpisodeSurvivesLargeProviderListWithoutGrowingStorageCap",
+              "completeRefreshWithoutRetainedDownloadsStillReplacesOldRows"
+            ],
+            "com.nuvio.app.features.tracking.AuthOperationGenerationTest": [
+              "invalidatedOperationCannotCommitLateResult",
+              "currentOperationCanCommitUntilItsGenerationIsInvalidated",
+              "readReturnsTheGenerationAtomicallyWithItsValue"
+            ],
+            "com.nuvio.app.features.trakt.TraktAuthParsingTest": [
+              "PKCE material uses a compliant verifier and S256 challenge",
+              "authorization URL uses current auth host and S256 challenge",
+              "pending authorization URL rebuilds the same S256 challenge from stored verifier",
+              "callback parser requires exactly one code and state",
+              "authorization denial also requires one state value",
+              "state validation requires a pending state and exact match",
+              "pending browser authorization expires after five minutes"
+            ],
+            "com.nuvio.app.features.trakt.TraktAuthRepositoryTest": [
+              "HTTP 400 permanently invalidates a rejected refresh token",
+              "successful token responses are accepted",
+              "non-400 failures preserve credentials for a later attempt"
+            ],
+            "com.nuvio.app.features.trakt.TraktSyncEngineTest": [
+              "the first sync reads every domain after the activities",
+              "nothing is read again while the activities are unchanged",
+              "a snapshot from an older schema is read again in full",
+              "a rating reads only the ratings",
+              "a snapshot stored before ratings existed reads them once",
+              "a pause reads only the playback",
+              "a watched movie reads the movies and the playback it cleared",
+              "an episode change reads the shows and the playback",
+              "dropping a show reads only the dropped list",
+              "an unrelated activity reads nothing more",
+              "the first sync reads the domains at the same time"
+            ],
+            "com.nuvio.app.features.trakt.TraktSyncRepositoryTest": [
+              "resetting the fixture stops outstanding background refreshes",
+              "a stored snapshot is served before any request",
+              "a sync is stored for the profile and survives a restart",
+              "a sync without changes does not rewrite the stored snapshot",
+              "a pause stores only the playback and survives a restart",
+              "playback stored for an older snapshot is ignored",
+              "a failed sync keeps the stored snapshot and reports the error",
+              "automatic refreshes back off after a failure",
+              "automatic refreshes wait for the interval",
+              "nothing is requested while signed out",
+              "a committed receipt is projected and stored",
+              "profiles keep separate snapshots",
+              "signing out clears the profile snapshot"
+            ],
+            "com.nuvio.app.features.downloads.DownloadProfileOwnershipTest": [
+              "profileKeySeparatesTheSameDownloadIdAcrossAccounts",
+              "profileKeySeparatesADeletedAndRecreatedProfileAtTheSameIndex",
+              "profileCleanupPlanKeepsOnlyOperationsOwnedByTheDeletedAccountAndIndex",
+              "profileCleanupPlanIncludesPersistedAndVisibleItemsOncePerDestination",
+              "updateChangesOnlyTheMatchingDownloadAndPreservesListOrder",
+              "updateReturnsNullWhenDownloadIsAbsentOrAlreadyUnchanged",
+              "completedDownloadWithMissingFileBecomesRetryableWithoutLosingItsSource",
+              "markingNonCompletedDownloadUnavailableDoesNotChangeItsState"
+            ],
+            "com.nuvio.app.features.downloads.DownloadQueuePolicyTest": [
+              "network policy blocks starts",
+              "queued items remain queued while network policy disallows downloads",
+              "total limit blocks starts",
+              "per show limit blocks starts",
+              "max shows blocks new show",
+              "movie with null show key may start",
+              "next queued is oldest eligible and skips blocked item",
+              "blocked network does not traverse a large queue",
+              "full download allowance does not traverse queued items",
+              "selection matches original queue ordering and limits across mixed queues"
+            ],
+            "com.nuvio.app.features.details.PublicDetailsTest": [
+              "exactCatalogMatchesRecoverArtAndTextWithoutChangingPlaybackOrHomeOverlays",
+              "catalogRejectsUnsafeArtAndConflictingSummaries",
+              "typographyCanDifferButEpisodeNumbersAndWordsMustAgree",
+              "conflictingEpisodeRowsNeverDependOnResponseOrder",
+              "curlyApostrophesAndBlankStillsAreRecoverable",
+              "detailPreferencesInvalidateCachedEnrichment",
+              "missingNetworkAloneCanRequestWikiFacts",
+              "tvdbOnlySeriesCanRecoverShowAndEpisodeDetailsWithoutInventingImdbIds",
+              "tvdbCannotOverrideAnImdbConflictOrAnEpisodeSuffix",
+              "exactIdentityOnly",
+              "explicitImdbAliasesAreExactAndMustAgreeWithProviderIds",
+              "localAlternativesExcludeTheSameTitleUnderAnImdbAlias",
+              "mappingIsTypeSpecificAndRejectsAmbiguousTitles",
+              "fillsGapsWithoutReplacingPlaybackIdentityOrMismatchedEpisodes",
+              "optOutAndUnsafeImageAreRespected",
+              "fillsShowAndEpisodeDescriptionsOnlyWhenMissing",
+              "collectionsRequireCurrentMemberAndUseEarliestReleasePerFilm",
+              "recommendationsPreferDistinctCoverageAndKeepTheBestProviderEntry",
+              "suggestionsRespectTheScanLimitAndRejectWhitespaceSelfAliases",
+              "relatedFromCatalogPreservesOriginAndRejectsSelfAndUnrelatedTitles",
+              "logosMatchByKindAndSpacingButRejectDifferentEntitiesWithTheSameLabel",
+              "licensedPortraitRequiresAuthorAndSafeSourceAndLeavesExistingPhotosAlone"
+            ],
+            "com.nuvio.app.features.details.MazeRequestTest": [
+              "bareShowCanSupplyMissingPosterWithoutEmbeddedData",
+              "onlyRequestUsefulEmbeds"
+            ],
+            "com.nuvio.app.features.details.PublicMovieFactsTest": [
+              "exactPublicMovieFactsRecoverThreeUnavailableFieldsWithoutChangingRoute",
+              "existingProviderFieldsAndDisabledSettingsRemainAuthoritative",
+              "incompatibleQuantitiesOrConflictingIdentityCannotFabricateFacts",
+              "movieFactsUseExistingWikiRequestOnlyWhenNeeded"
+            ]
+          }
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              names = []
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  method = case.get("name")
+                  assert method is not None, case.attrib
+                  # JUnit4 normally reports the exact JVM method; allow only its optional empty argument suffix.
+                  method = method.removesuffix("()")
+                  names.append(method)
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, method))
+              assert len(set(names)) == len(names), name
+              assert int(suite.get("tests", "-1")) == len(names), name
+              for attribute in ("failures", "errors", "skipped"):
+                  if int(suite.get(attribute, "0")):
+                      failures.append((name, attribute, suite.get(attribute)))
+              actual[name] = names
+          print("ACTUAL-FOCUSED-INVENTORY", {name: sorted(methods) for name, methods in actual.items()})
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert set(actual) == set(expected), (set(actual), set(expected))
+          for name, methods in expected.items():
+              assert sorted(actual[name]) == sorted(methods), (name, actual[name], methods)
+          assert sum(map(len, actual.values())) == 221
+          assert not failures, failures
+          print("221 exact focused candidate and control tests passed on isolated graph; research only, not ordinary Android/R8 gate.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-major-v14-app-architecture-host-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
