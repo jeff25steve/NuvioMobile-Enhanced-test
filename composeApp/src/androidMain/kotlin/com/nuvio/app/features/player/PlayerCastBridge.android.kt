@@ -97,6 +97,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private var nowPlaying: PlayerNowPlayingInfo? = null
     private var snapshotSink: (PlayerPlaybackSnapshot) -> Unit = {}
     private var controllerSink: (PlayerEngineController) -> Unit = {}
+    private var localRoutePaused: () -> Boolean = { false }
     private var latestLocal = PlayerPlaybackSnapshot()
     private var loadedUrl: String? = null
     private val loadAttempts = CastLoadAttemptGate<CastSession, RemoteMediaClient>()
@@ -192,11 +193,13 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         source: PlayerCastSource,
         snapshotSink: (PlayerPlaybackSnapshot) -> Unit,
         controllerSink: (PlayerEngineController) -> Unit,
+        localRoutePaused: () -> Boolean = { false },
     ) {
         val changed = this.source?.url != source.url
         this.source = source
         this.snapshotSink = snapshotSink
         this.controllerSink = controllerSink
+        this.localRoutePaused = localRoutePaused
         if (changed && started) refreshMode()
     }
 
@@ -330,7 +333,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         deviceName = null
         if (wasCasting && hadMedia && !ended) {
             delegate?.seekTo(resumeAt)
-            if (resumePlaying) delegate?.play()
+            if (resumePlaying && !localRoutePaused()) delegate?.play()
         }
         emitLocal()
     }
@@ -562,6 +565,7 @@ private open class PlayerCastAwareController(
     private val bridge: PlayerCastBridge,
 ) : PlayerEngineController by base {
 
+    override val isRemotePlayback: Boolean get() = bridge.isCasting
     override val supportsInteractiveScrubbing: Boolean
         get() = !bridge.isCasting && base.supportsInteractiveScrubbing
 
@@ -573,6 +577,10 @@ private open class PlayerCastAwareController(
 
     override fun play() {
         if (!bridge.play()) base.play()
+    }
+
+    override fun playFromUser() {
+        if (!bridge.play()) base.playFromUser()
     }
 
     override fun pause() {

@@ -178,8 +178,7 @@ internal fun PlayerScreenRuntime.togglePlayback() {
     // When the still-watching prompt is open, an explicit toggle is a Play response even if
     // the engine snapshot has not caught up with the pause request yet.
     if (stillWatchingCountdown != null) {
-        shouldPlay = true
-        playerController?.play()
+        requestExplicitPlayback()
         controlsVisible = true
         publishPartyPlayback(positionMs = currentPlaybackPositionMs())
         return
@@ -188,15 +187,14 @@ internal fun PlayerScreenRuntime.togglePlayback() {
         toggleOwnPlayback()
         return
     }
-    if (playbackSnapshot.isPlaying) {
+    if (playbackSnapshot.isPlaying && !localAudioRouteBlocked) {
         shouldPlay = false
         playerController?.pause()
     } else {
         if (playbackSnapshot.isEnded) {
             playerController?.seekTo(0L)
         }
-        shouldPlay = true
-        playerController?.play()
+        requestExplicitPlayback()
     }
     controlsVisible = true
     publishPartyPlayback(positionMs = if (playbackSnapshot.isEnded) 0L else currentPlaybackPositionMs())
@@ -211,8 +209,10 @@ internal fun PlayerScreenRuntime.setPlaybackPlaying(playing: Boolean) {
     }
     val restart = playing && playbackSnapshot.isEnded
     if (restart) playerController?.seekTo(0L)
-    shouldPlay = playing
-    if (playing) playerController?.play() else playerController?.pause()
+    if (playing) requestExplicitPlayback() else {
+        shouldPlay = false
+        playerController?.pause()
+    }
     // A seek issued just before may not be reflected in the playback snapshot yet.
     val positionMs = pendingSeekTarget
         ?.takeIf { (_, mark) -> mark.elapsedNow() < PendingSeekWindow }
