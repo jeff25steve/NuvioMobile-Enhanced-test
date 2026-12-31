@@ -260,6 +260,7 @@ object DownloadsRepository {
      * Unfinished records for every profile are removed by the platform storage wipe.
      */
     fun clearLocalState() {
+        structuralProjection.update(emptyList(), forceOwnerReset = true)
         SmartDownloadsManager.clearLocalState()
         val handles = activeHandles.values.toList()
         activeOperations.clear()
@@ -315,6 +316,9 @@ object DownloadsRepository {
                 visibleItems = visibleItems,
             )
 
+            if (loadedProfileOwner?.profileIndex == profileIndex &&
+                loadedProfileOwner?.userId == expectedIdentity.userId
+            ) structuralProjection.update(emptyList(), forceOwnerReset = true)
             val handles = plan.operationKeys.mapNotNull { key ->
                 activeOperations.remove(key)
                 activeHandles.remove(key)
@@ -355,6 +359,7 @@ object DownloadsRepository {
         val prepared = runCatching { DownloadsPlatformDownloader.prepareForStartup() }.isSuccess
 
         return withContext(Dispatchers.IO) {
+            structuralProjection.update(emptyList(), forceOwnerReset = true)
             val handles = activeHandles.values.toList()
             activeOperations.clear()
             activeHandles.clear()
@@ -822,6 +827,7 @@ object DownloadsRepository {
     }
 
     private fun loadFromDisk(owner: DownloadProfileOwner) {
+        structuralProjection.update(emptyList(), forceOwnerReset = true)
         OfflineMetadataRepository.reload()
         _hasUnseenCompleted.value = false
         hasLoaded = true
