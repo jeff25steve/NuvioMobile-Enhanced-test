@@ -33,8 +33,10 @@ internal suspend fun transferAndroidDownload(
     item: DownloadItem,
     sink: DownloadSink,
     validator: String?,
+    resumeKey: DownloadResumeKey,
+    validatorFingerprint: String? = null,
     client: OkHttpClient = downloadHttpClient,
-    onHeaders: (totalBytes: Long?, validator: String?) -> Unit,
+    onHeaders: (totalBytes: Long?, validator: String?, fingerprint: String?) -> Unit,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
 ): Unit = coroutineScope {
     val activeCall = AtomicReference<Call?>()
@@ -42,41 +44,46 @@ internal suspend fun transferAndroidDownload(
         try {
             require(File(item.fileName).name == item.fileName && item.fileName.isNotBlank())
             val resumeValidator = validator?.takeIf(::isStrongDownloadEntityTag)
+                ?.takeIf { isDownloadRepresentationFingerprint(validatorFingerprint) }
             var offset = sink.length()
             var hasOldPartial = offset > 0L
             if (offset > 0L && resumeValidator == null) {
-                // Never append bytes from a previous representation without a strong validator.
-                sink.truncate(0L)
-                hasOldPartial = false
+                // A legacy ETag alone cannot identify the resource that wrote
+                // the partial. Keep its bytes until a valid full response is
+                // admitted, but never send a conditional request without proof.
                 offset = 0L
             }
             var restarted = false
 
             while (true) {
                 ensureActive()
+                val exchange = DownloadRepresentationExchange(
+                    key = resumeKey,
+                    offset = offset,
+                    validator = resumeValidator,
+                    expectedFingerprint = validatorFingerprint,
+                )
                 val request = Request.Builder().url(item.sourceUrl).apply {
                     item.sourceHeaders.forEach { (key, value) ->
                         if (!key.equals("Range", true) && !key.equals("If-Range", true) &&
                             !key.equals("Accept-Encoding", true)) header(key, value)
                     }
                     header("Accept-Encoding", "identity")
-                    if (offset > 0L) {
-                        header("Range", "bytes=$offset-")
-                        resumeValidator?.let { header("If-Range", it) }
-                    }
+                    tag(DownloadRepresentationExchange::class.java, exchange)
                 }.build()
                 val call = client.newCall(request)
                 activeCall.set(call)
                 ensureActive()
                 call.execute().use { response ->
-                    if (response.code == 416 && offset > 0L && !restarted) {
+                    val sentRange = exchange.sentRangeFor(response.request.url)
+                    if (response.code == 416 && offset > 0L && sentRange && !restarted) {
                         offset = 0L
                         restarted = true
                         return@use
                     }
                     if (!response.isSuccessful) throw DownloadHttpException(response.code)
                     val resumed = response.code == 206
-                    if (resumed && offset == 0L) {
+                    if (resumed && (offset == 0L || !sentRange)) {
                         throw InvalidDownloadRangeException(
                             "Server returned partial content without a requested byte range",
                         )
@@ -145,7 +152,10 @@ internal suspend fun transferAndroidDownload(
                         }
                         ensureActive()
                     }
-                    onHeaders(totalBytes, responseValidator)
+                    val responseFingerprint = responseValidator?.let {
+                        exchange.fingerprintFor(response.request.url)
+                    }
+                    onHeaders(totalBytes, responseValidator, responseFingerprint)
                     var downloaded = startingBytes
                     var responseBytesRead = 0L
                     onProgress(downloaded, totalBytes)
