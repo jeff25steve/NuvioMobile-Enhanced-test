@@ -10,6 +10,7 @@ internal data class InAppLogDiagnosticSummary(
     val retainedLimit: Int,
     val levelCounts: Map<InAppLogLevel, Int>,
     val categoryCounts: Map<InAppDiagnosticCategory, Int>,
+    val startup: StartupLogDiagnosticFacts = StartupLogDiagnosticFacts(),
 )
 
 /** Called by an explicitly opened diagnostics panel, never by log producers.
@@ -18,7 +19,9 @@ internal data class InAppLogDiagnosticSummary(
 internal fun summarizeInAppLogs(entries: List<InAppLogEntry>, limit: Int): InAppLogDiagnosticSummary {
     val levels = IntArray(InAppLogLevel.entries.size)
     val categories = IntArray(InAppDiagnosticCategory.entries.size)
+    val startup = StartupLogDiagnosticAccumulator()
     for (entry in entries) {
+        startup.accept(entry)
         levels[entry.level.ordinal]++
         val category = when (entry.category) {
             "Player" -> InAppDiagnosticCategory.Player
@@ -37,5 +40,6 @@ internal fun summarizeInAppLogs(entries: List<InAppLogEntry>, limit: Int): InApp
         retainedLimit = limit,
         levelCounts = InAppLogLevel.entries.associateWith { levels[it.ordinal] },
         categoryCounts = InAppDiagnosticCategory.entries.associateWith { categories[it.ordinal] },
+        startup = startup.snapshot(),
     )
 }
