@@ -563,14 +563,20 @@ fun LibraryScreen(
         selected = displaySettings.sortOption,
         sourceMode = uiState.sourceMode,
     )
-    val downloadedProjectionCache = remember { DownloadedLibraryProjectionCache() }
-    val downloadedSectionRevision = remember(downloadsUiState.items) {
+    val downloadedProjectionCache = rememberDownloadedLibraryProjectionCache(
+        profileIndex = profileState.activeProfile?.profileIndex,
+        profileId = profileState.activeProfile?.id,
+        userId = profileState.activeProfile?.userId,
+        ownerRevision = cloudProfileRevision,
+    )
+    val downloadedSectionRevision = remember(downloadedProjectionCache, downloadsUiState.items) {
         downloadedProjectionCache.updateDownloads(downloadsUiState.items)
     }
     val currentModeSections = remember(
         sourceMode,
         uiState.sections,
         uiState.items,
+        downloadedProjectionCache.takeIf { sourceMode == LibraryViewMode.Downloaded },
         downloadedSectionRevision.takeIf { sourceMode == LibraryViewMode.Downloaded },
     ) {
         if (sourceMode == LibraryViewMode.Downloaded) {
@@ -585,7 +591,10 @@ fun LibraryScreen(
         }
     }
     val downloadsForProjection = downloadsUiState.items.takeIf { sourceMode == LibraryViewMode.Downloaded }
-    val downloadedProjection = remember(sourceMode, currentModeSections, downloadsForProjection) {
+    val downloadedProjection = remember(
+        sourceMode, currentModeSections, downloadsForProjection,
+        downloadedProjectionCache.takeIf { sourceMode == LibraryViewMode.Downloaded },
+    ) {
         if (sourceMode == LibraryViewMode.Downloaded) {
             downloadedProjectionCache.project(currentModeSections)
         } else {
