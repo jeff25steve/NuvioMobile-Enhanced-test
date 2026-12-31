@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debug_diagnostics_title">Diagnostics</string>
+    <string name="debug_diagnostics_description">Inspect a local snapshot of app and log information</string>
+    <string name="debug_diagnostics_snapshot_note">Local snapshot only. Refresh to update it. No log messages, URLs or account details are shown here.</string>
+    <string name="debug_diagnostics_build">App build</string>
+    <string name="debug_diagnostics_retained_logs">Retained logs</string>
+    <string name="debug_diagnostics_retention">%1$d of %2$d retained</string>
+    <string name="debug_diagnostics_categories">Log categories</string>
+    <string name="debug_diagnostics_startup">Startup timings</string>
+    <string name="debug_diagnostics_startup_unavailable">No startup timings retained in the current log buffer.</string>
+    <string name="debug_diagnostics_critical_preload">Critical preload</string>
+    <string name="debug_diagnostics_post_frame">Post-frame warmup</string>
+    <string name="debug_diagnostics_slow_preload">A slow critical preload warning was recorded.</string>
+    <string name="debug_diagnostics_warmup_note">Recorded warmup durations show when work ended, not whether it succeeded.</string>
+    <string name="debug_diagnostics_duration_ms">%1$d ms</string>
+    <string name="debug_diagnostics_refresh">Refresh</string>
+    <string name="debug_diagnostics_level_debug">Debug</string>
+    <string name="debug_diagnostics_level_info">Info</string>
+    <string name="debug_diagnostics_level_warn">Warnings</string>
+    <string name="debug_diagnostics_level_error">Errors</string>
+    <string name="debug_diagnostics_category_player">Player</string>
+    <string name="debug_diagnostics_category_streams">Streams</string>
+    <string name="debug_diagnostics_category_addons">Add-ons</string>
+    <string name="debug_diagnostics_category_plugins">Plugins</string>
+    <string name="debug_diagnostics_category_metadata">Metadata</string>
+    <string name="debug_diagnostics_category_network">Network</string>
+    <string name="debug_diagnostics_category_app">App</string>
+    <string name="debug_diagnostics_category_other">Other</string>
+    <string name="debug_diagnostics_warmup_transfer">Download transfer store</string>
+    <string name="debug_diagnostics_warmup_downloads">Downloads repository</string>
+    <string name="debug_diagnostics_warmup_livetv">Live TV</string>
+    <string name="debug_diagnostics_warmup_player_settings">Player settings</string>
+    <string name="debug_diagnostics_warmup_p2p_settings">P2P settings</string>
+    <string name="debug_diagnostics_warmup_servers">Servers</string>
+    <string name="debug_diagnostics_warmup_details">Details settings</string>
+    <string name="debug_diagnostics_warmup_library">Library</string>
+</resources>

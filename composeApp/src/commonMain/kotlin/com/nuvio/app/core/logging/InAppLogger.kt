@@ -36,15 +36,14 @@ object InAppLogger {
     val maxRetainedEntries: Int = DEFAULT_MAX_LOG_LINES
 
     private val maxLines = DEFAULT_MAX_LOG_LINES
-    private val _entries = MutableStateFlow<List<InAppLogEntry>>(emptyList())
-    private val _lines = MutableStateFlow<List<String>>(emptyList())
+    private val _entries = MutableStateFlow(InAppLogSnapshot.Empty)
 
     val entries: StateFlow<List<InAppLogEntry>> = _entries.asStateFlow()
 
     /**
      * Backward-compatible text-only view for existing callers.
      */
-    val lines: StateFlow<List<String>> = _lines.asStateFlow()
+    val lines: StateFlow<List<String>> = InAppLogLinesStateFlow(entries)
 
     fun debug(tag: String, message: String) = log(InAppLogLevel.Debug, tag, message)
     fun info(tag: String, message: String) = log(InAppLogLevel.Info, tag, message)
@@ -106,64 +105,25 @@ object InAppLogger {
         log(normalizedLevel, tag, message)
     }
 
-    fun redactUrl(url: String?, maxLength: Int = 180): String {
-        val raw = url?.trim().orEmpty()
-        if (raw.isEmpty()) return "<empty>"
+    fun redactUrl(url: String?, maxLength: Int = 180): String =
+        safeLogSource(url, maxLength)
 
-        val withoutQuery = raw.substringBefore('?').substringBefore('#')
-        val schemeSeparator = withoutQuery.indexOf("://")
-        val withoutCredentials = if (schemeSeparator >= 0) {
-            val prefix = withoutQuery.take(schemeSeparator + 3)
-            val rest = withoutQuery.drop(schemeSeparator + 3)
-            val slashIndex = rest.indexOf('/')
-            val authority = if (slashIndex >= 0) rest.take(slashIndex) else rest
-            val path = if (slashIndex >= 0) rest.drop(slashIndex) else ""
-            prefix + authority.substringAfter('@') + path
-        } else {
-            withoutQuery
-        }
-        return if (withoutCredentials.length <= maxLength) {
-            withoutCredentials
-        } else {
-            withoutCredentials.take(maxLength) + "…"
-        }
-    }
+    fun headerKeys(headers: Map<String, String>?): String = safeLogHeaderKeys(headers)
 
-    fun headerKeys(headers: Map<String, String>?): String {
-        val keys = headers.orEmpty().keys
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .sortedBy { it.lowercase() }
-        return keys.joinToString(separator = ",").ifBlank { "none" }
-    }
-
-    fun throwableSummary(error: Throwable): String {
-        val type = error::class.simpleName ?: "Throwable"
-        val message = error.message?.trim().orEmpty()
-        return if (message.isBlank()) type else "$type: $message"
-    }
+    fun throwableSummary(error: Throwable): String = safeLogThrowableType(error)
 
     fun dump(): String = entries.value.joinToString(separator = "\n") { it.line }
 
+    /** Project only fixed aggregate facts when explicitly requested. */
+    internal fun diagnosticSummary(): InAppLogDiagnosticSummary =
+        summarizeInAppLogs(entries.value, maxRetainedEntries)
+
     fun clear() {
-        _entries.value = emptyList()
-        syncLines(emptyList())
+        _entries.value = InAppLogSnapshot.Empty
     }
 
     private fun appendEntry(entry: InAppLogEntry) {
-        _entries.update { current ->
-            val updated = if (current.size < maxLines) {
-                current + entry
-            } else {
-                current.drop(current.size - maxLines + 1) + entry
-            }
-            syncLines(updated)
-            updated
-        }
-    }
-
-    private fun syncLines(entries: List<InAppLogEntry>) {
-        _lines.value = entries.map { it.line }
+        _entries.update { current -> current.append(entry, maxLines) }
     }
 
     private fun deriveCategory(tag: String): String {
