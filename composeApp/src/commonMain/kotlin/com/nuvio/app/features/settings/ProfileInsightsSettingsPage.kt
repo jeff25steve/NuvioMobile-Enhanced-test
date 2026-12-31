@@ -74,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -117,6 +118,9 @@ import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.details.MetaLookupOutcome
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.MetaPreview
@@ -156,6 +160,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -215,15 +220,32 @@ private fun ProfileInsightsBody(
     val upcomingEpisodes by remember {
         libraryUpcomingEpisodesFlow(days = PROFILE_UPCOMING_EPISODE_DAYS)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
-    LaunchedEffect(libraryState.items) {
-        warmLibraryReleaseSchedule(libraryState.items)
+    val initialOwner = remember { captureMetadataAccessOwner() }
+    val observedOwner by produceState(initialOwner) {
+        metadataOwnershipChanges().collect {
+            val next = captureMetadataAccessOwner()
+            if (value?.key != next?.key || value?.isCurrent() == false) value = next
+            ProfileInsightsSnapshotCache.revokeIfStale()
+            ProfileTitleFactsStore.retireStaleRequest()
+        }
+    }
+    val insightOwner = observedOwner?.takeIf { it.isCurrent() }
+    // Lifecycle-collected repository values trigger rebuilding, but only the
+    // authoritative values read under the ready owner may become a snapshot.
+    val ownerLibraryItems = insightOwner?.readIfCurrent { LibraryRepository.uiState.value.items }.orEmpty()
+    LaunchedEffect(insightOwner?.key, libraryState.items) {
+        val admitted = insightOwner ?: return@LaunchedEffect
+        val currentItems = admitted.readIfCurrent { LibraryRepository.uiState.value.items } ?: return@LaunchedEffect
+        if (admitted.isCurrent()) warmLibraryReleaseSchedule(currentItems)
     }
 
     LaunchedEffect(Unit) {
         AvatarRepository.fetchAvatars()
     }
 
-    val activeProfile = profileState.activeProfile
+    val activeProfile = remember(profileState, insightOwner?.key) {
+        insightOwner?.readIfCurrent { ProfileRepository.state.value.activeProfile }
+    }?.takeIf { insightOwner?.isCurrent() == true }
     val activeProfileIndex = activeProfile?.profileIndex ?: ProfileRepository.activeProfileId
     val avatarItem = remember(activeProfile?.avatarId, avatars) {
         activeProfile
@@ -242,9 +264,14 @@ private fun ProfileInsightsBody(
     val ongoingTitle = stringResource(Res.string.profile_insights_stat_ongoing)
     val libraryTitle = stringResource(Res.string.profile_insights_stat_library)
     val upcomingTitle = stringResource(Res.string.profile_insights_stat_upcoming)
+    val cachedCore = remember(insightOwner?.key) {
+        insightOwner?.let { owner ->
+            ProfileInsightsSnapshotCache.coreFor(owner)?.let { ProfileInsightsOwnedValue(owner.key, it) }
+        }
+    }
     val core by produceState(
-        ProfileInsightsSnapshotCache.coreFor(activeProfileIndex),
-        activeProfileIndex,
+        cachedCore,
+        insightOwner?.key,
         watchProgressState,
         watchedState,
         fullyWatchedSeriesKeys,
@@ -257,19 +284,27 @@ private fun ProfileInsightsBody(
         libraryTitle,
         upcomingTitle,
     ) {
-        val profileIndex = activeProfileIndex
-        val progressSnapshot = watchProgressState
-        val watchedSnapshot = watchedState
-        val fullyWatchedSnapshot = fullyWatchedSeriesKeys
-        val librarySnapshot = libraryState
+        val admitted = insightOwner
+        if (admitted == null) {
+            value = null
+            return@produceState
+        }
+        val inputs = admitted.readIfCurrent {
+            ProfileInsightsCoreInputs(
+                profileIndex = ProfileRepository.activeProfileId,
+                watchProgressState = WatchProgressRepository.uiState.value,
+                watchedState = WatchedRepository.uiState.value,
+                fullyWatchedSeriesKeys = WatchedRepository.fullyWatchedSeriesKeys.value,
+                libraryState = LibraryRepository.uiState.value,
+            )
+        } ?: return@produceState
         val computed = withContext(Dispatchers.Default) {
             try {
                 buildProfileInsightsCore(
-                    profileIndex = profileIndex,
-                    watchProgressState = progressSnapshot,
-                    watchedState = watchedSnapshot,
-                    fullyWatchedSeriesKeys = fullyWatchedSnapshot,
-                    libraryState = librarySnapshot,
+                    watchProgressState = inputs.watchProgressState,
+                    watchedState = inputs.watchedState,
+                    fullyWatchedSeriesKeys = inputs.fullyWatchedSeriesKeys,
+                    libraryState = inputs.libraryState,
                     todayIsoDate = todayIsoDate,
                     continueTitle = continueTitle,
                     watchedTitle = watchedTitle,
@@ -281,52 +316,79 @@ private fun ProfileInsightsBody(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                profileInsightsLog.e(error) { "Failed to build profile insights profile=$profileIndex" }
+                profileInsightsLog.e(error) { "Failed to build profile insights profile=${inputs.profileIndex}" }
                 null
             }
         }
-        if (computed != null) {
-            ProfileInsightsSnapshotCache.rememberCore(computed)
-            value = computed
+        if (computed != null && ProfileInsightsSnapshotCache.rememberCore(admitted, computed)) {
+            value = ProfileInsightsOwnedValue(admitted.key, computed)
         }
     }
-    val activeCore = core?.takeIf { snapshot -> snapshot.profileIndex == activeProfileIndex }
+    val activeCore = core?.readFor(insightOwner)
     val titleFacts by ProfileTitleFactsStore.facts.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         ProfileTitleFactsStore.ensureLoaded()
     }
+    val cachedStats = remember(insightOwner?.key, activeCore) {
+        val owner = insightOwner
+        val source = activeCore
+        if (owner == null || source == null) null else
+            ProfileInsightsSnapshotCache.statsFor(owner, source)?.let {
+                ProfileInsightsResolvedStats(source, ProfileInsightsOwnedValue(owner.key, it))
+            }
+    }
     val resolvedStats by produceState(
-        ProfileInsightsSnapshotCache.statsFor(activeCore),
+        cachedStats,
+        insightOwner?.key,
         activeCore,
         titleFacts,
     ) {
+        val admitted = insightOwner
         val source = activeCore
-        if (source == null) {
+        if (admitted == null || source == null || !admitted.isCurrent()) {
             value = null
             return@produceState
         }
         val factsSnapshot = titleFacts
         val computed = withContext(Dispatchers.Default) { source.resolveStats(factsSnapshot) }
-        ProfileInsightsSnapshotCache.rememberStats(source, computed)
-        value = computed
+        if (ProfileInsightsSnapshotCache.rememberStats(admitted, source, computed)) {
+            value = ProfileInsightsResolvedStats(source, ProfileInsightsOwnedValue(admitted.key, computed))
+        }
     }
-    val stats = remember(resolvedStats, upcomingEpisodes) {
-        (resolvedStats ?: emptyProfileInsightsStats()).copy(upcomingCount = upcomingEpisodes.size)
+    val visibleStats = resolvedStats?.takeIf { it.source === activeCore }?.value?.readFor(insightOwner)
+    // The shared calendar also includes recent history. Keep only a current
+    // typed library/progress/watched title and use its authoritative row.
+    val currentUpcoming = remember(insightOwner?.key, activeCore, upcomingEpisodes) {
+        val currentRows = activeCore?.upcomingRows.orEmpty()
+        upcomingEpisodes.mapNotNull { event ->
+            currentRows[profileUpcomingRowKey(event.item)]?.let { event.copy(item = it) }
+        }
+    }.takeIf { insightOwner?.isCurrent() == true }.orEmpty()
+    val stats = remember(visibleStats, currentUpcoming) {
+        (visibleStats ?: emptyProfileInsightsStats()).copy(upcomingCount = currentUpcoming.size)
     }
     val hydrationRequest = activeCore?.hydrationRequest
-    LaunchedEffect(hydrationRequest) {
-        hydrationRequest?.let { request -> ProfileTitleFactsStore.hydrate(request) }
+    LaunchedEffect(insightOwner?.key, hydrationRequest) {
+        val admitted = insightOwner ?: return@LaunchedEffect
+        hydrationRequest?.let { request -> ProfileTitleFactsStore.hydrate(admitted, request) }
     }
-    val refreshContext = ProfileInsightsRefreshContext(
-        profileId = activeProfileIndex,
-        libraryItems = libraryState.items,
-        hydrationRequest = hydrationRequest,
-    )
+    val refreshBinding = remember { Any() }
     SideEffect {
-        ProfileInsightsRefresher.bind(refreshContext)
+        val owner = insightOwner
+        if (owner != null && owner.isCurrent()) {
+            ProfileInsightsRefresher.bind(ProfileInsightsRefreshContext(
+                binding = refreshBinding,
+                owner = owner,
+                profileId = activeProfileIndex,
+                libraryItems = ownerLibraryItems,
+                hydrationRequest = hydrationRequest,
+            ))
+        } else {
+            ProfileInsightsRefresher.unbind(refreshBinding)
+        }
     }
-    DisposableEffect(Unit) {
-        onDispose { ProfileInsightsRefresher.unbind() }
+    DisposableEffect(refreshBinding) {
+        onDispose { ProfileInsightsRefresher.unbind(refreshBinding) }
     }
     val isRefreshing by ProfileInsightsRefresher.isRefreshing.collectAsStateWithLifecycle()
     val refreshedAtByProfile by ProfileTitleFactsStore.refreshedAtByProfile.collectAsStateWithLifecycle()
@@ -357,25 +419,25 @@ private fun ProfileInsightsBody(
         )
     }
     val baseInsightCollections = activeCore?.collections ?: emptyCollections
-    val insightCollections = remember(baseInsightCollections, upcomingEpisodes, upcomingTitle) {
+    val insightCollections = remember(baseInsightCollections, currentUpcoming, upcomingTitle) {
         baseInsightCollections + (
             ProfileInsightCollectionKind.Upcoming to ProfileInsightCollection(
                 title = upcomingTitle,
                 subtitle = "",
-                items = upcomingEpisodes.map(LibraryUpcomingEpisode::toProfileInsightPosterItem),
+                items = currentUpcoming.map(LibraryUpcomingEpisode::toProfileInsightPosterItem),
             )
         )
     }
-    var selectedInsightCollection by remember { mutableStateOf<ProfileInsightCollection?>(null) }
-    LaunchedEffect(activeProfileIndex) {
-        selectedInsightCollection = null
+    val selectedInsightCollection = remember(insightOwner?.key) {
+        ProfileInsightsSelection<ProfileInsightCollection>()
     }
     val isCollectionAvailable: (ProfileInsightCollectionKind) -> Boolean = { kind ->
-        insightCollections[kind]?.items?.isNotEmpty() == true
+        insightOwner?.isCurrent() == true && insightCollections[kind]?.items?.isNotEmpty() == true
     }
-    val onCollectionClick: (ProfileInsightCollectionKind) -> Unit = { kind ->
-        selectedInsightCollection = insightCollections[kind]
-            ?.takeIf { collection -> collection.items.isNotEmpty() }
+    val onCollectionClick: (ProfileInsightCollectionKind) -> Unit = onCollectionClick@ { kind ->
+        val admitted = insightOwner ?: return@onCollectionClick
+        val collection = insightCollections[kind]?.takeIf { it.items.isNotEmpty() } ?: return@onCollectionClick
+        selectedInsightCollection.open(admitted, collection)
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         ProfileInsightsHero(
@@ -397,11 +459,13 @@ private fun ProfileInsightsBody(
             verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 14.dp),
         ) {
             ProfileInsightsRefreshStatusRow(
-                refreshedAtEpochMs = refreshedAtByProfile[activeProfileIndex],
+                refreshedAtEpochMs = refreshedAtByProfile[activeProfileIndex].takeIf { insightOwner?.isCurrent() == true },
                 failedGenreTitleCount = failedGenreTitleCount,
                 factsProgress = factsProgress,
                 isRefreshing = isRefreshing,
-                onRefresh = ProfileInsightsRefresher::refresh,
+                onRefresh = {
+                    ProfileInsightsRefresher.refreshFor(refreshBinding, insightOwner)
+                },
             )
             ProfileWatchTimeRow(stats = stats)
             SettingsSection(
@@ -413,12 +477,20 @@ private fun ProfileInsightsBody(
         }
     }
 
-    selectedInsightCollection?.let { collection ->
+    selectedInsightCollection.currentFor(insightOwner)?.let { selection ->
+        val admitted = insightOwner ?: return@let
+        val collection = selection.readFor(admitted) ?: return@let
         ProfileInsightCollectionSheet(
             collection = collection,
+            owner = admitted,
             isTablet = isTablet,
-            onDismiss = { selectedInsightCollection = null },
-            onPosterClick = onPosterClick,
+            onDismiss = { selectedInsightCollection.dismiss(selection) },
+            onPosterClick = onPosterClick?.let { callback ->
+                { preview ->
+                    selectedInsightCollection.dispatch(selection, admitted) { callback(preview) }
+                    Unit
+                }
+            },
         )
     }
 
@@ -1042,6 +1114,7 @@ internal fun ProfileWatchTimeGlassPreview(modifier: Modifier = Modifier) {
 @Composable
 private fun ProfileInsightCollectionSheet(
     collection: ProfileInsightCollection,
+    owner: MetadataAccessOwner,
     isTablet: Boolean,
     onDismiss: () -> Unit,
     onPosterClick: ((MetaPreview) -> Unit)?,
@@ -1090,12 +1163,8 @@ private fun ProfileInsightCollectionSheet(
                 ) { item ->
                     ProfileInsightPosterTile(
                         item = item,
-                        onClick = onPosterClick?.let { callback ->
-                            { preview ->
-                                onDismiss()
-                                callback(preview)
-                            }
-                        },
+                        owner = owner,
+                        onClick = onPosterClick,
                     )
                 }
             }
@@ -1106,6 +1175,7 @@ private fun ProfileInsightCollectionSheet(
 @Composable
 private fun ProfileInsightPosterTile(
     item: ProfileInsightPosterItem,
+    owner: MetadataAccessOwner,
     onClick: ((MetaPreview) -> Unit)?,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -1116,8 +1186,8 @@ private fun ProfileInsightPosterTile(
     val initialReleaseInfo = remember(item.id, item.releaseInfo) {
         item.releaseInfo?.trim()?.takeIf { it.isNotBlank() }
     }
-    val cachedMeta = remember(item.id, item.lookupType, item.lookupId) {
-        profileCachedMeta(item.lookupType, item.lookupId)
+    val cachedMeta = remember(owner.key, item.id, item.lookupType, item.lookupId) {
+        profileCachedMeta(item.lookupType, item.lookupId, owner)
     }
     val cachedImageUrl = remember(item.id, initialImageUrl, cachedMeta) {
         initialImageUrl ?: cachedMeta.profileMetaArtworkUrl()
@@ -1132,13 +1202,16 @@ private fun ProfileInsightPosterTile(
         mutableStateOf(cachedReleaseInfo)
     }
 
-    LaunchedEffect(item.id, item.lookupType, item.lookupId, cachedImageUrl, cachedReleaseInfo) {
+    LaunchedEffect(owner.key, item.id, item.lookupType, item.lookupId, cachedImageUrl, cachedReleaseInfo) {
         resolvedImageUrl = cachedImageUrl
         resolvedReleaseInfo = cachedReleaseInfo
         if (cachedImageUrl != null && cachedReleaseInfo != null) return@LaunchedEffect
-        val (artwork, releaseInfo) = profileFetchPosterMetadata(item.lookupType, item.lookupId)
-        resolvedImageUrl = cachedImageUrl ?: artwork
-        resolvedReleaseInfo = cachedReleaseInfo ?: releaseInfo
+        if (!owner.isCurrent()) return@LaunchedEffect
+        val (artwork, releaseInfo) = profileFetchPosterMetadata(item.lookupType, item.lookupId, owner)
+        if (owner.isCurrent()) {
+            resolvedImageUrl = cachedImageUrl ?: artwork
+            resolvedReleaseInfo = cachedReleaseInfo ?: releaseInfo
+        }
     }
 
     val cleanType = item.lookupType?.trim()?.takeIf { it.isNotBlank() }
@@ -1716,9 +1789,9 @@ private fun profileInsightDurationLabel(durationMs: Long): String {
 }
 
 private class ProfileInsightsCore(
-    val profileIndex: Int,
     private val baseStats: ProfileInsightsStats,
     val collections: Map<ProfileInsightCollectionKind, ProfileInsightCollection>,
+    val upcomingRows: Map<Pair<String, String>, LibraryItem>,
     private val typeBalance: ProfileTypeBalance,
     private val libraryGenresByKey: Map<String, List<String>>,
     private val progressDurationByKey: Map<String, Long>,
@@ -1752,29 +1825,22 @@ private data class ProfileTitleHydrationRequest(
     val fetchTargetKeys: List<String>,
 )
 
-private object ProfileInsightsSnapshotCache {
-    private var core: ProfileInsightsCore? = null
-    private var statsSource: ProfileInsightsCore? = null
-    private var stats: ProfileInsightsStats? = null
+private data class ProfileInsightsCoreInputs(
+    val profileIndex: Int,
+    val watchProgressState: WatchProgressUiState,
+    val watchedState: WatchedUiState,
+    val fullyWatchedSeriesKeys: Set<String>,
+    val libraryState: LibraryUiState,
+)
 
-    fun coreFor(profileIndex: Int): ProfileInsightsCore? =
-        core?.takeIf { snapshot -> snapshot.profileIndex == profileIndex }
+private class ProfileInsightsResolvedStats(
+    val source: ProfileInsightsCore,
+    val value: ProfileInsightsOwnedValue<ProfileInsightsStats>,
+)
 
-    fun rememberCore(snapshot: ProfileInsightsCore) {
-        core = snapshot
-    }
-
-    fun statsFor(source: ProfileInsightsCore?): ProfileInsightsStats? =
-        stats?.takeIf { source != null && statsSource === source }
-
-    fun rememberStats(source: ProfileInsightsCore, resolved: ProfileInsightsStats) {
-        statsSource = source
-        stats = resolved
-    }
-}
+private val ProfileInsightsSnapshotCache = ProfileInsightsOwnedCache<ProfileInsightsCore, ProfileInsightsStats>()
 
 private fun buildProfileInsightsCore(
-    profileIndex: Int,
     watchProgressState: WatchProgressUiState,
     watchedState: WatchedUiState,
     fullyWatchedSeriesKeys: Set<String>,
@@ -1871,7 +1937,6 @@ private fun buildProfileInsightsCore(
     )
 
     return ProfileInsightsCore(
-        profileIndex = profileIndex,
         baseStats = baseStats,
         collections = buildProfileInsightCollections(
             watchProgressState = watchProgressState,
@@ -1884,6 +1949,7 @@ private fun buildProfileInsightsCore(
             libraryTitle = libraryTitle,
             upcomingTitle = upcomingTitle,
         ),
+        upcomingRows = profileUpcomingRows(libraryState.items, watchProgressState.entries, watchedState.items),
         typeBalance = typeBalance,
         libraryGenresByKey = libraryGenresByKey,
         progressDurationByKey = profileProgressDurationByActivityKey(progressEntries),
@@ -2421,19 +2487,22 @@ private fun WatchProgressEntry.profileArtworkUrl(): String? =
         ?: background?.takeIf { it.isNotBlank() }
         ?: episodeThumbnail?.takeIf { it.isNotBlank() }
 
-private suspend fun profileFetchPosterMetadata(type: String?, id: String?): Pair<String?, String?> {
+private suspend fun profileFetchPosterMetadata(type: String?, id: String?, owner: MetadataAccessOwner): Pair<String?, String?> {
     var artwork: String? = null
     var releaseInfo: String? = null
 
     for ((lookupType, lookupId) in profileMetaLookupCandidates(type, id)) {
+        if (!owner.isCurrent()) return null to null
         val meta = MetaDetailsRepository.peek(type = lookupType, id = lookupId)
-            ?: runCatching {
-                MetaDetailsRepository.fetch(type = lookupType, id = lookupId)
-            }.onFailure { error ->
-                profileInsightsLog.w(error) {
-                    "Failed to hydrate profile metadata for $lookupType/$lookupId"
-                }
-            }.getOrNull()
+            ?: try {
+                if (owner.isCurrent()) MetaDetailsRepository.fetch(type = lookupType, id = lookupId) else null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                profileInsightsLog.w(error) { "Failed to hydrate profile metadata" }
+                null
+            }
+        if (!owner.isCurrent()) return null to null
 
         if (meta != null) {
             artwork = artwork ?: meta.profileMetaArtworkUrl()
@@ -2523,9 +2592,12 @@ private fun profileFallbackDurationMs(kind: String?, isEpisode: Boolean): Long =
     else -> 0L
 }
 
-private fun profileCachedMeta(type: String?, id: String?): MetaDetails? {
+private fun profileCachedMeta(type: String?, id: String?, owner: MetadataAccessOwner): MetaDetails? {
     for ((lookupType, lookupId) in profileMetaLookupCandidates(type, id)) {
-        MetaDetailsRepository.peek(type = lookupType, id = lookupId)?.let { return it }
+        if (!owner.isCurrent()) return null
+        MetaDetailsRepository.peek(type = lookupType, id = lookupId)?.let {
+            return it.takeIf { owner.isCurrent() }
+        }
     }
     return null
 }
@@ -2728,7 +2800,7 @@ private object ProfileTitleFactsStore {
     private var budgetWindowStartedAtEpochMs = 0L
     private var fetchesInWindow = 0
     private var pausedUntilEpochMs = 0L
-    private var lastRequest: ProfileTitleHydrationRequest? = null
+    private var lastRequest: Pair<MetadataAccessOwner, ProfileTitleHydrationRequest>? = null
     private var resumeJob: Job? = null
     private val fullSnapshotAtByProfile = mutableMapOf<Int, Long>()
 
@@ -2791,7 +2863,7 @@ private object ProfileTitleFactsStore {
         fetchesInWindow = 0
         syncFailedKeys()
         scheduleSave()
-        lastRequest?.let { request -> mainScope.launch { hydrate(request) } }
+        lastRequest?.let { (owner, request) -> mainScope.launch { hydrate(owner, request) } }
     }
 
     fun clearFailures() {
@@ -2811,11 +2883,23 @@ private object ProfileTitleFactsStore {
         _failedKeys.value = failures.keys.toSet()
     }
 
-    suspend fun hydrate(request: ProfileTitleHydrationRequest) {
-        lastRequest = request
+    fun retireStaleRequest() {
+        val retained = lastRequest ?: return
+        if (!retained.first.isCurrent() && lastRequest === retained) {
+            lastRequest = null
+            resumeJob?.cancel()
+            resumeJob = null
+        }
+    }
+
+    suspend fun hydrate(owner: MetadataAccessOwner, request: ProfileTitleHydrationRequest) {
+        if (!owner.isCurrent()) return
+        lastRequest = owner to request
         ensureLoaded()
-        seedFromMetaCache(request.seedKeys)
-        fetchMissingFacts(request.fetchTargetKeys)
+        if (!owner.isCurrent()) return
+        seedFromMetaCache(owner, request.seedKeys)
+        if (!owner.isCurrent()) return
+        fetchMissingFacts(owner, request.fetchTargetKeys)
     }
 
     private fun ProfileTitleFacts?.isStale(now: Long): Boolean =
@@ -2824,19 +2908,21 @@ private object ProfileTitleFactsStore {
     private fun ProfileTitleFacts?.needsFetch(now: Long): Boolean =
         this == null || partial || isStale(now)
 
-    private suspend fun seedFromMetaCache(keys: List<String>) {
+    private suspend fun seedFromMetaCache(owner: MetadataAccessOwner, keys: List<String>) {
         val now = WatchedClock.nowEpochMs()
         val pending = mutableMapOf<String, ProfileTitleFacts>()
         keys.forEachIndexed { index, key ->
             if (index > 0 && index % SEED_YIELD_INTERVAL == 0) yield()
+            if (!owner.isCurrent()) return
             if (!_facts.value[key].isStale(now)) return@forEachIndexed
             val (kind, id) = key.profileSplitTitleKey() ?: return@forEachIndexed
-            profileCachedMeta(kind, id)?.let { meta -> pending[key] = meta.toProfileTitleFacts(now, partial = true) }
+            profileCachedMeta(kind, id, owner)?.let { meta -> pending[key] = meta.toProfileTitleFacts(now, partial = true) }
         }
-        publish(pending)
+        publish(owner, pending)
     }
 
-    private suspend fun fetchMissingFacts(keys: List<String>) {
+    private suspend fun fetchMissingFacts(owner: MetadataAccessOwner, keys: List<String>) {
+        if (!owner.isCurrent()) return
         val now = WatchedClock.nowEpochMs()
         if (now < pausedUntilEpochMs) {
             scheduleResume(pausedUntilEpochMs)
@@ -2866,19 +2952,21 @@ private object ProfileTitleFactsStore {
                     launch {
                         permits.withPermit {
                             // An addon started rate-limiting while we waited for a permit.
-                            if (WatchedClock.nowEpochMs() < pausedUntilEpochMs) return@withPermit
+                            if (!owner.isCurrent() || WatchedClock.nowEpochMs() < pausedUntilEpochMs) return@withPermit
                             val (kind, id) = key.profileSplitTitleKey() ?: return@withPermit
                             if (!attemptedFetchKeys.add(key)) return@withPermit
                             fetchesInWindow += 1
                             var settled = false
                             try {
+                                if (!owner.isCurrent()) return@withPermit
                                 val outcome = MetaDetailsRepository.fetchLightweight(type = kind, id = id)
+                                if (!owner.isCurrent()) return@withPermit
                                 settled = true
                                 when (outcome) {
                                     is MetaLookupOutcome.Loaded -> {
                                         if (failures.remove(key) != null) syncFailedKeys()
                                         pending[key] = outcome.meta.toProfileTitleFacts(WatchedClock.nowEpochMs())
-                                        if (pending.size >= PUBLISH_BATCH_SIZE) publish(pending)
+                                        if (pending.size >= PUBLISH_BATCH_SIZE) publish(owner, pending)
                                     }
                                     is MetaLookupOutcome.Throttled -> {
                                         // Not the title's fault: retry it once the addon allows.
@@ -2886,13 +2974,14 @@ private object ProfileTitleFactsStore {
                                         pausedUntilEpochMs = maxOf(pausedUntilEpochMs, outcome.retryAtEpochMs)
                                     }
                                     MetaLookupOutcome.Unavailable -> attemptedFetchKeys.remove(key)
-                                    MetaLookupOutcome.Failed -> recordFailure(key)
+                                    MetaLookupOutcome.Failed -> recordFailure(owner, key)
                                 }
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Throwable) {
+                                if (!owner.isCurrent()) return@withPermit
                                 settled = true
-                                recordFailure(key)
+                                recordFailure(owner, key)
                                 profileInsightsLog.w(error) { "Failed to hydrate title facts for $kind/$id" }
                             } finally {
                                 // Cancelled mid-flight (e.g. the tab was left): allow a retry next time.
@@ -2903,8 +2992,9 @@ private object ProfileTitleFactsStore {
                 }
             }
         } finally {
-            publish(pending)
+            publish(owner, pending)
         }
+        if (!owner.isCurrent()) return
         val afterRun = WatchedClock.nowEpochMs()
         when {
             pausedUntilEpochMs > afterRun -> scheduleResume(pausedUntilEpochMs)
@@ -2916,21 +3006,27 @@ private object ProfileTitleFactsStore {
         if (resumeJob?.isActive == true) return
         resumeJob = mainScope.launch {
             delay((atEpochMs - WatchedClock.nowEpochMs()).coerceAtLeast(1_000L))
-            lastRequest?.let { request -> hydrate(request) }
+            lastRequest?.let { (owner, request) -> hydrate(owner, request) }
         }
     }
 
-    private fun recordFailure(key: String) {
-        failures[key] = WatchedClock.nowEpochMs()
-        syncFailedKeys()
-        scheduleSave()
+    private fun recordFailure(owner: MetadataAccessOwner, key: String) {
+        val recorded = owner.readIfCurrent {
+            failures[key] = WatchedClock.nowEpochMs()
+            syncFailedKeys()
+            true
+        } == true
+        if (recorded) scheduleSave()
     }
 
-    private fun publish(pending: MutableMap<String, ProfileTitleFacts>) {
+    private fun publish(owner: MetadataAccessOwner, pending: MutableMap<String, ProfileTitleFacts>) {
         if (pending.isEmpty()) return
-        _facts.value = _facts.value + pending
+        val published = owner.readIfCurrent {
+            _facts.value = _facts.value + pending
+            true
+        } == true
         pending.clear()
-        scheduleSave()
+        if (published) scheduleSave()
     }
 
     private fun scheduleSave() {
@@ -3014,6 +3110,8 @@ internal suspend fun clearProfileInsightTitleFacts() {
 }
 
 private class ProfileInsightsRefreshContext(
+    val binding: Any,
+    val owner: MetadataAccessOwner,
     val profileId: Int,
     val libraryItems: List<LibraryItem>,
     val hydrationRequest: ProfileTitleHydrationRequest?,
@@ -3026,35 +3124,71 @@ private object ProfileInsightsRefresher {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+    private val _refreshHandle = MutableStateFlow<ProfileInsightsRefreshHandle?>(null)
+    val refreshHandle: StateFlow<ProfileInsightsRefreshHandle?> = _refreshHandle.asStateFlow()
 
     private var context: ProfileInsightsRefreshContext? = null
     private var job: Job? = null
+    private var jobOwner: MetadataAccessOwner? = null
+    private var jobToken: Any? = null
     private var lastStartedAtEpochMs = 0L
 
     fun bind(context: ProfileInsightsRefreshContext) {
+        if (!context.owner.isCurrent()) return
+        retireRevokedRefresh()
         this.context = context
+        _refreshHandle.value = ProfileInsightsRefreshHandle(context.binding, context.owner)
     }
 
-    fun unbind() {
-        context = null
+    fun unbind(binding: Any) {
+        if (context?.binding === binding) {
+            context = null
+            _refreshHandle.value = null
+        }
+        retireRevokedRefresh()
     }
 
-    fun refresh() {
-        val target = context ?: return
+    private fun retireRevokedRefresh() {
+        if (jobOwner?.isCurrent() == false) {
+            jobToken = null
+            job?.cancel()
+            job = null
+            jobOwner = null
+            _isRefreshing.value = false
+        }
+    }
+
+    fun refreshFor(binding: Any, owner: MetadataAccessOwner?) {
+        refreshFor(owner?.let { ProfileInsightsRefreshHandle(binding, it) })
+    }
+
+    fun refreshFor(captured: ProfileInsightsRefreshHandle?) {
+        if (!profileInsightsRefreshHandleIsCurrent(captured, _refreshHandle.value)) return
+        refresh()
+    }
+
+    private fun refresh() {
+        retireRevokedRefresh()
+        val target = context?.takeIf { it.owner.isCurrent() } ?: return
         if (job?.isActive == true) return
         val now = WatchedClock.nowEpochMs()
         if (now - lastStartedAtEpochMs < COOLDOWN_MS) return
         lastStartedAtEpochMs = now
+        val token = Any()
+        jobToken = token
+        jobOwner = target.owner
         job = scope.launch {
-            _isRefreshing.value = true
             try {
+                if (!target.owner.isCurrent()) return@launch
+                _isRefreshing.value = true
                 ProfileTitleFactsStore.ensureLoaded()
+                if (!target.owner.isCurrent()) return@launch
                 ProfileTitleFactsStore.clearFailures()
                 val lastFullSnapshotAt = ProfileTitleFactsStore.fullSnapshotAt(target.profileId)
                 val fullSnapshot = lastFullSnapshotAt == null || now - lastFullSnapshotAt >= FULL_SNAPSHOT_INTERVAL_MS
                 coroutineScope {
                     launch {
-                        runRefreshStep("watched") {
+                        runRefreshStep("watched", target.owner) {
                             if (fullSnapshot) {
                                 WatchedRepository.forceSnapshotRefreshFromServer(target.profileId)
                             } else {
@@ -3063,7 +3197,7 @@ private object ProfileInsightsRefresher {
                         }
                     }
                     launch {
-                        runRefreshStep("progress") {
+                        runRefreshStep("progress", target.owner) {
                             if (fullSnapshot) {
                                 WatchProgressRepository.forceSnapshotRefreshFromServer(target.profileId)
                             } else {
@@ -3072,21 +3206,28 @@ private object ProfileInsightsRefresher {
                         }
                     }
                     launch {
-                        runRefreshStep("calendar") { forceRefreshLibraryReleaseSchedule(target.libraryItems) }
+                        runRefreshStep("calendar", target.owner) { forceRefreshLibraryReleaseSchedule(target.libraryItems) }
                     }
                     launch {
-                        runRefreshStep("titles") { target.hydrationRequest?.let { ProfileTitleFactsStore.hydrate(it) } }
+                        runRefreshStep("titles", target.owner) { target.hydrationRequest?.let { ProfileTitleFactsStore.hydrate(target.owner, it) } }
                     }
                 }
-                if (fullSnapshot) ProfileTitleFactsStore.markFullSnapshot(target.profileId, now)
-                ProfileTitleFactsStore.markRefreshed(target.profileId, WatchedClock.nowEpochMs())
+                if (target.owner.isCurrent()) {
+                    if (fullSnapshot) ProfileTitleFactsStore.markFullSnapshot(target.profileId, now)
+                    ProfileTitleFactsStore.markRefreshed(target.profileId, WatchedClock.nowEpochMs())
+                }
             } finally {
-                _isRefreshing.value = false
+                if (jobToken === token) {
+                    jobToken = null
+                    jobOwner = null
+                    _isRefreshing.value = false
+                }
             }
         }
     }
 
-    private suspend fun runRefreshStep(name: String, block: suspend () -> Unit) {
+    private suspend fun runRefreshStep(name: String, owner: MetadataAccessOwner, block: suspend () -> Unit) {
+        if (!owner.isCurrent()) return
         try {
             block()
         } catch (error: CancellationException) {
@@ -3105,12 +3246,26 @@ internal fun ProfileInsightsPullToRefresh(
 ) {
     if (enabled) {
         val isRefreshing by ProfileInsightsRefresher.isRefreshing.collectAsStateWithLifecycle()
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = ProfileInsightsRefresher::refresh,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            content()
+        val handle by ProfileInsightsRefresher.refreshHandle.collectAsStateWithLifecycle()
+        val initialOwner = remember { captureMetadataAccessOwner() }
+        val observedOwner by produceState(initialOwner) {
+            metadataOwnershipChanges().collect {
+                val next = captureMetadataAccessOwner()
+                if (value?.key != next?.key || value?.isCurrent() == false) value = next
+            }
+        }
+        val owner = observedOwner?.takeIf { it.isCurrent() }
+        val capturedHandle = handle?.takeIf { owner != null && it.owner.key == owner.key }
+        // The gesture lifetime follows authority, independently of the child
+        // binding (which can unbind/rebind while the subtree is composed).
+        key(owner?.key) {
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = { ProfileInsightsRefresher.refreshFor(capturedHandle) },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                content()
+            }
         }
     } else {
         content()
@@ -3381,6 +3536,47 @@ private data class ProfileInsightsStats(
 
 
 private const val PROFILE_UPCOMING_EPISODE_DAYS = 7
+
+private fun profileUpcomingRowKey(item: LibraryItem): Pair<String, String> =
+    item.type.trim().lowercase() to item.id.trim()
+
+/** Current library rows win; calendar history targets are legitimate even if not saved. */
+private fun profileUpcomingRows(
+    library: List<LibraryItem>,
+    progress: List<WatchProgressEntry>,
+    watched: List<WatchedItem>,
+): Map<Pair<String, String>, LibraryItem> = buildMap {
+    fun add(type: String, id: String, item: () -> LibraryItem) {
+        if (type.profileCompletedContentKind() == "series" && id.isNotBlank()) {
+            getOrPut(type.trim().lowercase() to id.trim(), item)
+        }
+    }
+    library.forEach { item -> add(item.type, item.id) { item } }
+    progress.forEach { entry ->
+        add(entry.parentMetaType, entry.parentMetaId) {
+            LibraryItem(
+                id = entry.parentMetaId,
+                type = entry.parentMetaType,
+                name = entry.title,
+                poster = entry.poster,
+                banner = entry.background,
+                logo = entry.logo,
+                savedAtEpochMs = entry.lastUpdatedEpochMs,
+            )
+        }
+    }
+    watched.forEach { item ->
+        add(item.type, item.id) {
+            LibraryItem(
+                id = item.id,
+                type = item.type,
+                name = item.name,
+                poster = item.poster,
+                savedAtEpochMs = item.markedAtEpochMs,
+            )
+        }
+    }
+}
 
 private fun LibraryUpcomingEpisode.toProfileInsightPosterItem(): ProfileInsightPosterItem =
     ProfileInsightPosterItem(
