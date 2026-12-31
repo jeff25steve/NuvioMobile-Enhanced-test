@@ -360,12 +360,24 @@ internal fun EntityBrowseSurface(
     onGridActionBound: (((MetaPreview) -> Unit) -> Unit)? = null,
     onPublicPageAction: (suspend (TmdbEntityRail, PublicEntityWindow, PublicEntityPageAction, () -> Boolean) -> Unit)? = null,
     routeIsCurrent: () -> Boolean = { true },
+    onShelfActionBound: (((MetaPreview) -> Unit) -> Unit)? = null,
 ) {
     // The complete local selection belongs to this exact route/owner subtree.
     // A replacement owner gets fresh state; same-owner configuration restore
     // uses the ordinary saveable key without storing the owner or any media list.
     key(routeIdentity, ownerKey) {
         var selectedRailKey by rememberSaveable { mutableStateOf<String?>(null) }
+        val selectionSession = remember { mutableStateOf(Any(), referentialEqualityPolicy()) }
+        fun selectRail(key: String?) {
+            // Rotate synchronously, before any subsequent held action can see
+            // a closed/reopened equal key in the same composition frame.
+            if (selectedRailKey != key) {
+                selectionSession.value = Any()
+                selectedRailKey = key
+            }
+        }
+        val renderedSession = selectionSession.value
+        val routeForeground = routeIsCurrent()
         val visibleData = (visibleState as? EntityBrowseUiState.Success)?.data
         val publicCatalogue = (visibleState as? EntityBrowseUiState.Success)?.publicCatalogue
         val ownerCurrent = ownerIsCurrent()
@@ -376,6 +388,8 @@ internal fun EntityBrowseSurface(
         // data must not accidentally admit a queued click from the old rail.
         val latestData = remember { mutableStateOf<TmdbEntityBrowseData?>(null, referentialEqualityPolicy()) }
         latestData.value = visibleData
+        val latestSurfaceState = remember { mutableStateOf<EntityBrowseUiState?>(null, referentialEqualityPolicy()) }
+        latestSurfaceState.value = visibleState
         val latestCatalogue = remember { mutableStateOf<PublicEntityCatalogue?>(null, referentialEqualityPolicy()) }
         latestCatalogue.value = publicCatalogue
         val surfaceAlive = remember { mutableStateOf(true) }
@@ -383,6 +397,7 @@ internal fun EntityBrowseSurface(
             onDispose {
                 surfaceAlive.value = false
                 latestData.value = null
+                latestSurfaceState.value = null
                 latestCatalogue.value = null
             }
         }
@@ -395,17 +410,21 @@ internal fun EntityBrowseSurface(
         val latestConsentObserved by rememberUpdatedState(gridConsentObserved)
         val latestOpenMeta by rememberUpdatedState(onOpenMeta)
         val latestPageAction by rememberUpdatedState(onPublicPageAction)
-        val selectionEpoch = remember(selectedRailKey, ownerKey, routeIdentity, ownerCurrent, gridAllowed) { Any() }
+        val selectionEpoch = remember(renderedSession, ownerKey, routeIdentity, ownerCurrent, gridAllowed, routeForeground) { Any() }
         val latestEpoch = remember { mutableStateOf(selectionEpoch, referentialEqualityPolicy()) }
         latestEpoch.value = selectionEpoch
+        fun currentActionEpoch(): Boolean =
+            surfaceAlive.value && renderedSession === selectionSession.value &&
+                latestEpoch.value === selectionEpoch && latestRouteCheck()
 
-        LaunchedEffect(selectedRailKey, visibleData, ownerCurrent, ownerAdmitted, gridAllowed) {
-            if (selectedRailKey != null &&
+        LaunchedEffect(selectedRailKey, visibleData, ownerCurrent, ownerAdmitted, gridAllowed, renderedSession) {
+            if (renderedSession === selectionSession.value && latestEpoch.value === selectionEpoch &&
+                selectedRailKey != null &&
                 ((!ownerCurrent && ownerAdmitted) || (visibleData != null && selectedRail == null))
-            ) selectedRailKey = null
+            ) selectRail(null)
         }
-        PlatformBackHandler(enabled = selectedRail != null && routeIsCurrent()) {
-            if (surfaceAlive.value && latestRouteCheck()) selectedRailKey = null
+        PlatformBackHandler(enabled = selectedRail != null && routeForeground) {
+            if (currentActionEpoch()) selectRail(null)
         }
 
         fun consentNow(data: TmdbEntityBrowseData?): Boolean =
@@ -425,7 +444,7 @@ internal fun EntityBrowseSurface(
                     // The application action is bound to this exact selected publication.
                     // Observing it does not hold a mutable/detached Compose click node.
                     val openGridItem: (MetaPreview) -> Unit = { requested ->
-                        if (surfaceAlive.value && latestEpoch.value === selectionEpoch) {
+                        if (currentActionEpoch()) {
                             val current = latestData.value
                             val liveWindow = latestCatalogue.value?.windows?.get(media)
                             val admitted = if (window != null && liveWindow !== window) null
@@ -452,8 +471,8 @@ internal fun EntityBrowseSurface(
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         onBack = {
-                            if (surfaceAlive.value && latestRouteCheck() && latestEpoch.value === selectionEpoch && selectedRailKey == renderedKey) {
-                                selectedRailKey = null
+                            if (currentActionEpoch() && selectedRailKey == renderedKey) {
+                                selectRail(null)
                             }
                         },
                         onOpenMeta = openGridItem,
@@ -465,13 +484,13 @@ internal fun EntityBrowseSurface(
                                 PublicEntityPaginationFooter(window, pageLoading, selectedRail.items.isEmpty()) { action ->
                                     val current = latestData.value
                                     val live = latestCatalogue.value
-                                    if (surfaceAlive.value && latestEpoch.value === selectionEpoch && live?.inFlight == null &&
+                                    if (currentActionEpoch() && live?.inFlight == null &&
                                         live?.windows?.get(media) === window && findAdmittedEntityCreditRail(
                                             current, selectedRailKey, actionOwnerCurrent(), consentNow(current), latestCatalogue.value != null,
                                         ) === selectedRail
                                     ) pageScope.launch {
                                         val stillSelected = {
-                                            surfaceAlive.value && latestEpoch.value === selectionEpoch &&
+                                            currentActionEpoch() &&
                                                 selectedRailKey == renderedKey && actionOwnerCurrent() &&
                                                 consentNow(latestData.value)
                                         }
@@ -492,29 +511,39 @@ internal fun EntityBrowseSurface(
                             is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
                             is EntityBrowseUiState.Error -> EntityBrowseError(
                                 message = state.message,
-                                onRetry = { if (surfaceAlive.value && latestRouteCheck()) onRetry() },
-                            )
-                            is EntityBrowseUiState.Success -> EntityBrowseContent(
-                                data = state.data,
-                                sourceType = sourceType,
-                                watchedKeys = watchedKeys,
-                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                onOpenMeta = { preview ->
-                                    if (surfaceAlive.value && actionOwnerCurrent()) latestOpenMeta(preview)
+                                onRetry = {
+                                    if (currentActionEpoch() && selectedRailKey == null && latestSurfaceState.value === state) onRetry()
                                 },
-                                publicPaging = publicCatalogue != null,
-                                onViewAllRail = if (gridAllowed && ownerCurrent && visibleData === state.data) {
-                                    { renderedRail ->
-                                        val current = latestData.value
-                                        val requestedKey = renderedRail.creditRailKey()
-                                        if (surfaceAlive.value && latestEpoch.value === selectionEpoch && selectedRailKey == null &&
-                                            findAdmittedEntityCreditRail(
-                                                current, requestedKey, actionOwnerCurrent(), consentNow(current), latestCatalogue.value != null,
-                                            ) === renderedRail
-                                        ) selectedRailKey = requestedKey
-                                    }
-                                } else null,
                             )
+                            is EntityBrowseUiState.Success -> {
+                                val openShelfItem: (MetaPreview) -> Unit = { preview ->
+                                    val current = latestData.value
+                                    if (currentActionEpoch() && actionOwnerCurrent() && selectedRailKey == null &&
+                                        current != null && current === state.data &&
+                                        current.rails.any { rail -> rail.items.any { it === preview } }
+                                    ) latestOpenMeta(preview)
+                                }
+                                if (onShelfActionBound != null) SideEffect { onShelfActionBound(openShelfItem) }
+                                EntityBrowseContent(
+                                    data = state.data,
+                                    sourceType = sourceType,
+                                    watchedKeys = watchedKeys,
+                                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                    onOpenMeta = openShelfItem,
+                                    publicPaging = publicCatalogue != null,
+                                    onViewAllRail = if (gridAllowed && ownerCurrent && visibleData === state.data) {
+                                        { renderedRail ->
+                                            val current = latestData.value
+                                            val requestedKey = renderedRail.creditRailKey()
+                                            if (currentActionEpoch() && selectedRailKey == null && current === state.data &&
+                                                findAdmittedEntityCreditRail(
+                                                    current, requestedKey, actionOwnerCurrent(), consentNow(current), latestCatalogue.value != null,
+                                                ) === renderedRail
+                                            ) selectRail(requestedKey)
+                                        }
+                                    } else null,
+                                )
+                            }
                         }
                     }
 

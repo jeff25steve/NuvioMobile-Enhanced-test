@@ -66,6 +66,7 @@ class EntityPublicCataloguePagingHostTest {
         val routeCurrent = mutableStateOf(true)
         val opened = mutableListOf<MetaPreview>()
         var bound: ((MetaPreview) -> Unit)? = null
+        var shelfBound: ((MetaPreview) -> Unit)? = null
         val requests = mutableListOf<PublicCreditPageRequest>()
         compose.setContent {
             NuvioTheme {
@@ -79,6 +80,7 @@ class EntityPublicCataloguePagingHostTest {
                         routeIsCurrent = { routeCurrent.value },
                         onBack = {}, onOpenMeta = { opened += it }, onRetry = {},
                         onGridActionBound = { bound = it },
+                        onShelfActionBound = { shelfBound = it },
                         onPublicPageAction = { rail, window, action, current ->
                             val old = state.value
                             val catalogue = old.publicCatalogue!!
@@ -99,9 +101,13 @@ class EntityPublicCataloguePagingHostTest {
             }
         }
         compose.onAllNodesWithContentDescription("View All").assertCountEquals(1)
+        val oldShelfClick = assertNotNull(shelfBound)
+        val oldViewAll = assertNotNull(compose.onNodeWithContentDescription("View All")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         compose.onNodeWithContentDescription("View All").performClick()
         compose.onNodeWithTag("public_entity_next").assertIsDisplayed()
         val previousClick = assertNotNull(bound)
+        compose.runOnIdle { oldShelfClick(movie); assertTrue(opened.isEmpty()) }
         // Another destination can cover the grid during a transition while
         // the owner remains valid. Preserve its context but deny stale actions.
         compose.runOnIdle { routeCurrent.value = false; previousClick(movie) }
@@ -131,8 +137,37 @@ class EntityPublicCataloguePagingHostTest {
         compose.runOnIdle { routeCurrent.value = false; currentClick(older); assertTrue(opened.isEmpty()) }
         compose.onNodeWithTag("poster_grid_title_${older.id}").assertIsDisplayed()
         compose.runOnIdle { routeCurrent.value = true }
+        compose.onNodeWithTag("poster_grid_title_${older.id}").assertIsDisplayed()
+        // The observed cover/return rotates the action epoch even though the
+        // selected rail and page remain exactly the same.
+        compose.runOnIdle { currentClick(older); assertTrue(opened.isEmpty()) }
+
+        val beforeClose = assertNotNull(bound)
+        val close = assertNotNull(compose.onNodeWithTag("credit_rail_back")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle {
+            close()
+            oldViewAll() // stale pre-grid action cannot reopen during the same frame
+            oldShelfClick(movie)
+            beforeClose(older)
+            assertTrue(opened.isEmpty())
+        }
+        compose.onNodeWithTag("credit_rail_grid").assertDoesNotExist()
+        val freshShelf = assertNotNull(shelfBound)
+        compose.runOnIdle {
+            freshShelf(movie.copy())
+            assertTrue(opened.isEmpty())
+            freshShelf(movie)
+            assertSame(movie, opened.single())
+        }
+        compose.onNodeWithContentDescription("View All").performClick()
+        compose.onNodeWithTag("poster_grid_title_${older.id}").assertIsDisplayed()
+        compose.runOnIdle {
+            beforeClose(older)
+            assertEquals(1, opened.size)
+        }
         compose.onNodeWithTag("poster_grid_title_${older.id}").performClick()
-        compose.runOnIdle { assertSame(older, opened.single()) }
+        compose.runOnIdle { assertEquals(2, opened.size); assertSame(older, opened.last()) }
         capture("phone-older-terminal")
         compose.onNodeWithTag("public_entity_previous").performClick()
         compose.onNodeWithTag("poster_grid_title_${movie.id}").assertIsDisplayed()
