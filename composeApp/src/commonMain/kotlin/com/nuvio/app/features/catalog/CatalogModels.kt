@@ -6,11 +6,12 @@ import com.nuvio.app.features.home.MetaPreview
 class CatalogStateOwner internal constructor(
     private val target: CatalogTarget,
     private val hideUnreleasedContent: Boolean,
+    internal val launchId: Long? = null,
 ) {
     override fun equals(other: Any?): Boolean =
-        other is CatalogStateOwner && target == other.target && hideUnreleasedContent == other.hideUnreleasedContent
+        other is CatalogStateOwner && target == other.target && hideUnreleasedContent == other.hideUnreleasedContent && launchId == other.launchId
 
-    override fun hashCode(): Int = 31 * target.hashCode() + hideUnreleasedContent.hashCode()
+    override fun hashCode(): Int = 31 * (31 * target.hashCode() + hideUnreleasedContent.hashCode()) + (launchId?.hashCode() ?: 0)
 
     override fun toString(): String = "CatalogStateOwner(redacted)"
 }
@@ -23,6 +24,7 @@ data class CatalogUiState(
     val errorMessage: String? = null,
     val owner: CatalogStateOwner? = null,
     internal val publicationGeneration: Long = 0L,
+    internal val restoredScrollPosition: CatalogScrollPosition? = null,
 ) {
     // A continuation failure retains its cursor, but the near-tail observer
     // must not start an unbounded retry loop merely because the cursor exists.

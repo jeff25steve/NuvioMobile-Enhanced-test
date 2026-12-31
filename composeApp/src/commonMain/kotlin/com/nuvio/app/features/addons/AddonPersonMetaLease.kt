@@ -64,6 +64,16 @@ internal class AddonPersonSnapshotOwner private constructor(
     fun isCurrent(): Boolean =
         owner.readIfCurrent { currentEffectiveRow() == effectiveRow } == true
 
+    /** Enter the existing account/profile fence before an add-on operation gate. */
+    fun runIfCurrent(action: () -> Unit): Boolean =
+        owner.readIfCurrent {
+            if (currentEffectiveRow() != effectiveRow) false
+            else {
+                action()
+                true
+            }
+        } == true
+
     override fun toString(): String = "AddonPersonSnapshotOwner"
 
     companion object {
