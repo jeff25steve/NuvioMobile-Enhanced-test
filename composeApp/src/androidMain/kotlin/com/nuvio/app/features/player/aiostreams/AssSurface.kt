@@ -158,8 +158,22 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
         }
     }
 
-    /** A whole script from outside the file, which [select] shows as `key`. */
+    /** A script supplied by the existing extractor/parser path. */
     fun addScript(key: String, script: ByteArray) = queue {
+        addScriptNow(key, script)
+    }
+
+    /** Remote external selection: unlike parser input, this requires a live admission. */
+    fun addExternalScript(key: String, script: ByteArray, admit: () -> Boolean) {
+        val opened = file
+        queue(opened) {
+            // The request may have been retired while waiting behind native work.
+            // Never parse a queued script for a different file/selection/owner.
+            if (admit()) addScriptNow(key, script)
+        }
+    }
+
+    private fun addScriptNow(key: String, script: ByteArray) {
         tracks.remove(key)?.let(::nativeFreeTrack)
         tracks[key] = nativeReadScript(native, script)
         scripts += key
