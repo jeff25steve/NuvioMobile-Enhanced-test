@@ -7,6 +7,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.key
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -371,6 +373,45 @@ fun PersonDetailScreen(
     }
 }
 
+/** Exact app-owned callbacks bound to a committed person surface, not framework
+ * semantics nodes whose lifecycle or mutable click delegate can change. */
+internal class PersonCreditRenderedActions(
+    val select: (PersonFilmographyKind) -> Unit,
+    val loadMore: (PersonFilmographyKind) -> Unit,
+    val resetWindow: () -> Unit,
+    val openGrid: () -> Unit,
+    val closeGrid: () -> Unit,
+    val openGridMeta: (MetaPreview) -> Unit,
+    val openPopular: (MetaPreview) -> Unit,
+    val openLatest: (MetaPreview) -> Unit,
+    val openUpcoming: (MetaPreview) -> Unit,
+    val openShelfMeta: (MetaPreview) -> Unit,
+)
+
+/** Commit-only admission identity. The screen and tests use the same rendered
+ * bindings; callbacks constructed by an abandoned recomposition are not current. */
+internal class PersonCreditActionBindings {
+    private var epoch: Any? = null
+    private var items: List<MetaPreview>? = null
+    var current: PersonCreditRenderedActions? = null
+        private set
+
+    fun publish(epoch: Any, items: List<MetaPreview>, actions: PersonCreditRenderedActions) {
+        this.epoch = epoch
+        this.items = items
+        current = actions
+    }
+
+    fun admits(epoch: Any): Boolean = this.epoch === epoch
+    fun admitsGrid(epoch: Any, items: List<MetaPreview>): Boolean = admits(epoch) && this.items === items
+
+    fun clear() {
+        epoch = null
+        items = null
+        current = null
+    }
+}
+
 @Composable
 @OptIn(ExperimentalSharedTransitionApi::class)
 internal fun PersonDetailContent(
@@ -396,6 +437,7 @@ internal fun PersonDetailContent(
     onCloseGrid: () -> Unit = {},
     surfaceIsCurrent: () -> Boolean = { true },
     gridIsCurrent: () -> Boolean = { gridOpen },
+    actionBindings: PersonCreditActionBindings = remember(filmographyIdentity) { PersonCreditActionBindings() },
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val isLandscapeShelfMode = posterCardStyle.catalogLandscapeModeEnabled
@@ -460,25 +502,42 @@ internal fun PersonDetailContent(
         if (publicPaging?.isOlderWindow == true) visiblePopular.filterNot { it.stableKey() in initialGridKeys }
         else visiblePopular
     }
-    val latestGridItems = remember { mutableStateOf<List<MetaPreview>>(emptyList(), referentialEqualityPolicy()) }
-    latestGridItems.value = gridItems
     val actionEpoch = remember(filmographyIdentity, gridSessionIdentity) { PersonCreditActionEpoch() }
     val renderedAction = actionEpoch.capture()
-    val renderedGridEpoch = remember(filmographyIdentity, gridSessionIdentity, gridOpen, selectedKind, publicPaging?.windowGeneration) { Any() }
-    val latestGridEpoch = remember { mutableStateOf<Any?>(null, referentialEqualityPolicy()) }
-    latestGridEpoch.value = renderedGridEpoch
-    val surfaceAlive = remember(filmographyIdentity) { mutableStateOf(true) }
-    DisposableEffect(filmographyIdentity) { onDispose { surfaceAlive.value = false } }
+    val renderedGridEpoch = remember(filmographyIdentity, gridSessionIdentity, gridOpen, selectedKind, publicPaging?.windowGeneration,
+        PersonCreditReferenceKey(projection)) { Any() }
+    val surfaceAlive = remember(filmographyIdentity, actionBindings) { mutableStateOf(true) }
+    DisposableEffect(filmographyIdentity, actionBindings) {
+        onDispose {
+            surfaceAlive.value = false
+            actionBindings.clear()
+        }
+    }
     fun actionCurrent(): Boolean = surfaceAlive.value && surfaceIsCurrent() && actionEpoch.admits(renderedAction) &&
-        latestGridEpoch.value === renderedGridEpoch
-    fun gridActionCurrent(): Boolean = actionCurrent() && gridIsCurrent() && latestGridItems.value === gridItems
-    fun shelfActionCurrent(): Boolean = actionCurrent() && !gridIsCurrent()
+        actionBindings.admits(renderedGridEpoch)
+    fun gridActionCurrent(): Boolean = gridOpen && actionCurrent() && gridIsCurrent() && actionBindings.admitsGrid(renderedGridEpoch, gridItems)
+    fun shelfActionCurrent(): Boolean = !gridOpen && actionCurrent() && !gridIsCurrent()
     fun selectKind(kind: PersonFilmographyKind) {
         if (filmographySelection.value != kind) {
             actionEpoch.retire()
             filmographySelection.value = kind
         }
     }
+    fun currentSurface() = if (gridOpen) gridActionCurrent() else shelfActionCurrent()
+    val actions = PersonCreditRenderedActions(
+        select = { if (currentSurface()) selectKind(it) },
+        loadMore = { if (currentSurface()) onLoadMore(it) },
+        resetWindow = { if (currentSurface()) onResetWindow() },
+        openGrid = { if (canOpenGrid && shelfActionCurrent()) onOpenGrid() },
+        closeGrid = { if (gridActionCurrent()) onCloseGrid() },
+        openGridMeta = { item -> if (gridActionCurrent() && gridItems.any { it === item }) onOpenMeta(item) },
+        openPopular = { item -> if (shelfActionCurrent() && visiblePopular.any { it === item }) onOpenMeta(item) },
+        openLatest = { item -> if (shelfActionCurrent() && visibleLatest.any { it === item }) onOpenMeta(item) },
+        openUpcoming = { item -> if (shelfActionCurrent() && visibleUpcoming.any { it === item }) onOpenMeta(item) },
+        openShelfMeta = { item -> if (shelfActionCurrent() &&
+            (visiblePopular.any { it === item } || visibleLatest.any { it === item } || visibleUpcoming.any { it === item })) onOpenMeta(item) },
+    )
+    SideEffect { actionBindings.publish(renderedGridEpoch, gridItems, actions) }
 
     val scrollState = rememberScrollState()
     val haptic = LocalHapticFeedback.current
@@ -519,13 +578,12 @@ internal fun PersonDetailContent(
                 publicPaging?.isOlderWindow == true) {
                 {
                     PersonCreditLoadMoreControl(publicPaging, selectedKind, loadingMore, failedPage,
-                        { kind -> if (gridActionCurrent()) onLoadMore(kind) },
-                        { if (gridActionCurrent()) onResetWindow() }, Modifier.fillMaxWidth().padding(bottom = nuvioSafeBottomPadding(8.dp)))
+                        actions.loadMore, actions.resetWindow, Modifier.fillMaxWidth().padding(bottom = nuvioSafeBottomPadding(8.dp)))
                 }
             } else null
             val header: (@Composable () -> Unit)? = if (canFilter) {
                 {
-                    PersonFilmographyFilterControl(true, selectedKind, { if (gridActionCurrent()) selectKind(it) },
+                    PersonFilmographyFilterControl(true, selectedKind, actions.select,
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
             } else null
@@ -535,10 +593,8 @@ internal fun PersonDetailContent(
                 items = gridItems,
                 watchedKeys = watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                onBack = { if (gridActionCurrent()) onCloseGrid() },
-                onOpenMeta = { item ->
-                    if (gridActionCurrent() && gridItems.any { it === item }) onOpenMeta(item)
-                },
+                onBack = actions.closeGrid,
+                onOpenMeta = actions.openGridMeta,
                 pageIdentity = if (gridItems.isEmpty()) null else selectedKind to (publicPaging?.windowGeneration ?: 0L),
                 pageCountOnly = publicPaging?.isOlderWindow == true,
                 emptyPageMessage = stringResource(Res.string.person_no_loaded_credits),
@@ -572,18 +628,17 @@ internal fun PersonDetailContent(
                                 upcomingCredits = visibleUpcoming,
                                 filmographyCanFilter = canFilter,
                                 filmographyKind = selectedKind,
-                                onFilmographyKind = { if (shelfActionCurrent()) selectKind(it) },
+                                onFilmographyKind = actions.select,
                                 publicPaging = publicPaging,
                                 loadingMore = loadingMore,
                                 failedPage = failedPage,
-                                onLoadMore = { kind -> if (shelfActionCurrent()) onLoadMore(kind) },
-                                onResetWindow = { if (shelfActionCurrent()) onResetWindow() },
+                                onLoadMore = actions.loadMore,
+                                onResetWindow = actions.resetWindow,
                                 canOpenGrid = canOpenGrid,
-                                onOpenGrid = { if (shelfActionCurrent()) onOpenGrid() },
+                                onOpenGrid = actions.openGrid,
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                onOpenMeta = { item -> if (shelfActionCurrent() &&
-                                    (visiblePopular.any { it === item } || visibleLatest.any { it === item } || visibleUpcoming.any { it === item })) onOpenMeta(item) },
+                                onOpenMeta = actions.openShelfMeta,
                                 fallbackProfilePhoto = initialProfilePhoto,
                                 avatarTransitionKey = avatarTransitionKey,
                                 sharedTransitionScope = sharedTransitionScope,
@@ -611,7 +666,7 @@ internal fun PersonDetailContent(
                                     PersonFilmographyFilterControl(
                                         canFilter = true,
                                         selected = selectedKind,
-                                        onSelect = { if (shelfActionCurrent()) selectKind(it) },
+                                        onSelect = actions.select,
                                         modifier = Modifier.padding(horizontal = 20.dp),
                                     )
                                 }
@@ -624,14 +679,13 @@ internal fun PersonDetailContent(
                                         watchedKeys = watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         headerHorizontalPadding = 20.dp,
-                                        onViewAllClick = ({ if (shelfActionCurrent()) onOpenGrid() }).takeIf { canOpenGrid },
-                                        onPosterClick = { item -> if (shelfActionCurrent() && visiblePopular.any { it === item }) onOpenMeta(item) },
+                                        onViewAllClick = actions.openGrid.takeIf { canOpenGrid },
+                                        onPosterClick = actions.openPopular,
                                     )
                                 }
 
                                 if (visiblePopular.isEmpty()) PersonCreditLoadMoreControl(publicPaging, selectedKind, loadingMore, failedPage,
-                                    { kind -> if (shelfActionCurrent()) onLoadMore(kind) },
-                                    { if (shelfActionCurrent()) onResetWindow() }, Modifier.align(Alignment.CenterHorizontally))
+                                    actions.loadMore, actions.resetWindow, Modifier.align(Alignment.CenterHorizontally))
 
                                 if (visibleLatest.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(24.dp))
@@ -641,7 +695,7 @@ internal fun PersonDetailContent(
                                         watchedKeys = watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         headerHorizontalPadding = 20.dp,
-                                        onPosterClick = { item -> if (shelfActionCurrent() && visibleLatest.any { it === item }) onOpenMeta(item) },
+                                        onPosterClick = actions.openLatest,
                                     )
                                 }
 
@@ -653,7 +707,7 @@ internal fun PersonDetailContent(
                                         watchedKeys = watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         headerHorizontalPadding = 20.dp,
-                                        onPosterClick = { item -> if (shelfActionCurrent() && visibleUpcoming.any { it === item }) onOpenMeta(item) },
+                                        onPosterClick = actions.openUpcoming,
                                     )
                                 }
 
@@ -694,6 +748,7 @@ internal fun PersonFilmographyFilterControl(
         for (kind in PersonFilmographyKind.entries) {
             FilterChip(
                 selected = selected == kind,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 onClick = { onSelect(kind) },
                 label = {
                     Text(stringResource(when (kind) {
