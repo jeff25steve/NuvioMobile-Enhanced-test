@@ -8,7 +8,6 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
-import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.isResolverDependent
 import kotlinx.coroutines.CoroutineScope
@@ -38,14 +37,17 @@ internal object BatchDownloadQueuer {
     /** Parent of every running queue job; replaced when queued work must stop. */
     private var queueJob = SupervisorJob()
 
-    fun queue(meta: MetaDetails, items: List<BatchQueueItem>) {
-        val startingProfileId = ProfileRepository.activeProfileId
+    fun queue(meta: MetaDetails, items: List<BatchQueueItem>, owner: BatchSourcePlanIdentity): Boolean {
+        if (!owner.isCurrent()) return false
         scope.launch(queueJob + Dispatchers.Default) {
             var failedCount = 0
             for (item in items) {
-                if (ProfileRepository.activeProfileId != startingProfileId) break
+                if (!owner.isCurrent()) break
                 val target = meta.batchTargetFor(item.episode, item.season)
-                val streamToEnqueue = when (val resolved = resolveDownloadableStream(item.stream, target)) {
+                val resolved = resolveOwnedBatchSource(owner::isCurrent) {
+                    resolveDownloadableStream(item.stream, target)
+                } ?: break
+                val streamToEnqueue = when (resolved) {
                     is StreamCandidateResolution.Success -> resolved.stream
                     StreamCandidateResolution.MissingApiKey -> {
                         // Only debrid sources need the key; other episodes may use direct links.
@@ -61,21 +63,26 @@ internal object BatchDownloadQueuer {
                 }
 
                 val didEnqueue = withContext(Dispatchers.Main) {
-                    if (ProfileRepository.activeProfileId != startingProfileId) return@withContext false
+                    if (!owner.isCurrent()) return@withContext false
                     if (!enqueue(meta, item.episode, target, streamToEnqueue)) failedCount++
                     true
                 }
                 if (!didEnqueue) break
             }
-            if (failedCount > 0 && ProfileRepository.activeProfileId == startingProfileId) {
+            if (failedCount > 0 && owner.isCurrent()) {
                 val message = if (failedCount == 1) {
                     Res.string.batch_download_failed_single
                 } else {
                     Res.string.batch_download_failed_multiple
                 }
-                withContext(Dispatchers.Main) { NuvioToastController.show(getString(message, failedCount)) }
+                withContext(Dispatchers.Main) {
+                    if (!owner.isCurrent()) return@withContext
+                    val text = getString(message, failedCount)
+                    if (owner.isCurrent()) NuvioToastController.show(text)
+                }
             }
         }
+        return true
     }
 
     /** Stops queue work that hasn't finished, e.g. when the profile changes. */
