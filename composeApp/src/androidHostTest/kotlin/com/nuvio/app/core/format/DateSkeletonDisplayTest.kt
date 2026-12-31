@@ -37,13 +37,24 @@ class DateSkeletonDisplayTest {
         try {
             for (zone in listOf("Pacific/Kiritimati", "America/Los_Angeles")) {
                 TimeZone.setDefault(TimeZone.getTimeZone(zone))
-                IcuTimeZone.setDefault(IcuTimeZone.getTimeZone(zone))
+                setHostIcuDefault(IcuTimeZone.getTimeZone(zone))
+                assertEquals(zone, TimeZone.getDefault().id)
+                assertEquals(zone, IcuTimeZone.getDefault().id)
                 assertEquals("Thu", formatDateSkeleton("2024-02-29", "en-US", "EEE"))
                 assertEquals("Feb", formatDateSkeleton("2024-02-29", "en-US", "MMM"))
             }
         } finally {
             TimeZone.setDefault(oldJava)
-            IcuTimeZone.setDefault(oldIcu)
+            setHostIcuDefault(oldIcu)
         }
+    }
+
+    private fun setHostIcuDefault(zone: IcuTimeZone) {
+        // Unlike Android libcore, the host JDK does not invalidate ICU's default
+        // cache when java.util.TimeZone changes. This pinned SDK 35 Robolectric
+        // fixture mirrors that Android bridge without relying on a hidden SDK
+        // symbol at compile time. No production code uses this reflection.
+        IcuTimeZone::class.java.getMethod("setICUDefault", IcuTimeZone::class.java)
+            .invoke(null, zone)
     }
 }
