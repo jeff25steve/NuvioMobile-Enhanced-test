@@ -1,6 +1,7 @@
 package com.nuvio.app.core.startup
 
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.logging.STARTUP_DIAGNOSTIC_LOG_TAG
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadsPlatformDownloader
 import com.nuvio.app.features.downloads.DownloadsRepository
@@ -30,7 +31,7 @@ import kotlinx.coroutines.yield
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 
-private const val LogTag = "App/StartupPreload"
+private const val LogTag = STARTUP_DIAGNOSTIC_LOG_TAG
 private const val SlowPreloadWarningMs = 6_000L
 
 /** Stable operation labels for Perfetto attribution of post-ready background work. */
@@ -218,7 +219,7 @@ object StartupPreloader {
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
-            InAppLogger.warn(LogTag, "$name failed: ${error::class.simpleName}: ${error.message}")
+            InAppLogger.warn(LogTag, "$name failed: ${InAppLogger.throwableSummary(error)}")
             false
         }
 }
