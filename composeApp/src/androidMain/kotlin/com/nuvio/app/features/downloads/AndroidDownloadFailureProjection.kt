@@ -13,6 +13,7 @@ import javax.net.ssl.SSLException
 internal fun projectAndroidDownloadFailure(error: Exception): String = when (error) {
     is DownloadHttpException -> safeDownloadHttpFailure(error.statusCode) ?: DownloadFailureKind.Generic.message
     is InvalidDownloadRangeException -> DownloadFailureKind.InvalidRange.message
+    is DownloadResumeKeyPersistenceException -> DownloadFailureKind.Storage.message
     is SocketTimeoutException -> DownloadFailureKind.Timeout.message
     is SSLException -> DownloadFailureKind.SecureConnection.message
     is UnknownHostException, is ConnectException, is NoRouteToHostException, is SocketException ->

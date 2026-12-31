@@ -11,6 +11,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttp
+import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -25,6 +27,22 @@ import kotlin.test.assertTrue
 
 class AndroidDownloadTransferTest {
     @get:Rule val temporary = TemporaryFolder()
+    private val resumeKey = DownloadResumeKey.generate()
+
+    /** Exact synthetic prior direct request, including the real bridge defaults. */
+    private fun directProof(server: MockWebServer): String {
+        val url = server.url("/video")
+        val host = if (':' in url.host) "[${url.host}]" else url.host
+        return resumeKey.fingerprint(
+            Request.Builder().url(url)
+                .header("Authorization", "Bearer test")
+                .header("Host", "$host:${url.port}")
+                .header("User-Agent", "okhttp/${OkHttp.VERSION}")
+                .header("Accept-Encoding", "identity")
+                .header("Connection", "Keep-Alive")
+                .build(),
+        )
+    }
 
     @Test
     fun rejectsPartialResponseWhenNoRangeWasRequested(): Unit = runBlocking {
@@ -43,8 +61,8 @@ class AndroidDownloadTransferTest {
                 transferAndroidDownload(
                     downloadItem(server.url("/video").toString()).copy(totalBytes = 7L),
                     FileDownloadSink(partial),
-                    validator = null,
-                    onHeaders = { _, _ -> headersObserved = true },
+                    validator = null, resumeKey = resumeKey,
+                    onHeaders = { _, _, _ -> headersObserved = true },
                     onProgress = { _, _ -> },
                 )
             }
@@ -65,7 +83,7 @@ class AndroidDownloadTransferTest {
             val partial = File(directory, "video.mkv.part").apply { writeText("hello") }
 
             transferAndroidDownload(downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
-                "\"version-1\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server), onHeaders = { _, _, _ -> }, onProgress = { _, _ -> })
 
             assertEquals("hello world", partial.readText())
             val request = server.takeRequest()
@@ -98,8 +116,8 @@ class AndroidDownloadTransferTest {
             transferAndroidDownload(
                 downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
                 FileDownloadSink(partial),
-                "\"version-1\"",
-                onHeaders = { total, etag -> observedHeaders += total to etag },
+                "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server),
+                onHeaders = { total, etag, _ -> observedHeaders += total to etag },
                 onProgress = { bytes, total -> observedProgress += bytes to total },
             )
 
@@ -137,8 +155,8 @@ class AndroidDownloadTransferTest {
             transferAndroidDownload(
                 downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
                 FileDownloadSink(partial),
-                "\"version-1\"",
-                onHeaders = { _, _ -> },
+                "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server),
+                onHeaders = { _, _, _ -> },
                 onProgress = { _, _ -> },
             )
 
@@ -169,8 +187,8 @@ class AndroidDownloadTransferTest {
             transferAndroidDownload(
                 downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
                 FileDownloadSink(partial),
-                "\"version-1\"",
-                onHeaders = { _, _ -> },
+                "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server),
+                onHeaders = { _, _, _ -> },
                 onProgress = { _, _ -> },
             )
 
@@ -210,8 +228,8 @@ class AndroidDownloadTransferTest {
                 transferAndroidDownload(
                     downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
                     sink,
-                    "\"version-1\"",
-                    onHeaders = { _, _ -> },
+                    "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server),
+                    onHeaders = { _, _, _ -> },
                     onProgress = { _, _ -> },
                 )
             }
@@ -294,7 +312,7 @@ class AndroidDownloadTransferTest {
             val directory = temporary.newFolder()
             val partial = File(directory, "video.mkv.part").apply { writeText("old prefix") }
             transferAndroidDownload(downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
-                null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                null, resumeKey = resumeKey, onHeaders = { _, _, _ -> }, onProgress = { _, _ -> })
             assertEquals("new file", partial.readText())
         }
     }
@@ -307,7 +325,7 @@ class AndroidDownloadTransferTest {
             val directory = temporary.newFolder()
             val partial = File(directory, "video.mkv.part").apply { writeText("old prefix") }
             transferAndroidDownload(downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
-                "\"version-1\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server), onHeaders = { _, _, _ -> }, onProgress = { _, _ -> })
             assertEquals("replacement", partial.readText())
             assertEquals("bytes=10-", server.takeRequest().getHeader("Range"))
             assertNull(server.takeRequest().getHeader("Range"))
@@ -325,8 +343,8 @@ class AndroidDownloadTransferTest {
 
                 transferAndroidDownload(
                     downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
-                    "\"version-1\"",
-                    onHeaders = { total, validator ->
+                    "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server),
+                    onHeaders = { total, validator, _ ->
                         assertEquals(0L, partial.length(), "Old bytes must be durably cleared before metadata changes")
                         assertEquals("\"version-2\"", validator)
                         assertEquals(8L, total)
@@ -356,8 +374,8 @@ class AndroidDownloadTransferTest {
 
             assertFailsWith<IOException> {
                 transferAndroidDownload(
-                    downloadItem(server.url("/video").toString()), sink, "\"version-1\"",
-                    onHeaders = { _, _ -> headersObserved = true },
+                    downloadItem(server.url("/video").toString()), sink, "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server),
+                    onHeaders = { _, _, _ -> headersObserved = true },
                     onProgress = { _, _ -> },
                 )
             }
@@ -376,7 +394,7 @@ class AndroidDownloadTransferTest {
             val partial = File(directory, "video.mkv.part").apply { writeText("hello") }
             assertFailsWith<IOException> {
                 transferAndroidDownload(downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
-                    "\"version-1\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                    "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server), onHeaders = { _, _, _ -> }, onProgress = { _, _ -> })
             }
             assertEquals("hello", partial.readText())
         }
@@ -399,7 +417,7 @@ class AndroidDownloadTransferTest {
                 transferAndroidDownload(
                     downloadItem(server.url("/video").toString()),
                     FileDownloadSink(partial),
-                    "\"version-1\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> },
+                    "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server), onHeaders = { _, _, _ -> }, onProgress = { _, _ -> },
                 )
             }
 
@@ -424,7 +442,7 @@ class AndroidDownloadTransferTest {
                 transferAndroidDownload(
                     downloadItem(server.url("/video").toString()),
                     FileDownloadSink(partial),
-                    "\"version-1\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> },
+                    "\"version-1\"", resumeKey = resumeKey, validatorFingerprint = directProof(server), onHeaders = { _, _, _ -> }, onProgress = { _, _ -> },
                 )
             }
 
@@ -440,7 +458,7 @@ class AndroidDownloadTransferTest {
             val partial = File(directory, "video.mkv.part")
             assertFailsWith<IOException> {
                 transferAndroidDownload(downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
-                    null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                    null, resumeKey = resumeKey, onHeaders = { _, _, _ -> }, onProgress = { _, _ -> })
             }
             assertFalse(File(directory, "video.mkv").exists())
             assertTrue(partial.length() < 10)
@@ -455,7 +473,7 @@ class AndroidDownloadTransferTest {
             val partial = File(directory, "video.mkv.part")
             val task = async(Dispatchers.Default) {
                 transferAndroidDownload(downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
-                    null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                    null, resumeKey = resumeKey, onHeaders = { _, _, _ -> }, onProgress = { _, _ -> })
             }
             withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS) }
             withTimeout(5_000) {
