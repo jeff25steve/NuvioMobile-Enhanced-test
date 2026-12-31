@@ -8,6 +8,33 @@ import kotlin.test.assertTrue
 
 class StreamAutoPlaySelectorTest {
     @Test
+    fun boundedTimeoutPreservesActualRegexMatchWhenAvailabilityPreviewOmitsPendingRows() {
+        val direct = stream("Mixed", url = "https://example.test/1080.mkv", name = "1080p")
+        val pending = stream("Mixed", name = "2160p", infoHash = "ab".repeat(20),
+            cacheState = StreamDebridCacheState.CHECKING)
+        val checked = pending.copy(debridCacheStatus = pending.debridCacheStatus?.copy(state = StreamDebridCacheState.CACHED))
+        val preview = AddonStreamGroup("Mixed", "addon:Mixed", listOf(direct), isLoading = true, availabilityPreview = true)
+        val final = preview.copy(streams = listOf(direct, checked), isLoading = false, availabilityPreview = false)
+        fun evaluate(rows: List<StreamItem>, regex: String) = StreamAutoPlaySelector.evaluateAutoPlayStream(
+            streams = rows, mode = StreamAutoPlayMode.REGEX_MATCH, regexPattern = regex,
+            source = StreamAutoPlaySource.ALL_SOURCES, installedAddonNames = setOf("Mixed"),
+            selectedAddons = emptySet(), selectedPlugins = emptySet(), debridEnabled = true,
+            activeResolverProviderId = "premiumize",
+        )
+        val previewNoMatch = evaluate(preview.streams, "2160p")
+        assertNull(previewNoMatch.stream)
+        assertFalse(previewNoMatch.hasPendingDebridCandidate)
+        assertFalse(shouldSettleTimedOutAutoPlay(previewNoMatch, listOf(preview)))
+        assertTrue(evaluate(listOf(direct, pending), "2160p").hasPendingDebridCandidate)
+        val previewMatch = evaluate(preview.streams, "1080p")
+        assertTrue(previewMatch.stream === direct)
+        assertTrue(shouldSettleTimedOutAutoPlay(previewMatch, listOf(preview)))
+        val finalMatch = evaluate(final.streams, "2160p")
+        assertTrue(finalMatch.stream === checked)
+        assertTrue(shouldSettleTimedOutAutoPlay(finalMatch, listOf(final)))
+    }
+
+    @Test
     fun bingeEvaluationStopsAtTheFirstAdmittedReadyStream() {
         val other = stream("Allowed", url = "https://example.test/other", bingeGroup = "other")
         val excluded = stream("Excluded", url = "https://example.test/excluded", bingeGroup = "next")

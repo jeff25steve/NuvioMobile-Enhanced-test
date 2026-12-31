@@ -9,13 +9,16 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import okhttp3.OkHttp
+import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Rule
@@ -31,7 +34,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.test.fail
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -210,6 +212,90 @@ class AndroidDownloadLifecycleTest {
             assertEquals("complete video", File(recreated.directory, item.fileName).readText())
             assertEquals(14L, restored.downloadedBytes)
             assertNotNull(restored.localFileUri)
+            val completed = assertNotNull(recreated.store.get(item.fileName))
+            assertNull(completed.resumeKey)
+            assertNull(completed.validatorFingerprint)
+        }
+    }
+
+    @Test
+    fun queuedSameGenerationTransferUsesCurrentRepresentationProof() = runBlocking {
+        exerciseQueuedRepresentation(returnToStaleTarget = false)
+    }
+
+    @Test
+    fun queuedSameGenerationTransferCannotAppendStaleRepresentationProof() = runBlocking {
+        exerciseQueuedRepresentation(returnToStaleTarget = true)
+    }
+
+    private suspend fun exerciseQueuedRepresentation(returnToStaleTarget: Boolean) {
+        val context = RuntimeEnvironment.getApplication()
+        MockWebServer().use { server ->
+            val oldTarget = server.url("/old")
+            val currentTarget = server.url("/current")
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path == "/source") {
+                        return MockResponse().setResponseCode(302).setHeader(
+                            "Location", if (returnToStaleTarget) oldTarget else currentTarget,
+                        )
+                    }
+                    val current = request.path == "/current"
+                    return if (request.getHeader("Range") == "bytes=5-") {
+                        MockResponse().setResponseCode(206)
+                            .setHeader("ETag", "\"shared\"")
+                            .setHeader("Content-Range", "bytes 5-10/11")
+                            .setBody(if (current) " WORLD" else " world")
+                    } else {
+                        MockResponse().setHeader("ETag", "\"shared\"")
+                            .setBody(if (current) "HELLO WORLD" else "hello world")
+                    }
+                }
+            }
+            val scheduler = AndroidDownloadScheduler(context)
+            val item = downloadItem(server.url("/source").toString(), "queued-proof-$returnToStaleTarget")
+                .copy(fileName = "queued-proof-$returnToStaleTarget.mkv")
+            val begun = scheduler.store.begin(item)
+            val key = assertNotNull(begun.resumeKey)
+            fun priorProof(url: okhttp3.HttpUrl): String {
+                val host = if (':' in url.host) "[${url.host}]" else url.host
+                return key.fingerprint(Request.Builder().url(url)
+                    .header("Host", "$host:${url.port}")
+                    .header("Connection", "Keep-Alive")
+                    .header("User-Agent", "okhttp/${OkHttp.VERSION}")
+                    .header("Accept-Encoding", "identity")
+                    .header("Authorization", "Bearer test").build())
+            }
+            // Model a new system/network delivery capturing the same-generation
+            // snapshot before the earlier holder of the file lock has settled.
+            val stale = assertNotNull(scheduler.store.update(item.fileName, begun.generation) {
+                it.copy(validator = "\"shared\"", validatorFingerprint = priorProof(oldTarget),
+                    item = it.item.copy(downloadedBytes = 5L, totalBytes = 11L))
+            })
+            scheduler.store.update(item.fileName, begun.generation) {
+                it.copy(validator = "\"shared\"", validatorFingerprint = priorProof(currentTarget),
+                    item = it.item.copy(downloadedBytes = 5L, totalBytes = 11L))
+            }
+            scheduler.directory.mkdirs()
+            File(scheduler.directory, "${item.fileName}.part").writeText("HELLO")
+
+            assertFalse(scheduler.execute(stale) { })
+            val final = File(scheduler.directory, item.fileName)
+            assertEquals(if (returnToStaleTarget) "hello world" else "HELLO WORLD", final.readText())
+            val source = assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            val target = assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            assertEquals("/source", source.path)
+            assertNull(source.getHeader("Range"))
+            assertNull(source.getHeader("If-Range"))
+            if (returnToStaleTarget) {
+                assertEquals("/old", target.path)
+                assertNull(target.getHeader("Range"))
+                assertNull(target.getHeader("If-Range"))
+            } else {
+                assertEquals("/current", target.path)
+                assertEquals("bytes=5-", target.getHeader("Range"))
+                assertEquals("\"shared\"", target.getHeader("If-Range"))
+            }
         }
     }
 
@@ -287,28 +373,9 @@ class AndroidDownloadLifecycleTest {
             try {
                 withTimeout(5_000L) { prefixSent.await() }
                 val partial = File(scheduler.directory, "${item.fileName}.part")
-                fun prefixWaitState(): String {
-                    val current = scheduler.store.get(item.fileName)
-                    // Only closed diagnostics; never include source URLs, headers, or raw errors.
-                    return "workerActive=${running.isActive}, workerCompleted=${running.isCompleted}, " +
-                        "currentGeneration=${current?.generation == transfer.generation}, " +
-                        "status=${current?.item?.status}, totalBytes=${current?.item?.totalBytes}, " +
-                        "downloadedBytes=${current?.item?.downloadedBytes}, " +
-                        "safeFailure=${safeDownloadFailureMessage(current?.item?.errorMessage)}, " +
-                        "partialExists=${partial.exists()}, partialBytes=${partial.length()}"
+                withTimeout(5_000L) {
+                    while (partial.length() == 0L) delay(10L)
                 }
-                val prefixStored = withTimeoutOrNull(5_000L) {
-                    while (partial.length() == 0L) {
-                        if (running.isCompleted) {
-                            val result = running.await()
-                            fail("Worker returned ${result::class.simpleName} before storing prefix; ${prefixWaitState()}")
-                        }
-                        delay(10L)
-                    }
-                    true
-                }
-                assertTrue(prefixStored == true,
-                    "Server flushed prefix but no bytes stored within 5000ms; ${prefixWaitState()}")
                 assertEquals("a", partial.readText(), "Only the delivered prefix may be stored")
                 assertTrue(running.isActive, "Worker must still be waiting for the rest of the response")
 
