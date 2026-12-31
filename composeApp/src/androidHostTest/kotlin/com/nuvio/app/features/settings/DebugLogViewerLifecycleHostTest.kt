@@ -16,6 +16,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class DebugLogViewerLifecycleHostTest {
@@ -77,5 +79,104 @@ class DebugLogViewerLifecycleHostTest {
             recomposer.close()
             runner.join()
         }
+    }
+
+    @Test
+    fun retainedViewerActionsCannotReopenOrRestoreRetiredKeyword() = runBlocking {
+        val clock = BroadcastFrameClock()
+        val recomposer = Recomposer(coroutineContext + clock)
+        val applier = object : AbstractApplier<Unit>(Unit) {
+            override fun insertBottomUp(index: Int, instance: Unit) = Unit
+            override fun insertTopDown(index: Int, instance: Unit) = Unit
+            override fun remove(index: Int, count: Int) = Unit
+            override fun move(from: Int, to: Int, count: Int) = Unit
+            override fun onClear() = Unit
+        }
+        val composition = Composition(applier, recomposer)
+        val runner = launch(clock, start = CoroutineStart.UNDISPATCHED) { recomposer.runRecomposeAndApplyChanges() }
+        var frame = 0L
+        suspend fun settle() {
+            repeat(30) {
+                Snapshot.sendApplyNotifications()
+                yield()
+                if (clock.hasAwaiters) clock.sendFrame(++frame * 16_000_000L)
+                yield()
+            }
+        }
+        val active = mutableStateOf(true)
+        var rendered: DebugLogViewerActions? = null
+        fun current() = checkNotNull(rendered)
+        try {
+            composition.setContent {
+                val actions = rememberDebugLogViewerActions(active.value)
+                SideEffect { rendered = actions }
+            }
+            settle()
+            val oldOpen = current()
+            assertTrue(oldOpen.changeKeywordOpen(true))
+            settle()
+            val beforeCover = current()
+            beforeCover.changeKeyword("before-cover")
+            assertEquals("before-cover", current().keyword)
+            assertTrue(beforeCover.keywordMatches("before-cover"))
+
+            active.value = false
+            settle()
+            assertFalse(beforeCover.isViewerCurrent())
+            assertFalse(current().isViewerCurrent())
+            assertFalse(current().keywordOpen)
+            assertEquals("", beforeCover.keyword, "Retirement must erase the old transient state")
+            assertFalse(oldOpen.changeKeywordOpen(true))
+            beforeCover.changeKeyword("retired-cover")
+            assertEquals("", beforeCover.keyword)
+
+            active.value = true
+            settle()
+            assertFalse(oldOpen.changeKeywordOpen(true))
+            beforeCover.changeKeyword("retired-return")
+            assertFalse(beforeCover.keywordMatches(""))
+            assertFalse(current().keywordOpen)
+            assertEquals("", current().keyword)
+            assertNotSame(beforeCover.memo, current().memo)
+
+            val currentOpen = current()
+            assertTrue(currentOpen.changeKeywordOpen(true))
+            settle()
+            val beforeClose = current()
+            beforeClose.changeKeyword("before-close")
+            assertEquals("before-close", current().keyword)
+            assertTrue(beforeClose.changeKeywordOpen(false))
+            // A second queued action must not win before recomposition.
+            assertFalse(beforeClose.changeKeywordOpen(true))
+            beforeClose.changeKeyword("retired-sync")
+            assertFalse(beforeClose.keywordMatches(""))
+            settle()
+            assertFalse(current().keywordOpen)
+            assertEquals("", current().keyword)
+            assertFalse(currentOpen.changeKeywordOpen(true))
+            beforeClose.changeKeyword("retired-closed")
+            assertEquals("", current().keyword)
+            assertTrue(current().changeKeywordOpen(true))
+            settle()
+            val fresh = current()
+            assertFalse(beforeClose.changeKeywordOpen(false))
+            beforeClose.changeKeyword("retired-reopen")
+            assertTrue(current().keywordOpen)
+            assertEquals("", current().keyword)
+            fresh.changeKeyword("fresh")
+            settle()
+            assertEquals("fresh", current().keyword)
+            fresh.changeKeyword("fresh-typing")
+            settle()
+            assertEquals("fresh-typing", current().keyword)
+            assertTrue(fresh.keywordMatches("fresh-typing"))
+            assertFalse(beforeClose.keywordMatches("fresh-typing"))
+        } finally {
+            composition.dispose()
+            recomposer.close()
+            runner.join()
+        }
+        assertFalse(current().isViewerCurrent())
+        assertEquals("", current().keyword)
     }
 }

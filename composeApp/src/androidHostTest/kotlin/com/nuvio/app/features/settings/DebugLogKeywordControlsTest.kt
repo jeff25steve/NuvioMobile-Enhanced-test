@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -28,9 +30,12 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.logging.InAppLogger
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -68,6 +73,7 @@ class DebugLogKeywordControlsTest {
                             onExpandedChange = { open ->
                                 expanded.value = open
                                 if (!open) query.value = ""
+                                true
                             },
                             onKeywordChange = { query.value = it },
                         )
@@ -105,5 +111,58 @@ class DebugLogKeywordControlsTest {
         compose.runOnIdle { assertEquals("", query.value) }
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
         compose.onNodeWithText(openLabel).assertIsDisplayed()
+    }
+
+    @Test
+    fun viewerClearsTransientKeywordOnCoverAndExplicitCloseThenAcceptsFreshInput() {
+        val active = mutableStateOf(true)
+        val openLabel = "Find in visible logs"
+        val closeLabel = "Close text search"
+        InAppLogger.clear()
+        InAppLogger.info("App", "viewer-fixture")
+        try {
+            compose.setContent {
+                NuvioTheme {
+                    CompositionLocalProvider(LocalScreenActive provides active.value) {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            debugLogsSettingsContent(isTablet = false)
+                        }
+                    }
+                }
+            }
+            fun openButton() = compose.onNode(hasText(openLabel) and hasClickAction()).performScrollTo()
+            fun closeButton() = compose.onNode(hasText(closeLabel) and hasClickAction()).performScrollTo()
+            fun field() = compose.onNode(hasSetTextAction()).performScrollTo()
+            fun text() = field().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+            val originalOpenId = openButton().fetchSemanticsNode().id
+            openButton().performClick()
+            val originalFieldId = field().fetchSemanticsNode().id
+            field().performTextReplacement("before-cover")
+            assertEquals("before-cover", text())
+            compose.runOnIdle { active.value = false }
+            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+            compose.runOnIdle { active.value = true }
+            openButton().assertIsDisplayed()
+            assertNotEquals(originalOpenId, openButton().fetchSemanticsNode().id)
+
+            openButton().performClick()
+            val resumedFieldId = field().fetchSemanticsNode().id
+            assertNotEquals(originalFieldId, resumedFieldId)
+            assertEquals("", text())
+            field().performTextReplacement("before-close")
+            assertEquals("before-close", text())
+            val closeId = closeButton().fetchSemanticsNode().id
+            closeButton().performClick()
+            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+            assertNotEquals(closeId, openButton().fetchSemanticsNode().id)
+            openButton().performClick()
+            assertNotEquals(resumedFieldId, field().fetchSemanticsNode().id)
+            assertEquals("", text())
+            field().performTextReplacement("fresh")
+            assertEquals("fresh", text())
+        } finally {
+            InAppLogger.clear()
+        }
     }
 }

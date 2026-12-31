@@ -26,11 +26,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,8 +43,6 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.logging.InAppLogLevel
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.LocalScreenActive
-import com.nuvio.app.core.ui.ScreenActivityEffect
-import kotlinx.atomicfu.atomic
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs_description
@@ -90,28 +87,12 @@ private fun DebugLogsSection(
     val logEntries = collectActiveDebugLogEntries(InAppLogger.entries, screenActive)
     var selectedCategory by rememberSaveable { mutableStateOf(ALL_FILTER_VALUE) }
     var selectedLevel by rememberSaveable { mutableStateOf(ALL_FILTER_VALUE) }
-    // A user may paste a private fragment into this field: never save the text.
-    var keywordOpen by remember { mutableStateOf(false) }
-    var keyword by remember { mutableStateOf("") }
-    val currentScreenActive by rememberUpdatedState(screenActive)
-    val memo = remember(screenActive) { DebugLogViewerMemo() }
-    val copyLifetime = remember(memo) { atomic(true) }
-    DisposableEffect(memo, copyLifetime) {
-        onDispose {
-            copyLifetime.value = false
-            memo.clear()
-        }
-    }
-    ScreenActivityEffect(Unit) { active ->
-        if (!active) {
-            keyword = ""
-            keywordOpen = false
-        }
-    }
+    val viewer = rememberDebugLogViewerActions(screenActive)
+    val memo = viewer.memo
 
     val renderedCategory = selectedCategory
     val renderedLevel = selectedLevel
-    val renderedKeyword = keyword.trim()
+    val renderedKeyword = viewer.keyword.trim()
     val keywordActive = renderedKeyword.isNotEmpty()
     val window = memo.project(logEntries, renderedCategory, renderedLevel)
     val categoryOptions = window.categoryOptions
@@ -131,78 +112,79 @@ private fun DebugLogsSection(
         else -> logText
     }
 
-    SettingsSection(
-        title = stringResource(Res.string.settings_advanced_section_debugging),
-        isTablet = isTablet,
-    ) {
-        SettingsGroup(isTablet = isTablet) {
-            DebugLogFilterPanel(
-                categoryOptions = categoryOptions,
-                selectedCategory = selectedCategory,
-                onCategorySelected = { selectedCategory = it },
-                levelOptions = levelOptions,
-                selectedLevel = selectedLevel,
-                onLevelSelected = { selectedLevel = it },
-                hasVisibleWindow = window.filteredCount != 0,
-                keywordOpen = keywordOpen,
-                keyword = keyword,
-                onKeywordOpenChange = { open ->
-                    keywordOpen = open
-                    if (!open) keyword = ""
-                },
-                onKeywordChange = { keyword = it },
-                isTablet = isTablet,
-            )
-            SettingsGroupDivider(isTablet = isTablet)
-            SettingsNavigationRow(
-                title = stringResource(Res.string.settings_advanced_debugging_copy_logs),
-                description = stringResource(
-                    Res.string.settings_advanced_debugging_copy_logs_description,
-                    displayedEntries.size,
-                ),
-                enabled = displayedEntries.isNotEmpty(),
-                isTablet = isTablet,
-                searchAnchorKey = "debug-copy-logs",
-                highlightedSearchAnchorKey = highlightedSearchAnchorKey,
-                onClick = {
-                    // A queued action must not copy a previous, broader query or
-                    // lines already cleared/evicted from the in-memory buffer.
-                    if (copyLifetime.value && currentScreenActive &&
-                        selectedCategory == renderedCategory && selectedLevel == renderedLevel &&
-                        keyword.trim() == renderedKeyword &&
-                        debugLogCopyEntriesStillRetained(displayedEntries, InAppLogger.entries.value)
-                    ) {
-                        clipboardManager.setText(AnnotatedString(logText))
+    // Retire all interactive nodes with the viewer, not merely their callbacks.
+    key(memo) {
+        SettingsSection(
+            title = stringResource(Res.string.settings_advanced_section_debugging),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                DebugLogFilterPanel(
+                    categoryOptions = categoryOptions,
+                    selectedCategory = selectedCategory,
+                    onCategorySelected = { if (viewer.isViewerCurrent()) selectedCategory = it },
+                    levelOptions = levelOptions,
+                    selectedLevel = selectedLevel,
+                    onLevelSelected = { if (viewer.isViewerCurrent()) selectedLevel = it },
+                    hasVisibleWindow = window.filteredCount != 0,
+                    keywordOpen = viewer.keywordOpen,
+                    keyword = viewer.keyword,
+                    keywordSession = viewer.keywordSession,
+                    onKeywordOpenChange = viewer.changeKeywordOpen,
+                    onKeywordChange = viewer.changeKeyword,
+                    isTablet = isTablet,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_advanced_debugging_copy_logs),
+                    description = stringResource(
+                        Res.string.settings_advanced_debugging_copy_logs_description,
+                        displayedEntries.size,
+                    ),
+                    enabled = displayedEntries.isNotEmpty(),
+                    isTablet = isTablet,
+                    searchAnchorKey = "debug-copy-logs",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onClick = {
+                        // A queued action must not copy a previous, broader query or
+                        // lines already cleared/evicted from the in-memory buffer.
+                        if (viewer.isViewerCurrent() &&
+                            selectedCategory == renderedCategory && selectedLevel == renderedLevel &&
+                            viewer.keywordMatches(renderedKeyword) &&
+                            debugLogCopyEntriesStillRetained(displayedEntries, InAppLogger.entries.value)
+                        ) {
+                            clipboardManager.setText(AnnotatedString(logText))
+                        }
+                    },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_advanced_debugging_clear_logs),
+                    description = stringResource(Res.string.settings_advanced_debugging_clear_logs_description),
+                    enabled = logEntries.isNotEmpty(),
+                    isTablet = isTablet,
+                    searchAnchorKey = "debug-clear-logs",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onClick = { if (viewer.isViewerCurrent()) InAppLogger.clear() },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSearchAnchorContainer(
+                    searchAnchorKey = "debug-log-viewer",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                ) { anchorModifier ->
+                    Box(modifier = anchorModifier.fillMaxWidth()) {
+                        DebugLogTextPanel(
+                            text = viewerText,
+                            isEmpty = displayedEntries.isEmpty(),
+                            displayedCount = displayedEntries.size,
+                            filteredCount = window.filteredCount,
+                            keywordActive = keywordActive,
+                            visibleWindowCount = window.entries.size,
+                            retainedCount = logEntries.size,
+                            retainedLimit = InAppLogger.maxRetainedEntries,
+                            isTablet = isTablet,
+                        )
                     }
-                },
-            )
-            SettingsGroupDivider(isTablet = isTablet)
-            SettingsNavigationRow(
-                title = stringResource(Res.string.settings_advanced_debugging_clear_logs),
-                description = stringResource(Res.string.settings_advanced_debugging_clear_logs_description),
-                enabled = logEntries.isNotEmpty(),
-                isTablet = isTablet,
-                searchAnchorKey = "debug-clear-logs",
-                highlightedSearchAnchorKey = highlightedSearchAnchorKey,
-                onClick = { if (copyLifetime.value && currentScreenActive) InAppLogger.clear() },
-            )
-            SettingsGroupDivider(isTablet = isTablet)
-            SettingsSearchAnchorContainer(
-                searchAnchorKey = "debug-log-viewer",
-                highlightedSearchAnchorKey = highlightedSearchAnchorKey,
-            ) { anchorModifier ->
-                Box(modifier = anchorModifier.fillMaxWidth()) {
-                    DebugLogTextPanel(
-                        text = viewerText,
-                        isEmpty = displayedEntries.isEmpty(),
-                        displayedCount = displayedEntries.size,
-                        filteredCount = window.filteredCount,
-                        keywordActive = keywordActive,
-                        visibleWindowCount = window.entries.size,
-                        retainedCount = logEntries.size,
-                        retainedLimit = InAppLogger.maxRetainedEntries,
-                        isTablet = isTablet,
-                    )
                 }
             }
         }
@@ -220,7 +202,8 @@ private fun DebugLogFilterPanel(
     hasVisibleWindow: Boolean,
     keywordOpen: Boolean,
     keyword: String,
-    onKeywordOpenChange: (Boolean) -> Unit,
+    keywordSession: Any,
+    onKeywordOpenChange: (Boolean) -> Boolean,
     onKeywordChange: (String) -> Unit,
     isTablet: Boolean,
 ) {
@@ -243,13 +226,17 @@ private fun DebugLogFilterPanel(
             selectedOption = selectedLevel,
             onSelected = onLevelSelected,
         )
-        DebugLogKeywordControls(
-            hasVisibleWindow = hasVisibleWindow,
-            expanded = keywordOpen,
-            keyword = keyword,
-            onExpandedChange = onKeywordOpenChange,
-            onKeywordChange = onKeywordChange,
-        )
+        // A retained semantics action must not dispatch through a recycled
+        // clickable/text-input node into a replacement keyword session.
+        key(keywordSession) {
+            DebugLogKeywordControls(
+                hasVisibleWindow = hasVisibleWindow,
+                expanded = keywordOpen,
+                keyword = keyword,
+                onExpandedChange = onKeywordOpenChange,
+                onKeywordChange = onKeywordChange,
+            )
+        }
     }
 }
 
@@ -259,14 +246,13 @@ internal fun DebugLogKeywordControls(
     hasVisibleWindow: Boolean,
     expanded: Boolean,
     keyword: String,
-    onExpandedChange: (Boolean) -> Unit,
+    onExpandedChange: (Boolean) -> Boolean,
     onKeywordChange: (String) -> Unit,
 ) {
     if (!hasVisibleWindow && !expanded) return
     val focusManager = LocalFocusManager.current
     TextButton(onClick = {
-        if (expanded) focusManager.clearFocus()
-        onExpandedChange(!expanded)
+        if (onExpandedChange(!expanded) && expanded) focusManager.clearFocus()
     }) {
         Text(stringResource(
             if (expanded) Res.string.settings_advanced_debugging_close_find
