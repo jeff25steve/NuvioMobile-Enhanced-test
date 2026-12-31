@@ -343,7 +343,9 @@ internal object OpenMetadata {
                                     // proof failed. No continuation is inferred from that response.
                                     ?: runCatching {
                                         val fallback = parseCredits(body, wikiId)
-                                        fallback.copy(titles = fallback.titles.take(initialPage.size))
+                                        fallback.copy(titles = fallback.titles.filter { item ->
+                                            effectiveMedia == null || item.type == effectiveMedia.type
+                                        }.take(initialPage.size))
                                     }.getOrNull()
                             }
                         } ?: PublicCredits()
