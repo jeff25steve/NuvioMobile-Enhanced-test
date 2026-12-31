@@ -142,18 +142,33 @@ internal object TraktSyncRepository : TrackingProfileStore {
             )
         } ?: persisted ?: TraktSyncSnapshot()
         val projection = TraktSnapshotProjection.create(snapshot)
-        val currentStamp = localCacheStamp(profileId)
+        currentCoroutineContext().ensureActive()
         snapshotMutex.withLock {
-            synchronized(loadLock) {
-                if (!isCurrentLocked(profileId, generation)) return
-                if (currentStamp != admittedStamp) {
-                    _projection.value = TraktSnapshotProjection.Empty
-                    _state.value = TraktSyncState(hasLoaded = true)
-                } else {
-                    _projection.value = projection
-                    _state.value = TraktSyncState(snapshot = snapshot, hasLoaded = true)
+            currentCoroutineContext().ensureActive()
+            fun publishEmpty() {
+                synchronized(loadLock) {
+                    if (isCurrentLocked(profileId, generation)) {
+                        _projection.value = TraktSnapshotProjection.Empty
+                        _state.value = TraktSyncState(hasLoaded = true)
+                    }
                 }
             }
+            if (admittedStamp == null) {
+                publishEmpty()
+                return@withLock
+            }
+            // Decode/projection can take time. Re-enter the exact admitted local
+            // auth stamp before the generation lock; a separate observed check
+            // is not enough if disconnect/invalid credentials cross this boundary.
+            val committed = commitWithLocalCacheStamp(profileId, admittedStamp) {
+                synchronized(loadLock) {
+                    if (isCurrentLocked(profileId, generation)) {
+                        _projection.value = projection
+                        _state.value = TraktSyncState(snapshot = snapshot, hasLoaded = true)
+                    }
+                }
+            }
+            if (!committed) publishEmpty()
         }
     }
 

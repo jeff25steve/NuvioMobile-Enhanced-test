@@ -266,6 +266,22 @@ class TraktSyncRepositoryTest {
     }
 
     @Test
+    fun `retired local authorization cannot restore a decoded remote snapshot`() = runBlocking {
+        val store = resetTraktSyncRepository(remote) { now }
+        store.seed(syncedSnapshot(shows = listOf(truthBeTold), lastCheckedAtEpochMs = now))
+        // Storage decode and the original stamp observation succeed. The exact
+        // auth gate is revoked before local publication, e.g. disconnect/invalid refresh.
+        var fences = 0
+        TraktSyncRepository.commitWithLocalCacheStamp = { _, _, _ -> fences++; false }
+        reloadTraktSyncRepository()
+        assertEquals(1, fences)
+        assertTrue(TraktSyncRepository.state.value.hasLoaded)
+        assertFalse(TraktSyncRepository.state.value.snapshot.isInitialized)
+        assertTrue(TraktSyncRepository.projection.value.watchedShowEpisodes.isEmpty())
+        assertTrue(store.stored()?.isInitialized == true)
+    }
+
+    @Test
     fun `signing out clears the profile snapshot`() = runBlocking {
         val store = resetTraktSyncRepository(remote) { now }
         TraktSyncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
