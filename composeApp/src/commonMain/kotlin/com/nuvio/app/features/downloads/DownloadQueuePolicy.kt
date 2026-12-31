@@ -102,7 +102,9 @@ private val DownloadItem.queueShowParentType: String?
     get() = when (val type = parentMetaType) {
         "series", "anime" -> type // Canonical hot path; all other spellings use the shared vocabulary.
         "movie" -> null
-        else -> canonicalDownloadParentType(type)?.takeUnless { it == "movie" }
+        // Only known episodic parent types may split concurrency. Unknown add-on
+        // types retain the previous conservative bare-parent cap rather than guessing.
+        else -> canonicalDownloadParentType(type)?.takeIf { it == "series" || it == "anime" }
     }
 
 internal val DownloadItem.showKey: DownloadQueueShowKey?

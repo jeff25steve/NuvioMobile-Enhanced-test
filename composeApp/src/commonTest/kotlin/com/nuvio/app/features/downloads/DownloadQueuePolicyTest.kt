@@ -146,6 +146,10 @@ class DownloadQueuePolicyTest {
         assertEquals(unrelated, policy.nextToStart(listOf(unknown, valid, unrelated)))
         // The unknown bucket is a potential distinct show; it cannot admit another typed show at the cap.
         assertEquals(null, DownloadQueuePolicy(3, 2, 1, true).nextToStart(listOf(unknown, valid)))
+        val unsupported = item("unknown-type", show = "shared", parentType = "other")
+        val known = item("known-series", DownloadStatus.Downloading, show = "shared", parentType = "series")
+        assertEquals(null, policy.nextToStart(listOf(known, unsupported)))
+        assertEquals(unrelated, policy.nextToStart(listOf(known, unsupported.copy(createdAtEpochMs = 0), unrelated)))
 
         val runningSeries = item("series", DownloadStatus.Downloading, show = "shared", parentType = "series")
         val runningAnime = item("anime", DownloadStatus.Downloading, show = "shared", parentType = "anime")
@@ -177,9 +181,9 @@ class DownloadQueuePolicyTest {
         fun key(row: DownloadItem): Pair<String, String?>? {
             if (!row.isEpisode || row.parentMetaId.isBlank()) return null
             val type = when (val normalized = row.parentMetaType.trim().lowercase()) {
-                "", "movie", "film" -> null
+                "series", "anime" -> normalized
                 "tv", "show", "tvshow", "tv show" -> "series"
-                else -> normalized
+                else -> null
             }
             return row.parentMetaId.trim() to type
         }
