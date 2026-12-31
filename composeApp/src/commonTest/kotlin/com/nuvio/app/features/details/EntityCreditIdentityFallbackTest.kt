@@ -44,6 +44,7 @@ class EntityCreditIdentityFallbackTest {
     @Test fun explicitSuccessAndAllNonemptyOrInvalidResponsesNeverFallBack() = runTest {
         val bodies = listOf(null, "broken", "{}", """{"results":{"bindings":[]}}""",
             """{"head":{"vars":["subject"]},"results":{"bindings":[]}}""",
+            """{"head":{"vars":["subject","lookup","maze"]},"boolean":false,"results":{"bindings":[]}}""",
             result(direct("Q300"), direct("Q301")), result(direct(lookup = "43")), result("{}"))
         for (body in bodies) {
             var count = 0

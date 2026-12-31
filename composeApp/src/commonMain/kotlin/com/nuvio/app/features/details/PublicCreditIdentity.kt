@@ -291,6 +291,8 @@ internal fun parseCreditIdentity(
 private fun verifiedEmptyExplicitMapping(body: String, request: PublicCreditIdentityRequest): Boolean {
     if (request.expectedLookup == null || request.expectedSubject != null || request.localClickedName != null) return false
     val root = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return false
+    // An ASK result (or a mixed ASK/SELECT envelope) is not evidence of an empty SELECT.
+    if (root.containsKey("boolean")) return false
     val variables = (root["head"] as? JsonObject)?.get("vars") as? JsonArray ?: return false
     val names = variables.map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull ?: return false }
     if (names.size != 3 || names.toSet() != setOf("subject", "lookup", "maze")) return false
