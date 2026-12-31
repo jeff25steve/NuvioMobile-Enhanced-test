@@ -57,7 +57,7 @@ internal object TraktHistoryService {
         val confirmed = response.status in 200..299 && result?.notFound.isEmpty() &&
             (added?.movies ?: 0) + (added?.episodes ?: 0) > 0
         if (!confirmed) {
-            log.w { "Trakt did not confirm the watched items (${response.status})" }
+            log.w { "Trakt did not confirm the watched items (HTTP ${traktDiagnosticStatus(response.status)})" }
             TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             return
         }
@@ -81,7 +81,7 @@ internal object TraktHistoryService {
         val confirmed = response.status in 200..299 && result?.notFound.isEmpty() &&
             (deleted?.movies ?: 0) + (deleted?.episodes ?: 0) > 0
         if (!confirmed) {
-            log.w { "Trakt did not confirm removing the watched items (${response.status})" }
+            log.w { "Trakt did not confirm removing the watched items (HTTP ${traktDiagnosticStatus(response.status)})" }
             TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             return
         }
@@ -130,7 +130,7 @@ internal object TraktHistoryService {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                log.w { "Failed to delete Trakt playback ${item.id}: ${error.message}" }
+                log.w { "Failed to delete Trakt playback: ${traktDiagnosticFailureType(error)}" }
                 null
             }
             if (response != null && (response.status in 200..299 || response.status == 404)) removed += item.id
@@ -150,7 +150,7 @@ internal object TraktHistoryService {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            log.w { "Trakt history request failed: ${error.message}" }
+            log.w { "Trakt history request failed: ${traktDiagnosticFailureType(error)}" }
             TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             null
         }
@@ -169,7 +169,7 @@ internal object TraktHistoryService {
                 TraktEpisodeResolution.Unchanged -> item.season!! to item.episode!!
                 is TraktEpisodeResolution.Mapped -> resolution.entry.season to resolution.entry.episode
                 TraktEpisodeResolution.Unavailable -> {
-                    log.w { "Skipping ${item.id} S${item.season}E${item.episode}: its Trakt episode is unknown" }
+                    log.w { "Skipping Trakt history item: exact episode mapping unavailable" }
                     return@mapNotNull null
                 }
             }
