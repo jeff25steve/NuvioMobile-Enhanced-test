@@ -165,15 +165,24 @@ internal class AndroidDownloadScheduler private constructor(
                 store.get(item.fileName)?.takeIf {
                     it.item.id == item.id && it.item.status == DownloadStatus.Downloading
                 }?.let { active ->
-                    store.failResumeKeyPersistence(active.item.fileName, active.generation)
-                    try {
-                        cancelScheduled(active)
-                    } catch (_: Exception) {
-                        Log.w(TAG, "Unable to cancel failed download job")
+                    store.failResumeKeyPersistence(active.item.fileName, active.generation)?.let { failed ->
+                        try {
+                            cancelScheduled(active)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Log.w(TAG, "Unable to cancel failed download job")
+                        }
+                        // A notification failure must not replace the typed
+                        // error that releases the common queue operation.
+                        try {
+                            DownloadsLiveStatusPlatform.notifyTransfer(failed.item)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Log.w(TAG, "Unable to notify failed download state")
+                        }
                     }
-                    DownloadsLiveStatusPlatform.notifyTransfer(
-                        store.get(active.item.fileName)?.item ?: active.item,
-                    )
                 }
                 throw error
             }
@@ -562,7 +571,7 @@ internal class AndroidDownloadScheduler private constructor(
 
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
     retries < 4 && when (error) {
-        is InvalidDownloadRangeException -> false
+        is InvalidDownloadRangeException, is DownloadResumeKeyPersistenceException -> false
         is DownloadHttpException -> error.statusCode == 408 || error.statusCode == 429 || error.statusCode in 500..599
         is IOException -> true
         else -> false
