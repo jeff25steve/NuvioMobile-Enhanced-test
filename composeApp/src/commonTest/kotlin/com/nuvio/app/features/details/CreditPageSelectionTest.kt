@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details
 
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.tmdb.TmdbEntityBrowseData
 import com.nuvio.app.features.tmdb.TmdbEntityHeader
 import com.nuvio.app.features.tmdb.TmdbEntityKind
@@ -150,8 +151,8 @@ class CreditPageSelectionTest {
     @Test
     fun completeInstalledAddonFilmographyWinsWithoutPublicRequest() = runTest {
         val addon = PersonDetail(99, "Name", "Bio", null, null, null, null, null,
-            listOf(MetaPreview("tt1234567", "movie", "Film")), emptyList())
-        val ordered = PersonCreditPageData(addon, listOf("movie:tt1234567"))
+            listOf(MetaPreview("tt1234567", "movie", "Film")), listOf(MetaPreview("tt7654321", "series", "Show")))
+        val ordered = PersonCreditPageData(addon, listOf("movie:tt1234567", "series:tt7654321"))
         val result = resolvePublicPersonCreditPage(
             loadAddon = { ordered },
             loadPublic = { error("must not request public credits") },
@@ -167,10 +168,10 @@ class CreditPageSelectionTest {
             emptyList(), listOf(MetaPreview("tt1234567", "series", "Show")), mazePersonId = 123)
         val result = resolvePublicPersonCreditPage(
             loadAddon = { PersonCreditPageData(addon, emptyList()) },
-            loadPublic = { public },
+            loadPublic = { PersonCreditPageData(public) },
             ownerIsCurrent = { true },
         )
-        assertEquals(PersonCreditPageData(public.copy(name = "Name", biography = "Bio"), requiresAddonPermission = true), result)
+        assertEquals(PersonCreditPageData(public.copy(name = "Name", biography = "Bio"), requiresAddonPermission = true, independentPublic = public), result)
     }
 
     @Test
@@ -222,14 +223,14 @@ class CreditPageSelectionTest {
         var allowed = true
         assertEquals(PersonCreditPageData(public), resolvePublicPersonCreditPage(
             loadAddon = { allowed = false; PersonCreditPageData(addon, listOf("movie:tt1234567")) },
-            loadPublic = { public },
+            loadPublic = { PersonCreditPageData(public) },
             ownerIsCurrent = { true },
             addonIsAllowed = { allowed },
         ))
         allowed = true
         assertEquals(PersonCreditPageData(public), resolvePublicPersonCreditPage(
             loadAddon = { PersonCreditPageData(addon.copy(movieCredits = emptyList()), emptyList()) },
-            loadPublic = { allowed = false; public },
+            loadPublic = { allowed = false; PersonCreditPageData(public) },
             ownerIsCurrent = { true },
             addonIsAllowed = { allowed },
         ))
@@ -251,12 +252,155 @@ class CreditPageSelectionTest {
         val public = PersonDetail(0, "Public", "Biography", "1980-01-01", null, "Place", null, "Actor",
             emptyList(), emptyList())
         assertEquals(
-            PersonCreditPageData(public.copy(name = "Name", profilePhoto = "addon photo"), requiresAddonPermission = true),
+            PersonCreditPageData(public.copy(name = "Name", profilePhoto = "addon photo"), requiresAddonPermission = true, independentPublic = public),
             resolvePublicPersonCreditPage(
                 loadAddon = { PersonCreditPageData(addon, emptyList()) },
-                loadPublic = { public },
+                loadPublic = { PersonCreditPageData(public) },
                 ownerIsCurrent = { true },
             ),
         )
+    }
+
+    @Test
+    fun movieOnlyAddonDoesNotSuppressMissingSeriesAndPreservesExactAddonRoute() = runTest {
+        val movie = MetaPreview("imdb:tt1234567", "movie", "Installed film", preferredMetaProviderKey = "admitted")
+        val show = MetaPreview("tt7654321", "series", "Verified show")
+        val donor = MetaPreview("tt1234567", "movie", "Public duplicate")
+        val addon = PersonDetail(99, "Installed person", "Bio", null, null, null, null, null, listOf(movie), emptyList())
+        val public = PersonDetail(0, "Public person", null, null, null, null, null, null, listOf(donor), listOf(show, show), mazePersonId = 123)
+        var requests = 0
+        val result = resolvePublicPersonCreditPage(
+            loadAddon = { PersonCreditPageData(addon, listOf(movie.stableKey())) },
+            loadPublic = { missing -> assertEquals(PublicCreditMedia.SERIES, missing); requests++; PersonCreditPageData(public) },
+            ownerIsCurrent = { true },
+        )
+        assertEquals(1, requests)
+        assertEquals(PersonCreditPageData(addon.copy(tvCredits = listOf(show), mazePersonId = 123), listOf(movie.stableKey()), true, independentPublic = public.copy(movieCredits = emptyList(), tvCredits = listOf(show))), result)
+        assertEquals(listOf(movie, show), orderPersonCreditPage(listOf(show, movie), result?.providerOrderedKeys))
+    }
+
+    @Test
+    fun seriesOnlyAddonDoesNotSuppressVerifiedMoviesAndDoesNotBorrowSeriesAttribution() = runTest {
+        val film = MetaPreview("tt1234567", "movie", "Verified film")
+        val show = MetaPreview("tmdb:123", "series", "Installed show", preferredMetaProviderKey = "admitted")
+        val addon = PersonDetail(99, "Installed person", null, null, null, null, null, null, emptyList(), listOf(show))
+        val public = PersonDetail(0, "Public person", null, null, null, null, null, null, listOf(film), listOf(MetaPreview("tt7654321", "series", "Other")), mazePersonId = 123)
+        val result = resolvePublicPersonCreditPage(
+            loadAddon = { PersonCreditPageData(addon, listOf(show.stableKey())) },
+            loadPublic = { missing -> assertEquals(PublicCreditMedia.MOVIE, missing); PersonCreditPageData(public) },
+            ownerIsCurrent = { true },
+        )
+        assertEquals(PersonCreditPageData(addon.copy(movieCredits = listOf(film)), listOf(show.stableKey()), true, independentPublic = public.copy(tvCredits = emptyList(), mazePersonId = null)), result)
+    }
+
+    @Test
+    fun missingBucketUnavailableKeepsInstalledPartialAndRetiredOwnerCannotAdoptIt() = runTest {
+        val film = MetaPreview("tt1234567", "movie", "Installed film")
+        val show = MetaPreview("tt7654321", "series", "Later series")
+        val addon = PersonDetail(99, "Installed person", null, null, null, null, null, null, listOf(film), emptyList())
+        val page = PersonCreditPageData(addon, listOf(film.stableKey()))
+        assertEquals(page.copy(requiresAddonPermission = true), resolvePublicPersonCreditPage(
+            loadAddon = { page }, loadPublic = { null }, ownerIsCurrent = { true },
+        ))
+        var current = true
+        assertNull(resolvePublicPersonCreditPage(
+            loadAddon = { page },
+            loadPublic = { current = false; PersonCreditPageData(addon.copy(movieCredits = emptyList(), tvCredits = listOf(show))) },
+            ownerIsCurrent = { current },
+        ))
+    }
+
+    @Test
+    fun exactPublicBridgeRejectsMissingConflictingAndInvalidIdentitiesWithoutLosingOrigin() = runTest {
+        val origin = CreditSource(wikiId = "Q42", mazeId = 123, titleId = "tt1234567", titleType = "movie", titleName = "Original")
+        var requests = 0
+        assertEquals(origin, resolveMissingPersonCreditSource(origin, 99) { stripped, id ->
+            requests++
+            assertEquals(99, id)
+            assertEquals(origin.copy(wikiId = null, mazeId = null), stripped)
+            stripped.copy(wikiId = "Q42", mazeId = 123, titleId = "untrusted")
+        })
+        assertEquals(1, requests)
+        for ((wiki, maze) in listOf(null to 123, "Q43" to 123, "Q42" to null, "Q42" to 124, "bad" to 123)) {
+            assertNull(resolveMissingPersonCreditSource(origin, 99) { stripped, _ -> stripped.copy(wikiId = wiki, mazeId = maze) })
+        }
+        assertNull(resolveMissingPersonCreditSource(origin, 0) { _, _ -> error("no positive exact ID") })
+        val noIds = origin.copy(wikiId = null, mazeId = null)
+        assertEquals(noIds.copy(wikiId = "Q42"), resolveMissingPersonCreditSource(noIds, 99) { stripped, _ -> stripped.copy(wikiId = "Q42") })
+    }
+
+    @Test
+    fun supplementPermissionRetirementCannotAdoptMixedPage() = runTest {
+        val film = MetaPreview("tt1234567", "movie", "Installed film")
+        val show = MetaPreview("tt7654321", "series", "Verified show")
+        val addon = PersonDetail(99, "Name", null, null, null, null, null, null, listOf(film), emptyList())
+        var allowed = true
+        assertNull(resolvePublicPersonCreditPage(
+            loadAddon = { PersonCreditPageData(addon, listOf(film.stableKey())) },
+            loadPublic = { missing ->
+                assertEquals(PublicCreditMedia.SERIES, missing)
+                allowed = false
+                PersonCreditPageData(addon.copy(movieCredits = emptyList(), tvCredits = listOf(show)))
+            },
+            ownerIsCurrent = { true },
+            addonIsAllowed = { allowed },
+        ))
+    }
+
+    @Test
+    fun admittedPartialPublishesBeforeSlowSupplementAndRetiredSourceLeavesIndependentBucket() = runTest {
+        val movie = MetaPreview("imdb:tt1234567", "movie", "Installed film")
+        val show = MetaPreview("tt7654321", "series", "Verified show")
+        val addon = PersonDetail(99, "Installed person", null, null, null, null, null, null, listOf(movie), emptyList())
+        val public = PersonDetail(0, "Public person", null, null, null, null, null, null, emptyList(), listOf(show))
+        var sourceCurrent = true
+        val partials = mutableListOf<PersonCreditPageData>()
+        val page = PersonCreditPageData(addon, listOf(movie.stableKey()), sourceIsCurrent = { sourceCurrent })
+        val result = resolvePublicPersonCreditPage(
+            loadAddon = { page },
+            loadPublic = { missing ->
+                assertEquals(PublicCreditMedia.SERIES, missing)
+                assertEquals(listOf(page.copy(requiresAddonPermission = true)), partials)
+                kotlinx.coroutines.delay(1000)
+                sourceCurrent = false
+                PersonCreditPageData(public)
+            },
+            ownerIsCurrent = { true },
+            onPartial = { partials += it },
+        )
+        assertEquals(PersonCreditPageData(public), result)
+        assertFalse(partials.single().sourceIsCurrent())
+    }
+
+    @Test
+    fun ownerRevocationDuringPartialPublicationPreventsSupplement() = runTest {
+        var current = true
+        val movie = MetaPreview("tt1234567", "movie", "Installed film")
+        val addon = PersonDetail(99, "Name", null, null, null, null, null, null, listOf(movie), emptyList())
+        assertNull(resolvePublicPersonCreditPage(
+            loadAddon = { PersonCreditPageData(addon, listOf(movie.stableKey())) },
+            loadPublic = { error("retired route cannot start public request") },
+            ownerIsCurrent = { current },
+            onPartial = { current = false },
+        ))
+    }
+
+    @Test
+    fun globalImdbConflictCannotSupplyOtherTypeWhileExactAliasesKeepFirstRoute() = runTest {
+        val installed = MetaPreview("imdb:tt1234567", "movie", "Installed film")
+        val conflicting = MetaPreview("tt1234567", "series", "Contradictory public work")
+        val valid = MetaPreview("tt7654321", "series", "Verified show")
+        val alias = valid.copy(id = "imdb:tt7654321")
+        val addon = PersonDetail(99, "Name", null, null, null, null, null, null, listOf(installed), emptyList())
+        val public = PersonDetail(0, "Name", null, null, null, null, null, null, emptyList(), listOf(conflicting, valid, alias))
+        val result = resolvePublicPersonCreditPage(
+            loadAddon = { PersonCreditPageData(addon, listOf(installed.stableKey())) },
+            loadPublic = { PersonCreditPageData(public) },
+            ownerIsCurrent = { true },
+        )!!
+        assertEquals(listOf(installed), result.person.movieCredits)
+        assertEquals(listOf(valid), result.person.tvCredits)
+        assertEquals(listOf(conflicting, valid), result.independentPublic?.tvCredits)
+        assertEquals(listOf(conflicting, valid), result.withoutRetiredAddon()?.person?.tvCredits)
     }
 }

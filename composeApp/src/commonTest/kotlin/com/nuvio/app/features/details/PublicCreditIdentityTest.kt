@@ -181,8 +181,7 @@ class PublicCreditIdentityTest {
     fun repeatedAliasesForOneConfirmedWorkDoNotCreateFalseAmbiguity() = runTest {
         val resolved = resolveCreditIdentity(source, CreditKind.PERSON, null, "Actor") {
             result(
-                titleRow("Q100", "Q200", "Actor", maze = "123"),
-                titleRow("Q100", "Q200", " Alternate name ", maze = "123"),
+                titleRow("Q100", "Q200", "Actor", maze = "123", aliases = listOf(" Alternate name ")),
             )
         }
         assertEquals(source.copy(wikiId = "Q200", mazeId = 123), resolved)
@@ -272,10 +271,22 @@ class PublicCreditIdentityTest {
 
     private fun titleRow(
         title: String, subject: String, label: String, lookup: String = "tt1234567", maze: String? = null,
+        aliases: List<String> = emptyList(),
     ): String = buildString {
-        append("""{"title":{"value":"http://www.wikidata.org/entity/$title"},"subject":{"value":"http://www.wikidata.org/entity/$subject"},"label":{"value":"$label"},"lookup":{"value":"$lookup"}""")
-        maze?.let { append(""","maze":{"value":"$it"}""") }
-        append("}")
+        val labels = (listOf(label) + aliases).distinct()
+        val packed = labels.joinToString("|") { it.encodedGroupFixture() }
+        append("""{"title":{"value":"http://www.wikidata.org/entity/$title"},"subject":{"value":"http://www.wikidata.org/entity/$subject"},"labels":{"value":"$packed"},"labelCount":{"value":"${labels.size}"},"lookup":{"value":"$lookup"}""")
+        append(""","mazeIds":{"value":"${maze?.encodedGroupFixture() ?: "!"}"},"mazeCount":{"value":"1"}}""")
+    }
+
+    private fun String.encodedGroupFixture(): String = buildString {
+        val hex = "0123456789ABCDEF"
+        for (byte in this@encodedGroupFixture.encodeToByteArray()) {
+            val value = byte.toInt() and 0xff
+            val c = value.toChar()
+            if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "-._~") append(c)
+            else { append('%'); append(hex[value shr 4]); append(hex[value and 15]) }
+        }
     }
 
     private fun row(subject: String, lookup: String? = null, maze: String? = null): String = buildString {

@@ -2948,6 +2948,11 @@
     <string name="person_detail_born">Born</string>
     <string name="person_detail_place_of_birth">Place of birth</string>
     <string name="person_detail_credits">Credits</string>
+    <string name="person_load_more_credits">Load more credits</string>
+    <string name="person_loading_more_credits">Loading more credits…</string>
+    <string name="person_browse_older_credits">Browse older credits</string>
+    <string name="person_back_to_first_credits">Back to first credits</string>
+    <string name="person_no_loaded_credits">No loaded credits in this view yet</string>
     <string name="person_detail_biography">Biography</string>
     <string name="entity_browse_country">Country</string>
     <string name="entity_browse_type">Type</string>

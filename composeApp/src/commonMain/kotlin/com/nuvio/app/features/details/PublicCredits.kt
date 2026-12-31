@@ -47,6 +47,7 @@ internal data class PublicCredits(
     val died: String? = null,
     val place: String? = null,
     val mazePersonId: Int? = null,
+    val wikiPage: PublicCreditPageInfo? = null,
 )
 
 internal enum class MazeCreditKind(val path: String) {
@@ -109,26 +110,108 @@ internal fun List<JsonObject>.creditIdentities(kind: String): Map<String, String
             if (name != null && id != null) name to id else null
         }.toMap()
 
-internal fun creditQuery(id: String, kind: CreditKind, language: String): String? {
-    if (!qid.matches(id)) return null
+internal fun creditQuery(
+    id: String,
+    kind: CreditKind,
+    language: String,
+    missingMedia: PublicCreditMedia? = null,
+    page: PublicCreditPageRequest? = null,
+): String? {
+    if (!qid.matches(id) || page?.isValid() == false ||
+        (page?.media != null && missingMedia != null && page.media != missingMedia)
+    ) return null
+    val requestedMedia = page?.media ?: missingMedia
+    val typedFilter = requestedMedia?.let { """FILTER(?type = "${it.type}")""" }.orEmpty()
+    val sortExpression = """IF(STRENDS(COALESCE(?releaseKey, ""), "-99-99"), SUBSTR(?releaseKey, 1, 4), COALESCE(?releaseKey, ""))"""
+    val pageFilter = page?.let { request ->
+        val after = request.after
+        val boundary = if (after == null) "" else """
+            FILTER(?pageSort < "${after.releaseSortKey}" ||
+                   (?pageSort = "${after.releaseSortKey}" && STR(?work) > "http://www.wikidata.org/entity/${after.workQid}"))
+        """.trimIndent()
+        "BIND($sortExpression AS ?pageSort)\n$boundary"
+    }.orEmpty()
+    val orderBy = if (page == null) "DESC($sortExpression) ?work" else "DESC(?pageSort) STR(?work)"
+    val limit = page?.let { it.size + 1 } ?: 300
+    val pagedClassFamilies = page != null
+    val classes = if (pagedClassFamilies) """(wd:Q11424 "movie") (wd:Q506240 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") (wd:Q526877 "series")"""
+        else """(wd:Q11424 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series")"""
+    val classPath = if (pagedClassFamilies) "wdt:P31/wdt:P279*" else "wdt:P31"
+    val excludeParts = if (pagedClassFamilies) """
+        FILTER NOT EXISTS {
+          VALUES ?partClass { wd:Q1983062 wd:Q21191270 wd:Q3464665 wd:Q61704031 wd:Q24856 }
+          ?work wdt:P31/wdt:P279* ?partClass.
+        }
+    """.trimIndent() else ""
     val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
+    // A person's independent date/place facts must not multiply every credited title.
+    // Each header subquery contributes at most one uniquely supported value.
     val facts = if (kind == CreditKind.PERSON) """
-        OPTIONAL { ?subject p:P569/psv:P569 ?b. ?b wikibase:timePrecision 11; wikibase:timeValue ?born. }
-        OPTIONAL { ?subject p:P570/psv:P570 ?d. ?d wikibase:timePrecision 11; wikibase:timeValue ?died. }
-        OPTIONAL { ?subject wdt:P19 ?place. }
-    """ else "OPTIONAL { ?subject wdt:P17 ?place. }"
+        OPTIONAL {
+          SELECT ?subject (SAMPLE(?bornValue) AS ?born) WHERE {
+            VALUES ?subject { wd:$id }
+            ?subject p:P569/psv:P569 ?b. ?b wikibase:timePrecision 11; wikibase:timeValue ?bornValue.
+          } GROUP BY ?subject HAVING (COUNT(DISTINCT ?bornValue) = 1)
+        }
+        OPTIONAL {
+          SELECT ?subject (SAMPLE(?diedValue) AS ?died) WHERE {
+            VALUES ?subject { wd:$id }
+            ?subject p:P570/psv:P570 ?d. ?d wikibase:timePrecision 11; wikibase:timeValue ?diedValue.
+          } GROUP BY ?subject HAVING (COUNT(DISTINCT ?diedValue) = 1)
+        }
+        OPTIONAL {
+          SELECT ?subject (SAMPLE(?placeValue) AS ?place) WHERE {
+            VALUES ?subject { wd:$id }
+            ?subject wdt:P19 ?placeValue.
+          } GROUP BY ?subject HAVING (COUNT(DISTINCT ?placeValue) = 1)
+        }
+    """ else """
+        OPTIONAL {
+          SELECT ?subject (SAMPLE(?placeValue) AS ?place) WHERE {
+            VALUES ?subject { wd:$id }
+            ?subject wdt:P17 ?placeValue.
+          } GROUP BY ?subject HAVING (COUNT(DISTINCT ?placeValue) = 1)
+        }
+    """
+    // Group release observations before the title limit. A year/month-only
+    // date sorts after a precise day in the same year, but remains year-only
+    // when decoded; never expose Wikibase's padded month/day as a premiere.
     return """
-        SELECT DISTINCT ?subject ?subjectDescription ?born ?died ?placeLabel ?work ?workLabel ?type ?code ?release ?precision WHERE {
-          VALUES ?subject { wd:$id }
-          $facts
-          OPTIONAL {
-            VALUES (?class ?type) { (wd:Q11424 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") }
-            ?work ${kind.relation} ?subject; wdt:P31 ?class; wdt:P345 ?code.
-            OPTIONAL { ?work p:P577 ?statement. ?statement a wikibase:BestRank; psv:P577 ?date.
-                       ?date wikibase:timeValue ?release; wikibase:timePrecision ?precision. }
+        SELECT DISTINCT ?subject ?subjectDescription ?born ?died ?placeLabel ?work ?workLabel ?type ?code ?releaseKey WHERE {
+          {
+            VALUES ?subject { wd:$id }
+            $facts
+          }
+          UNION {
+            SELECT ?subject ?work ?type ?code ?releaseKey WHERE {
+              {
+                SELECT ?subject ?work (SAMPLE(?candidateType) AS ?type) (SAMPLE(?candidateCode) AS ?code)
+                       (MIN(?releaseSortKey) AS ?releaseKey) WHERE {
+                  VALUES ?subject { wd:$id }
+                  VALUES (?class ?candidateType) { $classes }
+                  ?work ${kind.relation} ?subject; $classPath ?class; wdt:P345 ?candidateCode.
+                  $excludeParts
+                  OPTIONAL {
+                    ?work p:P577 ?statement. ?statement a wikibase:BestRank; psv:P577 ?date.
+                    ?date wikibase:timeValue ?release; wikibase:timePrecision ?precision.
+                    FILTER(?precision IN (9,10,11) && YEAR(?release) >= 1000 && YEAR(?release) <= 9999)
+                    FILTER(?precision = 9 || (MONTH(?release) >= 1 && MONTH(?release) <= 12))
+                    BIND(IF(?precision = 11, SUBSTR(STR(?release), 1, 10),
+                         CONCAT(STR(YEAR(?release)), "-99-99")) AS ?releaseSortKey)
+                  }
+                } GROUP BY ?subject ?work
+                  HAVING (COUNT(DISTINCT ?candidateCode) = 1 && COUNT(DISTINCT ?candidateType) = 1)
+              }
+              FILTER(REGEX(STR(?code), "^tt[0-9]{7,10}$"))
+              # Do not let the title cap hide a conflicting public identity.
+              FILTER NOT EXISTS { ?otherWork wdt:P345 ?code. FILTER(?otherWork != ?work) }
+              $typedFilter
+              $pageFilter
+            } ORDER BY $orderBy
+              LIMIT $limit
           }
           SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul". }
-        } LIMIT 300
+        }
     """.trimIndent()
 }
 
@@ -156,6 +239,17 @@ internal fun List<JsonObject>.firstPublicRelease(): PublicRelease? {
     return dates.minWithOrNull(compareBy<PublicRelease> { it.year }.thenBy { it.day == null }.thenBy { it.day })
 }
 
+/** Grouped credit response dates use a reversible ordering key, not a padded display date. */
+private fun List<JsonObject>.creditPublicRelease(): PublicRelease? {
+    val keys = mapNotNull { it.binding("releaseKey") }
+    if (keys.isEmpty()) return firstPublicRelease()
+    val key = keys.distinct().singleOrNull()?.takeIf { it.length == 10 } ?: return null
+    val year = key.take(4).takeIf { it.toIntOrNull() in 1000..9999 } ?: return null
+    if (key == "$year-99-99") return PublicRelease(year, null)
+    val day = key.day()?.takeIf { it == key } ?: return null
+    return PublicRelease(year, day)
+}
+
 internal fun parseCredits(body: String, id: String): PublicCredits {
     val rows = Json.parseToJsonElement(body).jsonObject["results"]?.jsonObject?.get("bindings")
         ?.jsonArray.orEmpty().filterIsInstance<JsonObject>().filter { it.entity("subject") == id }
@@ -171,7 +265,7 @@ internal fun parseCredits(body: String, id: String): PublicCredits {
         if (group.any { it.entity("work") != work || it.binding("type") != row.binding("type") }) return@mapNotNull null
         val type = row.binding("type")?.takeIf { it == "movie" || it == "series" } ?: return@mapNotNull null
         val name = row.label("workLabel") ?: return@mapNotNull null
-        val release = group.firstPublicRelease()
+        val release = group.creditPublicRelease()
         title(code, type, name, release?.year, release?.day)
     }.sortedByDescending { it.rawReleaseDate ?: it.releaseInfo }
     return PublicCredits(titles, unique("subjectDescription"), unique("born")?.day(), unique("died")?.day(), unique("placeLabel"))
