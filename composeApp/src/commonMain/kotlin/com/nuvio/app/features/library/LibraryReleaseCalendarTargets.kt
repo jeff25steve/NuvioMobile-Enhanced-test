@@ -37,21 +37,20 @@ internal fun libraryReleaseCalendarTargetItems(
     premiereLimit: Int = LIBRARY_RELEASE_CALENDAR_MAX_PREMIERE_TARGETS,
 ): List<LibraryItem> {
     val safeLimit = limit.coerceAtLeast(0)
-    val idsByAlias = mutableMapOf<String, MutableSet<String>>()
-    val libraryByAlias = mutableMapOf<String, LibraryItem>()
-    fun aliasesFor(item: LibraryItem): Set<String> {
-        val direct = item.calendarIdentityAliases()
-        return direct + direct.flatMap { siblings[it].orEmpty() }
-    }
+    // A single record per alias; non-overlapping aliases share their original
+    // immutable set instead of allocating a redundant mutable set per alias.
+    val libraryByAlias = mutableMapOf<String, CalendarAliasRecord>()
+    fun aliasesFor(item: LibraryItem): Set<String> = item.expandedCalendarAliases(siblings)
 
     library.asSequence()
         .filter { it.isCalendarSeries() }
         .forEach { item ->
             val aliases = aliasesFor(item)
             aliases.forEach { alias ->
-                idsByAlias.getOrPut(alias) { linkedSetOf() }.addAll(aliases)
-                // Preserve the first library item for shared aliases, matching putIfAbsent semantics.
-                libraryByAlias.getOrPut(alias) { item }
+                // Preserve the first library item and the ordered union for shared aliases.
+                val existing = libraryByAlias[alias]
+                if (existing == null) libraryByAlias[alias] = CalendarAliasRecord(item, aliases)
+                else existing.addAliases(aliases)
             }
         }
 
@@ -65,21 +64,45 @@ internal fun libraryReleaseCalendarTargetItems(
             alias in droppedInLibraryAliases || isDropped(alias)
         } || item.isPausedOrDroppedForCalendar()
 
-    val targets = ArrayList<LibraryItem>()
+    val selected = ArrayList<LibraryItem>()
+    val selectedAliases = HashSet<String>()
     val followedIds = HashSet<String>()
+    var acceptedCount = 0L
 
     // Upcoming shows can survive the cap. In that case even a non-upcoming candidate
     // must still participate in alias de-duplication, exactly as it did before capping.
-    fun canFollowMore(): Boolean = targets.size < safeLimit || upcomingIds.isNotEmpty()
+    fun canFollowMore(): Boolean = acceptedCount < safeLimit || upcomingIds.isNotEmpty()
 
     fun follow(candidate: LibraryItem) {
         if (!canFollowMore()) return
-        val target = libraryByAlias[candidate.id] ?: candidate
-        val aliases = idsByAlias[target.id].orEmpty() + aliasesFor(target)
+        val target = libraryByAlias[candidate.id]?.first ?: candidate
+        val directAliases = aliasesFor(target)
+        val knownAliases = libraryByAlias[target.id]?.aliases.orEmpty()
+        val aliases = when {
+            knownAliases.isEmpty() -> directAliases
+            knownAliases.containsAll(directAliases) -> knownAliases
+            else -> knownAliases + directAliases
+        }
         if (aliases.any { it in followedIds } || target.id in followedIds) return
         followedIds += aliases
         followedIds += target.id
-        targets += target
+        // Every accepted target still participates in history alias de-duplication.
+        // Keep only the original capped prefix and admissible upcoming extras, in
+        // original order, rather than materializing an arbitrarily large tail.
+        if (acceptedCount < safeLimit) {
+            selected += target
+            if (upcomingIds.isNotEmpty()) {
+                selectedAliases += directAliases
+                selectedAliases += target.id
+            }
+        } else if (target.id in upcomingIds || aliases.any { it in upcomingIds }) {
+            if (target.id !in selectedAliases && aliases.none { it in selectedAliases }) {
+                selected += target
+                selectedAliases += aliases
+                selectedAliases += target.id
+            }
+        }
+        acceptedCount++
     }
 
     // Premiere eligibility uses the full history, including rows beyond the regular cap.
@@ -135,60 +158,55 @@ internal fun libraryReleaseCalendarTargetItems(
 
     followHistory(nowEpochMs - LIBRARY_RELEASE_CALENDAR_RECENT_HISTORY_MS)
     if (canFollowMore()) {
-        val followedLibrary = library.asSequence()
-            .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
-            .filterNot(::isLeftOut)
-            .sortedWith(compareBy<LibraryItem> { it.calendarFollowRank() }.thenByDescending { it.savedAtEpochMs })
-            .partition { it.calendarSimklStatus() == SimklListStatus.COMPLETED }
-
-        followedLibrary.second.forEach(::follow)
-        followHistory(Long.MIN_VALUE)
-        followedLibrary.first.forEach(::follow)
-    }
-
-    val selected = if (targets.size <= safeLimit) {
-        targets.toMutableList()
-    } else {
-        val capped = targets.take(safeLimit).toMutableList()
-        val selectedIds = capped.flatMapTo(HashSet()) { aliasesFor(it) + it.id }
-        targets.drop(safeLimit)
-            .filter { candidate ->
-                (idsByAlias[candidate.id].orEmpty() + aliasesFor(candidate) + candidate.id)
-                    .any { it in upcomingIds }
-            }
-            .forEach { candidate ->
-                val aliases = idsByAlias[candidate.id].orEmpty() + aliasesFor(candidate) + candidate.id
-                if (aliases.none { it in selectedIds }) {
-                    capped += candidate
-                    selectedIds += aliases
+        // Four static rank buckets have exactly the original stable comparator
+        // order. Compute rank once, avoid sorting unused ranks, and keep an
+        // already-newest-first repository snapshot in its original order.
+        val followedByRank = Array(4) { ArrayList<LibraryItem>() }
+        val completed = ArrayList<LibraryItem>()
+        for (item in library) {
+            if (!item.isCalendarSeries() || !item.id.isCalendarTrackable() ||
+                !item.isFollowedForCalendar() || isLeftOut(item)
+            ) continue
+            val status = item.calendarSimklStatus()
+            if (status == SimklListStatus.COMPLETED) completed += item
+            else followedByRank[status.calendarFollowRank()] += item
+        }
+        fun followRankBucket(bucket: MutableList<LibraryItem>) {
+            if (!canFollowMore()) return
+            for (index in 1 until bucket.size) {
+                if (bucket[index - 1].savedAtEpochMs < bucket[index].savedAtEpochMs) {
+                    bucket.sortByDescending { it.savedAtEpochMs }
+                    break
                 }
             }
-        capped
+            for (item in bucket) {
+                if (!canFollowMore()) break
+                follow(item)
+            }
+        }
+        followedByRank.forEach(::followRankBucket)
+        followHistory(Long.MIN_VALUE)
+        followRankBucket(completed)
     }
 
     if (premiereExclusions == null) return selected
 
-    val premiereCandidates = library.asSequence()
+    val selectedIds = selected.flatMapTo(HashSet()) { aliasesFor(it) + it.id }
+    val premiereNewest = StableCalendarNewest(premiereLimit.coerceAtLeast(0))
+    library.asSequence()
         .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
         .filterNot(::isLeftOut)
-        .filter { item ->
+        .forEach { item ->
             val related = aliasesFor(item)
-            related.none { it in premiereExclusions }
-        }
-        .filter { item ->
+            if (related.any { it in premiereExclusions }) return@forEach
             val releaseYear = item.releaseInfo?.let(calendarReleaseYearPattern::find)?.value?.toIntOrNull()
-            releaseYear == null || releaseYear >= currentYear - 1
+            if (releaseYear != null && releaseYear < currentYear - 1) return@forEach
+            if (item.id in selectedIds || related.any { it in selectedIds }) return@forEach
+            // The old sorted-then-distinct pass chose the newest member of each
+            // alias group (first input on timestamp ties). Keep only winning top-K.
+            premiereNewest.offer(item, related.sorted().joinToString("|"))
         }
-        .sortedByDescending { it.savedAtEpochMs }
-        .toList()
-
-    val selectedIds = selected.flatMapTo(HashSet()) { aliasesFor(it) + it.id }
-    val premiereExtras = premiereCandidates.asSequence()
-        .filter { candidate -> (aliasesFor(candidate) + candidate.id).none { it in selectedIds } }
-        .distinctBy { candidate -> aliasesFor(candidate).sorted().joinToString("|") }
-        .take(premiereLimit.coerceAtLeast(0))
-        .toList()
-    return selected + premiereExtras
+    return selected + premiereNewest.results()
 }
 
 // Keep the selector valid for unordered inputs without copying either published snapshot.
@@ -219,10 +237,7 @@ internal fun libraryReleaseCalendarPremiereTargetItems(
     currentYear: Int = CurrentDateProvider.todayIsoDate().take(4).toIntOrNull() ?: 0,
     limit: Int = LIBRARY_RELEASE_CALENDAR_MAX_PREMIERE_TARGETS,
 ): List<LibraryItem> {
-    fun aliasesFor(item: LibraryItem): Set<String> {
-        val direct = item.calendarIdentityAliases()
-        return direct + direct.flatMap { siblings[it].orEmpty() }
-    }
+    fun aliasesFor(item: LibraryItem): Set<String> = item.expandedCalendarAliases(siblings)
 
     val excludedAliases = library.asSequence()
         .filter { it.isPausedOrDroppedForCalendar() }
@@ -235,11 +250,13 @@ internal fun libraryReleaseCalendarPremiereTargetItems(
         .filter { it.season != null }
         .mapTo(HashSet()) { it.id }
 
-    return library.asSequence()
+    val newest = StableCalendarNewest(limit.coerceAtLeast(0))
+    val distinct = HashSet<String>()
+    library.asSequence()
         .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
-        .filterNot { item ->
+        .forEach { item ->
             val aliases = aliasesFor(item)
-            item.isPausedOrDroppedForCalendar() ||
+            if (item.isPausedOrDroppedForCalendar() ||
                 aliases.any { alias ->
                     alias in excludedAliases ||
                         alias in hiddenIds ||
@@ -247,15 +264,123 @@ internal fun libraryReleaseCalendarPremiereTargetItems(
                         alias in watchedEpisodeIds ||
                         isDropped(alias)
                 }
-        }
-        .filter { item ->
+            ) return@forEach
             val releaseYear = item.releaseInfo?.let(calendarReleaseYearPattern::find)?.value?.toIntOrNull()
-            releaseYear == null || releaseYear >= currentYear - 1
+            if (releaseYear != null && releaseYear < currentYear - 1) return@forEach
+            val key = aliases.sorted().joinToString("|")
+            // Here the original distinct-before-sort policy retained the first
+            // input even if a later duplicate was newer; preserve that exactly.
+            if (distinct.add(key)) newest.offer(item, key)
         }
-        .distinctBy { item -> aliasesFor(item).sorted().joinToString("|") }
-        .sortedByDescending { it.savedAtEpochMs }
-        .take(limit.coerceAtLeast(0))
-        .toList()
+    return newest.results()
+}
+
+/** The same first item and insertion-ordered alias union, copied only on overlap. */
+private class CalendarAliasRecord(
+    val first: LibraryItem,
+    private val initial: Set<String>,
+) {
+    private var merged: MutableSet<String>? = null
+    val aliases: Set<String> get() = merged ?: initial
+
+    fun addAliases(incoming: Set<String>) {
+        val existing = merged
+        if (existing != null) {
+            existing.addAll(incoming)
+        } else if (!initial.containsAll(incoming)) {
+            merged = initial.toMutableSet().also { it.addAll(incoming) }
+        }
+    }
+}
+
+/** Preserve exact direct-first sibling order without allocating an empty expansion. */
+private fun LibraryItem.expandedCalendarAliases(siblings: Map<String, Set<String>>): Set<String> {
+    val direct = calendarIdentityAliases()
+    if (siblings.isEmpty()) return direct
+    var expanded: MutableSet<String>? = null
+    for (id in direct) {
+        for (alias in siblings[id].orEmpty()) {
+            if (alias in direct) continue
+            val result = expanded ?: direct.toMutableSet().also { expanded = it }
+            result += alias
+        }
+    }
+    return expanded ?: direct
+}
+
+/**
+ * Bounded, stable top-K of the best member per alias group, preserving input
+ * order for equal saved timestamps. The worst retained member is at the root.
+ * The cutoff can only improve, so evicted groups need not remain in the index.
+ */
+private class StableCalendarNewest(private val limit: Int) {
+    private data class Ranked(val item: LibraryItem, val key: String, val ordinal: Long)
+    private val heap = ArrayList<Ranked>(minOf(limit, 64))
+    private val positions = HashMap<String, Int>()
+    private var ordinal = 0L
+
+    private fun better(a: Ranked, b: Ranked): Boolean =
+        better(a.item.savedAtEpochMs, a.ordinal, b)
+
+    private fun better(timestamp: Long, inputOrdinal: Long, b: Ranked): Boolean =
+        timestamp > b.item.savedAtEpochMs || timestamp == b.item.savedAtEpochMs && inputOrdinal < b.ordinal
+
+    fun offer(item: LibraryItem, key: String) {
+        if (limit == 0) return
+        val inputOrdinal = ordinal++
+        val timestamp = item.savedAtEpochMs
+        val existing = positions[key]
+        if (existing != null) {
+            if (!better(timestamp, inputOrdinal, heap[existing])) return
+            heap[existing] = Ranked(item, key, inputOrdinal)
+            sink(existing)
+        } else if (heap.size < limit) {
+            positions[key] = heap.size
+            heap += Ranked(item, key, inputOrdinal)
+            rise(heap.lastIndex)
+        } else if (better(timestamp, inputOrdinal, heap[0])) {
+            positions.remove(heap[0].key)
+            heap[0] = Ranked(item, key, inputOrdinal)
+            positions[key] = 0
+            sink(0)
+        }
+    }
+
+    private fun swap(a: Int, b: Int) {
+        val left = heap[a]
+        val right = heap[b]
+        heap[a] = right
+        heap[b] = left
+        positions[left.key] = b
+        positions[right.key] = a
+    }
+
+    private fun rise(start: Int) {
+        var index = start
+        while (index > 0) {
+            val parent = (index - 1) / 2
+            if (!better(heap[parent], heap[index])) break
+            swap(parent, index)
+            index = parent
+        }
+    }
+
+    private fun sink(start: Int) {
+        var index = start
+        while (index < heap.size / 2) {
+            val left = 2 * index + 1
+            val right = left + 1
+            val child = if (right < heap.size && better(heap[left], heap[right])) right else left
+            if (!better(heap[index], heap[child])) break
+            swap(index, child)
+            index = child
+        }
+    }
+
+    fun results(): List<LibraryItem> =
+        heap.sortedWith(
+            compareByDescending<Ranked> { it.item.savedAtEpochMs }.thenBy { it.ordinal },
+        ).map { it.item }
 }
 
 private fun LibraryItem.isFollowedForCalendar(): Boolean =
@@ -269,7 +394,7 @@ private fun LibraryItem.isPausedOrDroppedForCalendar(): Boolean =
         calendarSimklStatus() == SimklListStatus.ON_HOLD ||
         status == TrackingListStatus.DROPPED || status == TrackingListStatus.ON_HOLD
 
-private fun LibraryItem.calendarFollowRank(): Int = when (calendarSimklStatus()) {
+private fun SimklListStatus?.calendarFollowRank(): Int = when (this) {
     SimklListStatus.WATCHING -> 0
     null -> 1
     SimklListStatus.PLAN_TO_WATCH -> 2
