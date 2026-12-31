@@ -421,18 +421,22 @@ internal fun AudioTrackRow(
     if (largeText) {
         // At accessibility text sizes give each real label the full available width.
         // The trailing check must not squeeze text after the track becomes selected.
+        // Explicit child width also keeps short RTL labels' measured bounds aligned
+        // with their full-width paragraph layout.
         Column(
             modifier = rowModifier,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = localizedTrackDisplayName(track.label, track.language, track.index),
+                modifier = Modifier.fillMaxWidth(),
                 color = primaryColor,
                 style = MaterialTheme.typography.titleMedium,
             )
             if (description != null) {
                 Text(
                     text = description,
+                    modifier = Modifier.fillMaxWidth(),
                     color = secondaryColor,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -440,6 +444,7 @@ internal fun AudioTrackRow(
             if (language != null) {
                 Text(
                     text = language,
+                    modifier = Modifier.fillMaxWidth(),
                     color = secondaryColor,
                     style = MaterialTheme.typography.bodySmall,
                 )
