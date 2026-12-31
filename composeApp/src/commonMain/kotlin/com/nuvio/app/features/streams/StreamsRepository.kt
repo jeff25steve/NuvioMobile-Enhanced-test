@@ -399,7 +399,13 @@ object StreamsRepository {
                     smartRanking()?.let(::smartEvaluation) ?: StreamAutoPlayEvaluation()
                 } else StreamAutoPlaySelector.evaluateAutoPlay(
                     firstOnly = false,
-                    streams = _uiState.value.groups.asSequence().flatMap { it.streams },
+                    streams = _uiState.value.groups.asSequence().flatMap { it.streams }.let { candidates ->
+                        // Only the persisted-group early shortcut is constrained by explicit
+                        // filename conflicts. Ordinary provider/manual ranking stays unchanged.
+                        if (bingeGroupOnly) candidates.forEarlyBingeGroupEpisodePreference(
+                            persistedBingeGroup, season, episode,
+                        ) else candidates
+                    },
                     mode = autoPlayMode,
                     regexPattern = playerSettings.streamAutoPlayRegex,
                     source = playerSettings.streamAutoPlaySource,
@@ -445,7 +451,8 @@ object StreamsRepository {
                     val policy = autoPlaySourcePolicy ?: return
                     val debridEnabled = debridSettings.canResolvePlayableLinks
                     val canPrepare: (StreamItem) -> Boolean = { stream ->
-                        policy.canPrepare(stream, debridEnabled)
+                        policy.canPrepare(stream, debridEnabled) &&
+                            stream.allowsEarlyEpisodePreference(season, episode)
                     }
                     val match = groups.preferredEpisodeStream(
                         persistedBingeGroup, expectedFilename, persistedInfoHash, canPrepare,
