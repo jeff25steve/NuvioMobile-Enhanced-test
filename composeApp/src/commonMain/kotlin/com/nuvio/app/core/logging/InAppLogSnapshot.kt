@@ -18,6 +18,7 @@ internal class InAppLogSnapshot private constructor(
     private val chunks: List<Array<InAppLogEntry?>>,
     private val headOffset: Int,
     override val size: Int,
+    private val trailingEqualCount: Int,
 ) : AbstractList<InAppLogEntry>(), RandomAccess {
     override fun get(index: Int): InAppLogEntry {
         if (index < 0 || index >= size) throw IndexOutOfBoundsException("index=$index, size=$size")
@@ -27,6 +28,11 @@ internal class InAppLogSnapshot private constructor(
 
     fun append(entry: InAppLogEntry, limit: Int): InAppLogSnapshot {
         require(limit > 0 && size <= limit)
+        val sameTail = size > 0 && get(size - 1) == entry
+        // At capacity, appending an equal entry to an entirely uniform
+        // window cannot change its List value; StateFlow already conflates it.
+        if (size == limit && sameTail && trailingEqualCount == size) return this
+        val nextTailCount = if (sameTail) minOf(trailingEqualCount + 1, limit) else 1
         val next = chunks.toMutableList()
         val end = (headOffset + size) % LOG_CHUNK_SIZE
         if (end == 0) {
@@ -46,11 +52,24 @@ internal class InAppLogSnapshot private constructor(
                 offset++
             }
         }
-        return InAppLogSnapshot(next, offset, minOf(size + 1, limit))
+        return InAppLogSnapshot(next, offset, minOf(size + 1, limit), nextTailCount)
     }
 
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        // These are exact derived properties of List contents, not hashes.
+        // Equal lists must share both; near-uniform advancing log windows
+        // can reject equality without scanning a long identical prefix.
+        if (other is InAppLogSnapshot && (size != other.size ||
+                trailingEqualCount != other.trailingEqualCount ||
+                (size > 0 && get(size - 1) != other[other.size - 1]))) return false
+        return super.equals(other)
+    }
+
+    override fun hashCode(): Int = super.hashCode()
+
     companion object {
-        val Empty = InAppLogSnapshot(emptyList(), 0, 0)
+        val Empty = InAppLogSnapshot(emptyList(), 0, 0, 0)
     }
 }
 
