@@ -312,6 +312,7 @@ internal object OpenMetadata {
         kind: CreditKind,
         owner: MetadataAccessOwner? = captureMetadataAccessOwner(),
         missingMedia: PublicCreditMedia? = null,
+        initialPage: PublicCreditPageRequest? = null,
     ): PublicCredits {
         val currentOwner = owner?.takeIf { it.isCurrent() } ?: return PublicCredits()
         if (source.wikiId == null && source.mazeId == null) return PublicCredits()
@@ -320,18 +321,32 @@ internal object OpenMetadata {
         return withContext(Dispatchers.Default) {
             if (!stillAllowed()) return@withContext PublicCredits()
             val language = TmdbSettingsRepository.snapshot().language
-            val query = source.wikiId?.let { creditQuery(it, kind, language, missingMedia) }
-            val person = source.mazeId?.takeIf { kind == CreditKind.PERSON && missingMedia != PublicCreditMedia.MOVIE && it > 0 }
+            val wikiId = source.wikiId
+            val effectiveMedia = initialPage?.media ?: missingMedia
+            val query = wikiId?.let { creditQuery(it, kind, language, missingMedia, initialPage) }
+            val person = source.mazeId?.takeIf { kind == CreditKind.PERSON && effectiveMedia != PublicCreditMedia.MOVIE && it > 0 }
             val merged = collectPublicCredits(
                 personId = person,
                 fromWiki = {
-                    if (query == null || !stillAllowed()) PublicCredits() else {
+                    if (query == null || wikiId == null || !stillAllowed()) PublicCredits() else {
                         wiki.fetch(
                             "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter(),
                             isCurrentOwner = ::stillAllowed,
                             cacheOwner = currentOwner,
-                        )?.let { runCatching { parseCredits(it, source.wikiId) }.getOrNull() }
-                            ?: PublicCredits()
+                        )?.let { body ->
+                            if (initialPage == null) {
+                                runCatching { parseCredits(body, wikiId) }.getOrNull()
+                            } else {
+                                val parsed = parsePublicCreditPage(body, wikiId, initialPage)
+                                parsed?.credits?.copy(wikiPage = PublicCreditPageInfo(parsed.nextCursor))
+                                    // Keep valid existing partial credits if only the strict cursor
+                                    // proof failed. No continuation is inferred from that response.
+                                    ?: runCatching {
+                                        val fallback = parseCredits(body, wikiId)
+                                        fallback.copy(titles = fallback.titles.take(initialPage.size))
+                                    }.getOrNull()
+                            }
+                        } ?: PublicCredits()
                     }
                 },
                 fromMaze = { id, creditKind ->
@@ -345,9 +360,41 @@ internal object OpenMetadata {
             if (!stillAllowed()) return@withContext PublicCredits()
             // A new cross-provider supplement must not borrow a raw Home snapshot
             // whose historical source admission is not represented by this route.
-            val decorated = if (missingMedia != null) merged else
+            val decorated = if (effectiveMedia != null) merged else
                 merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
             if (stillAllowed()) decorated else PublicCredits()
+        }
+    }
+
+    internal fun canLoadPublicEntityCredits(kind: CreditKind, owner: MetadataAccessOwner): Boolean =
+        kind != CreditKind.PERSON && owner.isCurrent() && creditAllowed(kind)
+
+    /**
+     * One explicit bounded public-credit page. The caller owns the route and
+     * request cursor; no name search, implicit owner recapture, new transport
+     * or credentials, and no new raw Home enrichment for continuation pages.
+     */
+    suspend fun publicCreditPage(
+        source: CreditSource,
+        kind: CreditKind,
+        owner: MetadataAccessOwner,
+        request: PublicCreditPageRequest,
+        isCurrentRoute: () -> Boolean = { true },
+    ): PublicCreditPage? {
+        val subject = source.wikiId ?: return null
+        fun stillAllowed(): Boolean = owner.isCurrent() && isCurrentRoute() && creditAllowed(kind)
+        if (!request.isValid() || !stillAllowed()) return null
+        return withContext(Dispatchers.Default) {
+            if (!stillAllowed()) return@withContext null
+            val language = TmdbSettingsRepository.snapshot().language
+            val query = creditQuery(subject, kind, language, page = request) ?: return@withContext null
+            val body = wiki.fetch(
+                "https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter(),
+                isCurrentOwner = ::stillAllowed,
+                cacheOwner = owner,
+            ) ?: return@withContext null
+            if (!stillAllowed()) return@withContext null
+            parsePublicCreditPage(body, subject, request)?.takeIf { stillAllowed() }
         }
     }
 

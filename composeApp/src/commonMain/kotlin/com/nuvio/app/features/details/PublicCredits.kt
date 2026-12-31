@@ -47,6 +47,7 @@ internal data class PublicCredits(
     val died: String? = null,
     val place: String? = null,
     val mazePersonId: Int? = null,
+    val wikiPage: PublicCreditPageInfo? = null,
 )
 
 internal enum class MazeCreditKind(val path: String) {
@@ -109,8 +110,39 @@ internal fun List<JsonObject>.creditIdentities(kind: String): Map<String, String
             if (name != null && id != null) name to id else null
         }.toMap()
 
-internal fun creditQuery(id: String, kind: CreditKind, language: String, missingMedia: PublicCreditMedia? = null): String? {
-    if (!qid.matches(id)) return null
+internal fun creditQuery(
+    id: String,
+    kind: CreditKind,
+    language: String,
+    missingMedia: PublicCreditMedia? = null,
+    page: PublicCreditPageRequest? = null,
+): String? {
+    if (!qid.matches(id) || page?.isValid() == false ||
+        (page?.media != null && missingMedia != null && page.media != missingMedia)
+    ) return null
+    val requestedMedia = page?.media ?: missingMedia
+    val typedFilter = requestedMedia?.let { """FILTER(?type = "${it.type}")""" }.orEmpty()
+    val sortExpression = """IF(STRENDS(COALESCE(?releaseKey, ""), "-99-99"), SUBSTR(?releaseKey, 1, 4), COALESCE(?releaseKey, ""))"""
+    val pageFilter = page?.let { request ->
+        val after = request.after
+        val boundary = if (after == null) "" else """
+            FILTER(?pageSort < "${after.releaseSortKey}" ||
+                   (?pageSort = "${after.releaseSortKey}" && STR(?work) > "http://www.wikidata.org/entity/${after.workQid}"))
+        """.trimIndent()
+        "BIND($sortExpression AS ?pageSort)\n$boundary"
+    }.orEmpty()
+    val orderBy = if (page == null) "DESC($sortExpression) ?work" else "DESC(?pageSort) STR(?work)"
+    val limit = page?.let { it.size + 1 } ?: 300
+    val entityClassFamilies = page != null && kind != CreditKind.PERSON
+    val classes = if (entityClassFamilies) """(wd:Q11424 "movie") (wd:Q506240 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") (wd:Q526877 "series")"""
+        else """(wd:Q11424 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series")"""
+    val classPath = if (entityClassFamilies) "wdt:P31/wdt:P279*" else "wdt:P31"
+    val excludeParts = if (entityClassFamilies) """
+        FILTER NOT EXISTS {
+          VALUES ?partClass { wd:Q21191270 wd:Q3464665 wd:Q61704031 wd:Q24856 }
+          ?work wdt:P31/wdt:P279* ?partClass.
+        }
+    """.trimIndent() else ""
     val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
     // A person's independent date/place facts must not multiply every credited title.
     // Each header subquery contributes at most one uniquely supported value.
@@ -156,8 +188,9 @@ internal fun creditQuery(id: String, kind: CreditKind, language: String, missing
                 SELECT ?subject ?work (SAMPLE(?candidateType) AS ?type) (SAMPLE(?candidateCode) AS ?code)
                        (MIN(?releaseSortKey) AS ?releaseKey) WHERE {
                   VALUES ?subject { wd:$id }
-                  VALUES (?class ?candidateType) { (wd:Q11424 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") }
-                  ?work ${kind.relation} ?subject; wdt:P31 ?class; wdt:P345 ?candidateCode.
+                  VALUES (?class ?candidateType) { $classes }
+                  ?work ${kind.relation} ?subject; $classPath ?class; wdt:P345 ?candidateCode.
+                  $excludeParts
                   OPTIONAL {
                     ?work p:P577 ?statement. ?statement a wikibase:BestRank; psv:P577 ?date.
                     ?date wikibase:timeValue ?release; wikibase:timePrecision ?precision.
@@ -170,11 +203,12 @@ internal fun creditQuery(id: String, kind: CreditKind, language: String, missing
                   HAVING (COUNT(DISTINCT ?candidateCode) = 1 && COUNT(DISTINCT ?candidateType) = 1)
               }
               FILTER(REGEX(STR(?code), "^tt[0-9]{7,10}$"))
-              ${missingMedia?.let { """FILTER(?type = "${it.type}")""" }.orEmpty()}
               # Do not let the title cap hide a conflicting public identity.
               FILTER NOT EXISTS { ?otherWork wdt:P345 ?code. FILTER(?otherWork != ?work) }
-            } ORDER BY DESC(IF(STRENDS(COALESCE(?releaseKey, ""), "-99-99"), SUBSTR(?releaseKey, 1, 4), COALESCE(?releaseKey, ""))) ?work
-              LIMIT 300
+              $typedFilter
+              $pageFilter
+            } ORDER BY $orderBy
+              LIMIT $limit
           }
           SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul". }
         }
