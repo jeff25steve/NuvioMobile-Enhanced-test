@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.util.AtomicFile
+import android.util.Log
 import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.servers.ServerStorage
 import com.nuvio.app.features.streams.StreamSubtitle
@@ -8,6 +9,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
@@ -63,7 +65,13 @@ private data class PersistedDownloadSourceData(
     override fun toString(): String = "PersistedDownloadSourceData(redacted)"
 }
 
-internal class AndroidDownloadStore(private val directory: File) {
+/** Keyed resume cannot start unless its secret survives the encrypted source write. */
+internal class DownloadResumeKeyPersistenceException : IOException("Unable to persist download resume key")
+
+internal class AndroidDownloadStore(
+    private val directory: File,
+    private val readResumeKeyProof: (String) -> String? = ServerStorage::read,
+) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
     private val state = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { MutableStateFlow(load()) }
@@ -119,6 +127,41 @@ internal class AndroidDownloadStore(private val directory: File) {
         }
     }
 
+    // The failed encrypted write/readback cannot safely be retried by saving the
+    // same source while reporting failure. Retire only this active generation,
+    // clear the proof and leave the encrypted sidecar untouched.
+    fun failResumeKeyPersistence(fileName: String, generation: String): AndroidDownloadTransfer? =
+        synchronized(lock) {
+            val current = get(fileName)?.takeIf {
+                it.generation == generation && it.item.status == DownloadStatus.Downloading
+            } ?: return@synchronized null
+            val failed = current.copy(
+                validator = null,
+                validatorFingerprint = null,
+                resumeKey = null,
+                item = current.item.copy(
+                    status = DownloadStatus.Failed,
+                    errorMessage = DownloadFailureKind.Storage.message,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                ),
+            )
+            try {
+                writeTransferRecord(
+                    recordFile(fileName),
+                    failed.copy(item = failed.item.copy(subtitleRequests = emptyList())),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Storage may also be unavailable for the ordinary record.
+                // Publish the terminal error in memory; no bytes are admitted.
+                // A later restore of the old record must re-admit its proof.
+                Log.w("NuvioDownloads", "Unable to persist failed download state")
+            }
+            stateFlow.value = stateFlow.value + (fileName to failed)
+            failed
+        }
+
     fun remove(fileName: String, generation: String): AndroidDownloadTransfer? = synchronized(lock) {
         val current = get(fileName)?.takeIf { it.generation == generation } ?: return@synchronized null
         ServerStorage.write(sourceStorageKey(fileName), null)
@@ -144,12 +187,23 @@ internal class AndroidDownloadStore(private val directory: File) {
         )
         val sourceJson = sourcePayload.takeUnless { it.isEmpty }?.let { json.encodeToString(it) }
         val storageKey = sourceStorageKey(transfer.item.fileName)
-        if (ServerStorage.read(storageKey) != sourceJson) {
-            ServerStorage.write(storageKey, sourceJson)
+        if (sourcePayload.resumeKey == null) {
+            if (ServerStorage.read(storageKey) != sourceJson) ServerStorage.write(storageKey, sourceJson)
+        } else {
             // The keyed proof must never be published before its secret can be
-            // recovered. A missing key after a crash can only force a restart.
-            if (sourcePayload.resumeKey != null && ServerStorage.read(storageKey) != sourceJson) {
-                throw IOException("Unable to persist download resume key")
+            // recovered. Neither provider exceptions nor raw source data may
+            // escape this new key-admission failure path.
+            try {
+                if (ServerStorage.read(storageKey) != sourceJson) {
+                    ServerStorage.write(storageKey, sourceJson)
+                    if (readResumeKeyProof(storageKey) != sourceJson) {
+                        throw DownloadResumeKeyPersistenceException()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                throw DownloadResumeKeyPersistenceException()
             }
         }
 
