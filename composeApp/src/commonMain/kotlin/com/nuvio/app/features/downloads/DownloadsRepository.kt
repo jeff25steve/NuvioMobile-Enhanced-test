@@ -31,6 +31,7 @@ object DownloadsRepository {
     private val _hasUnseenCompleted = MutableStateFlow(false)
     val hasUnseenCompleted: StateFlow<Boolean> = _hasUnseenCompleted.asStateFlow()
 
+    private val queueDrainGate = DownloadQueueDrainGate()
     private val activeHandles = mutableMapOf<DownloadOperationKey, DownloadsTaskHandle>()
     private val activeOperations = mutableMapOf<DownloadOperationKey, Long>()
     private var nextOperationGeneration = 0L
@@ -188,11 +189,13 @@ object DownloadsRepository {
         activeHandles.remove(key)?.cancel()
     }
 
-    private fun finishDownloadOperation(key: DownloadOperationKey, generation: Long) {
-        if (!isCurrentOperation(key, generation)) return
-        activeOperations.remove(key)
-        activeHandles.remove(key)
-    }
+    private fun completeDownloadOperation(
+        key: DownloadOperationKey,
+        generation: Long,
+        update: () -> Boolean,
+    ) = completeOwnedDownloadOperation(
+        key, generation, activeOperations, activeHandles, update, ::requestDownloadQueueDrain,
+    )
 
     private fun updateOwnedDownload(
         owner: DownloadProfileOwner,
@@ -638,10 +641,22 @@ object DownloadsRepository {
     }
 
     /** Starts queued downloads until the concurrency limits or network policy stop it. */
-    fun advanceDownloadQueue() {
-        val owner = ensureLoadedForCurrentProfile()
+    fun advanceDownloadQueue() = requestDownloadQueueDrain(currentProfileOwner())
+
+    private fun isCurrentQueueOwner(owner: DownloadProfileOwner): Boolean =
+        currentProfileOwner() == owner && isProfileOwnerCurrent(owner)
+
+    private fun requestDownloadQueueDrain(owner: DownloadProfileOwner) {
+        queueDrainGate.request(owner, ::isCurrentQueueOwner, ::drainDownloadQueue)
+    }
+
+    private fun drainDownloadQueue(owner: DownloadProfileOwner) {
+        if (ensureLoadedForCurrentProfile() != owner || loadedProfileOwner != owner ||
+            !isCurrentQueueOwner(owner)
+        ) return
         val policy = DownloadQueuePolicy.current()
-        val items = _uiState.value.items.toMutableList()
+        val snapshot = _uiState.value.items
+        val items = snapshot.toMutableList()
         val started = mutableListOf<DownloadItem>()
         while (true) {
             val next = policy.nextToStart(items) ?: break
@@ -651,10 +666,36 @@ object DownloadsRepository {
             items[index] = replacement
             started += replacement
         }
-        if (started.isNotEmpty()) {
-            publish(items)
-            persist(owner)
-            started.forEach { item -> startDownload(item, owner) }
+        if (started.isEmpty()) return
+        if (!isCurrentQueueOwner(owner) || loadedProfileOwner != owner) return
+        if (snapshot !== _uiState.value.items || policy != DownloadQueuePolicy.current()) {
+            requestDownloadQueueDrain(owner)
+            return
+        }
+        publish(items)
+        persist(owner)
+        for ((index, item) in started.withIndex()) {
+            // A platform start may synchronously complete, change settings, or switch owner.
+            // Retire only reservations that have not yet started before reconsidering policy.
+            if (!isCurrentQueueOwner(owner) || loadedProfileOwner != owner ||
+                policy != DownloadQueuePolicy.current()
+            ) {
+                for (reserved in started.subList(index, started.size)) {
+                    if (DownloadOperationKey(owner, reserved.id) !in activeOperations) {
+                        updateOwnedDownload(owner, reserved.id) { current ->
+                            if (current.status == DownloadStatus.Downloading &&
+                                current.createdAtEpochMs == reserved.createdAtEpochMs &&
+                                current.fileName == reserved.fileName &&
+                                current.updatedAtEpochMs == reserved.updatedAtEpochMs
+                            ) current.copy(status = DownloadStatus.Queued) else current
+                        }
+                    }
+                }
+                requestDownloadQueueDrain(owner)
+                return
+            }
+            val current = _uiState.value.items.firstOrNull { it.id == item.id }
+            if (current === item) startDownload(item, owner)
         }
     }
 
@@ -923,53 +964,39 @@ object DownloadsRepository {
                 }
             },
             onSuccess = { localFileUri, totalBytes ->
-                if (isCurrentOperation(key, generation)) {
-                    try {
-                        updateOwnedDownload(owner, item.id) { current ->
-                            if (current.status != DownloadStatus.Downloading) current
-                            else current.copy(
-                                status = DownloadStatus.Completed,
-                                localFileUri = localFileUri,
-                                downloadedBytes = if (totalBytes != null && totalBytes > 0L) totalBytes
-                                    else current.downloadedBytes,
-                                totalBytes = totalBytes?.takeIf { it > 0L } ?: current.totalBytes,
-                                errorMessage = null,
-                                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                            )
-                        }
-                    } finally {
-                        finishDownloadOperation(key, generation)
+                completeDownloadOperation(key, generation) {
+                    updateOwnedDownload(owner, item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) current
+                        else current.copy(
+                            status = DownloadStatus.Completed,
+                            localFileUri = localFileUri,
+                            downloadedBytes = if (totalBytes != null && totalBytes > 0L) totalBytes
+                                else current.downloadedBytes,
+                            totalBytes = totalBytes?.takeIf { it > 0L } ?: current.totalBytes,
+                            errorMessage = null,
+                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                        )
                     }
                 }
             },
             onFailure = { message ->
-                if (isCurrentOperation(key, generation)) {
-                    try {
-                        updateOwnedDownload(owner, item.id) { current ->
-                            if (current.status != DownloadStatus.Downloading) current
-                            else current.copy(
-                                status = DownloadStatus.Failed,
-                                errorMessage = safeDownloadFailureMessage(message),
-                                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                            )
-                        }
-                    } finally {
-                        finishDownloadOperation(key, generation)
+                completeDownloadOperation(key, generation) {
+                    updateOwnedDownload(owner, item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) current
+                        else current.copy(
+                            status = DownloadStatus.Failed,
+                            errorMessage = safeDownloadFailureMessage(message),
+                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                        )
                     }
-                    advanceDownloadQueue()
                 }
             },
             onPaused = {
-                if (isCurrentOperation(key, generation)) {
-                    try {
-                        updateOwnedDownload(owner, item.id) { current ->
-                            if (current.status != DownloadStatus.Downloading && current.status != DownloadStatus.Queued) current
-                            else current.copy(status = DownloadStatus.Paused, errorMessage = null)
-                        }
-                    } finally {
-                        finishDownloadOperation(key, generation)
+                completeDownloadOperation(key, generation) {
+                    updateOwnedDownload(owner, item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading && current.status != DownloadStatus.Queued) current
+                        else current.copy(status = DownloadStatus.Paused, errorMessage = null)
                     }
-                    advanceDownloadQueue()
                 }
             },
             onQueued = {
