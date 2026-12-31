@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.*
@@ -169,6 +171,62 @@ class EntityPublicCataloguePagingHostTest {
             assertTrue(opened.isEmpty())
         }
         compose.onNodeWithTag("credit_rail_grid").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h360dp-land")
+    fun compactLandscapeRtlLargeTextKeepsPageActionsAndGridReachable() {
+        val window = mutableStateOf(
+            PublicEntityWindow(
+                initialInfo = PublicCreditPageInfo(cursor),
+                items = listOf(older),
+                currentAfter = cursor,
+                nextCursor = PublicCreditPageCursor("2020", "Q11"),
+                canNext = true,
+                history = listOf(null),
+                failedIntent = PublicEntityPageIntent(
+                    PublicCreditPageRequest(100, PublicCreditMedia.MOVIE, PublicCreditPageCursor("2020", "Q11")),
+                    listOf(null, cursor), false,
+                ),
+            ),
+        )
+        val actions = mutableListOf<PublicEntityPageAction>()
+        compose.setContent {
+            NuvioTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale = 2f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                ) {
+                    CreditRailGrid(
+                        title = "Movies", subtitle = "Fixture studio", items = window.value.items.orEmpty(),
+                        watchedKeys = emptySet(), fullyWatchedSeriesKeys = emptySet(), onBack = {}, onOpenMeta = {},
+                        pageCountOnly = true,
+                        pageFooter = {
+                            PublicEntityPaginationFooter(window.value, false, false) { action ->
+                                actions += action
+                                if (action == PublicEntityPageAction.RETRY) {
+                                    window.value = window.value.copy(failedIntent = null, nextCursor = null, canNext = false)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("credit_rail_back").assertIsDisplayed()
+        compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed()
+        compose.onNodeWithText("Could not load this page. You can try again.").assertIsDisplayed()
+        compose.onNodeWithTag("public_entity_first").assertIsDisplayed()
+        compose.onNodeWithTag("public_entity_previous").assertIsDisplayed()
+        compose.onNodeWithTag("public_entity_retry").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(PublicEntityPageAction.RETRY), actions) }
+        compose.onNodeWithText("No more verified titles from this source.").assertIsDisplayed()
+        compose.onNodeWithTag("public_entity_previous").assertIsDisplayed()
+        compose.onNodeWithTag("public_entity_first").assertIsDisplayed()
+        compose.onNodeWithTag("public_entity_retry").assertDoesNotExist()
+        compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed()
+        capture("landscape-rtl-terminal")
     }
 
     private fun capture(name: String) {

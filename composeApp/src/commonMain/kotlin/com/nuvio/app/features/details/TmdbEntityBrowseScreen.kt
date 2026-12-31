@@ -592,7 +592,10 @@ internal fun PublicEntityPaginationFooter(
             else -> null
         }
         status?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = it, modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (window.canFirst && (window.history.isNotEmpty() || window.historyTruncated)) TextButton(
