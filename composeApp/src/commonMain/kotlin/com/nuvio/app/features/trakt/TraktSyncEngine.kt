@@ -3,15 +3,33 @@ package com.nuvio.app.features.trakt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
+internal class TraktSyncReadResult(val snapshot: TraktSyncSnapshot, val context: TraktSyncReadContext)
+
 internal class TraktSyncEngine(
     private val remote: TraktSyncRemote,
     private val nowEpochMs: () -> Long,
 ) {
-    suspend fun synchronize(current: TraktSyncSnapshot): TraktSyncSnapshot = coroutineScope {
+    suspend fun synchronize(current: TraktSyncSnapshot): TraktSyncSnapshot =
+        readSnapshot(current).snapshot
+
+    suspend fun readSnapshot(
+        current: TraktSyncSnapshot,
+        profileId: Int? = null,
+        callerCurrent: () -> Boolean = { true },
+    ): TraktSyncReadResult {
+        val context = remote.openRead(profileId, callerCurrent)
+        val baseline = current.takeIf { it.libraryCacheBinding == context.cacheBinding }
+            ?: TraktSyncSnapshot(libraryCacheBinding = context.cacheBinding)
+        val result = synchronizeWith(context.remote, baseline).copy(libraryCacheBinding = context.cacheBinding)
+        context.requireCurrent()
+        return TraktSyncReadResult(result, context)
+    }
+
+    private suspend fun synchronizeWith(remote: TraktSyncRemote, current: TraktSyncSnapshot): TraktSyncSnapshot = coroutineScope {
         val activities = remote.fetchActivities()
         val previous = current.activities
         if (!current.isInitialized || previous == null || current.schemaVersion < TRAKT_SNAPSHOT_SCHEMA_VERSION) {
-            return@coroutineScope initialSync(activities)
+            return@coroutineScope initialSync(remote, activities)
         }
         if (activities.all != null && activities.all == previous.all && current.ratings != null) {
             return@coroutineScope current.copy(activities = activities, lastCheckedAtEpochMs = nowEpochMs())
@@ -47,7 +65,7 @@ internal class TraktSyncEngine(
         updated.copy(lastSyncedAtEpochMs = now, lastCheckedAtEpochMs = now)
     }
 
-    private suspend fun initialSync(activities: TraktSyncActivities): TraktSyncSnapshot = coroutineScope {
+    private suspend fun initialSync(remote: TraktSyncRemote, activities: TraktSyncActivities): TraktSyncSnapshot = coroutineScope {
         val watchedMovies = async { remote.fetchWatchedMovies() }
         val watchedShows = async { remote.fetchWatchedShows() }
         val playback = async { remote.fetchPlayback() }

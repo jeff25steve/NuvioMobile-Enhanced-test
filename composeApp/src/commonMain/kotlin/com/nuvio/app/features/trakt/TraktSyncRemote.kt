@@ -2,6 +2,9 @@ package com.nuvio.app.features.trakt
 
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -13,7 +16,37 @@ import kotlinx.serialization.json.Json
 
 private const val TRAKT_BASE_URL = "https://api.trakt.tv"
 
+internal class TraktSyncReadContext(
+    val remote: TraktSyncRemote,
+    val cacheBinding: String?,
+    private val callerCurrent: () -> Boolean,
+    private val authority: TraktLibraryReadAuthority? = null,
+) {
+    fun isCurrent(): Boolean = callerCurrent() && authority?.isCurrent() != false
+
+    suspend fun requireCurrent() {
+        currentCoroutineContext().ensureActive()
+        if (!isCurrent()) throw CancellationException("Trakt sync read retired")
+    }
+
+    /** The auth fence precedes the repository's bounded generation/publication lock. */
+    fun commitIfCurrent(action: () -> Unit): Boolean {
+        var admitted = false
+        fun publish() {
+            if (callerCurrent()) {
+                action()
+                admitted = true
+            }
+        }
+        if (authority == null) publish() else authority.runIfCurrent(::publish)
+        return admitted
+    }
+}
+
 internal interface TraktSyncRemote {
+    suspend fun openRead(profileId: Int?, callerCurrent: () -> Boolean): TraktSyncReadContext =
+        TraktSyncReadContext(this, null, callerCurrent).also { it.requireCurrent() }
+
     suspend fun fetchActivities(): TraktSyncActivities
     suspend fun fetchWatchedMovies(): List<TraktSyncMovie>
     suspend fun fetchWatchedShows(): List<TraktSyncShow>
@@ -24,12 +57,32 @@ internal interface TraktSyncRemote {
 internal class TraktApiSyncRemote(
     private val pageClient: TraktWatchedPageClient = TraktWatchedPageClient(platformTraktWatchedHttpEngine),
     private val headers: suspend () -> Map<String, String>? = { TraktAuthRepository.authorizedHeaders() },
+    private val captureAuthority: (suspend (Int, () -> Boolean) -> TraktLibraryReadAuthority?)? = null,
+    private val requestCurrent: () -> Boolean = { true },
+    private val requestPermits: Semaphore = Semaphore(MAX_CONCURRENT_REQUESTS),
 ) : TraktSyncRemote {
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
     }
-    private val requestPermits = Semaphore(MAX_CONCURRENT_REQUESTS)
+    /** One immutable credential capability for activities and every differential domain. */
+    override suspend fun openRead(profileId: Int?, callerCurrent: () -> Boolean): TraktSyncReadContext {
+        if (!callerCurrent()) throw CancellationException("Trakt sync read retired")
+        val authority = if (captureAuthority != null) {
+            val id = profileId ?: error("Missing Trakt sync profile")
+            captureAuthority.invoke(id, callerCurrent) ?: throw IllegalStateException("Trakt is not connected")
+        } else null
+        val admittedHeaders = authority?.headers ?: requireHeaders()
+        val current = { callerCurrent() && authority?.isCurrent() != false }
+        val bound = TraktApiSyncRemote(
+            pageClient = pageClient,
+            headers = { admittedHeaders },
+            requestCurrent = current,
+            requestPermits = requestPermits,
+        )
+        return TraktSyncReadContext(bound, authority?.stamp?.cacheBinding, callerCurrent, authority)
+            .also { it.requireCurrent() }
+    }
 
     override suspend fun fetchActivities(): TraktSyncActivities {
         val response = get("$TRAKT_BASE_URL/sync/last_activities", requireHeaders())
@@ -44,11 +97,14 @@ internal class TraktApiSyncRemote(
         paged<TraktWatchedShowDto>("/sync/watched/shows", WATCHED_PAGE_LIMIT, "extended=$WATCHED_SHOWS_EXTENDED")
             .mapNotNull(TraktWatchedShowDto::toSyncShow)
 
-    override suspend fun fetchPlayback(): List<TraktSyncPlayback> =
-        PLAYBACK_TYPES.inParallel { type ->
-            paged<TraktPlaybackDto>("/sync/playback/$type", PLAYBACK_PAGE_LIMIT)
-                .mapNotNull(TraktPlaybackDto::toSyncPlayback)
-        }
+    override suspend fun fetchPlayback(): List<TraktSyncPlayback> {
+        val rows = paged<TraktPlaybackDto>("/sync/playback", PLAYBACK_PAGE_LIMIT)
+            .mapNotNull(TraktPlaybackDto::toSyncPlayback)
+        // The mixed endpoint returns movies and episodes. Preserve the old
+        // typed lanes' movie-first order, stable within each media type.
+        val (movies, episodes) = rows.partition { it.movie != null }
+        return movies + episodes
+    }
 
     override suspend fun fetchDroppedShows(): List<TraktSyncMedia> =
         paged<TraktHiddenItemDto>("/users/hidden/dropped", HIDDEN_PAGE_LIMIT, "type=show").mapNotNull { item ->
@@ -98,7 +154,7 @@ internal class TraktApiSyncRemote(
     }
 
     private suspend fun get(url: String, authorization: Map<String, String>): RawHttpResponse =
-        requestPermits.withPermit { pageClient.get(url, authorization) }
+        requestPermits.withPermit { pageClient.get(url, authorization, requestCurrent) }
 
     private suspend fun <A, B> List<A>.inParallel(block: suspend (A) -> List<B>): List<B> =
         coroutineScope { map { item -> async { block(item) } }.awaitAll().flatten() }
@@ -112,7 +168,6 @@ internal class TraktApiSyncRemote(
         const val MAX_PAGES = 1_000
         const val WATCHED_MOVIES_EXTENDED = "full"
         const val WATCHED_SHOWS_EXTENDED = "full,progress"
-        val PLAYBACK_TYPES = listOf("movies", "episodes")
         val RATING_TYPES = listOf("movies", "shows", "episodes")
     }
 }

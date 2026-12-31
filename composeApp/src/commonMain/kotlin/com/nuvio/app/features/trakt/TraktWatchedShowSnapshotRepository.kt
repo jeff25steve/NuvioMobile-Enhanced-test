@@ -4,6 +4,9 @@ import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.serialization.SerialName
@@ -31,13 +34,23 @@ internal class TraktWatchedPageClient(
     private val engine: TraktWatchedHttpEngine,
     private val sleep: suspend (Long) -> Unit = { delayMs -> delay(delayMs) },
 ) {
-    suspend fun get(url: String, headers: Map<String, String>): RawHttpResponse {
+    suspend fun get(
+        url: String,
+        headers: Map<String, String>,
+        isCurrent: () -> Boolean = { true },
+    ): RawHttpResponse {
+        suspend fun requireCurrent() {
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent()) throw CancellationException("Trakt watched request retired")
+        }
         repeat(TRAKT_WATCHED_MAX_ATTEMPTS) { attempt ->
+            requireCurrent()
             val response = engine.get(
                 url = url,
                 headers = headers,
                 maxResponseBodyBytes = TRAKT_WATCHED_MAX_RESPONSE_BODY_BYTES,
             )
+            requireCurrent()
             if (response.status in 200..299) return response
             if (!isTransientTraktWatchedStatus(response.status) || attempt == TRAKT_WATCHED_MAX_ATTEMPTS - 1) {
                 throw TraktWatchedHttpException(response.status)

@@ -219,6 +219,53 @@ class TraktSyncRepositoryTest {
     }
 
     @Test
+    fun `retired sync capability cannot write after projection and encoding`() = runBlocking {
+        var admissions = 0
+        val revision = TraktLibraryReadAccountRevision()
+        val authority = TraktLibraryReadAuthority(emptyMap(), revision.stamp(1L)) { action ->
+            // Engine return, pre-projection and post-encode checks succeed;
+            // the actual publication admission is revoked.
+            admissions++
+            if (admissions >= 4) false else { action(); true }
+        }
+        val retiringRemote = object : FakeTraktSyncRemote() {
+            override suspend fun openRead(profileId: Int?, callerCurrent: () -> Boolean) =
+                TraktSyncReadContext(this, null, callerCurrent, authority)
+        }
+        val store = resetTraktSyncRepository(retiringRemote) { now }
+        val before = store.saves
+        TraktSyncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
+        assertEquals(4, admissions)
+        assertEquals(before, store.saves)
+        assertEquals(0, store.playbackSaves)
+        assertFalse(TraktSyncRepository.state.value.snapshot.isInitialized)
+        assertFalse(TraktSyncRepository.state.value.isLoading)
+    }
+
+    @Test
+    fun `old bound remote snapshot cannot be restored by replacement authorization`() = runBlocking {
+        val revision = TraktLibraryReadAccountRevision()
+        val stamp = revision.stamp(1L, "new-cache")
+        val boundRemote = object : FakeTraktSyncRemote() {
+            override suspend fun openRead(profileId: Int?, callerCurrent: () -> Boolean) =
+                TraktSyncReadContext(this, stamp.cacheBinding, callerCurrent)
+        }
+        val store = resetTraktSyncRepository(boundRemote) { now }
+        store.seed(syncedSnapshot(shows = listOf(truthBeTold), lastCheckedAtEpochMs = now)
+            .copy(libraryCacheBinding = "old-cache"))
+        TraktSyncRepository.localCacheStamp = { id -> stamp.takeIf { id == store.profile } }
+        reloadTraktSyncRepository()
+        assertFalse(TraktSyncRepository.state.value.snapshot.isInitialized)
+        assertTrue(TraktSyncRepository.projection.value.watchedShowEpisodes.isEmpty())
+        // Remote cache is not deleted by an incompatible restore.
+        assertEquals("old-cache", store.stored()?.libraryCacheBinding)
+        TraktSyncRepository.refresh(TrackingRefreshIntent.AUTOMATIC)
+        assertEquals("new-cache", store.stored()?.libraryCacheBinding)
+        assertTrue(TraktSyncRepository.state.value.snapshot.isInitialized)
+        assertTrue(boundRemote.activitiesCalls > 0)
+    }
+
+    @Test
     fun `signing out clears the profile snapshot`() = runBlocking {
         val store = resetTraktSyncRepository(remote) { now }
         TraktSyncRepository.refresh(TrackingRefreshIntent.INVALIDATED)

@@ -120,7 +120,9 @@ data class TraktSyncSnapshot(
     val ratings: List<TraktSyncRating>? = null,
     val lastSyncedAtEpochMs: Long? = null,
     val lastCheckedAtEpochMs: Long? = null,
-    val storageRevision: String? = null
+    val storageRevision: String? = null,
+    /** Same local opaque authorization binding as the remote library cache. */
+    val libraryCacheBinding: String? = null,
 )
 
 data class TraktSyncState(

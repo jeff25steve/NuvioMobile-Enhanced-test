@@ -734,6 +734,7 @@ object TraktAuthRepository : TrackingAuthProvider {
         if (!durable) {
             authState = TraktAuthState()
             TraktLibraryRepository.onTraktAuthorizationReplaced(profileId, clearPersistedProjection = false)
+            TraktSyncRepository.onTraktAuthorizationReplaced(profileId)
             publish(
                 isLoading = false,
                 statusMessage = null,
@@ -745,6 +746,7 @@ object TraktAuthRepository : TrackingAuthProvider {
         // Only remote library projection data is invalidated. The opaque durable binding
         // rejects old payloads after a restart even if asynchronous cache removal was lost.
         TraktLibraryRepository.onTraktAuthorizationReplaced(profileId, clearPersistedProjection = true)
+        TraktSyncRepository.onTraktAuthorizationReplaced(profileId)
         publish(
             isLoading = false,
             statusMessage = localizedString(Res.string.trakt_connected_status),
