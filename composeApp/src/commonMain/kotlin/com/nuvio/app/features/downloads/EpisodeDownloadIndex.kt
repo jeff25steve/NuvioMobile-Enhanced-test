@@ -22,7 +22,11 @@ class EpisodeDownloadIndex private constructor(
 
     companion object {
         fun build(items: List<DownloadItem>, parentMetaId: String, parentMetaType: String): EpisodeDownloadIndex {
-            val titleItems = items.mapForEpisodeDownloadParent(parentMetaId, parentMetaType) { it }
+            return buildForProjectedItems(items.mapForEpisodeDownloadParent(parentMetaId, parentMetaType) { it })
+        }
+
+        /** The caller already restricted these rows to the exact typed parent. */
+        internal fun buildForProjectedItems(titleItems: List<DownloadItem>): EpisodeDownloadIndex {
             return EpisodeDownloadIndex(
                 byVideoId = titleItems.filter { it.videoId.isNotBlank() }.groupBy { it.videoId.trim() },
                 byEpisode = titleItems
@@ -49,16 +53,16 @@ internal data class EpisodeDownloadIndexRowKey(
     val episodeNumber: Int?,
 )
 
+private fun DownloadItem.toEpisodeDownloadIndexRowKey() = EpisodeDownloadIndexRowKey(
+    id, status, videoId.trim(), seasonNumber, episodeNumber,
+)
+
 internal fun episodeDownloadIndexKey(
     items: List<DownloadItem>,
     parentMetaId: String,
     parentMetaType: String,
 ): List<EpisodeDownloadIndexRowKey> =
-    items.mapForEpisodeDownloadParent(parentMetaId, parentMetaType) { item ->
-        EpisodeDownloadIndexRowKey(
-            item.id, item.status, item.videoId.trim(), item.seasonNumber, item.episodeNumber,
-        )
-    }
+    items.mapForEpisodeDownloadParent(parentMetaId, parentMetaType) { it.toEpisodeDownloadIndexRowKey() }
 
 /** Only explicitly matching parent identities may contribute a playable/download badge row. */
 private inline fun <T> List<DownloadItem>.mapForEpisodeDownloadParent(
@@ -75,4 +79,30 @@ private inline fun <T> List<DownloadItem>.mapForEpisodeDownloadParent(
             }
         }
     }
+}
+
+/** Composition-local projection: exact title only, while retaining current badge progress. */
+internal data class EpisodeDownloadProjection(
+    private val rows: List<DownloadItem>,
+    val indexKey: List<EpisodeDownloadIndexRowKey>,
+    private val latestById: Map<String, DownloadItem>,
+) {
+    fun buildIndex(): EpisodeDownloadIndex = EpisodeDownloadIndex.buildForProjectedItems(rows)
+
+    fun latest(id: String?): DownloadItem? = id?.let { latestById[it] }
+}
+
+internal fun projectEpisodeDownloads(
+    items: List<DownloadItem>,
+    parentMetaId: String,
+    parentMetaType: String,
+): EpisodeDownloadProjection {
+    val rows = items.mapForEpisodeDownloadParent(parentMetaId, parentMetaType) { it }
+    val latestById = buildMap {
+        for (row in rows) {
+            // Preserve the first row for duplicate IDs, but never borrow an unrelated title.
+            if (row.id !in this) put(row.id, row)
+        }
+    }
+    return EpisodeDownloadProjection(rows, rows.map { it.toEpisodeDownloadIndexRowKey() }, latestById)
 }
