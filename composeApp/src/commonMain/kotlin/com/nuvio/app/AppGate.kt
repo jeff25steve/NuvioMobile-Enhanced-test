@@ -51,6 +51,9 @@ import com.nuvio.app.features.profiles.ProfileBiometricAuth
 import com.nuvio.app.features.profiles.ProfileBiometricResult
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileEditScreen
+import com.nuvio.app.features.profiles.CachedAutomaticProfileSelection
+import com.nuvio.app.features.profiles.CachedProfileAssociation
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
 import com.nuvio.app.features.profiles.profileAvatarImageUrl
@@ -186,6 +189,7 @@ internal fun AppGate(
 
     val gateScope = rememberCoroutineScope()
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
+    val cachedAutomaticSelection = remember { CachedAutomaticProfileSelection() }
     var introHoldElapsed by rememberSaveable(skipStartupLogoAnimation) {
         mutableStateOf(skipStartupLogoAnimation)
     }
@@ -274,6 +278,7 @@ internal fun AppGate(
 
     LaunchedEffect(gateScreen, onAppReady != null) {
         if (gateScreen != AppGateScreen.Main.name) {
+            cachedAutomaticSelection.clear()
             reportAppReady(false)
         }
     }
@@ -299,6 +304,7 @@ internal fun AppGate(
     LaunchedEffect(appGateController, renderMainContent) {
         if (renderMainContent) return@LaunchedEffect
         appGateController?.profileSelectionRequests?.collect {
+            cachedAutomaticSelection.clear()
             autoSkipProfileSelection = false
             profileSelectionLoading = false
             profileSelectionTransitionActive = false
@@ -325,6 +331,7 @@ internal fun AppGate(
             beginProfileTransition(profile)
             skipProfileSelectionEnterAnimation = true
             appGateController.beginContentReload()
+            cachedAutomaticSelection.clear()
             ProfileRepository.selectProfile(profile.profileIndex)
             SyncManager.pullAllForProfile(profile.profileIndex)
             gateScreen = AppGateScreen.Main.name
@@ -373,6 +380,7 @@ internal fun AppGate(
     }
 
     fun selectProfile(profile: NuvioProfile, sync: Boolean) {
+        cachedAutomaticSelection.clear()
         if (!renderMainContent) {
             appGateController?.beginContentReload()
         }
@@ -382,7 +390,38 @@ internal fun AppGate(
         }
     }
 
+    fun exactCachedSelectionCurrent(
+        owner: ProfileSettingsOwner,
+        association: CachedProfileAssociation,
+        profile: NuvioProfile,
+    ): Boolean = ProfileRepository.runIfCurrentCachedProfileAssociation(owner, association) {
+        ProfileRepository.state.value.activeProfile == profile
+    } == true
+
+    fun recordCachedAutomaticSelection(profile: NuvioProfile, syncOnEnter: Boolean) {
+        val owner = ProfileRepository.captureProfileSettingsOwner(profile.profileIndex)
+        val association = owner?.let(ProfileRepository::captureCachedProfileAssociation)
+        cachedAutomaticSelection.record(
+            profile, authState, networkStatusUiState.condition, syncOnEnter, owner, association,
+            ::exactCachedSelectionCurrent,
+        )
+    }
+
     suspend fun enterProfileGate(profiles: List<NuvioProfile>, syncOnEnter: Boolean) {
+        val remembered = rememberedStartupProfile(profiles)
+        val automaticUnlocked = remembered ?: profiles.singleOrNull()?.takeUnless { it.pinEnabled }
+        if (cachedAutomaticSelection.retain(
+                profile = automaticUnlocked,
+                auth = authState,
+                network = networkStatusUiState.condition,
+                gateIsMain = gateScreen == AppGateScreen.Main.name,
+                selectionInProgress = profileSelectionLoading || profileSelectionTransitionActive ||
+                    autoSkipProfileSelection || startupBiometricInProgress,
+                syncOnEnter = syncOnEnter,
+                exactCurrent = ::exactCachedSelectionCurrent,
+            )
+        ) return
+
         profileSelectionLoading = false
         profileSelectionTransitionActive = false
         if (profiles.isEmpty()) {
@@ -391,8 +430,9 @@ internal fun AppGate(
             return
         }
 
-        rememberedStartupProfile(profiles)?.let { profile ->
+        remembered?.let { profile ->
             selectProfile(profile, sync = syncOnEnter)
+            recordCachedAutomaticSelection(profile, syncOnEnter)
             gateScreen = AppGateScreen.Main.name
             autoSkipProfileSelection = false
             return
@@ -450,6 +490,7 @@ internal fun AppGate(
                 return
             }
             selectProfile(onlyProfile, sync = syncOnEnter)
+            recordCachedAutomaticSelection(onlyProfile, syncOnEnter)
             gateScreen = AppGateScreen.Main.name
             autoSkipProfileSelection = false
         } else {
@@ -495,6 +536,8 @@ internal fun AppGate(
                 }
             }
             is AuthState.Authenticated -> {
+                // A cached-route admission is never carried into authenticated work.
+                cachedAutomaticSelection.clear()
                 val authenticatedState = authState as AuthState.Authenticated
                 ProfileRepository.ensureLoaded(authenticatedState.userId)
                 if (gateScreen == AppGateScreen.Loading.name || gateScreen == AppGateScreen.Auth.name) {
