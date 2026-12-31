@@ -311,6 +311,7 @@ internal object OpenMetadata {
         source: CreditSource,
         kind: CreditKind,
         owner: MetadataAccessOwner? = captureMetadataAccessOwner(),
+        missingMedia: PublicCreditMedia? = null,
     ): PublicCredits {
         val currentOwner = owner?.takeIf { it.isCurrent() } ?: return PublicCredits()
         if (source.wikiId == null && source.mazeId == null) return PublicCredits()
@@ -319,8 +320,8 @@ internal object OpenMetadata {
         return withContext(Dispatchers.Default) {
             if (!stillAllowed()) return@withContext PublicCredits()
             val language = TmdbSettingsRepository.snapshot().language
-            val query = source.wikiId?.let { creditQuery(it, kind, language) }
-            val person = source.mazeId?.takeIf { kind == CreditKind.PERSON && it > 0 }
+            val query = source.wikiId?.let { creditQuery(it, kind, language, missingMedia) }
+            val person = source.mazeId?.takeIf { kind == CreditKind.PERSON && missingMedia != PublicCreditMedia.MOVIE && it > 0 }
             val merged = collectPublicCredits(
                 personId = person,
                 fromWiki = {
@@ -342,7 +343,10 @@ internal object OpenMetadata {
                 },
             )
             if (!stillAllowed()) return@withContext PublicCredits()
-            val decorated = merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
+            // A new cross-provider supplement must not borrow a raw Home snapshot
+            // whose historical source admission is not represented by this route.
+            val decorated = if (missingMedia != null) merged else
+                merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
             if (stillAllowed()) decorated else PublicCredits()
         }
     }
