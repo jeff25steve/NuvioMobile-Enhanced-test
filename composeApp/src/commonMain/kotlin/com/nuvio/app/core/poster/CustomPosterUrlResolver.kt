@@ -4,6 +4,12 @@ import com.nuvio.app.features.servers.ServerItemRef
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
+/** Advisory editor result only; neither value certifies that a pattern is safe. */
+internal enum class CustomPosterPatternWarning {
+    UnknownPlaceholder,
+    DynamicAuthority,
+}
+
 /**
  * Resolves custom poster URL patterns by replacing placeholders with actual content IDs.
  *
@@ -79,6 +85,41 @@ object CustomPosterUrlResolver {
         } else {
             fill(prepared.decoded, prepared.tokens, ids, type, shape)
         }
+    }
+
+    /**
+     * Inspect an editor draft without caching it, resolving IDs, or making requests.
+     * Literal/legacy URL syntax stays accepted; this is never a save gate.
+     */
+    internal fun patternWarning(pattern: String): CustomPosterPatternWarning? {
+        if (pattern.length > 4_096 || pattern.isBlank()) return null
+        val decoded = decodePatternPlaceholders(pattern.trim())
+        if (decoded.count { it == '{' } > 64) return null
+        val tokens = scanTokens(decoded)
+        val emptyIds = ContentIds("")
+        // Reuse lookup's exact vocabulary rather than maintaining a second token list.
+        fun isKnown(key: String): Boolean = lookup(key, emptyIds, "", "", "", "", "") != null
+
+        val authorityStart = when {
+            decoded.startsWith("https://", ignoreCase = true) -> 8
+            decoded.startsWith("http://", ignoreCase = true) -> 7
+            else -> -1
+        }
+        if (authorityStart >= 0) {
+            var cursor = authorityStart
+            for (token in tokens) {
+                if (token.start < authorityStart) continue
+                // Only a delimiter outside a parsed token ends the authority.
+                // In particular, an optional token's '?' is not a query marker.
+                while (cursor < token.start && decoded[cursor] !in "/?#") cursor++
+                if (cursor < token.start) break
+                if (token.keys.any(::isKnown)) return CustomPosterPatternWarning.DynamicAuthority
+                cursor = token.end
+            }
+        }
+        return if (tokens.any { token -> token.keys.any { !isKnown(it) } }) {
+            CustomPosterPatternWarning.UnknownPlaceholder
+        } else null
     }
 
     /**
