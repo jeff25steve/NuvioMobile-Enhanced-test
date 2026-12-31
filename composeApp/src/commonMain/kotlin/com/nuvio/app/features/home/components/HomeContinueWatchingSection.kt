@@ -45,9 +45,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.SemanticsModifierNode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -395,6 +399,33 @@ internal class ContinueWatchingRenderedAction(
     val longClick: (() -> Unit)?,
 )
 
+/**
+ * The old lazy slot may still draw while its parent has published new
+ * membership. Read the same authority during semantics collection rather
+ * than waiting for that slot to recompose; Compose observes these snapshot
+ * reads when calculating its merged semantics configuration.
+ */
+private data class ContinueWatchingSemanticsAuthorityElement(
+    val admits: () -> Boolean,
+) : ModifierNodeElement<ContinueWatchingSemanticsAuthorityNode>() {
+    override fun create() = ContinueWatchingSemanticsAuthorityNode(admits)
+
+    override fun update(node: ContinueWatchingSemanticsAuthorityNode) {
+        node.admits = admits
+    }
+}
+
+private class ContinueWatchingSemanticsAuthorityNode(
+    var admits: () -> Boolean,
+) : Modifier.Node(), SemanticsModifierNode {
+    override val shouldClearDescendantSemantics: Boolean
+        get() = !admits()
+
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        if (!admits()) hideFromAccessibility()
+    }
+}
+
 private class ContinueWatchingActionAuthority(
     private val source: WatchProgressSource,
     private val latestPublication: State<ContinueWatchingActionPublication>,
@@ -584,9 +615,11 @@ private fun HomeContinueWatchingSectionContent(
             DisintegratingContainer(
                 disintegrating = entry.exiting,
                 onDisintegrated = { disintegration.onDisintegrated(entry.key) },
-                // The old card may still be drawn for its exit animation, but
-                // must not remain a screen-reader focus target.
-                modifier = if (!admitted) Modifier.clearAndSetSemantics {} else Modifier,
+                // Keep the exit art visible without letting the old subcomposition
+                // expose a stale merged accessibility action before its next frame.
+                modifier = Modifier.then(ContinueWatchingSemanticsAuthorityElement {
+                    !entry.exiting && actionAuthority.admits(item, expected)
+                }),
             ) {
                 when (style) {
                     ContinueWatchingSectionStyle.Card -> ContinueWatchingCard(

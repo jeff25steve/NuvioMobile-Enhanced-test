@@ -36,7 +36,6 @@ internal fun useNativeAssAddonSubtitleRoute(
 
 private const val SUBTITLE_SCHEME = "nuvio-subtitle"
 private const val SUBTITLE_AUTHORITY = "external-v1"
-private const val MAX_SUBTITLE_URL_BYTES = 16_384
 
 /**
  * One active marked subtitle configuration belongs to one admitted playback
@@ -98,6 +97,9 @@ internal class SubtitleRouteAuthority(
     }
 
     fun isSourceLive(): Boolean = synchronized(lock) { !disposed }
+
+    /** Remote text/file consumers share the same sticky playback-owner fence. */
+    fun isOwnerCurrent(): Boolean = readCurrent { true } == true
 
     fun resolve(marker: Uri): Uri? = readCurrent {
         selection?.takeIf { it.marker == marker }?.original
@@ -193,16 +195,12 @@ private fun sameSubtitleOrigin(a: Uri, b: Uri): Boolean {
 }
 
 internal fun validatedSubtitleHttpUri(url: String): Uri? {
-    if (url.length !in 1..MAX_SUBTITLE_URL_BYTES ||
-        url.encodeToByteArray().size > MAX_SUBTITLE_URL_BYTES ||
-        url.any { it.code < 0x20 || it.code == 0x7F }
-    ) return null
-    val uri = Uri.parse(url)
+    val accepted = validatedRemoteSubtitleHttpAddress(url) ?: return null
+    val uri = Uri.parse(accepted.exactUrl)
     if (!uri.isHierarchical || uri.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https") ||
-        uri.host.isNullOrBlank() || url.toHttpUrlOrNull() == null
+        uri.host.isNullOrBlank()
     ) return null
-    // Validate with the actual HTTP parser, but restore the exact original URI
-    // including signed query spelling/order and fragment.
+    // Restore the exact accepted original URI, never the canonicalized HTTP parser output.
     return uri
 }
 
@@ -214,22 +212,8 @@ internal fun validatedSubtitleHttpUri(url: String): Uri? {
 internal fun addonSubtitleTrackId(url: String): String =
     "nuvio_addon_subtitle:${url.hashCode().toUInt().toString(16)}"
 
-private val RESERVED_SUBTITLE_HEADERS = setOf(
-    "range", "if-range", "icy-metadata", "host", "connection", "accept-encoding",
-    "content-length", "transfer-encoding", "proxy-authorization", "proxy-connection",
-    "te", "trailer", "upgrade",
-)
-
-private fun validSubtitleHeaderName(name: String): Boolean =
-    name.isNotEmpty() && name.all {
-        it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '$' || it in "!#%&'*+-.^`_|~"
-    }
-
-private fun validSubtitleHeaderValue(value: String): Boolean =
-    value.isNotEmpty() && value.all { it == '\t' || it in ' '..'~' }
-
 private fun isStrongSubtitleValidator(value: String): Boolean =
-    value.length in 2..1024 && value.first() == '"' && value.last() == '"' && validSubtitleHeaderValue(value)
+    value.length in 2..1024 && value.first() == '"' && value.last() == '"' && validSubtitleTransportHeaderValue(value)
 
 private fun subtitleRequestValidator(dataSpec: DataSpec): String? {
     val values = dataSpec.httpRequestHeaders.entries.filter { it.key.equals("If-Range", ignoreCase = true) }
@@ -251,10 +235,8 @@ private fun subtitleRequestHeaders(
     if (dataSpec.httpRequestHeaders.entries.any { it.key.equals("Icy-MetaData", true) && it.value == "1" }) {
         put("Icy-MetaData", "1")
     }
-    subtitle?.headers.orEmpty().forEach { (name, value) ->
-        if (validSubtitleHeaderName(name) && validSubtitleHeaderValue(value) &&
-            name.lowercase(Locale.ROOT) !in RESERVED_SUBTITLE_HEADERS
-        ) put(name, value)
+    sanitizeSubtitleProviderHeaders(subtitle?.headers.orEmpty()).forEach { (name, value) ->
+        put(name, value)
     }
 }
 

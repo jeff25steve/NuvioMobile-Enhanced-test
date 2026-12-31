@@ -149,6 +149,10 @@ class HomeContinueWatchingAccessibilityTest {
         compose.onNode(titleMatcher(first.title)).assertDoesNotExist()
         assertTrue(compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().none { it.id == originalNode.id },
             "The retired card must not keep an anonymous merged click target")
+        assertTrue(compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+            .fetchSemanticsNodes().none { it.id == originalNode.id },
+            "The retired card must not keep an anonymous merged long-click target")
+        compose.onNode(role and hasClickAction() and titleMatcher(second.title)).assertIsDisplayed()
         // The surviving item still has its exact route, even while the old card is being removed.
         compose.mainClock.advanceTimeBy(2_000L)
         compose.waitForIdle()
