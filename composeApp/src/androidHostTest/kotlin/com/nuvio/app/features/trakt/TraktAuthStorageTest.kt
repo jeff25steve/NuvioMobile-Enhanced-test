@@ -16,6 +16,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -53,6 +57,60 @@ class TraktAuthStorageTest {
             val editor = preferences.edit()
             if (original == null) editor.remove(key) else editor.putString(key, original)
             editor.commit()
+        }
+    }
+
+    @Test
+    fun durableOpaqueBindingRejectsOlderRemoteProjectionAcrossIndependentStores() {
+        val profileId = 1_905_113
+        val context = RuntimeEnvironment.getApplication()
+        val authPrefs = context.getSharedPreferences("nuvio_trakt_auth", Context.MODE_PRIVATE)
+        val libraryPrefs = context.getSharedPreferences("nuvio_trakt_library", Context.MODE_PRIVATE)
+        val authKey = ProfileScopedKey.of("trakt_auth_payload", profileId)
+        val libraryKey = ProfileScopedKey.of("trakt_library_payload", profileId)
+        val originalAuth = authPrefs.getString(authKey, null)
+        val originalLibrary = libraryPrefs.getString(libraryKey, null)
+        val json = Json { ignoreUnknownKeys = true }
+        val revisions = TraktLibraryReadAccountRevision()
+        TraktLibraryStorage.initialize(context)
+        val legacy = TraktAuthState(accessToken = "synthetic-access", refreshToken = "synthetic-refresh")
+        val replacement = legacy.copy(accessToken = "replacement-access", libraryCacheBinding = "opaque-fixture-new")
+        fun storeProjection(binding: String?) {
+            // Commit the precise cache payload independently to model either side
+            // of a process interruption, not the queueing behavior of apply().
+            assertTrue(libraryPrefs.edit().putString(libraryKey, json.encodeToString(
+                StoredTraktLibraryPayload(libraryCacheBinding = binding),
+            )).commit())
+        }
+        fun canRestore(): Boolean {
+            val auth = json.decodeFromString<TraktAuthState>(checkNotNull(TraktAuthStorage.loadPayload(profileId)))
+            val cache = json.decodeFromString<StoredTraktLibraryPayload>(checkNotNull(TraktLibraryStorage.loadPayload(profileId)))
+            return cachedTraktLibraryProjectionMatches(
+                cache.libraryCacheBinding,
+                revisions.stamp(1, auth.libraryCacheBinding).takeIf { auth.isAuthenticated },
+            )
+        }
+        try {
+            TraktAuthStorage.savePayload(profileId, json.encodeToString(legacy))
+            storeProjection(null)
+            assertTrue(canRestore())
+            // New authorization persisted, old cache still durable.
+            TraktAuthStorage.savePayload(profileId, json.encodeToString(replacement))
+            assertFalse(canRestore())
+            assertFalse(checkNotNull(authPrefs.getString(authKey, null)).contains("opaque-fixture-new"))
+            storeProjection("opaque-fixture-new")
+            assertTrue(canRestore())
+            // Opposite persisted ordering must not expose the new account's projection
+            // under the older protected authorization.
+            TraktAuthStorage.savePayload(profileId, json.encodeToString(legacy))
+            assertFalse(canRestore())
+        } finally {
+            authPrefs.edit().apply {
+                if (originalAuth == null) remove(authKey) else putString(authKey, originalAuth)
+            }.commit()
+            libraryPrefs.edit().apply {
+                if (originalLibrary == null) remove(libraryKey) else putString(libraryKey, originalLibrary)
+            }.commit()
         }
     }
 

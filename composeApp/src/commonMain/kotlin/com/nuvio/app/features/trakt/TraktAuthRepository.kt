@@ -36,6 +36,8 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.runBlocking
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 object TraktAuthRepository : TrackingAuthProvider {
     private const val API_BASE_URL = "https://api.trakt.tv"
@@ -88,6 +90,7 @@ object TraktAuthRepository : TrackingAuthProvider {
     private var hasLoaded = false
     private var currentProfileId: Int = 1
     private val authOperationGeneration = AuthOperationGeneration()
+    private val libraryReadAccountRevision = TraktLibraryReadAccountRevision()
     private var authState = TraktAuthState()
     private var authenticationMethod = TraktAuthenticationMethod.BROWSER_REDIRECT
     private var devicePollingJob: Job? = null
@@ -311,11 +314,11 @@ object TraktAuthRepository : TrackingAuthProvider {
     ): TraktLibraryReadAuthority? {
         if (!callerCurrent() || ProfileRepository.activeProfileId != profileId) return null
         ensureLoaded(profileId)
-        val generation = currentLibraryReadGeneration(profileId) ?: return null
+        val stamp = readCurrentLibraryStamp(profileId) { it } ?: return null
         if (!callerCurrent()) return null
-        if (!refreshTokenIfNeeded(false, profileId, expectedGeneration = generation)) return null
+        if (!refreshTokenIfNeeded(false, profileId, expectedReadStamp = stamp)) return null
         val headers = authOperationGeneration.read { current ->
-            if (current != generation || currentProfileId != profileId ||
+            if (libraryReadAccountRevision.stamp(current, authState.libraryCacheBinding) != stamp || currentProfileId != profileId ||
                 ProfileRepository.activeProfileId != profileId || !authState.isAuthenticated
             ) null else {
                 val accessToken = authState.accessToken?.trim().orEmpty()
@@ -327,10 +330,11 @@ object TraktAuthRepository : TrackingAuthProvider {
             }
         } ?: return null
         if (!callerCurrent()) return null
-        return TraktLibraryReadAuthority(headers, generation) { action ->
+        return TraktLibraryReadAuthority(headers, stamp) { action ->
             var admitted = false
-            authOperationGeneration.commitIfCurrent(generation) {
-                if (currentProfileId == profileId && ProfileRepository.activeProfileId == profileId &&
+            authOperationGeneration.commitIfCurrent(stamp.generation) {
+                if (libraryReadAccountRevision.stamp(stamp.generation, authState.libraryCacheBinding) == stamp &&
+                    currentProfileId == profileId && ProfileRepository.activeProfileId == profileId &&
                     authState.isAuthenticated
                 ) {
                     action()
@@ -342,12 +346,11 @@ object TraktAuthRepository : TrackingAuthProvider {
     }
 
     /** Non-loading observation for existing cache-window admission. */
-    internal fun currentLibraryReadGeneration(profileId: Int): Long? =
+    internal fun <T> readCurrentLibraryStamp(profileId: Int, action: (TraktLibraryReadStamp) -> T): T? =
         authOperationGeneration.read { generation ->
-            generation.takeIf {
-                hasLoaded && currentProfileId == profileId && ProfileRepository.activeProfileId == profileId &&
-                    authState.isAuthenticated
-            }
+            if (hasLoaded && currentProfileId == profileId && ProfileRepository.activeProfileId == profileId &&
+                authState.isAuthenticated
+            ) action(libraryReadAccountRevision.stamp(generation, authState.libraryCacheBinding)) else null
         }
 
     suspend fun refreshUserSettings(profileId: Int = currentProfileId): String? {
@@ -542,28 +545,15 @@ object TraktAuthRepository : TrackingAuthProvider {
             json.decodeFromString<TraktTokenResponse>(response)
         }.getOrNull() ?: return false
 
+        var installed = false
         val committed = authOperationGeneration.commitIfCurrent(generation) {
-            if (currentProfileId == profileId) {
-                authState = authState.copy(
-                    accessToken = parsed.accessToken,
-                    refreshToken = parsed.refreshToken,
-                    tokenType = parsed.tokenType,
-                    createdAt = parsed.createdAt,
-                    expiresIn = parsed.expiresIn,
-                    pendingAuthorizationState = null,
-                    pendingAuthorizationStartedAtMillis = null,
-                    pendingCodeVerifier = null,
-                )
-                persist(profileId)
-                publish(
-                    isLoading = false,
-                    statusMessage = localizedString(Res.string.trakt_connected_status),
-                    errorMessage = null,
-                )
+            if (currentProfileId == profileId && ProfileRepository.activeProfileId == profileId) {
+                installed = installNewAuthorization(profileId, parsed)
             }
         }
         if (!committed || currentProfileId != profileId) return false
-        refreshUserSettingsForGeneration(profileId, generation)
+        if (installed) refreshUserSettingsForGeneration(profileId, generation)
+        // The device code was exchanged; stop polling even if local persistence failed.
         return authOperationGeneration.isCurrent(generation)
     }
 
@@ -704,29 +694,63 @@ object TraktAuthRepository : TrackingAuthProvider {
             return
         }
 
+        var installed = false
         val committed = authOperationGeneration.commitIfCurrent(generation) {
-            if (currentProfileId == profileId) {
-                authState = authState.copy(
-                    accessToken = parsed.accessToken,
-                    refreshToken = parsed.refreshToken,
-                    tokenType = parsed.tokenType,
-                    createdAt = parsed.createdAt,
-                    expiresIn = parsed.expiresIn,
-                    pendingAuthorizationState = null,
-                    pendingAuthorizationStartedAtMillis = null,
-                    pendingCodeVerifier = null,
-                )
-                persist(profileId)
-                publish(
-                    isLoading = false,
-                    statusMessage = localizedString(Res.string.trakt_connected_status),
-                    errorMessage = null,
-                )
+            if (currentProfileId == profileId && ProfileRepository.activeProfileId == profileId) {
+                installed = installNewAuthorization(profileId, parsed)
             }
         }
-        if (committed && currentProfileId == profileId) {
+        if (committed && installed && currentProfileId == profileId) {
             refreshUserSettingsForGeneration(profileId, generation)
         }
+    }
+
+    /** Called under the exact auth-operation gate after a genuine token exchange. */
+    @OptIn(ExperimentalUuidApi::class)
+    private fun installNewAuthorization(profileId: Int, parsed: TraktTokenResponse): Boolean {
+        val next = authState.copy(
+            accessToken = parsed.accessToken,
+            refreshToken = parsed.refreshToken,
+            tokenType = parsed.tokenType,
+            createdAt = parsed.createdAt,
+            expiresIn = parsed.expiresIn,
+            username = null,
+            userSlug = null,
+            pendingAuthorizationState = null,
+            pendingAuthorizationStartedAtMillis = null,
+            pendingCodeVerifier = null,
+            libraryCacheBinding = Uuid.random().toString(),
+        )
+        val durable = next.isAuthenticated && runCatching {
+            val encoded = persistAuthState(profileId, next)
+            TraktAuthStorage.loadPayload(profileId) == encoded
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            log.w { "Unable to verify protected Trakt authorization persistence" }
+            false
+        }
+        // Never allow an old read to publish after an uncertain token installation.
+        libraryReadAccountRevision.replaceAuthorization()
+        if (!durable) {
+            authState = TraktAuthState()
+            TraktLibraryRepository.onTraktAuthorizationReplaced(profileId, clearPersistedProjection = false)
+            publish(
+                isLoading = false,
+                statusMessage = null,
+                errorMessage = localizedString(Res.string.trakt_sign_in_complete_failed),
+            )
+            return false
+        }
+        authState = next
+        // Only remote library projection data is invalidated. The opaque durable binding
+        // rejects old payloads after a restart even if asynchronous cache removal was lost.
+        TraktLibraryRepository.onTraktAuthorizationReplaced(profileId, clearPersistedProjection = true)
+        publish(
+            isLoading = false,
+            statusMessage = localizedString(Res.string.trakt_connected_status),
+            errorMessage = null,
+        )
+        return true
     }
 
     private suspend fun disconnect(profileId: Int, generation: Long, token: String?) {
@@ -769,18 +793,25 @@ object TraktAuthRepository : TrackingAuthProvider {
     private suspend fun refreshTokenIfNeeded(
         force: Boolean,
         profileId: Int = currentProfileId,
-        expectedGeneration: Long? = null,
+        expectedReadStamp: TraktLibraryReadStamp? = null,
     ): Boolean = refreshMutex.withLock {
-        val generation = authOperationGeneration.current()
-        if (expectedGeneration != null && generation != expectedGeneration) return@withLock false
-        if (!authOperationGeneration.isCurrent(generation) || currentProfileId != profileId) return@withLock false
-        if (!hasRequiredCredentials()) return@withLock false
-        val refreshToken = authState.refreshToken?.takeIf { it.isNotBlank() }
-            ?: return@withLock false
+        val admitted = authOperationGeneration.read { generation ->
+            val stamp = libraryReadAccountRevision.stamp(generation, authState.libraryCacheBinding)
+            val token = authState.refreshToken?.takeIf { it.isNotBlank() }
+            if ((expectedReadStamp != null && stamp != expectedReadStamp) ||
+                currentProfileId != profileId || !hasRequiredCredentials() || token == null
+            ) null else Triple(stamp, token, !force && !isTokenExpiredOrExpiring(authState))
+        } ?: return@withLock false
+        val (stamp, refreshToken, stillValid) = admitted
+        val generation = stamp.generation
+        if (stillValid) return@withLock true
 
-        if (!force && !isTokenExpiredOrExpiring(authState)) {
-            return@withLock true
-        }
+        fun currentCredential(): Boolean =
+            libraryReadAccountRevision.stamp(generation, authState.libraryCacheBinding) == stamp &&
+                currentProfileId == profileId && ProfileRepository.activeProfileId == profileId &&
+                authState.refreshToken == refreshToken
+
+        if (!authOperationGeneration.read { it == generation && currentCredential() }) return@withLock false
 
         val body = json.encodeToString(
             TraktRefreshTokenRequest(
@@ -805,18 +836,14 @@ object TraktAuthRepository : TrackingAuthProvider {
             log.w { "Trakt token refresh transport failure: ${error.message}" }
         }.getOrNull() ?: return@withLock false
 
-        if (!authOperationGeneration.isCurrent(generation) ||
-            currentProfileId != profileId ||
-            ProfileRepository.activeProfileId != profileId ||
-            authState.refreshToken != refreshToken
-        ) {
+        if (!authOperationGeneration.read { it == generation && currentCredential() }) {
             return@withLock false
         }
 
         when (traktTokenRefreshResponseAction(response.status)) {
             TraktTokenRefreshResponseAction.INVALIDATE -> {
                 log.w { "Trakt rejected the refresh token with HTTP 400; clearing local credentials" }
-                authOperationGeneration.invalidateIfCurrent(generation) {
+                authOperationGeneration.invalidateIfCurrent(generation, ::currentCredential) {
                     if (currentProfileId == profileId) {
                         authState = TraktAuthState()
                         persist(profileId)
@@ -842,8 +869,9 @@ object TraktAuthRepository : TrackingAuthProvider {
             json.decodeFromString<TraktTokenResponse>(response.body)
         }.getOrNull() ?: return@withLock false
 
-        val committed = authOperationGeneration.commitIfCurrent(generation) {
-            if (currentProfileId == profileId) {
+        var installed = false
+        authOperationGeneration.commitIfCurrent(generation) {
+            if (currentCredential()) {
                 authState = authState.copy(
                     accessToken = parsed.accessToken,
                     refreshToken = parsed.refreshToken,
@@ -853,9 +881,10 @@ object TraktAuthRepository : TrackingAuthProvider {
                 )
                 persist(profileId)
                 publish()
+                installed = true
             }
         }
-        committed && currentProfileId == profileId
+        installed
     }
 
     private fun loadFromDisk(profileId: Int) {
@@ -947,8 +976,12 @@ object TraktAuthRepository : TrackingAuthProvider {
     }
 
     private fun persist(profileId: Int = currentProfileId) {
+        persistAuthState(profileId, authState)
+    }
+
+    private fun persistAuthState(profileId: Int, state: TraktAuthState): String {
         val authPayload = runCatching {
-            val encodedState = json.encodeToString(authState)
+            val encodedState = json.encodeToString(state)
             val stateObject = json.parseToJsonElement(encodedState).jsonObject
             val merged = buildJsonObject {
                 stateObject.forEach { (key, value) ->
@@ -959,9 +992,10 @@ object TraktAuthRepository : TrackingAuthProvider {
             merged.toString()
         }.getOrElse {
             log.w { "Failed to persist Trakt auth method: ${it.message}" }
-            json.encodeToString(authState)
+            json.encodeToString(state)
         }
         TraktAuthStorage.savePayload(profileId, authPayload)
+        return authPayload
     }
 
     private fun readAuthenticationMethod(payload: String): TraktAuthenticationMethod {

@@ -130,9 +130,14 @@ class TraktLibraryMediaPagingTest {
     @Test
     fun capturedAuthFenceNeverAdmitsReplacementSameProfile() = runTest {
         val auth = com.nuvio.app.features.tracking.AuthOperationGeneration()
-        val captured = auth.current()
+        val revision = TraktLibraryReadAccountRevision()
+        val captured = revision.stamp(auth.current())
         val authority = TraktLibraryReadAuthority(mapOf("Authorization" to "synthetic"), captured) { action ->
-            auth.commitIfCurrent(captured, action)
+            var admitted = false
+            auth.commitIfCurrent(auth.current()) {
+                if (revision.stamp(auth.current()) == captured) { action(); admitted = true }
+            }
+            admitted
         }
         var commits = 0
         assertTrue(authority.runIfCurrent { commits++ })
@@ -141,6 +146,69 @@ class TraktLibraryMediaPagingTest {
         assertTrue(!authority.runIfCurrent { commits++ })
         assertEquals(1, commits)
         assertEquals("TraktLibraryReadAuthority", authority.toString())
+    }
+
+    @Test
+    fun replacingAuthorizationWithinSameConnectGenerationRetiresOldReadAndCache() {
+        val auth = com.nuvio.app.features.tracking.AuthOperationGeneration()
+        val revision = TraktLibraryReadAccountRevision()
+        // The connect operation has already advanced its generation. Its old
+        // access token can remain authenticated until token exchange completes.
+        val connectGeneration = auth.advance()
+        val previous = revision.stamp(connectGeneration)
+        var commits = 0
+        val oldRead = TraktLibraryReadAuthority(mapOf("Authorization" to "old"), previous) { action ->
+            var admitted = false
+            auth.commitIfCurrent(connectGeneration) {
+                if (revision.stamp(connectGeneration) == previous) { action(); admitted = true }
+            }
+            admitted
+        }
+        assertTrue(oldRead.runIfCurrent { commits++ })
+        assertTrue(traktLibraryTabsMayBeReused(true, previous, previous))
+        auth.commitIfCurrent(connectGeneration) { revision.replaceAuthorization() }
+        val replacement = revision.stamp(connectGeneration)
+        assertTrue(previous != replacement)
+        assertTrue(!oldRead.runIfCurrent { commits++ })
+        assertEquals(1, commits)
+        assertTrue(!traktLibraryTabsMayBeReused(true, previous, replacement))
+        assertTrue(traktLibraryTabsMayBeReused(true, replacement, replacement))
+        assertTrue(!traktLibraryTabsMayBeReused(false, replacement, replacement))
+    }
+
+    @Test
+    fun durableBindingRejectsCrossFileCrashPermutationsAndPreservesLegacyConnectedCache() {
+        val auth = TraktLibraryReadAccountRevision()
+        val legacy = auth.stamp(1, null)
+        assertTrue(cachedTraktLibraryProjectionMatches(null, legacy))
+        assertTrue(!cachedTraktLibraryProjectionMatches("new-cache", legacy))
+        auth.replaceAuthorization()
+        val newAccount = auth.stamp(1, "new-cache")
+        // Auth committed but old library clear/write was lost.
+        assertTrue(!cachedTraktLibraryProjectionMatches(null, newAccount))
+        assertTrue(!cachedTraktLibraryProjectionMatches("old-cache", newAccount))
+        assertTrue(cachedTraktLibraryProjectionMatches("new-cache", newAccount))
+        // Library stored ahead of the auth write, or auth credentials unavailable on restart.
+        assertTrue(!cachedTraktLibraryProjectionMatches("new-cache", null))
+        assertTrue(!cachedTraktLibraryProjectionMatches(null, null))
+        val priorAuth = auth.stamp(2, "old-cache")
+        assertTrue(!cachedTraktLibraryProjectionMatches("new-cache", priorAuth))
+        assertTrue(cachedTraktLibraryProjectionMatches("old-cache", priorAuth))
+    }
+
+    @Test
+    fun retiredCredentialCannotInvalidateReplacementOperationGeneration() {
+        val guard = com.nuvio.app.features.tracking.AuthOperationGeneration()
+        val revision = TraktLibraryReadAccountRevision()
+        val generation = guard.advance()
+        val old = revision.stamp(generation, "old")
+        guard.commitIfCurrent(generation) { revision.replaceAuthorization() }
+        val replacement = revision.stamp(generation, "new")
+        assertTrue(!guard.invalidateIfCurrent(generation, { revision.stamp(generation, "new") == old }) {
+            error("old response must not invalidate replacement")
+        })
+        assertEquals(generation, guard.current())
+        assertTrue(guard.invalidateIfCurrent(generation, { revision.stamp(generation, "new") == replacement }) {})
     }
 
     @Test

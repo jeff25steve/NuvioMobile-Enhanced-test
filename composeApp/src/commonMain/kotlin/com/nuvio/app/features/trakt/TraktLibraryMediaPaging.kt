@@ -10,10 +10,41 @@ internal const val TRAKT_LIBRARY_PAGE_LIMIT = 1_000
 private const val MAX_LIBRARY_PAGES = 10_000
 private const val MAX_LIBRARY_ROWS = 1_000_000
 
+/** Generation identifies the operation; token installation may replace the account inside it. */
+internal class TraktLibraryReadStamp(
+    val generation: Long,
+    private val accountRevision: Any,
+    val cacheBinding: String?,
+) {
+    override fun equals(other: Any?): Boolean = other is TraktLibraryReadStamp &&
+        generation == other.generation && accountRevision === other.accountRevision && cacheBinding == other.cacheBinding
+    override fun hashCode(): Int = generation.hashCode()
+    override fun toString(): String = "TraktLibraryReadStamp"
+}
+
+/** All accesses use the existing Trakt auth-operation lock; bearer refresh is not account replacement. */
+internal class TraktLibraryReadAccountRevision {
+    private var revision = Any()
+    fun stamp(generation: Long, cacheBinding: String? = null): TraktLibraryReadStamp =
+        TraktLibraryReadStamp(generation, revision, cacheBinding)
+    fun replaceAuthorization() { revision = Any() }
+}
+
+/** The durable opaque authorization binding closes cross-file crash windows. Legacy connected accounts
+ * and their untagged cache still match; a missing/unreadable authorization never admits a cache. */
+internal fun cachedTraktLibraryProjectionMatches(payloadBinding: String?, auth: TraktLibraryReadStamp?): Boolean =
+    auth != null && auth.cacheBinding == payloadBinding
+
+internal fun traktLibraryTabsMayBeReused(
+    nonempty: Boolean,
+    observed: TraktLibraryReadStamp?,
+    current: TraktLibraryReadStamp,
+): Boolean = nonempty && observed == current
+
 /** Captured credential capability; never log or persist the headers. */
 internal class TraktLibraryReadAuthority(
     val headers: Map<String, String>,
-    val generation: Long,
+    val stamp: TraktLibraryReadStamp,
     private val fence: ((() -> Unit) -> Boolean),
 ) {
     fun isCurrent(): Boolean = fence {}

@@ -81,8 +81,10 @@ object TraktLibraryRepository {
     private var refreshJob: Job? = null
     private var lastRefreshAtMs: Long = 0L
     private var lastListTabsRefreshAtMs: Long = 0L
-    private var lastRefreshAuthGeneration: Long? = null
-    private var lastListTabsAuthGeneration: Long? = null
+    private var lastRefreshAuthStamp: TraktLibraryReadStamp? = null
+    private var lastListTabsAuthStamp: TraktLibraryReadStamp? = null
+    // In-memory attribution only; legacy on-disk payloads are not account proof.
+    private var visibleAuthStamp: TraktLibraryReadStamp? = null
 
     fun ensureLoaded() {
         val profileId = ProfileRepository.activeProfileId
@@ -99,7 +101,6 @@ object TraktLibraryRepository {
 
     fun preloadListTabsAsync() {
         if (!TraktAuthRepository.isAuthenticated.value) return
-        if (_uiState.value.listTabs.isNotEmpty()) return
         scope.launch {
             runCatching { preloadListTabs() }
                 .onFailure { error ->
@@ -116,8 +117,9 @@ object TraktLibraryRepository {
             loadedProfileId = null
             lastRefreshAtMs = 0L
             lastListTabsRefreshAtMs = 0L
-            lastRefreshAuthGeneration = null
-            lastListTabsAuthGeneration = null
+            lastRefreshAuthStamp = null
+            lastListTabsAuthStamp = null
+            visibleAuthStamp = null
             _uiState.value = TraktLibraryUiState()
         }
         ensureLoaded()
@@ -131,11 +133,38 @@ object TraktLibraryRepository {
             loadedProfileId = null
             lastRefreshAtMs = 0L
             lastListTabsRefreshAtMs = 0L
-            lastRefreshAuthGeneration = null
-            lastListTabsAuthGeneration = null
+            lastRefreshAuthStamp = null
+            lastListTabsAuthStamp = null
+            visibleAuthStamp = null
             _uiState.value = TraktLibraryUiState()
+            TraktLibraryStorage.savePayload(profileId, "")
         }
-        TraktLibraryStorage.savePayload(profileId, "")
+    }
+
+    /** Called under the Trakt auth gate only after token installation is decided. */
+    internal fun onTraktAuthorizationReplaced(profileId: Int, clearPersistedProjection: Boolean) {
+        synchronized(stateLock) {
+            if (loadedProfileId == profileId) {
+                profileGeneration += 1L
+                // The new authorization starts with an empty remote projection;
+                // do not reread the previous account's cache in-process.
+                hasLoaded = true
+                lastRefreshAtMs = 0L
+                lastListTabsRefreshAtMs = 0L
+                lastRefreshAuthStamp = null
+                lastListTabsAuthStamp = null
+                visibleAuthStamp = null
+                _uiState.value = TraktLibraryUiState()
+            }
+            if (clearPersistedProjection) {
+                try {
+                    TraktLibraryStorage.savePayload(profileId, "")
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    log.w { "Unable to clear retired Trakt library projection" }
+                }
+            }
+        }
     }
 
     private fun currentRequestGeneration(profileId: Int): Long? = synchronized(stateLock) {
@@ -153,6 +182,18 @@ object TraktLibraryRepository {
                 activeProfileId = ProfileRepository.activeProfileId,
                 currentGeneration = profileGeneration,
             )
+
+    /** Called under the auth gate then stateLock, before accepting a new read. */
+    private fun retireKnownAuthStampLocked(stamp: TraktLibraryReadStamp) {
+        if (visibleAuthStamp != null && visibleAuthStamp != stamp) {
+            _uiState.value = TraktLibraryUiState()
+            lastRefreshAtMs = 0L
+            lastListTabsRefreshAtMs = 0L
+            lastRefreshAuthStamp = null
+            lastListTabsAuthStamp = null
+            visibleAuthStamp = null
+        }
+    }
 
     private fun updateIfCurrentRequest(
         profileId: Int,
@@ -187,7 +228,16 @@ object TraktLibraryRepository {
         val requestGeneration = currentRequestGeneration(profileId) ?: return
         refreshMutex.withLock {
             if (!isCurrentRequest(profileId, requestGeneration)) return@withLock
-            if (_uiState.value.listTabs.isNotEmpty()) return@withLock
+            val skip = TraktAuthRepository.readCurrentLibraryStamp(profileId) { stamp ->
+                synchronized(stateLock) {
+                    if (!isCurrentRequestLocked(profileId, requestGeneration)) false
+                    else {
+                        retireKnownAuthStampLocked(stamp)
+                        traktLibraryTabsMayBeReused(_uiState.value.listTabs.isNotEmpty(), visibleAuthStamp, stamp)
+                    }
+                }
+            } == true
+            if (skip) return@withLock
 
             val authority = TraktAuthRepository.authorizedLibraryRead(profileId) {
                 isCurrentRequest(profileId, requestGeneration)
@@ -197,9 +247,11 @@ object TraktLibraryRepository {
             val refreshedAt = TraktPlatformClock.nowEpochMs()
             authority.runIfCurrent {
                 updateIfCurrentRequest(profileId, requestGeneration) {
+                    retireKnownAuthStampLocked(authority.stamp)
+                    visibleAuthStamp = authority.stamp
                     _uiState.value = _uiState.value.copy(listTabs = tabs, errorMessage = null)
                     lastListTabsRefreshAtMs = refreshedAt
-                    lastListTabsAuthGeneration = authority.generation
+                    lastListTabsAuthStamp = authority.stamp
                 }
             }
         }
@@ -212,16 +264,18 @@ object TraktLibraryRepository {
         refreshMutex.withLock {
             if (!isCurrentRequest(profileId, requestGeneration)) return@withLock
             val now = TraktPlatformClock.nowEpochMs()
-            val current = _uiState.value
-            val authGeneration = TraktAuthRepository.currentLibraryReadGeneration(profileId)
-            val (lastRefresh, refreshedAuthGeneration) = synchronized(stateLock) {
-                lastRefreshAtMs to lastRefreshAuthGeneration
-            }
             val cacheWindowMs = if (force) FORCE_REFRESH_DEDUP_MS else SNAPSHOT_CACHE_TTL_MS
-            if (current.hasLoaded && current.errorMessage == null &&
-                authGeneration != null && refreshedAuthGeneration == authGeneration &&
-                now - lastRefresh <= cacheWindowMs
-            ) return@withLock
+            val skip = TraktAuthRepository.readCurrentLibraryStamp(profileId) { stamp ->
+                synchronized(stateLock) {
+                    if (!isCurrentRequestLocked(profileId, requestGeneration)) false else {
+                        retireKnownAuthStampLocked(stamp)
+                        val current = _uiState.value
+                        current.hasLoaded && current.errorMessage == null && lastRefreshAuthStamp == stamp &&
+                            now - lastRefreshAtMs <= cacheWindowMs
+                    }
+                }
+            } == true
+            if (skip) return@withLock
 
             val authority = TraktAuthRepository.authorizedLibraryRead(profileId) {
                 isCurrentRequest(profileId, requestGeneration)
@@ -231,8 +285,9 @@ object TraktLibraryRepository {
                     _uiState.value = TraktLibraryUiState()
                     lastRefreshAtMs = 0L
                     lastListTabsRefreshAtMs = 0L
-                    lastRefreshAuthGeneration = null
-                    lastListTabsAuthGeneration = null
+                    lastRefreshAuthStamp = null
+                    lastListTabsAuthStamp = null
+                    visibleAuthStamp = null
                 }
                 return@withLock
             }
@@ -240,12 +295,9 @@ object TraktLibraryRepository {
             var started = false
             authority.runIfCurrent {
                 started = updateIfCurrentRequest(profileId, requestGeneration) {
-                    // A known previously loaded Trakt account must not remain visible during
-                    // a replacement account's page chain, even at the same profile index.
-                    val previousGeneration = lastRefreshAuthGeneration ?: lastListTabsAuthGeneration
-                    val visible = if (previousGeneration != null && previousGeneration != authority.generation)
-                        TraktLibraryUiState() else current
-                    _uiState.value = visible.copy(isLoading = true, errorMessage = null)
+                    retireKnownAuthStampLocked(authority.stamp)
+                    visibleAuthStamp = authority.stamp
+                    _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
                 }
             }
             if (!started) return@withLock
@@ -261,7 +313,7 @@ object TraktLibraryRepository {
                             )
                             if (refreshedTabsAt != null) {
                                 lastListTabsRefreshAtMs = refreshedTabsAt
-                                lastListTabsAuthGeneration = authority.generation
+                                lastListTabsAuthStamp = authority.stamp
                             }
                         }
                     }
@@ -273,8 +325,9 @@ object TraktLibraryRepository {
                     _uiState.value = TraktLibraryUiState()
                     lastRefreshAtMs = 0L
                     lastListTabsRefreshAtMs = 0L
-                    lastRefreshAuthGeneration = null
-                    lastListTabsAuthGeneration = null
+                    lastRefreshAuthStamp = null
+                    lastListTabsAuthStamp = null
+                    visibleAuthStamp = null
                 }
                 return@withLock
             }
@@ -433,11 +486,11 @@ object TraktLibraryRepository {
         requireCurrent()
         val now = TraktPlatformClock.nowEpochMs()
         val cachedTabs = _uiState.value.listTabs
-        val (lastTabsRefresh, refreshedAuthGeneration) = synchronized(stateLock) {
-            lastListTabsRefreshAtMs to lastListTabsAuthGeneration
+        val (lastTabsRefresh, refreshedAuthStamp) = synchronized(stateLock) {
+            lastListTabsRefreshAtMs to lastListTabsAuthStamp
         }
         val reuseTabs = cachedTabs.isNotEmpty() &&
-            refreshedAuthGeneration == authority.generation &&
+            refreshedAuthStamp == authority.stamp &&
             now - lastTabsRefresh <= LIST_TABS_CACHE_TTL_MS
         val allTabs = if (reuseTabs) cachedTabs else fetchListTabs(authority.headers).also { requireCurrent() }
 
@@ -466,6 +519,13 @@ object TraktLibraryRepository {
     }
 
     private fun loadSnapshotFromDisk(profileId: Int, requestGeneration: Long) {
+        if (!isCurrentRequest(profileId, requestGeneration)) return
+        // Local credential storage is already initialized by normal profile selection.
+        // If this read is first, load it once to distinguish a legacy connected
+        // account from an unavailable/replaced authorization before restoring data.
+        TraktAuthRepository.ensureLoaded(profileId)
+        if (!isCurrentRequest(profileId, requestGeneration)) return
+        val observedStamp = TraktAuthRepository.readCurrentLibraryStamp(profileId) { it } ?: return
         val payload = TraktLibraryStorage.loadPayload(profileId).orEmpty().trim()
         if (payload.isBlank()) return
 
@@ -474,13 +534,22 @@ object TraktLibraryRepository {
         }.onFailure {
             log.w { "Failed to parse cached Trakt library payload: ${it.message}" }
         }.getOrNull() ?: return
+        if (!cachedTraktLibraryProjectionMatches(cached.libraryCacheBinding, observedStamp)) return
 
         val state = rebuildUiState(
             listTabs = cached.listTabs,
             entriesByList = cached.entriesByList,
         )
-        updateIfCurrentRequest(profileId, requestGeneration) {
-            _uiState.value = state.copy(isLoading = false, errorMessage = null, hasLoaded = true)
+        fun publish() {
+            updateIfCurrentRequest(profileId, requestGeneration) {
+                visibleAuthStamp = observedStamp
+                _uiState.value = state.copy(isLoading = false, errorMessage = null, hasLoaded = true)
+            }
+        }
+        // Connected legacy and bound offline restores are admitted locally,
+        // never across an in-process authorization replacement during decode.
+        TraktAuthRepository.readCurrentLibraryStamp(profileId) { current ->
+            if (current == observedStamp) publish()
         }
     }
 
@@ -494,14 +563,16 @@ object TraktLibraryRepository {
         val payload = StoredTraktLibraryPayload(
             listTabs = state.listTabs,
             entriesByList = state.entriesByList,
+            libraryCacheBinding = authority.stamp.cacheBinding,
         )
         val encoded = json.encodeToString(payload)
         authority.runIfCurrent {
             updateIfCurrentRequest(profileId, requestGeneration) {
+                visibleAuthStamp = authority.stamp
                 _uiState.value = state
                 TraktLibraryStorage.savePayload(profileId, encoded)
                 lastRefreshAtMs = refreshedAtMs
-                lastRefreshAuthGeneration = authority.generation
+                lastRefreshAuthStamp = authority.stamp
             }
         }
     }
@@ -889,9 +960,10 @@ object TraktLibraryRepository {
 }
 
 @Serializable
-private data class StoredTraktLibraryPayload(
+internal data class StoredTraktLibraryPayload(
     val listTabs: List<TraktListTab> = emptyList(),
     val entriesByList: Map<String, List<LibraryItem>> = emptyMap(),
+    val libraryCacheBinding: String? = null,
 )
 
 @Serializable
