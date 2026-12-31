@@ -165,28 +165,30 @@ internal fun MetaDetails.batchTargetFor(video: MetaVideo, planSeason: Int): Batc
 /** Local settings revision also revokes a same-index profile selection. No credentials. */
 private class BatchSourcePlanIdentity(
     private val owner: BatchSourceOwnerStamp,
-    private val settingsOwner: ProfileSettingsOwner?,
+    private val settingsOwner: ProfileSettingsOwner,
 ) {
     fun isCurrent(): Boolean {
         val index = ProfileRepository.activeProfileId
-        if (settingsOwner != null && ProfileRepository.runIfCurrentSettingsOwner(settingsOwner) { true } != true) return false
+        val currentSettingsOwner = ProfileRepository.captureProfileSettingsOwner(index) ?: return false
+        if (currentSettingsOwner != settingsOwner) return false
         return owner.matches(
             profileIndex = index,
             profileId = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == index }?.id,
             userId = AuthRepository.state.value.userId,
-            settingsRevision = ProfileRepository.profileSettingsRevocations.value,
+            settingsRevision = currentSettingsOwner.revision,
         )
     }
 
     companion object {
-        fun capture(): BatchSourcePlanIdentity {
+        fun capture(): BatchSourcePlanIdentity? {
             val index = ProfileRepository.activeProfileId
+            val settingsOwner = ProfileRepository.captureProfileSettingsOwner(index) ?: return null
             return BatchSourcePlanIdentity(BatchSourceOwnerStamp(
                 profileIndex = index,
                 profileId = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == index }?.id,
                 userId = AuthRepository.state.value.userId,
-                settingsRevision = ProfileRepository.profileSettingsRevocations.value,
-            ), ProfileRepository.captureProfileSettingsOwner(index))
+                settingsRevision = settingsOwner.revision,
+            ), settingsOwner).takeIf { it.isCurrent() }
         }
     }
 }
@@ -219,8 +221,8 @@ object BatchDownloadCoordinator {
         season: Int = 1,
     ) {
         closePlan()
+        val planIdentity = BatchSourcePlanIdentity.capture() ?: return
         planJob = SupervisorJob(scope.coroutineContext[Job])
-        val planIdentity = BatchSourcePlanIdentity.capture()
 
         val isMovie = meta.type.equals("movie", ignoreCase = true)
         val hasEpisodes = meta.videos.any { it.season != null || it.episode != null }
