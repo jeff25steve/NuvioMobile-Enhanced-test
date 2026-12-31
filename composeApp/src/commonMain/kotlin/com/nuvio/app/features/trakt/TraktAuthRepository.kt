@@ -301,6 +301,55 @@ object TraktAuthRepository : TrackingAuthProvider {
         )
     }
 
+    /**
+     * A library page chain must keep the original Trakt account authorization.
+     * The caller's repository generation is checked outside the auth gate.
+     */
+    internal suspend fun authorizedLibraryRead(
+        profileId: Int,
+        callerCurrent: () -> Boolean,
+    ): TraktLibraryReadAuthority? {
+        if (!callerCurrent() || ProfileRepository.activeProfileId != profileId) return null
+        ensureLoaded(profileId)
+        val generation = currentLibraryReadGeneration(profileId) ?: return null
+        if (!callerCurrent()) return null
+        if (!refreshTokenIfNeeded(false, profileId, expectedGeneration = generation)) return null
+        val headers = authOperationGeneration.read { current ->
+            if (current != generation || currentProfileId != profileId ||
+                ProfileRepository.activeProfileId != profileId || !authState.isAuthenticated
+            ) null else {
+                val accessToken = authState.accessToken?.trim().orEmpty()
+                if (accessToken.isBlank()) null else mapOf(
+                    "trakt-api-version" to API_VERSION,
+                    "trakt-api-key" to TraktConfig.CLIENT_ID,
+                    "Authorization" to "Bearer $accessToken",
+                )
+            }
+        } ?: return null
+        if (!callerCurrent()) return null
+        return TraktLibraryReadAuthority(headers, generation) { action ->
+            var admitted = false
+            authOperationGeneration.commitIfCurrent(generation) {
+                if (currentProfileId == profileId && ProfileRepository.activeProfileId == profileId &&
+                    authState.isAuthenticated
+                ) {
+                    action()
+                    admitted = true
+                }
+            }
+            admitted
+        }.takeIf { it.isCurrent() }
+    }
+
+    /** Non-loading observation for existing cache-window admission. */
+    internal fun currentLibraryReadGeneration(profileId: Int): Long? =
+        authOperationGeneration.read { generation ->
+            generation.takeIf {
+                hasLoaded && currentProfileId == profileId && ProfileRepository.activeProfileId == profileId &&
+                    authState.isAuthenticated
+            }
+        }
+
     suspend fun refreshUserSettings(profileId: Int = currentProfileId): String? {
         ensureLoaded(profileId)
         val generation = authOperationGeneration.current()
@@ -717,8 +766,13 @@ object TraktAuthRepository : TrackingAuthProvider {
         }
     }
 
-    private suspend fun refreshTokenIfNeeded(force: Boolean, profileId: Int = currentProfileId): Boolean = refreshMutex.withLock {
+    private suspend fun refreshTokenIfNeeded(
+        force: Boolean,
+        profileId: Int = currentProfileId,
+        expectedGeneration: Long? = null,
+    ): Boolean = refreshMutex.withLock {
         val generation = authOperationGeneration.current()
+        if (expectedGeneration != null && generation != expectedGeneration) return@withLock false
         if (!authOperationGeneration.isCurrent(generation) || currentProfileId != profileId) return@withLock false
         if (!hasRequiredCredentials()) return@withLock false
         val refreshToken = authState.refreshToken?.takeIf { it.isNotBlank() }
