@@ -67,6 +67,8 @@ class EntityPublicCataloguePagingHostTest {
         val opened = mutableListOf<MetaPreview>()
         var bound: ((MetaPreview) -> Unit)? = null
         var shelfBound: ((MetaPreview) -> Unit)? = null
+        val viewAllBound = mutableMapOf<String, () -> Unit>()
+        var closeGridBound: (() -> Unit)? = null
         val requests = mutableListOf<PublicCreditPageRequest>()
         compose.setContent {
             NuvioTheme {
@@ -81,6 +83,8 @@ class EntityPublicCataloguePagingHostTest {
                         onBack = {}, onOpenMeta = { opened += it }, onRetry = {},
                         onGridActionBound = { bound = it },
                         onShelfActionBound = { shelfBound = it },
+                        onViewAllActionBound = { rail, action -> viewAllBound[rail.creditRailKey()] = action },
+                        onGridBackActionBound = { closeGridBound = it },
                         onPublicPageAction = { rail, window, action, current ->
                             val old = state.value
                             val catalogue = old.publicCatalogue!!
@@ -102,8 +106,9 @@ class EntityPublicCataloguePagingHostTest {
         }
         compose.onAllNodesWithContentDescription("View All").assertCountEquals(1)
         val oldShelfClick = assertNotNull(shelfBound)
-        val oldViewAll = assertNotNull(compose.onNodeWithContentDescription("View All")
-            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val movieRailKey = state.value.data.rails.single { it.items.any { item -> item === movie } }.creditRailKey()
+        val oldViewAllNodeId = compose.onNodeWithContentDescription("View All").fetchSemanticsNode().id
+        val oldViewAll = assertNotNull(viewAllBound[movieRailKey])
         compose.onNodeWithContentDescription("View All").performClick()
         compose.onNodeWithTag("public_entity_next").assertIsDisplayed()
         val previousClick = assertNotNull(bound)
@@ -143,8 +148,7 @@ class EntityPublicCataloguePagingHostTest {
         compose.runOnIdle { currentClick(older); assertTrue(opened.isEmpty()) }
 
         val beforeClose = assertNotNull(bound)
-        val close = assertNotNull(compose.onNodeWithTag("credit_rail_back")
-            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val close = assertNotNull(closeGridBound)
         compose.runOnIdle {
             close()
             oldViewAll() // stale pre-grid action cannot reopen during the same frame
@@ -153,6 +157,10 @@ class EntityPublicCataloguePagingHostTest {
             assertTrue(opened.isEmpty())
         }
         compose.onNodeWithTag("credit_rail_grid").assertDoesNotExist()
+        val freshViewAllNode = compose.onNodeWithContentDescription("View All").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(freshViewAllNode.id != oldViewAllNodeId, "View All must be a fresh, attached UI node")
+        val freshViewAll = assertNotNull(viewAllBound[movieRailKey])
+        assertTrue(freshViewAll !== oldViewAll, "View All must bind the current shelf action")
         val freshShelf = assertNotNull(shelfBound)
         compose.runOnIdle {
             freshShelf(movie.copy())
@@ -164,14 +172,18 @@ class EntityPublicCataloguePagingHostTest {
         compose.onNodeWithTag("poster_grid_title_${older.id}").assertIsDisplayed()
         compose.runOnIdle {
             beforeClose(older)
+            close() // retained prior-grid Back cannot close the reopened rail
             assertEquals(1, opened.size)
         }
+        compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed()
         compose.onNodeWithTag("poster_grid_title_${older.id}").performClick()
         compose.runOnIdle { assertEquals(2, opened.size); assertSame(older, opened.last()) }
         capture("phone-older-terminal")
         compose.onNodeWithTag("public_entity_previous").performClick()
         compose.onNodeWithTag("poster_grid_title_${movie.id}").assertIsDisplayed()
         compose.runOnIdle { assertEquals(2, requests.size) }
+        compose.onNodeWithTag("credit_rail_back").performClick()
+        compose.onNodeWithTag("credit_rail_grid").assertDoesNotExist()
     }
 
     @Test
@@ -273,9 +285,10 @@ class EntityPublicCataloguePagingHostTest {
             val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
             val bounds = node.boundsInRoot
             val minimum = 48f * actualDensity - 1f // one physical rounding pixel
-            assertTrue(bounds.width >= minimum && bounds.height >= minimum, "Undersized action: $tag")
+            val geometry = "bounds=$bounds size=${node.size} minimum=${minimum}px"
+            assertTrue(bounds.width >= minimum && bounds.height >= minimum, "Undersized action: $tag ($geometry)")
             assertTrue(bounds.width >= node.size.width - 1f && bounds.height >= node.size.height - 1f,
-                "Clipped action: $tag")
+                "Clipped action: $tag ($geometry)")
         }
         fun assertGridViewport() {
             val viewport = compose.onNodeWithTag("credit_rail_grid").assertIsDisplayed().fetchSemanticsNode()

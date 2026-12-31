@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -361,6 +362,8 @@ internal fun EntityBrowseSurface(
     onPublicPageAction: (suspend (TmdbEntityRail, PublicEntityWindow, PublicEntityPageAction, () -> Boolean) -> Unit)? = null,
     routeIsCurrent: () -> Boolean = { true },
     onShelfActionBound: (((MetaPreview) -> Unit) -> Unit)? = null,
+    onViewAllActionBound: ((TmdbEntityRail, () -> Unit) -> Unit)? = null,
+    onGridBackActionBound: ((() -> Unit) -> Unit)? = null,
 ) {
     // The complete local selection belongs to this exact route/owner subtree.
     // A replacement owner gets fresh state; same-owner configuration restore
@@ -464,17 +467,17 @@ internal fun EntityBrowseSurface(
                         }
                     }
                     if (onGridActionBound != null) SideEffect { onGridActionBound(openGridItem) }
+                    val closeGrid: () -> Unit = {
+                        if (currentActionEpoch() && selectedRailKey == renderedKey) selectRail(null)
+                    }
+                    if (onGridBackActionBound != null) SideEffect { onGridBackActionBound(closeGrid) }
                     CreditRailGrid(
                         title = entityRailTitle(selectedRail, visibleData.header.id == 0),
                         subtitle = visibleData.header.name,
                         items = window?.items ?: selectedRail.items,
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                        onBack = {
-                            if (currentActionEpoch() && selectedRailKey == renderedKey) {
-                                selectRail(null)
-                            }
-                        },
+                        onBack = closeGrid,
                         onOpenMeta = openGridItem,
                         pageIdentity = window?.let { Triple(it.items != null, it.currentAfter, it.history.size) },
                         pageCountOnly = window?.items != null,
@@ -542,6 +545,7 @@ internal fun EntityBrowseSurface(
                                             ) selectRail(requestedKey)
                                         }
                                     } else null,
+                                    onViewAllActionBound = onViewAllActionBound,
                                 )
                             }
                         }
@@ -579,10 +583,17 @@ private fun EntityCreditRailSection(
     publicPaging: Boolean,
     onOpenMeta: (MetaPreview) -> Unit,
     onViewAllRail: ((TmdbEntityRail) -> Unit)?,
+    onViewAllActionBound: ((TmdbEntityRail, () -> Unit) -> Unit)?,
 ) {
     val open = onViewAllRail?.takeIf {
         findAdmittedEntityCreditRail(data, rail.creditRailKey(), true, true, publicPaging) === rail
     }?.let { action -> { action(rail) } }
+    // Bind only the app-owned action actually supplied to the rendered button.
+    // A Compose SemanticsActions.OnClick callback belongs to its attached node,
+    // and is not a valid retained action across a screen replacement.
+    if (open != null && onViewAllActionBound != null && (rail.items.isNotEmpty() || (data.header.id == 0 && rail.hasMore))) {
+        SideEffect { onViewAllActionBound(rail, open) }
+    }
     if (rail.items.isEmpty()) {
         // Only a genuinely unresolved typed continuation gets a contextual
         // entry point. Empty exhausted categories remain hidden.
@@ -638,19 +649,19 @@ internal fun PublicEntityPaginationFooter(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (window.canFirst && (window.history.isNotEmpty() || window.historyTruncated)) TextButton(
                 onClick = { onAction(PublicEntityPageAction.FIRST) }, enabled = !loading,
-                modifier = Modifier.testTag("public_entity_first"),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("public_entity_first"),
             ) { Text(stringResource(Res.string.credit_catalogue_first)) }
             if (window.canPrevious) TextButton(
                 onClick = { onAction(PublicEntityPageAction.PREVIOUS) }, enabled = !loading,
-                modifier = Modifier.testTag("public_entity_previous"),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("public_entity_previous"),
             ) { Text(stringResource(Res.string.credit_catalogue_previous)) }
             if (window.failed) Button(
                 onClick = { onAction(PublicEntityPageAction.RETRY) }, enabled = !loading,
-                modifier = Modifier.testTag("public_entity_retry"),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("public_entity_retry"),
             ) { Text(stringResource(Res.string.credit_catalogue_retry)) }
             else if (window.canNext) Button(
                 onClick = { onAction(PublicEntityPageAction.NEXT) }, enabled = !loading,
-                modifier = Modifier.testTag("public_entity_next"),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("public_entity_next"),
             ) {
                 Text(stringResource(
                     if (window.initialUnknown || window.items == null && initialRailEmpty) Res.string.credit_catalogue_browse else Res.string.credit_catalogue_next,
@@ -669,6 +680,7 @@ private fun EntityBrowseContent(
     onOpenMeta: (MetaPreview) -> Unit,
     publicPaging: Boolean,
     onViewAllRail: ((TmdbEntityRail) -> Unit)?,
+    onViewAllActionBound: ((TmdbEntityRail, () -> Unit) -> Unit)?,
 ) {
     val backgroundUrl = remember(data.rails, sourceType) {
         val preferredMediaType = if (sourceType.trim().equals("movie", ignoreCase = true)) {
@@ -714,6 +726,7 @@ private fun EntityBrowseContent(
                     onOpenMeta = onOpenMeta,
                     publicPaging = publicPaging,
                     onViewAllRail = onViewAllRail,
+                    onViewAllActionBound = onViewAllActionBound,
                 )
             } else if (data.rails.isEmpty()) {
                 Box(
@@ -744,6 +757,7 @@ private fun EntityBrowseContent(
                     data.rails.forEach { rail ->
                         EntityCreditRailSection(
                             data, rail, watchedKeys, fullyWatchedSeriesKeys, 20.dp, publicPaging, onOpenMeta, onViewAllRail,
+                            onViewAllActionBound,
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                     }
@@ -763,6 +777,7 @@ private fun WideEntityBrowseContent(
     onOpenMeta: (MetaPreview) -> Unit,
     publicPaging: Boolean,
     onViewAllRail: ((TmdbEntityRail) -> Unit)?,
+    onViewAllActionBound: ((TmdbEntityRail, () -> Unit) -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -810,6 +825,7 @@ private fun WideEntityBrowseContent(
                 data.rails.forEach { rail ->
                     EntityCreditRailSection(
                         data, rail, watchedKeys, fullyWatchedSeriesKeys, 0.dp, publicPaging, onOpenMeta, onViewAllRail,
+                        onViewAllActionBound,
                     )
                 }
             }

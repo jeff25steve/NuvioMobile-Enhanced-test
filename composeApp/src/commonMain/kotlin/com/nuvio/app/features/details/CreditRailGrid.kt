@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -92,7 +93,12 @@ internal fun CreditRailGrid(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("credit_rail_back")) {
+            IconButton(
+                onClick = onBack,
+                // Constrain the actual semantic/clickable component, not merely
+                // Material's expanded hit slop around a smaller visual box.
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("credit_rail_back"),
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(Res.string.action_back),
