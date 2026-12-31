@@ -153,6 +153,12 @@ internal fun resetTraktSyncRepository(
     TraktSyncRepository.clearLocalState()
     TraktSyncRepository.engine = TraktSyncEngine(remote, now)
     TraktSyncRepository.isAuthenticated = { authenticated }
+    val fixtureRevision = TraktLibraryReadAccountRevision()
+    val fixtureStamp = fixtureRevision.stamp(0L)
+    TraktSyncRepository.localCacheStamp = { id -> fixtureStamp.takeIf { authenticated && id == store.profile } }
+    TraktSyncRepository.commitWithLocalCacheStamp = { id, stamp, action ->
+        if (authenticated && id == store.profile && stamp == fixtureStamp) { action(); true } else false
+    }
     TraktSyncRepository.now = now
     return store
 }

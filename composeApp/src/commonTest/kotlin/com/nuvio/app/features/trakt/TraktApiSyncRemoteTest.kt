@@ -1,6 +1,7 @@
 package com.nuvio.app.features.trakt
 
 import com.nuvio.app.features.addons.RawHttpResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -117,7 +118,7 @@ class TraktApiSyncRemoteTest {
     @Test
     fun `playback rows keep the episode and the position`() = runTest {
         val playback = remote { url ->
-            if ("/sync/playback/episodes" in url) response(playbackJson, page = 1, pageCount = 1) else response("[]", page = 1, pageCount = 1)
+            if ("/sync/playback?" in url) response(playbackJson, page = 1, pageCount = 1) else response("[]", page = 1, pageCount = 1)
         }.fetchPlayback().single()
 
         assertEquals(1782072247L, playback.id)
@@ -127,6 +128,97 @@ class TraktApiSyncRemoteTest {
         assertEquals("tt16418808", playback.show?.ids?.imdb)
         assertNull(playback.movie)
         assertTrue(requests.all { "limit=250" in it })
+    }
+
+    @Test
+    fun `one mixed playback endpoint preserves old movies then episodes order`() = runTest {
+        val movie = """{"id":11,"progress":30,"paused_at":"2026-06-21T18:33:04Z","type":"movie","movie":{"title":"Movie","ids":{"trakt":1}}}"""
+        val episode = playbackJson.trim().removePrefix("[").removeSuffix("]")
+        val rows = remote { url ->
+            response(when {
+                "/sync/playback/movies" in url -> "[$movie]"
+                "/sync/playback/episodes" in url -> "[$episode]"
+                else -> "[$episode,$movie]"
+            }, page = 1, pageCount = 1)
+        }.fetchPlayback()
+        assertEquals(listOf(11L, 1782072247L), rows.map { it.id })
+        assertEquals(1, requests.size)
+        assertTrue(requests.single().contains("/sync/playback?page=1&limit=250"))
+    }
+
+    @Test
+    fun `one differential transaction captures authorization only once`() = runTest {
+        var captures = 0
+        val sent = mutableListOf<String?>()
+        val remote = TraktApiSyncRemote(
+            pageClient = TraktWatchedPageClient(
+                engine = TraktWatchedHttpEngine { url, headers, _ ->
+                    sent += headers["Authorization"]
+                    if (url.contains("/sync/last_activities")) response(activitiesJson)
+                    else response("[]", page = 1, pageCount = 1)
+                },
+                sleep = {},
+            ),
+            headers = { captures++; mapOf("Authorization" to "Bearer fixture-$captures") },
+        )
+        TraktSyncEngine(remote) { 1L }.synchronize(TraktSyncSnapshot())
+        assertEquals(1, captures)
+        assertTrue(sent.isNotEmpty())
+        assertTrue(sent.all { it == "Bearer fixture-1" })
+    }
+
+    @Test
+    fun `revoked owner during backoff cannot send another request`() = runTest {
+        var current = true
+        var sent = 0
+        val remote = TraktApiSyncRemote(
+            pageClient = TraktWatchedPageClient(
+                engine = TraktWatchedHttpEngine { _, _, _ -> sent++; response("[]", status = 429) },
+                sleep = { current = false },
+            ),
+            headers = { mapOf("Authorization" to "Bearer fixture") },
+        )
+        assertFailsWith<CancellationException> {
+            TraktSyncEngine(remote) { 1L }.readSnapshot(TraktSyncSnapshot(), 1) { current }
+        }
+        assertEquals(1, sent)
+    }
+
+    @Test
+    fun `different durable binding cannot reuse matching old activities and retired result cannot commit`() = runTest {
+        var current = true
+        val revision = TraktLibraryReadAccountRevision()
+        val authority = TraktLibraryReadAuthority(
+            mapOf("Authorization" to "Bearer fixture"), revision.stamp(1, "new-cache"),
+        ) { action -> if (current) { action(); true } else false }
+        val paths = mutableListOf<String>()
+        val remote = TraktApiSyncRemote(
+            pageClient = TraktWatchedPageClient(
+                engine = TraktWatchedHttpEngine { url, _, _ ->
+                    paths += url
+                    if (url.contains("/sync/last_activities")) response(activitiesJson)
+                    else response("[]", page = 1, pageCount = 1)
+                },
+                sleep = {},
+            ),
+            headers = { error("must not recapture") },
+            captureAuthority = { _, _ -> authority },
+        )
+        val old = TraktSyncSnapshot(
+            schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true,
+            activities = TraktSyncActivities(all = "2026-12-09T09:10:19.000Z"),
+            watchedMovies = listOf(TraktSyncMovie(TraktSyncMedia(TraktSyncIds(trakt = 99)))),
+            ratings = emptyList(), libraryCacheBinding = "old-cache",
+        )
+        val result = TraktSyncEngine(remote) { 1L }.readSnapshot(old, 1) { current }
+        assertTrue(paths.size > 1)
+        assertTrue(result.snapshot.watchedMovies.isEmpty())
+        assertEquals("new-cache", result.snapshot.libraryCacheBinding)
+        var stores = 0
+        assertTrue(result.context.commitIfCurrent { stores++ })
+        current = false
+        assertTrue(!result.context.commitIfCurrent { stores++ })
+        assertEquals(1, stores)
     }
 
     @Test

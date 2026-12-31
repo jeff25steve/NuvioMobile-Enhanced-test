@@ -15,6 +15,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,7 +44,10 @@ internal object TraktSyncRepository : TrackingProfileStore {
     internal var workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val snapshotMutex = Mutex()
     private val refreshGate = TrackingRefreshGate()
-    internal var engine = TraktSyncEngine(TraktApiSyncRemote(), TraktPlatformClock::nowEpochMs)
+    internal var engine = TraktSyncEngine(
+        TraktApiSyncRemote(captureAuthority = TraktAuthRepository::authorizedLibraryRead),
+        TraktPlatformClock::nowEpochMs,
+    )
     internal var isAuthenticated: () -> Boolean = {
         TraktAuthRepository.ensureLoaded()
         TraktAuthRepository.isAuthenticated.value
@@ -50,6 +55,18 @@ internal object TraktSyncRepository : TrackingProfileStore {
     internal var storage: TraktSyncPayloadStore = PlatformTraktSyncPayloadStore
     internal var activeProfileId: () -> Int = { ProfileRepository.activeProfileId }
     internal var now: () -> Long = TraktPlatformClock::nowEpochMs
+    internal var localCacheStamp: (Int) -> TraktLibraryReadStamp? = { profileId ->
+        if (ProfileRepository.activeProfileId != profileId) null else {
+            TraktAuthRepository.ensureLoaded(profileId)
+            TraktAuthRepository.readCurrentLibraryStamp(profileId) { it }
+        }
+    }
+    internal var commitWithLocalCacheStamp: (Int, TraktLibraryReadStamp, () -> Unit) -> Boolean =
+        { profileId, stamp, action ->
+            TraktAuthRepository.readCurrentLibraryStamp(profileId) { current ->
+                if (current != stamp) false else { action(); true }
+            } == true
+        }
 
     private val _state = MutableStateFlow(TraktSyncState())
     private val _projection = MutableStateFlow(TraktSnapshotProjection.Empty)
@@ -93,7 +110,10 @@ internal object TraktSyncRepository : TrackingProfileStore {
     }
 
     private suspend fun load(profileId: Int, generation: Long) {
-        val persisted = storage.load(profileId)
+        if (!isCurrent(profileId, generation)) return
+        val admittedStamp = localCacheStamp(profileId)
+        if (!isCurrent(profileId, generation)) return
+        val persisted = admittedStamp?.let { storage.load(profileId) }
             ?.trim()
             ?.takeIf(String::isNotEmpty)
             ?.let { payload ->
@@ -101,6 +121,7 @@ internal object TraktSyncRepository : TrackingProfileStore {
                     .onFailure { error -> log.w { "Failed to parse Trakt sync snapshot: ${error.message}" } }
                     .getOrNull()
             }
+            ?.takeIf { cachedTraktLibraryProjectionMatches(it.libraryCacheBinding, admittedStamp) }
         val playback = persisted?.let { stored ->
             storage.loadPlayback(profileId)
                 ?.trim()
@@ -121,10 +142,33 @@ internal object TraktSyncRepository : TrackingProfileStore {
             )
         } ?: persisted ?: TraktSyncSnapshot()
         val projection = TraktSnapshotProjection.create(snapshot)
+        currentCoroutineContext().ensureActive()
         snapshotMutex.withLock {
-            if (generation != profileGeneration) return
-            _projection.value = projection
-            _state.value = TraktSyncState(snapshot = snapshot, hasLoaded = true)
+            currentCoroutineContext().ensureActive()
+            fun publishEmpty() {
+                synchronized(loadLock) {
+                    if (isCurrentLocked(profileId, generation)) {
+                        _projection.value = TraktSnapshotProjection.Empty
+                        _state.value = TraktSyncState(hasLoaded = true)
+                    }
+                }
+            }
+            if (admittedStamp == null) {
+                publishEmpty()
+                return@withLock
+            }
+            // Decode/projection can take time. Re-enter the exact admitted local
+            // auth stamp before the generation lock; a separate observed check
+            // is not enough if disconnect/invalid credentials cross this boundary.
+            val committed = commitWithLocalCacheStamp(profileId, admittedStamp) {
+                synchronized(loadLock) {
+                    if (isCurrentLocked(profileId, generation)) {
+                        _projection.value = projection
+                        _state.value = TraktSyncState(snapshot = snapshot, hasLoaded = true)
+                    }
+                }
+            }
+            if (!committed) publishEmpty()
         }
     }
 
@@ -134,20 +178,20 @@ internal object TraktSyncRepository : TrackingProfileStore {
 
     suspend fun refresh(intent: TrackingRefreshIntent) {
         awaitLoaded()
-        val generation = profileGeneration
-        val profileId = activeProfileId()
+        val (profileId, generation) = synchronized(loadLock) { activeProfileId() to profileGeneration }
         refreshGate.runIfNeeded(
             profileGeneration = generation,
             shouldRun = {
                 val current = _state.value
+                val stamp = localCacheStamp(profileId)
                 isAuthenticated() &&
-                    isCurrent(profileId, generation) &&
-                    shouldRunTraktRefresh(
+                    stamp != null && isCurrent(profileId, generation) &&
+                    (current.snapshot.libraryCacheBinding != stamp.cacheBinding || shouldRunTraktRefresh(
                         intent = intent,
                         lastCheckedAtEpochMs = current.snapshot.lastCheckedAtEpochMs,
                         nowEpochMs = now(),
                         failedAtEpochMs = current.failedAtEpochMs,
-                    )
+                    ))
             },
         ) {
             refreshSnapshot(profileId, generation)
@@ -156,59 +200,102 @@ internal object TraktSyncRepository : TrackingProfileStore {
 
     suspend fun clearCurrentProfile() {
         awaitLoaded()
-        profileGeneration += 1L
+        val (profileId, generation) = synchronized(loadLock) {
+            profileGeneration += 1L
+            activeProfileId() to profileGeneration
+        }
         snapshotMutex.withLock {
-            storage.save(activeProfileId(), "")
-            _projection.value = TraktSnapshotProjection.Empty
-            _state.value = TraktSyncState(hasLoaded = true)
+            synchronized(loadLock) {
+                if (!isCurrentLocked(profileId, generation)) return
+                storage.save(profileId, "")
+                _projection.value = TraktSnapshotProjection.Empty
+                _state.value = TraktSyncState(hasLoaded = true)
+            }
         }
     }
 
     internal suspend fun commit(receipt: TraktMutationReceipt) {
+        val (profileId, generation) = synchronized(loadLock) { activeProfileId() to profileGeneration }
+        val stamp = localCacheStamp(profileId) ?: return
         awaitLoaded()
-        val generation = profileGeneration
-        val profileId = activeProfileId()
         snapshotMutex.withLock {
             if (!isCurrent(profileId, generation)) return@withLock
             val current = _state.value
-            val snapshot = current.snapshot.applyReceipt(receipt)
-            if (snapshot == current.snapshot) return@withLock
-            val projection = projectionFor(current.snapshot, snapshot)
-            val stored = store(profileId, current.snapshot, snapshot)
-            if (isCurrent(profileId, generation)) {
-                _projection.value = projection
-                _state.value = current.copy(snapshot = stored)
+            // A receipt cannot turn another account's cached history into the
+            // replacement account's baseline. An empty, uninitialized baseline is safe.
+            val baseline = current.snapshot.takeIf { it.libraryCacheBinding == stamp.cacheBinding }
+                ?: if (!current.snapshot.isInitialized) TraktSyncSnapshot(libraryCacheBinding = stamp.cacheBinding)
+                else return@withLock
+            val snapshot = baseline.applyReceipt(receipt)
+            if (snapshot == baseline) return@withLock
+            val projection = projectionFor(baseline, snapshot)
+            val prepared = prepareStore(current.snapshot, snapshot)
+            currentCoroutineContext().ensureActive()
+            commitWithLocalCacheStamp(profileId, stamp) {
+                synchronized(loadLock) {
+                    if (isCurrentLocked(profileId, generation)) {
+                        persistPrepared(profileId, prepared)
+                        _projection.value = projection
+                        _state.value = current.copy(snapshot = prepared.snapshot)
+                    }
+                }
             }
         }
     }
 
     private suspend fun refreshSnapshot(profileId: Int, generation: Long) = snapshotMutex.withLock {
-        if (!isCurrent(profileId, generation)) return@withLock
-        val previous = _state.value
-        _state.value = previous.copy(isLoading = true)
+        val previous = synchronized(loadLock) {
+            if (!isCurrentLocked(profileId, generation)) return@withLock
+            _state.value.also { _state.value = it.copy(isLoading = true) }
+        }
         val result = try {
-            engine.synchronize(previous.snapshot)
+            engine.readSnapshot(previous.snapshot, profileId) { isCurrent(profileId, generation) }
         } catch (error: CancellationException) {
-            if (isCurrent(profileId, generation)) _state.value = previous
+            synchronized(loadLock) {
+                if (isCurrentLocked(profileId, generation)) _state.value = previous
+            }
             throw error
         } catch (error: Throwable) {
             log.w { "Trakt sync failed: ${error.message}" }
-            if (isCurrent(profileId, generation)) {
-                _state.value = previous.copy(
-                    isLoading = false,
-                    hasLoaded = true,
-                    errorMessage = error.message ?: "Unable to sync Trakt",
-                    failedAtEpochMs = now(),
-                )
+            synchronized(loadLock) {
+                if (isCurrentLocked(profileId, generation)) {
+                    _state.value = previous.copy(
+                        isLoading = false,
+                        hasLoaded = true,
+                        errorMessage = error.message ?: "Unable to sync Trakt",
+                        failedAtEpochMs = now(),
+                    )
+                }
             }
             return@withLock
         }
         if (!isCurrent(profileId, generation)) return@withLock
-        val projection = projectionFor(previous.snapshot, result)
-        val stored = store(profileId, previous.snapshot, result)
-        if (isCurrent(profileId, generation)) {
-            _projection.value = projection
-            _state.value = TraktSyncState(snapshot = stored, hasLoaded = true)
+        val (projection, prepared) = try {
+            result.context.requireCurrent()
+            val projection = projectionFor(previous.snapshot, result.snapshot)
+            val prepared = prepareStore(previous.snapshot, result.snapshot)
+            result.context.requireCurrent()
+            projection to prepared
+        } catch (error: CancellationException) {
+            synchronized(loadLock) {
+                if (isCurrentLocked(profileId, generation)) _state.value = previous
+            }
+            throw error
+        }
+        // Projection and encoding may suspend. Enter the original auth fence
+        // only after they finish, then atomically check the repository generation
+        // before any storage or UI publication. No provider work occurs here.
+        val committed = result.context.commitIfCurrent {
+            synchronized(loadLock) {
+                if (isCurrentLocked(profileId, generation)) {
+                    persistPrepared(profileId, prepared)
+                    _projection.value = projection
+                    _state.value = TraktSyncState(snapshot = prepared.snapshot, hasLoaded = true)
+                }
+            }
+        }
+        if (!committed) synchronized(loadLock) {
+            if (isCurrentLocked(profileId, generation)) _state.value = previous
         }
     }
 
@@ -219,15 +306,20 @@ internal object TraktSyncRepository : TrackingProfileStore {
             else -> withContext(Dispatchers.Default) { _projection.value.withUpdatedPlayback(next) }
         }
 
+    private data class PreparedStore(
+        val snapshot: TraktSyncSnapshot,
+        val fullPayload: String? = null,
+        val playbackPayload: String? = null,
+    )
+
     @OptIn(ExperimentalUuidApi::class)
-    private suspend fun store(profileId: Int, previous: TraktSyncSnapshot, next: TraktSyncSnapshot): TraktSyncSnapshot {
+    private suspend fun prepareStore(previous: TraktSyncSnapshot, next: TraktSyncSnapshot): PreparedStore {
         if (!next.hasSameListsAs(previous)) {
             val stored = next.copy(storageRevision = Uuid.random().toString())
-            storage.save(profileId, encode(stored))
-            return stored
+            return PreparedStore(stored, fullPayload = encode(stored))
         }
         val stored = next.copy(storageRevision = previous.storageRevision)
-        if (stored.playback == previous.playback && stored.activities == previous.activities) return stored
+        if (stored.playback == previous.playback && stored.activities == previous.activities) return PreparedStore(stored)
         val payload = withContext(Dispatchers.Default) {
             json.encodeToString(
                 TraktStoredPlayback(
@@ -239,20 +331,28 @@ internal object TraktSyncRepository : TrackingProfileStore {
                 ),
             )
         }
-        storage.savePlayback(profileId, payload)
-        return stored
+        return PreparedStore(stored, playbackPayload = payload)
+    }
+
+    private fun persistPrepared(profileId: Int, prepared: PreparedStore) {
+        prepared.fullPayload?.let { storage.save(profileId, it) }
+        prepared.playbackPayload?.let { storage.savePlayback(profileId, it) }
     }
 
     private fun TraktSyncSnapshot.hasSameListsAs(previous: TraktSyncSnapshot): Boolean =
         previous.isInitialized &&
             isInitialized &&
             schemaVersion == previous.schemaVersion &&
+            libraryCacheBinding == previous.libraryCacheBinding &&
             watchedMovies === previous.watchedMovies &&
             watchedShows === previous.watchedShows &&
             droppedShows === previous.droppedShows &&
             ratings === previous.ratings
 
     private fun isCurrent(profileId: Int, generation: Long): Boolean =
+        synchronized(loadLock) { isCurrentLocked(profileId, generation) }
+
+    private fun isCurrentLocked(profileId: Int, generation: Long): Boolean =
         profileId == activeProfileId() && generation == profileGeneration
 
     private suspend fun buildProjection(snapshot: TraktSyncSnapshot): TraktSnapshotProjection =
@@ -265,20 +365,34 @@ internal object TraktSyncRepository : TrackingProfileStore {
         synchronized(loadLock) {
             profileGeneration += 1L
             hasLoaded = false
+            _projection.value = TraktSnapshotProjection.Empty
+            _state.value = TraktSyncState()
         }
-        _projection.value = TraktSnapshotProjection.Empty
-        _state.value = TraktSyncState()
         ensureLoaded()
+    }
+
+    /** Retire the cached remote projection only, never local history/settings.
+     * Disk remains untouched; the durable auth binding rejects a mismatched base.
+     */
+    internal fun onTraktAuthorizationReplaced(profileId: Int) {
+        synchronized(loadLock) {
+            if (profileId != activeProfileId()) return
+            profileGeneration += 1L
+            hasLoaded = true
+            loadJob = null
+            _projection.value = TraktSnapshotProjection.Empty
+            _state.value = TraktSyncState(hasLoaded = true)
+        }
     }
 
     override fun clearLocalState() {
         synchronized(loadLock) {
             profileGeneration += 1L
             hasLoaded = false
+            _projection.value = TraktSnapshotProjection.Empty
+            _state.value = TraktSyncState()
+            storage.save(activeProfileId(), "")
         }
-        _projection.value = TraktSnapshotProjection.Empty
-        _state.value = TraktSyncState()
-        storage.save(activeProfileId(), "")
     }
 
     override fun removeStoredProfile(profileId: Int) {
