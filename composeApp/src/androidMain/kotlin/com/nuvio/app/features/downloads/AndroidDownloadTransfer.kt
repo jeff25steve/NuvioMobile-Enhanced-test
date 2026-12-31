@@ -79,6 +79,34 @@ internal suspend fun transferAndroidDownload(
                 call.execute().use { response ->
                     val sentRange = exchange.sentRangeFor(response.request.url)
                     if (response.code == 416 && offset > 0L && sentRange && !restarted) {
+                        val responseFingerprint = exchange.fingerprintFor(response.request.url)
+                        if (isVerifiedCompleteDownloadEof(
+                                offset = offset,
+                                savedTotalBytes = item.totalBytes,
+                                savedStrongEtag = resumeValidator,
+                                expectedFingerprint = validatorFingerprint,
+                                responseFingerprint = responseFingerprint,
+                                responseEtags = response.headers.values("ETag"),
+                                contentRanges = response.headers.values("Content-Range"),
+                            ) && sink.length() == offset
+                        ) {
+                            // A worker can retire after writing the last byte
+                            // but before finalization. Only an exact admitted
+                            // wire representation, strong validator and total
+                            // permit completion without fetching it again.
+                            ensureActive()
+                            sink.open(append = true).use { it.fd.sync() }
+                            ensureActive()
+                            if (sink.length() == offset) {
+                                onHeaders(offset, resumeValidator, responseFingerprint)
+                                ensureActive()
+                                onProgress(offset, offset)
+                                ensureActive()
+                                return@async
+                            }
+                        }
+                        // Every ambiguous or changed response retains the
+                        // existing unconditional full restart path.
                         offset = 0L
                         restarted = true
                         return@use
@@ -230,6 +258,34 @@ internal suspend fun transferAndroidDownload(
     }
 }
 
+
+private val unsatisfiedDownloadContentRange = Regex("bytes \\*/([0-9]+)", RegexOption.IGNORE_CASE)
+
+/** A 416 length by itself never proves the local partial is complete. */
+private fun isVerifiedCompleteDownloadEof(
+    offset: Long,
+    savedTotalBytes: Long?,
+    savedStrongEtag: String?,
+    expectedFingerprint: String?,
+    responseFingerprint: String?,
+    responseEtags: List<String>,
+    contentRanges: List<String>,
+): Boolean {
+    if (offset <= 0L || savedTotalBytes != offset || savedStrongEtag == null ||
+        !isDownloadRepresentationFingerprint(expectedFingerprint) ||
+        responseFingerprint != expectedFingerprint
+    ) return false
+    val currentLength = contentRanges.singleOrNull()?.trim()?.let { value ->
+        unsatisfiedDownloadContentRange.matchEntire(value)?.groupValues?.get(1)?.toLongOrNull()
+    } ?: return false
+    if (currentLength != offset) return false
+    return isCompatibleResumedDownloadResponse(
+        savedStrongEtag = savedStrongEtag,
+        responseEtags = responseEtags,
+        savedTotalBytes = savedTotalBytes,
+        responseTotalBytes = currentLength,
+    )
+}
 
 internal fun isCompatibleResumedDownloadResponse(
     savedStrongEtag: String,
