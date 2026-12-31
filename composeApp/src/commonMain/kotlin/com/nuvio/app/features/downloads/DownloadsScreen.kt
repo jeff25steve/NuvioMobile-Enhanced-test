@@ -45,6 +45,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import nuvio.composeapp.generated.resources.Res
@@ -99,13 +100,27 @@ fun DownloadsScreen(
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
     }.collectAsStateWithLifecycle()
-    LaunchedEffect(uiState.completedItems.size) {
+    LaunchedEffect(uiState.items.count { it.status == DownloadStatus.Completed }) {
         DownloadsRepository.markCompletedSeen()
     }
 
     var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
     var actionsItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    val showId = selectedShowId
+    val rootPresentation = if (showId == null) {
+        val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+        val ownerRevision by ProfileRepository.profileSettingsRevocations.collectAsStateWithLifecycle()
+        rememberDownloadsRootPresentation(
+            uiState.items,
+            DownloadsRootOwner(
+                profileState.activeProfile?.profileIndex,
+                profileState.activeProfile?.id,
+                profileState.activeProfile?.userId,
+                ownerRevision,
+            ),
+        )
+    } else null
     val speeds = rememberDownloadSpeeds(uiState.items)
     val watchStatusOf: (DownloadItem) -> DownloadWatchStatus = remember(watchProgressState, watchedState) {
         { item -> item.watchStatus(watchProgressState) }
@@ -159,10 +174,10 @@ fun DownloadsScreen(
             )
         }
 
-        val showId = selectedShowId
         if (showId == null) {
             downloadsRootContent(
                 uiState = uiState,
+                presentation = requireNotNull(rootPresentation),
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -212,6 +227,7 @@ fun DownloadsScreen(
 
 private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
+    presentation: DownloadsRootPresentation,
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
     onPlay: (DownloadItem) -> Unit,
@@ -241,8 +257,8 @@ private fun LazyListScope.downloadsRootContent(
         return
     }
 
-    val activeItems = items.filter { it.status != DownloadStatus.Completed }
-    val entries = items.downloadedEntries()
+    val activeItems = presentation.active
+    val entries = presentation.downloaded
 
     item(key = "summary", contentType = "downloads_summary") {
         val titleCount = items.distinctBy { it.parentMetaId }.size
@@ -288,19 +304,19 @@ private fun LazyListScope.downloadsRootContent(
             key = { it.key },
             contentType = { entry ->
                 when (entry) {
-                    is DownloadedEntry.Movie -> "downloads_movie_row"
-                    is DownloadedEntry.Show -> "downloads_show_row"
+                    is DownloadsRootEntry.Movie -> "downloads_movie_row"
+                    is DownloadsRootEntry.Show -> "downloads_show_row"
                 }
             },
         ) { entry ->
             when (entry) {
-                is DownloadedEntry.Movie -> DownloadedMovieRow(
+                is DownloadsRootEntry.Movie -> DownloadedMovieRow(
                     item = entry.item,
                     watchStatus = watchStatusOf(entry.item),
                     onPlay = { onPlay(entry.item) },
                     onOpenActions = { onOpenActions(entry.item) },
                 )
-                is DownloadedEntry.Show -> DownloadedShowRow(
+                is DownloadsRootEntry.Show -> DownloadedShowRow(
                     cover = entry.episodes.first(),
                     episodeCount = entry.episodes.size,
                     sizeBytes = entry.episodes.sumOf { it.sizeOnDiskBytes },
@@ -504,44 +520,6 @@ private fun DeleteDownloadDialog(
         onConfirm = onConfirm,
         onDismiss = onDismiss,
     )
-}
-
-private sealed interface DownloadedEntry {
-    val key: String
-    val addedAtEpochMs: Long
-
-    data class Movie(val item: DownloadItem) : DownloadedEntry {
-        override val key: String get() = item.id
-        override val addedAtEpochMs: Long get() = item.createdAtEpochMs
-    }
-
-    data class Show(
-        val episodes: List<DownloadItem>,
-        val downloadingCount: Int,
-    ) : DownloadedEntry {
-        override val key: String get() = "show:${episodes.first().parentMetaId}"
-        override val addedAtEpochMs: Long get() = episodes.maxOf { it.createdAtEpochMs }
-    }
-}
-
-private fun List<DownloadItem>.downloadedEntries(): List<DownloadedEntry> {
-    val completed = filter { it.status == DownloadStatus.Completed }
-    val downloadingByShow = filter { it.isEpisode && it.status != DownloadStatus.Completed }
-        .groupingBy { it.parentMetaId }
-        .eachCount()
-    val movies = completed
-        .filterNot { it.isEpisode }
-        .map { DownloadedEntry.Movie(it) }
-    val shows = completed
-        .filter { it.isEpisode }
-        .groupBy { it.parentMetaId }
-        .map { (showId, episodes) ->
-            DownloadedEntry.Show(
-                episodes = episodes.sortedForSeriesDownloads(),
-                downloadingCount = downloadingByShow[showId] ?: 0,
-            )
-        }
-    return (movies + shows).sortedByDescending { it.addedAtEpochMs }
 }
 
 private fun DownloadItem.toggleTransfer() {
