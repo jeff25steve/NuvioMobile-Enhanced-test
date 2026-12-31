@@ -84,8 +84,8 @@ static void blend(const ASS_Image *image, uint32_t *bits, int stride) {
     uint32_t opacity = 255 - (image->color & 0xff);
     uint8x8_t vr = vdup_n_u8(r), vg = vdup_n_u8(g), vb = vdup_n_u8(b), vo = vdup_n_u8(opacity);
     for (int y = 0; y < image->h; y++) {
-        const uint8_t *src = image->bitmap + y * image->stride;
-        uint32_t *dst = bits + (image->dst_y + y) * stride + image->dst_x;
+        const uint8_t *src = image->bitmap + (size_t) y * image->stride;
+        uint32_t *dst = bits + (size_t) (image->dst_y + y) * stride + image->dst_x;
         int x = 0;
         for (; x + 8 <= image->w; x += 8) {
             uint8x8_t k = div255x8(vmull_u8(vld1_u8(src + x), vo));
@@ -108,7 +108,8 @@ static void blend(const ASS_Image *image, uint32_t *bits, int stride) {
     uint32_t r = image->color >> 24, g = (image->color >> 16) & 0xff, b = (image->color >> 8) & 0xff;
     uint32_t opacity = 255 - (image->color & 0xff);
     for (int y = 0; y < image->h; y++) {
-        blend_row(image->bitmap + y * image->stride, bits + (image->dst_y + y) * stride + image->dst_x,
+        blend_row(image->bitmap + (size_t) y * image->stride,
+                  bits + (size_t) (image->dst_y + y) * stride + image->dst_x,
                   0, image->w, r, g, b, opacity);
     }
 }
@@ -310,12 +311,55 @@ JNIEXPORT jboolean JNICALL METHOD(nativeRender)(
     return changed || force;
 }
 
+// ANativeWindow returns the actual dimensions/stride of the locked RGBA buffer.
+static int valid_draw_buffer(const ANativeWindow_Buffer *buffer) {
+    return buffer->format == WINDOW_FORMAT_RGBA_8888 && buffer->bits &&
+           buffer->width > 0 && buffer->height > 0 &&
+           buffer->stride >= buffer->width &&
+           (size_t) buffer->stride <= SIZE_MAX / sizeof(uint32_t) / (size_t) buffer->height;
+}
+
+static int image_fits(const ASS_Image *image, int width, int height) {
+    return image->bitmap && image->w > 0 && image->h > 0 &&
+           image->w <= width && image->h <= height && image->stride >= image->w &&
+           (size_t) image->stride <= SIZE_MAX / (size_t) image->h &&
+           image->dst_x >= 0 && image->dst_y >= 0 &&
+           image->dst_x <= width - image->w && image->dst_y <= height - image->h;
+}
+
+static void clear_draw_rect(ANativeWindow_Buffer *buffer, ARect rect) {
+    if (!valid_draw_buffer(buffer)) return;
+    int left = rect.left < 0 ? 0 : rect.left;
+    int top = rect.top < 0 ? 0 : rect.top;
+    int right = rect.right > buffer->width ? buffer->width : rect.right;
+    int bottom = rect.bottom > buffer->height ? buffer->height : rect.bottom;
+    if (right <= left || bottom <= top) return;
+    uint32_t *bits = buffer->bits;
+    for (int y = top; y < bottom; y++) {
+        memset(bits + (size_t) y * buffer->stride + left, 0,
+               (size_t) (right - left) * sizeof(uint32_t));
+    }
+}
+
+// A locked buffer must always be posted exactly once. Discarding an obsolete projection
+// clears the new drawing after the previous dirty region was already cleared by nativeDraw.
+static void finish_locked_draw(Surface *surface, int discard) {
+    if (!surface->locked) return;
+    if (discard) {
+        clear_draw_rect(&surface->buffer, surface->drawn);
+        surface->drawn = (ARect) {0, 0, 0, 0};
+    }
+    surface->locked = 0;
+    ANativeWindow_unlockAndPost(surface->window);
+}
+
 // Blends the rendered images into the next buffer, clearing only what changed.
 JNIEXPORT jboolean JNICALL METHOD(nativeDraw)(JNIEnv *env, jclass clazz, jlong handle) {
     Surface *surface = (Surface *) handle;
+    if (!surface->window || surface->locked) return JNI_FALSE;
     ARect next = {0, 0, 0, 0};
     for (ASS_Image *image = surface->images; image; image = image->next) {
-        if (image->w > 0 && image->h > 0) {
+        if (image_fits(image, surface->width, surface->height)) {
             include(&next, image->dst_x, image->dst_y, image->dst_x + image->w, image->dst_y + image->h);
         }
     }
@@ -324,29 +368,25 @@ JNIEXPORT jboolean JNICALL METHOD(nativeDraw)(JNIEnv *env, jclass clazz, jlong h
     if (empty(&dirty)) return JNI_FALSE;
     // The window copies the rest from the buffer before, and may widen the rectangle.
     if (ANativeWindow_lock(surface->window, &surface->buffer, &dirty) != 0) return JNI_FALSE;
+    surface->locked = 1;
     ANativeWindow_Buffer *buffer = &surface->buffer;
-    if (dirty.right > buffer->width) dirty.right = buffer->width;
-    if (dirty.bottom > buffer->height) dirty.bottom = buffer->height;
-    uint32_t *bits = buffer->bits;
-    for (int y = dirty.top; y < dirty.bottom; y++) {
-        memset(bits + y * buffer->stride + dirty.left, 0, (dirty.right - dirty.left) * 4);
+    if (!valid_draw_buffer(buffer)) {
+        finish_locked_draw(surface, 0);
+        return JNI_FALSE;
     }
+    clear_draw_rect(buffer, dirty);
     for (ASS_Image *image = surface->images; image; image = image->next) {
-        if (image->w > 0 && image->h > 0 &&
-            image->dst_x + image->w <= buffer->width && image->dst_y + image->h <= buffer->height) {
-            blend(image, bits, buffer->stride);
+        if (image_fits(image, surface->width, surface->height) &&
+            image_fits(image, buffer->width, buffer->height)) {
+            blend(image, buffer->bits, buffer->stride);
         }
     }
     surface->drawn = next;
-    surface->locked = 1;
     return JNI_TRUE;
 }
 
-JNIEXPORT void JNICALL METHOD(nativePost)(JNIEnv *env, jclass clazz, jlong handle) {
-    Surface *surface = (Surface *) handle;
-    if (!surface->locked) return;
-    surface->locked = 0;
-    ANativeWindow_unlockAndPost(surface->window);
+JNIEXPORT void JNICALL METHOD(nativePost)(JNIEnv *env, jclass clazz, jlong handle, jboolean discard) {
+    finish_locked_draw((Surface *) handle, discard);
 }
 
 JNIEXPORT void JNICALL METHOD(nativeRelease)(JNIEnv *env, jclass clazz, jlong handle) {
