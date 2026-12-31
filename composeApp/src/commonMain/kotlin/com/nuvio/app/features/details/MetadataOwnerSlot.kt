@@ -134,3 +134,10 @@ internal fun <T> guardedMetadataFlow(
     readCurrent: () -> T,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ): Flow<T> = source.map { readCurrent() }.distinctUntilChanged().flowOn(dispatcher)
+
+/** A caller-supplied lease is an exact requirement, never a hint to capture a replacement. */
+internal fun selectMetadataRequestOwner(
+    requiredOwner: MetadataAccessOwner?,
+    captureCurrent: () -> MetadataAccessOwner?,
+    admitRequired: (MetadataAccessOwner) -> MetadataAccessOwner?,
+): MetadataAccessOwner? = if (requiredOwner == null) captureCurrent() else admitRequired(requiredOwner)
