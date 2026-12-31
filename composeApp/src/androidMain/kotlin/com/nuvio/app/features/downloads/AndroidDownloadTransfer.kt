@@ -19,6 +19,7 @@ internal val downloadHttpClient = SharedOkHttpClient.base.newBuilder()
     .writeTimeout(60, TimeUnit.SECONDS)
     .followRedirects(true)
     .followSslRedirects(true)
+    .isolateDownloadRedirectHeaders()
     .build()
 
 internal class DownloadHttpException(val statusCode: Int) : IOException("Download failed: HTTP $statusCode")

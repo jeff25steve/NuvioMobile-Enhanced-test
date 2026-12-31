@@ -4,12 +4,14 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tracking.TrackingExternalIds
+import com.nuvio.app.features.streams.StreamSubtitle
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
 internal class FakeServerProvider(
     private val movieCount: Int = 120,
     private val transcodes: Boolean = false,
+    private val suppliedSubtitles: List<StreamSubtitle> = emptyList(),
 ) : ServerProvider {
     override val id: String = "fake"
     override val displayName: String = "Fake"
@@ -108,7 +110,7 @@ internal class FakeServerProvider(
                 mediaSourceId = request.target.mediaSourceId ?: "default",
                 url = "https://fake.example/${request.target.item.itemId}/master.m3u8?AudioStreamIndex=$audio&SubtitleStreamIndex=$subtitle",
                 headers = emptyMap(),
-                subtitles = emptyList(),
+                subtitles = suppliedSubtitles,
                 playSessionId = "ps$audio",
                 playMethod = ServerPlayMethod.TRANSCODE,
                 audioTracks = listOf(
@@ -126,10 +128,15 @@ internal class FakeServerProvider(
             mediaSourceId = request.target.mediaSourceId ?: "default",
             url = "https://fake.example/${request.target.item.itemId}",
             headers = emptyMap(),
-            subtitles = emptyList(),
+            subtitles = suppliedSubtitles,
             playSessionId = null,
             playMethod = ServerPlayMethod.DIRECT_PLAY,
         )
+    }
+
+    override suspend fun download(session: ServerSession, target: ServerPlaybackTarget): ServerDownload {
+        if (suppliedSubtitles.isEmpty()) throw ServerException(ServerFailure.UNSUPPORTED)
+        return ServerDownload("https://fake.example/download", emptyMap(), suppliedSubtitles)
     }
 
     override suspend fun setPlayed(session: ServerSession, itemId: String, played: Boolean) {

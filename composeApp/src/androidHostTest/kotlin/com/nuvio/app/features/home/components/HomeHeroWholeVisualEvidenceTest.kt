@@ -158,19 +158,59 @@ class HomeHeroWholeVisualEvidenceTest {
     @Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp")
     fun settledPageShowsOnlyActiveTitleAndLeavesFirstShelfVisible() {
         val first = series("Synthetic first title").copy(banner = artwork(960, 540))
-        show(listOf(first, first.copy(id = "second", name = "Synthetic second title")), 390, 844, 1f)
-        compose.onNodeWithText(first.name).assertIsDisplayed()
-        compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
-        assertFacts()
-        assertFirstShelf()
-        capture("phone390-settled-page-with-dots", first, checkSoftSceneSeam = true)
-        compose.onNodeWithText(first.name).assertIsDisplayed()
-        compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+        try {
+            // This fixture qualifies a settled page, not the autonomous dwell.
+            // Compose's test clock can advance 8s during asynchronous decode
+            // in much less wall time. Keep the selected page deterministic.
+            show(listOf(first, first.copy(id = "second", name = "Synthetic second title")),
+                390, 844, 1f, staticPage = true)
+            val selector = compose.onNodeWithContentDescription("Featured titles")
+            selector.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 of 2"))
+            compose.onNodeWithText(first.name).assertIsDisplayed()
+            compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+            assertFacts()
+            assertFirstShelf()
+            capture("phone390-settled-page-with-dots", first, checkSoftSceneSeam = true)
+            selector.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 of 2"))
+            compose.onNodeWithText(first.name).assertIsDisplayed()
+            compose.onNodeWithText("Synthetic second title").assertDoesNotExist()
+        } catch (failure: Throwable) {
+            // Preserve observed active-layer evidence rather than retrying or
+            // accepting an unmerged, invisible title as proof of presentation.
+            runCatching {
+                println("HERO-SETTLED failure clock=${compose.mainClock.currentTime}ms")
+                val witness = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
+                for (unmerged in listOf(false, true)) {
+                    compose.onAllNodes(witness, useUnmergedTree = unmerged).fetchSemanticsNodes().take(32).forEach { node ->
+                        println("HERO-SETTLED unmerged=$unmerged config=${node.config} bounds=${node.boundsInRoot}")
+                    }
+                }
+            }.onFailure(failure::addSuppressed)
+            runCatching {
+                val bitmap = compose.onNodeWithTag(FIXTURE).captureToImage().asAndroidBitmap()
+                try {
+                    saveBitmap("home-hero-whole-phone390-settled-page-failure", bitmap)
+                } finally { bitmap.recycle() }
+            }.onFailure(failure::addSuppressed)
+            throw failure
+        }
     }
 
     @Test
     @Config(sdk = [35], qualifiers = "fr-rFR-w320dp-h640dp")
     fun narrowCarouselWithLargeTextAndAllKnownMetadataKeepsContentAndShelfReachable() {
+        assertCombinedAccessibility(320, 640, "phone320")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "fr-rFR-w600dp-h360dp-land")
+    fun compactLandscapeLargeTextKeepsContentAndShelfReachable() {
+        assertCombinedAccessibility(600, 360, "landscape600")
+    }
+
+    private fun assertCombinedAccessibility(widthDp: Int, viewportDp: Int, fixtureName: String) {
+        val phasePrefix = if (widthDp == 320) "" else "$fixtureName-"
         val first = series("A rather long synthetic science fiction title").copy(
             poster = artwork(540, 810), genres = listOf("Documentaire"),
             status = "post production", language = "fr",
@@ -213,7 +253,7 @@ class HomeHeroWholeVisualEvidenceTest {
                         selectedLabel = selection
                         audienceLabel = audience
                     }
-                    BoxWithConstraints(Modifier.width(320.dp).height(640.dp)
+                    BoxWithConstraints(Modifier.width(widthDp.dp).height(viewportDp.dp)
                         .background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {
                         val measuredViewport = maxHeight
                         // HomeScreen reserves the real Continue Watching row plus navigation.
@@ -255,6 +295,14 @@ class HomeHeroWholeVisualEvidenceTest {
             }
         }
 
+        // Explicitly verify the test window; fontScale=2 is supplied through
+        // LocalDensity, not by doubling physical pixel density or viewport dp.
+        val rootSize = compose.onNodeWithTag(FIXTURE).fetchSemanticsNode().size
+        assertEquals(with(compose.density) { widthDp.dp.roundToPx() }, rootSize.width,
+            "Fixture width must match the requested window")
+        assertEquals(with(compose.density) { viewportDp.dp.roundToPx() }, rootSize.height,
+            "Fixture height must match the requested window")
+
         // Independently prove the unique local poster was decoded/analyzed. The
         // small real-reserve hero may have much of its artwork covered by text
         // and scrim, which must not masquerade as an image-loading timeout.
@@ -264,17 +312,17 @@ class HomeHeroWholeVisualEvidenceTest {
                 compose.runOnIdle { BackdropFocusCache.get(localPoster) != null }
             }
         } catch (timeout: ComposeTimeoutException) {
-            runCatching { reportCombinedFrame("decode-timeout", first) }
+            runCatching { reportCombinedFrame("${phasePrefix}decode-timeout", first) }
                 .onFailure(timeout::addSuppressed)
             throw timeout
         }
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
-        reportCombinedFrame("decoded", first)
+        reportCombinedFrame("${phasePrefix}decoded", first)
         // Preserve the strict actual artwork chroma/gap oracle. Even if it
         // fails, still exercise actual text/action/shelf checks and report both.
         val artFailure = runCatching {
-            capture("phone320-font200-combined-carousel", first, artworkAlreadyDecoded = true)
+            capture("$fixtureName-font200-combined-carousel", first, artworkAlreadyDecoded = true)
         }.exceptionOrNull()
         try {
             val initialHero = compose.onNodeWithTag(HERO).fetchSemanticsNode()
@@ -300,7 +348,7 @@ class HomeHeroWholeVisualEvidenceTest {
             assertEquals(dotsNode.size.height.toFloat(), dotsNode.boundsInRoot.height, 1f, "Pagination clipped vertically")
             val dots = if (needsScroll) logicalHeroBounds(dotsNode) else dotsNode.boundsInRoot
             assertInside(dots, hero, carouselLabel)
-            if (needsScroll) reportCombinedFrame("scrolled-pagination", first)
+            if (needsScroll) reportCombinedFrame("${phasePrefix}scrolled-pagination", first)
             val primaryAndSecondary = listOf(
                 "Séries", "Documentaire", "45 min", "2026", "TV-MA",
                 "EN POST-PRODUCTION", "FR",
@@ -575,10 +623,15 @@ class HomeHeroWholeVisualEvidenceTest {
         imdbRating = "7.8", ageRating = "TV-MA", status = "Ended", language = "en",
     )
 
-    private fun show(items: List<MetaPreview>, widthDp: Int, viewportDp: Int, fontScale: Float) {
+    private fun show(
+        items: List<MetaPreview>, widthDp: Int, viewportDp: Int, fontScale: Float, staticPage: Boolean = false,
+    ) {
         compose.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale),
+                LocalScreenActive provides (!staticPage && LocalScreenActive.current),
+            ) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
                     BoxWithConstraints(Modifier.width(widthDp.dp).height(viewportDp.dp)
                         .background(MaterialTheme.colorScheme.background).testTag(FIXTURE)) {

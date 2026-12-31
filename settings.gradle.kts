@@ -17,9 +17,10 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
-        // Keep the stable Media3 1.11.1 API level, but use Nuvio's reviewed
-        // BidiUtils backport for media3-ui. exclusiveContent prevents Gradle
-        // from silently falling back to Google's unpatched copy.
+        // Keep the stable Media3 1.11.1 API level. Both independently
+        // qualified UI and official-source ExoPlayer backports are exact
+        // local publications; all other modules retain normal Maven resolution.
+        // exclusiveContent prevents silent fallback to unpatched copies.
         exclusiveContent {
             forRepository {
                 maven {
@@ -29,6 +30,7 @@ dependencyResolutionManagement {
             }
             filter {
                 includeModule("androidx.media3", "media3-ui")
+                includeModule("androidx.media3", "media3-exoplayer")
             }
         }
         google {

@@ -215,6 +215,10 @@ jobs:
           MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
+      - name: Prepare exact official ExoPlayer 1.11.1 for the app dependency graph
+        if: needs.plan.result == 'success'
+        uses: ./.github/actions/prepare-official-exoplayer
+
       - name: Set up Java 27 for the Nuvio application build
         if: needs.plan.result == 'success'
         uses: ./.github/actions/android-java27
@@ -272,6 +276,7 @@ jobs:
           [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+          bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
 
       - name: Upload Full debug APK
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
@@ -296,6 +301,7 @@ jobs:
           [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+          bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
 
       - name: Upload Play Store debug APK
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
@@ -380,6 +386,7 @@ jobs:
               (( ${#captures[@]} >= 1 )) || { echo "Missing $flavor capture APK" >&2; exit 1; }
               for apk in "${captures[@]}"; do
                 python3 scripts/ci/verify-sentry-environment.py production --apk "$apk"
+                bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
               done
               # This lane requests instrumentation, not necessarily its R8 app.
               # Verify any packaged app produced here; the integration bundle
@@ -387,6 +394,7 @@ jobs:
               mapfile -t benchmarks < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/benchmarkRelease/*" -print)
               for apk in "${benchmarks[@]}"; do
                 python3 scripts/ci/verify-sentry-environment.py benchmark --apk "$apk"
+                bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
               done
             done
           fi

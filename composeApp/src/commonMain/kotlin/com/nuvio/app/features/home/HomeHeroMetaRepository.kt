@@ -106,7 +106,7 @@ internal object HomeHeroMetaRepository {
             val details = async {
                 if (needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)) {
                     permits.withPermit {
-                        if (MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)) fetchDetails(item)
+                        if (MetaDetailsRepository.isCurrentMetadataOwner(metadataRevision)) fetchDetails(item, metadataRevision)
                         else null
                     }
                 } else {
@@ -129,9 +129,9 @@ internal object HomeHeroMetaRepository {
         }
     }
 
-    private suspend fun fetchDetails(item: MetaPreview): MetaDetails? =
+    private suspend fun fetchDetails(item: MetaPreview, metadataRevision: Long): MetaDetails? =
         try {
-            MetaDetailsRepository.fetchForHomeHero(type = item.type, id = item.id)
+            MetaDetailsRepository.fetchForHomeHero(type = item.type, id = item.id, expectedRevision = metadataRevision)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             null

@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.addOutline
@@ -78,6 +80,7 @@ internal fun AccessibleHeroPageIndicator(
     reduceMotion: Boolean = false,
     previewGlass: Boolean = false,
     gestureIdentity: Any? = null,
+    neutralBackground: (() -> Color)? = null,
 ) {
     if (itemCount <= 1) return
     val selected = selectedIndex.coerceIn(0, itemCount - 1)
@@ -98,6 +101,15 @@ internal fun AccessibleHeroPageIndicator(
     // Light schemes need a little more neutral contrast against a pale
     // canvas, while dark schemes retain the quieter original marks.
     val neutralOpacity = if (canvasColor.luminance() > 0.5f) 0.50f else 0.42f
+    val latestNeutralBackground by rememberUpdatedState(neutralBackground)
+    // Observe the actual Home wash only in the drawing path. Recalculate for
+    // a changed wash, not for pager motion; preview/unknown callers keep defaults.
+    val adaptiveNeutralOpacity by remember(color, neutralOpacity) {
+        derivedStateOf {
+            latestNeutralBackground?.invoke()?.let { heroIndicatorNeutralOpacity(color, it, neutralOpacity) }
+                ?: neutralOpacity
+        }
+    }
     val solidSelection = remember(color) { SolidColor(color) }
     DisposableEffect(Unit) {
         onDispose { if (focused) onFocused(false) }
@@ -190,6 +202,7 @@ internal fun AccessibleHeroPageIndicator(
                 }
             }
             val unit = minOf(1.dp.toPx(), size.width / heroIndicatorSpan(itemCount))
+            val opacityForWash = adaptiveNeutralOpacity
             forEachHeroIndicatorDot(itemCount, framePage, frameOffset, size.width, 1.dp.toPx(), isRtl) { _, left, right, _ ->
                 val center = (left + right) / 2f
                 val width = 8f * unit
@@ -199,7 +212,7 @@ internal fun AccessibleHeroPageIndicator(
                 drawRoundRect(
                     // Secondary marks remain visually quieter than the filled
                     // selected surface; direct hit geometry stays unchanged.
-                    color = color.copy(alpha = color.alpha * neutralOpacity * opacity),
+                    color = color.copy(alpha = color.alpha * opacityForWash * opacity),
                     topLeft = Offset(dotLeft, top),
                     size = Size(width, dotHeight),
                     cornerRadius = CornerRadius(minOf(width, dotHeight) / 2f),

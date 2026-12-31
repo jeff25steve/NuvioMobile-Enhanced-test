@@ -79,11 +79,12 @@ class HomeHeroMotionFrameTraceTest {
             }
         }
         compose.onNodeWithText(FIRST_TITLE).assertIsDisplayed()
-        compose.waitUntil(10_000L) {
-            compose.runOnIdle {
-                BackdropFocusCache.get(firstUrl) != null && BackdropFocusCache.get(secondUrl) != null
-            }
-        }
+        // Focus is a consequence of the visible painter's successful decode/analysis.
+        // Preloading the adjacent URL does not promise that its hidden painter has
+        // already published a focus profile. Qualify each page while it is selected,
+        // under the original single ten-second wall-readiness budget.
+        val readinessDeadline = System.nanoTime() + 10_000_000_000L
+        awaitSelectedArtwork("first", firstUrl, secondUrl, FIRST_RGB, readinessDeadline)
         compose.mainClock.advanceTimeBy(600L)
         compose.mainClock.autoAdvance = false
         val hero = compose.onNodeWithTag(HERO)
@@ -100,9 +101,21 @@ class HomeHeroMotionFrameTraceTest {
         compose.mainClock.advanceTimeBy(2_000L)
         compose.waitForIdle()
         compose.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
+        // The swipe is already settled and autoplay is disabled. Allow only this
+        // baseline setup to idle through a late decode/focus frame, then pause
+        // again before any measured gesture samples.
+        try {
+            awaitSelectedArtwork("second", secondUrl, firstUrl, SECOND_RGB, readinessDeadline)
+        } catch (failure: Throwable) {
+            first.recycle()
+            throw failure
+        }
+        compose.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
         val secondBounds = compose.onNodeWithText(SECOND_TITLE).fetchSemanticsNode().boundsInRoot
         val second = capture("second-settled")
         try {
+            assertEquals(FIRST_RGB, upperRgb(first), "First actual settled artwork")
+            assertEquals(SECOND_RGB, upperRgb(second), "Second actual settled artwork")
             val region = Rect(
                 left = minOf(firstBounds.left, secondBounds.left) - root.left - root.width * 0.10f,
                 top = minOf(firstBounds.top, secondBounds.top) - root.top,
@@ -218,8 +231,46 @@ class HomeHeroMotionFrameTraceTest {
         } finally { bitmap.recycle() }
     }
 
-    private fun upperBlue(bitmap: Bitmap): Int =
-        (bitmap.getPixel(bitmap.width / 2, bitmap.height / 5) and 255)
+    private fun awaitSelectedArtwork(
+        stage: String,
+        selectedUrl: String,
+        adjacentUrl: String,
+        expectedRgb: Int,
+        deadlineNanos: Long,
+    ) {
+        val wasAutoAdvance = compose.mainClock.autoAdvance
+        compose.mainClock.autoAdvance = true
+        try {
+            val remainingMillis = (deadlineNanos - System.nanoTime()) / 1_000_000L
+            check(remainingMillis > 0) { "Selected artwork setup exhausted the original readiness budget" }
+            compose.waitUntil(remainingMillis) {
+                val focused = compose.runOnIdle { BackdropFocusCache.get(selectedUrl) != null }
+                if (!focused) false else {
+                    val bitmap = compose.onNodeWithTag(HERO).captureToImage().asAndroidBitmap()
+                    try { upperRgb(bitmap) == expectedRgb } finally { bitmap.recycle() }
+                }
+            }
+            val adjacentFocus = compose.runOnIdle { BackdropFocusCache.get(adjacentUrl) != null }
+            println("HERO-MOTION-READINESS stage=$stage selectedFocus=true adjacentFocus=$adjacentFocus renderedRgb=0x${expectedRgb.toString(16)}")
+        } catch (failure: Throwable) {
+            val selectedFocus = runCatching { compose.runOnIdle { BackdropFocusCache.get(selectedUrl) != null } }.getOrNull()
+            val adjacentFocus = runCatching { compose.runOnIdle { BackdropFocusCache.get(adjacentUrl) != null } }.getOrNull()
+            val diagnostic = runCatching {
+                val bitmap = capture("readiness-failed-$stage")
+                try { "0x${upperRgb(bitmap).toString(16)}" } finally { bitmap.recycle() }
+            }.getOrElse { "capture failed: ${it.javaClass.simpleName}" }
+            println("HERO-MOTION-READINESS stage=$stage selectedFocus=$selectedFocus adjacentFocus=$adjacentFocus renderedRgb=$diagnostic expectedRgb=0x${expectedRgb.toString(16)}")
+            throw failure
+        } finally {
+            compose.mainClock.autoAdvance = wasAutoAdvance
+        }
+        compose.waitForIdle()
+    }
+
+    private fun upperRgb(bitmap: Bitmap): Int =
+        bitmap.getPixel(bitmap.width / 2, bitmap.height / 5) and 0xFFFFFF
+
+    private fun upperBlue(bitmap: Bitmap): Int = upperRgb(bitmap) and 255
 
     private data class Ink(val visible: Int, val readable: Int)
 
@@ -316,5 +367,9 @@ class HomeHeroMotionFrameTraceTest {
         const val HERO = "hero-motion-trace"
         const val FIRST_TITLE = "IIII"
         const val SECOND_TITLE = "MMMM"
+        // Actual prior native baseline captures: exact flat upper scene pixels,
+        // not an arbitrary brightness threshold.
+        const val FIRST_RGB = 0xB4142D
+        const val SECOND_RGB = 0x144BB4
     }
 }

@@ -35,7 +35,7 @@ if [ "$1" = devices ]; then
     multiple)
       printf 'fixture-one\tdevice\nfixture-two\tdevice\n'
       ;;
-    api33-unrooted) printf 'fixture-one\tdevice\n' ;;
+    api33-unrooted|api34-unprepared) printf 'fixture-one\tdevice\n' ;;
   esac
   exit 0
 fi
@@ -44,7 +44,8 @@ if [ "$1" = -s ]; then
   serial="$1"
   shift
   case "$*" in
-    "shell getprop ro.build.version.sdk") echo 33 ;;
+    "shell getprop ro.build.version.sdk")
+      if [ "$FAKE_ADB_MODE" = api34-unprepared ]; then echo 34; else echo 33; fi ;;
     "shell getprop ro.product.manufacturer") echo Fixture ;;
     "shell getprop ro.product.model") echo Phone ;;
     "shell getprop ro.product.cpu.abi") echo arm64-v8a ;;
@@ -85,5 +86,6 @@ run_rejected zero 'Found 0 ready devices.'
 run_rejected unauthorized 'Found 0 ready devices.'
 run_rejected multiple 'Found 2 ready devices.'
 run_rejected api33-unrooted 'Authenticated Home measurement requires API 34+ or a rooted API 28-33 device.'
+run_rejected api34-unprepared 'Prepare the exact official ExoPlayer publication'
 
 printf 'PASS: desktop benchmark rejects zero, unauthorized and ambiguous devices, and protects signed-in Home from unrooted API 33 compilation-reset reinstall.\n'

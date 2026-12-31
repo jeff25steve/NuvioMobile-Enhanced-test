@@ -121,9 +121,10 @@ internal fun PluginRuntimeResult.toStreamItem(
                 clearKeys = clearKeys,
             )
         },
-        externalSubtitles = subtitles?.map {
+        externalSubtitles = subtitles?.mapNotNull {
+            val subtitleUrl = remoteSubtitleUrl(it.url) ?: return@mapNotNull null
             StreamSubtitle(
-                url = it.url,
+                url = subtitleUrl,
                 language = it.language,
                 name = it.name,
                 headers = it.headers

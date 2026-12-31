@@ -114,6 +114,41 @@ MEDIA3_SOURCE_FILES = {
     ".github/workflows/test-media3-source-patches.yml",
     ".github/gradle/maven-central-mirror.init.gradle",
 }
+# Official ExoPlayer is independently built from AndroidX source, not the
+# custom seven-AAR Media3 family. These exact paths affect the actual Android
+# consumer and have their own narrow source + both-minified workflow gate.
+OFFICIAL_EXOPLAYER_INPUTS = {
+    ".github/actions/prepare-official-exoplayer/action.yml",
+    ".github/workflows/qualify-official-exoplayer-runtime.yml",
+    "tools/media3/prepare-patched-exoplayer-for-app-build.sh",
+    "tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch",
+    "tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch",
+    "tools/media3/official-exoplayer/publication.sha256",
+    "tools/media3/official-exoplayer/verify-publication.py",
+    "tools/media3/official-exoplayer/verify-attribution.sh",
+    "tools/media3/official-exoplayer/source-mirror.sh",
+    "tools/media3/official-exoplayer/verify-source-tests.py",
+    "tools/media3/official-exoplayer/verify-official-metadata.py",
+    "tools/media3/official-exoplayer/verify-runtime.init.gradle",
+    "tools/media3/official-exoplayer/verify-apk-notices.sh",
+    "tools/media3/official-exoplayer/LICENSE",
+    "tools/media3/official-exoplayer/NOTICE.md",
+    "androidApp/src/main/assets/licenses/media3-exoplayer.txt",
+    "androidApp/src/main/assets/licenses/media3-exoplayer_NOTICE.md",
+}
+OFFICIAL_EXOPLAYER_CONTRACTS = {
+    "tools/media3/official-exoplayer/test-verify-publication.py",
+    "tools/media3/official-exoplayer/test-verify-source-tests.py",
+    "tools/media3/official-exoplayer/test-verify-attribution.sh",
+    "tools/media3/official-exoplayer/test-prepare-contract.py",
+    "tools/media3/official-exoplayer/test-integration-contract.py",
+    "tools/media3/official-exoplayer/test-verify-apk-notices.sh",
+    "tools/media3/official-exoplayer/test-official-metadata.py",
+}
+OFFICIAL_EXOPLAYER_SHARED_INPUTS = {
+    ".github/gradle/maven-central-mirror.init.gradle",
+    "tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch",
+}
 BENCHMARK_WORKFLOWS = {
     ".github/workflows/android-startup-profile-benchmark.yml",
     ".github/workflows/android-startup-profile-benchmark-ci.yml",
@@ -287,6 +322,28 @@ def classify_paths(
         )
 
     for path in normalized:
+        if path in OFFICIAL_EXOPLAYER_INPUTS or path in OFFICIAL_EXOPLAYER_CONTRACTS:
+            if base_ref != "main-build-testing":
+                return _make_plan(
+                    _all_lanes(), mode="broad",
+                    reason=f"Official ExoPlayer input outside its integration target ({path}); validate all lanes.",
+                    paths=normalized,
+                )
+            if path in OFFICIAL_EXOPLAYER_CONTRACTS:
+                mark("run_benchmark_contracts", reason=f"Official ExoPlayer local contract ({path}).")
+            else:
+                mark(
+                    "run_full_debug", "run_host_regression", "run_benchmark_contracts",
+                    reason=f"Official ExoPlayer consumer input ({path}); fresh Full, host and contracts plus independent source/both-minified qualification.",
+                )
+            continue
+        if base_ref == "main-build-testing" and path in OFFICIAL_EXOPLAYER_SHARED_INPUTS:
+            return _make_plan(
+                _all_lanes(), mode="broad",
+                reason=f"Shared official and custom Media3 source/toolchain input ({path}); validate all lanes.",
+                paths=normalized,
+            )
+
         # Some workflow changes must execute the subsystem whose gate they define.
         # Keep these exceptions ahead of the generic CI-contract-only rule.
         if path in {
