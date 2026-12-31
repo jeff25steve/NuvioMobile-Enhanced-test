@@ -136,4 +136,20 @@ class PersonCreditPagingTest {
         assertNull(unknownPage.credits.titles.single().rawReleaseDate)
         assertNull(following.advance(rollover, unknownPage)!!.requestFor(PersonFilmographyKind.All))
     }
+
+    @Test
+    fun equalLookingReplacementReferencesAndSelectionReturnNeverReAdmitOldAction() {
+        val first = film("tt1234567")
+        val replacement = first.copy()
+        assertEquals(first, replacement)
+        assertFalse(PersonCreditReferenceKey(first) == PersonCreditReferenceKey(replacement))
+        assertEquals(PersonCreditReferenceKey(first), PersonCreditReferenceKey(first))
+        val epoch = PersonCreditActionEpoch()
+        val old = epoch.capture()
+        assertTrue(epoch.admits(old))
+        epoch.retire()
+        epoch.retire()
+        assertFalse(epoch.admits(old))
+        assertTrue(epoch.admits(epoch.capture()))
+    }
 }

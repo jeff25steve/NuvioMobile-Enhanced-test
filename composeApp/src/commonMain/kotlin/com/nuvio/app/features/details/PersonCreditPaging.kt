@@ -163,3 +163,18 @@ internal fun PersonCreditPageData.withoutRetiredAddon(): PersonCreditPageData? {
     val initial = initialPublicWindow?.independentPublic?.let { PersonCreditInitialWindow(it, null) }
     return PersonCreditPageData(independent, publicPaging = publicPaging, initialPublicWindow = initial)
 }
+
+/** Local Compose cache keys must distinguish equal-looking replacement cards. */
+internal class PersonCreditReferenceKey(private val reference: Any?) {
+    override fun equals(other: Any?): Boolean = other is PersonCreditReferenceKey && reference === other.reference
+    override fun hashCode(): Int = 0
+}
+
+/** UI-thread local action generation. Retire synchronously, not only after
+ * recomposition, so A→B→A selection cannot revive a queued older action. */
+internal class PersonCreditActionEpoch {
+    private var current = Any()
+    fun capture(): Any = current
+    fun retire() { current = Any() }
+    fun admits(expected: Any): Boolean = current === expected
+}

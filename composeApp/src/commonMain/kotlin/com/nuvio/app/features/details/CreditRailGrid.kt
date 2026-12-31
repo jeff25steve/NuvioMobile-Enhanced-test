@@ -73,6 +73,7 @@ internal fun CreditRailGrid(
     val state = rememberLazyGridState()
     LaunchedEffect(pageIdentity) { if (pageIdentity != null) state.scrollToItem(0) }
     val posterStyle = rememberPosterCardStyleUiState()
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     val count = pluralStringResource(
         if (pageCountOnly) Res.plurals.credit_catalogue_page_title_count else Res.plurals.credit_rail_loaded_title_count,
         items.size, items.size,
@@ -101,7 +102,7 @@ internal fun CreditRailGrid(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    modifier = Modifier.testTag("credit_rail_title"),
+                    modifier = Modifier.fillMaxWidth().testTag("credit_rail_title"),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -109,9 +110,10 @@ internal fun CreditRailGrid(
                 )
                 Text(
                     text = detail,
+                    modifier = Modifier.fillMaxWidth().testTag("credit_rail_detail"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = if (largeText) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

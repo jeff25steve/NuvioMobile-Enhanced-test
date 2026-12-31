@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,6 +28,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.home.MetaPreview
@@ -38,6 +43,9 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w320dp-h720dp")
@@ -133,25 +141,45 @@ class PersonCreditPagingControlHostTest {
     }
 
 
-    @OptIn(ExperimentalSharedTransitionApi::class)
     @Test
-    fun actualViewAllGridRetainsTypedSelectionAndHasExplicitPagingAtLargeText() {
+    fun actualViewAllGridRetainsTypedSelectionAndHasExplicitPagingAtLargeText() =
+        verifyActualGrid("filtered-grid", rtl = true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun actualTabletGridRetainsTypedSelectionAndHasExplicitPagingAtLargeText() =
+        verifyActualGrid("filtered-grid-tablet", rtl = false)
+
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    private fun verifyActualGrid(captureName: String, rtl: Boolean) {
         val movies = (1..8).map { MetaPreview("fixture-movie-$it", "movie", "Fixture film $it") }
         val show = MetaPreview("fixture-series", "series", "Fixture series")
         val person = PersonDetail(0, "Fixture performer", null, null, null, null, null, null, movies, listOf(show))
         val paging = PersonCreditPaging.start(CreditSource(wikiId = "Q42"), null, PublicCreditPageCursor("2020", "Q100"), 300)!!
         val grid = mutableStateOf(false)
+        val session = mutableStateOf(Any(), referentialEqualityPolicy())
         val requests = mutableListOf<PersonFilmographyKind>()
+        var actualDensity = 0f
+        var actualFontScale = 0f
+        var actualDirection = LayoutDirection.Ltr
         compose.setContent {
             NuvioTheme {
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f),
+                    LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    actualDensity = LocalDensity.current.density
+                    actualFontScale = LocalDensity.current.fontScale
+                    actualDirection = LocalLayoutDirection.current
+                    val rendered = session.value
                     PersonDetailContent(
                         person = person, providerOrderedKeys = null, filmographyIdentity = "fixture-grid",
                         watchedKeys = emptySet(), onOpenMeta = {}, avatarTransitionKey = "fixture",
                         publicPaging = paging, onLoadMore = { requests += it },
-                        gridOpen = grid.value, onOpenGrid = { grid.value = true }, onCloseGrid = { grid.value = false },
-                        gridIsCurrent = { grid.value },
+                        gridOpen = grid.value, gridSessionIdentity = rendered,
+                        onOpenGrid = { session.value = Any(); grid.value = true },
+                        onCloseGrid = { session.value = Any(); grid.value = false },
+                        surfaceIsCurrent = { session.value === rendered },
+                        gridIsCurrent = { grid.value && session.value === rendered },
                     )
                 }
             }
@@ -165,12 +193,96 @@ class PersonCreditPagingControlHostTest {
         val movieMatcher = hasText(movies.first().name) or hasContentDescription(movies.first().name, substring = true)
         assertTrue(compose.onAllNodes(showMatcher).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(movieMatcher).fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("Load more credits").assertIsDisplayed().assertHasClickAction().performClick()
+        val footer = compose.onNodeWithText("Load more credits").assertIsDisplayed().assertHasClickAction()
+        val screen = compose.onNodeWithTag("credit_rail_screen").fetchSemanticsNode().boundsInRoot
+        val viewport = compose.onNodeWithTag("credit_rail_grid").fetchSemanticsNode().boundsInRoot
+        assertEquals(2f, actualFontScale)
+        assertEquals(if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr, actualDirection)
+        assertTrue(viewport.height >= 48f * actualDensity)
+        val controls = listOf(compose.onNodeWithTag("credit_rail_back").fetchSemanticsNode().boundsInRoot,
+            compose.onNodeWithText("All types").fetchSemanticsNode().boundsInRoot,
+            compose.onNodeWithText("Movies").fetchSemanticsNode().boundsInRoot,
+            compose.onNodeWithText("Series").fetchSemanticsNode().boundsInRoot,
+            footer.fetchSemanticsNode().boundsInRoot)
+        for (bounds in controls) {
+            assertTrue(bounds.height >= 48f * actualDensity && bounds.width >= 48f * actualDensity)
+            assertTrue(bounds.left >= screen.left && bounds.right <= screen.right && bounds.top >= screen.top && bounds.bottom <= screen.bottom)
+        }
+        assertEquals(1, compose.onAllNodes(hasContentDescription("Back")).fetchSemanticsNodes().size)
+        for (tag in listOf("credit_rail_title", "credit_rail_detail")) {
+            val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+            val results = mutableListOf<TextLayoutResult>()
+            assertTrue(assertNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(results))
+            assertTrue(results.isNotEmpty())
+            assertTrue(results.all { !it.hasVisualOverflow })
+        }
+        footer.performClick()
         compose.runOnIdle { assertEquals(listOf(PersonFilmographyKind.Series), requests) }
-        capture("filtered-grid", "credit_rail_screen")
+        capture(captureName, "credit_rail_screen")
         compose.onNodeWithTag("credit_rail_back").performClick()
         compose.onNodeWithTag("credit_rail_screen").assertDoesNotExist()
         compose.onNodeWithText("Series").performScrollTo().assertIsSelected()
+    }
+
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Test
+    fun queuedGridActionsCannotReturnAcrossSameSessionFilterOrEqualLookingReplacement() {
+        fun fixture() = PersonDetail(0, "Fixture performer", null, null, null, null, null, null,
+            List(8) { MetaPreview("fixture-movie-$it", "movie", "Film $it") },
+            listOf(MetaPreview("fixture-series", "series", "Series title")))
+        val person = mutableStateOf(fixture(), referentialEqualityPolicy())
+        val grid = mutableStateOf(false)
+        val session = mutableStateOf(Any(), referentialEqualityPolicy())
+        val paging = PersonCreditPaging.start(CreditSource(wikiId = "Q42"), null, PublicCreditPageCursor("2020", "Q100"), 300)!!
+        val opened = mutableListOf<MetaPreview>()
+        val requests = mutableListOf<PersonFilmographyKind>()
+        compose.setContent {
+            NuvioTheme {
+                val renderedSession = session.value
+                val renderedPerson = person.value
+                PersonDetailContent(
+                    person = renderedPerson, providerOrderedKeys = null, filmographyIdentity = "fixture-retained",
+                    watchedKeys = emptySet(), onOpenMeta = { opened += it }, avatarTransitionKey = "fixture",
+                    publicPaging = paging, onLoadMore = { requests += it }, gridOpen = grid.value,
+                    gridSessionIdentity = renderedSession,
+                    onOpenGrid = { session.value = Any(); grid.value = true },
+                    onCloseGrid = { session.value = Any(); grid.value = false },
+                    surfaceIsCurrent = { session.value === renderedSession && person.value === renderedPerson },
+                    gridIsCurrent = { grid.value && session.value === renderedSession && person.value === renderedPerson },
+                )
+            }
+        }
+        fun openGrid() = compose.onNodeWithContentDescription("View All").performScrollTo().performClick()
+        fun posterAction() = assertNotNull(compose.onNodeWithTag("poster_grid_title_fixture-movie-0")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        fun footerAction() = assertNotNull(compose.onNodeWithText("Load more credits")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        openGrid()
+        val retiredSession = posterAction()
+        compose.onNodeWithTag("credit_rail_back").performClick()
+        openGrid()
+        compose.runOnIdle { retiredSession(); assertTrue(opened.isEmpty()) }
+        val retiredFilter = posterAction()
+        val retiredFooter = footerAction()
+        val selectSeries = assertNotNull(compose.onNodeWithText("Series")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle { selectSeries(); retiredFooter(); assertTrue(requests.isEmpty()) }
+        compose.onNodeWithText("Series").assertIsSelected()
+        compose.onNodeWithText("All types").performClick()
+        compose.runOnIdle { retiredFilter(); assertTrue(opened.isEmpty()) }
+        val retiredPublication = posterAction()
+        val original = person.value.movieCredits.first()
+        compose.runOnIdle {
+            person.value = fixture()
+            assertEquals(original, person.value.movieCredits.first())
+            assertFalse(original === person.value.movieCredits.first())
+            retiredPublication()
+            assertTrue(opened.isEmpty())
+        }
+        compose.onNodeWithTag("poster_grid_title_fixture-movie-0").performClick()
+        compose.runOnIdle { assertSame(person.value.movieCredits.first(), opened.single()) }
+        compose.onNodeWithText("Load more credits").performClick()
+        compose.runOnIdle { assertEquals(listOf(PersonFilmographyKind.All), requests) }
     }
 
     private fun capture(name: String, tag: String) {
