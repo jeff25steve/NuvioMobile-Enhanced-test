@@ -1,6 +1,10 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.party.PartyRepository
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.profiles.CachedProfileAssociation
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -107,3 +111,30 @@ internal fun localAutomaticEpisodeOwnerIsCurrent(
     exactReadyLeaseIsCurrent: () -> Boolean,
     routeAllowed: Boolean = true,
 ): Boolean = routeAllowed && (hasCachedAssociation || metadataOwnerIsCurrent()) && exactReadyLeaseIsCurrent()
+
+/** Exact admitted local/profile and metadata authority, retained by one auto-advance request. */
+internal class AutomaticEpisodeProfileAuthority(
+    private val metadataOwner: MetadataAccessOwner?,
+    private val localOwner: ProfileSettingsOwner?,
+    private val localAssociation: CachedProfileAssociation?,
+    private val exactReadyLeaseIsCurrent: (ProfileSettingsOwner, CachedProfileAssociation?) -> Boolean,
+) {
+    fun isCurrent(network: Boolean, routeAllowed: Boolean): Boolean =
+        localAutomaticEpisodeOwnerIsCurrent(
+            routeAllowed = routeAllowed,
+            hasCachedAssociation = localAssociation != null,
+            metadataOwnerIsCurrent = { metadataOwner?.isCurrent() == true },
+            exactReadyLeaseIsCurrent = {
+                localOwner?.let { exactReadyLeaseIsCurrent(it, localAssociation) } == true
+            },
+        ) && (!network || metadataOwner?.isCurrent() == true)
+}
+
+internal fun captureAutomaticEpisodeProfileAuthority(profileId: Int): AutomaticEpisodeProfileAuthority {
+    val metadataOwner = captureMetadataAccessOwner()
+    val localOwner = ProfileRepository.captureProfileSettingsOwner(profileId)
+    val localAssociation = localOwner?.let(ProfileRepository::captureCachedProfileAssociation)
+    return AutomaticEpisodeProfileAuthority(metadataOwner, localOwner, localAssociation) { owner, association ->
+        ProfileRepository.runIfCurrentCachedProfileAssociation(owner, association) { true } == true
+    }
+}

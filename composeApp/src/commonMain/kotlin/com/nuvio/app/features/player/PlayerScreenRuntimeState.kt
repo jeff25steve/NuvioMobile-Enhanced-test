@@ -68,6 +68,8 @@ private fun <T> subtitleCueScopedState(
 
 internal class PlayerScreenRuntime(
     args: PlayerScreenArgs,
+    internal val automaticEpisodeProfileAuthorityCapture: (Int) -> AutomaticEpisodeProfileAuthority =
+        ::captureAutomaticEpisodeProfileAuthority,
 ) {
     var args by subtitleCueScopedState(args) { previous, next ->
         previous.profileId != next.profileId || previous.launchId != next.launchId ||

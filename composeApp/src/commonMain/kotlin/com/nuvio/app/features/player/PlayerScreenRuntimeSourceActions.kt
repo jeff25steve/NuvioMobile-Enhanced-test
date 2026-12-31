@@ -8,8 +8,6 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
-import com.nuvio.app.features.details.captureMetadataAccessOwner
-import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
@@ -833,26 +831,14 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
     val nextVideoId = nextEpisodeInfo?.takeIf { it.hasAired }?.videoId ?: return
     val owner = if (automatic) captureAutomaticEpisodeAdvanceOwner() else null
     val nextTarget = owner?.target
-    val metadataOwner = if (automatic) captureMetadataAccessOwner() else null
-    val localProfileOwner = if (automatic) ProfileRepository.captureProfileSettingsOwner(profileId) else null
-    val localProfileAssociation = localProfileOwner?.let(ProfileRepository::captureCachedProfileAssociation)
+    val profileAuthority = if (automatic) automaticEpisodeProfileAuthorityCapture(profileId) else null
     val generation = Any()
-    fun localProfileIsCurrent(routeAllowed: Boolean): Boolean = localAutomaticEpisodeOwnerIsCurrent(
-        routeAllowed = routeAllowed,
-        hasCachedAssociation = localProfileAssociation != null,
-        metadataOwnerIsCurrent = { metadataOwner?.isCurrent() == true },
-        exactReadyLeaseIsCurrent = {
-            localProfileOwner?.let { owner ->
-                ProfileRepository.runIfCurrentCachedProfileAssociation(owner, localProfileAssociation) { true }
-            } == true
-        },
-    )
     fun isCurrentRequest(network: Boolean = true): Boolean = playbackKey == activePlaybackKey &&
         nextEpisodeInfo?.videoId == nextVideoId &&
         (!automatic || (
             nextEpisodeAutoPlayGeneration === generation && scope.coroutineContext[Job]?.isActive == true &&
                 owner?.matches(captureAutomaticEpisodeAdvanceOwner()) == true &&
-                localProfileIsCurrent(routeAllowed = !audioRoutePaused) && (!network || metadataOwner?.isCurrent() == true) &&
+                profileAuthority?.isCurrent(network = network, routeAllowed = !audioRoutePaused) == true &&
                 !isPartyControlLocked && playerSettingsUiState.streamAutoPlayNextEpisodeEnabled &&
                 !nextEpisodeCardDismissed && isAtNextEpisodeThreshold(allowPreload = false)
             ))
