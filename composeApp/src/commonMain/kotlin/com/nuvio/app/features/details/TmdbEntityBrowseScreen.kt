@@ -108,8 +108,10 @@ fun TmdbEntityBrowseScreen(
     onOpenMeta: (MetaPreview) -> Unit,
     modifier: Modifier = Modifier,
     creditSource: CreditSource? = null,
+    routeIsCurrent: () -> Boolean = { true },
 ) {
     var retry by remember { mutableStateOf(0) }
+    val latestRouteIsCurrent by rememberUpdatedState(routeIsCurrent)
     val ownerAccess = rememberCreditPageOwner(listOf(entityKind, entityId, entityName, sourceType, creditSource), retry)
     val owner = ownerAccess.owner
     var uiState by remember(entityKind, entityId, entityName, sourceType, creditSource, owner?.key) {
@@ -155,9 +157,10 @@ fun TmdbEntityBrowseScreen(
                         val missing = preferredMedia.firstOrNull { media -> credits.titles.none { it.type == media.type } }
                         // One visible missing-bucket supplement only when the mixed
                         // provider page actually saturated. Never crawl all pages.
-                        if (missing != null && info?.nextCursor != null) {
+                        if (missing != null && info?.nextCursor != null && latestRouteIsCurrent()) {
                             val supplement = OpenMetadata.publicCreditPage(
                                 source, kind, requestOwner, PublicCreditPageRequest(100, missing, info.nextCursor),
+                                isCurrentRoute = { latestRouteIsCurrent() },
                             )
                             if (supplement != null && OpenMetadata.canLoadPublicEntityCredits(kind, requestOwner)) {
                                 credits = mergeInitialPublicEntitySupplement(credits, supplement.credits)
@@ -319,6 +322,7 @@ fun TmdbEntityBrowseScreen(
         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
         gridConsentObserved = gridConsentObserved,
         ownerIsCurrent = { owner?.isCurrent() == true },
+        routeIsCurrent = { latestRouteIsCurrent() },
         gridConsentIsCurrent = { data ->
             val settings = TmdbSettingsRepository.snapshot()
             entityCreditGridConsent(
@@ -355,6 +359,7 @@ internal fun EntityBrowseSurface(
     modifier: Modifier = Modifier,
     onGridActionBound: (((MetaPreview) -> Unit) -> Unit)? = null,
     onPublicPageAction: (suspend (TmdbEntityRail, PublicEntityWindow, PublicEntityPageAction, () -> Boolean) -> Unit)? = null,
+    routeIsCurrent: () -> Boolean = { true },
 ) {
     // The complete local selection belongs to this exact route/owner subtree.
     // A replacement owner gets fresh state; same-owner configuration restore
@@ -382,6 +387,10 @@ internal fun EntityBrowseSurface(
             }
         }
         val latestOwnerCheck by rememberUpdatedState(ownerIsCurrent)
+        val latestRouteCheck by rememberUpdatedState(routeIsCurrent)
+        // Do not collapse the saved grid merely because another destination
+        // covers it. Only actions and queued requests require foreground authority.
+        fun actionOwnerCurrent(): Boolean = latestOwnerCheck() && latestRouteCheck()
         val latestConsentCheck by rememberUpdatedState(gridConsentIsCurrent)
         val latestConsentObserved by rememberUpdatedState(gridConsentObserved)
         val latestOpenMeta by rememberUpdatedState(onOpenMeta)
@@ -395,8 +404,8 @@ internal fun EntityBrowseSurface(
                 ((!ownerCurrent && ownerAdmitted) || (visibleData != null && selectedRail == null))
             ) selectedRailKey = null
         }
-        PlatformBackHandler(enabled = selectedRail != null) {
-            if (surfaceAlive.value) selectedRailKey = null
+        PlatformBackHandler(enabled = selectedRail != null && routeIsCurrent()) {
+            if (surfaceAlive.value && latestRouteCheck()) selectedRailKey = null
         }
 
         fun consentNow(data: TmdbEntityBrowseData?): Boolean =
@@ -422,13 +431,13 @@ internal fun EntityBrowseSurface(
                             val admitted = if (window != null && liveWindow !== window) null
                             else if (window?.items != null) {
                                 if (findAdmittedEntityCreditRail(
-                                        current, selectedRailKey, latestOwnerCheck(), consentNow(current), latestCatalogue.value != null,
+                                        current, selectedRailKey, actionOwnerCurrent(), consentNow(current), latestCatalogue.value != null,
                                     ) === selectedRail
                                 ) admitPublicEntityWindowItem(liveWindow, window, requested)
                                 else null
                             } else admitEntityCreditRailItem(
                                 current, selectedRailKey, selectedRail, requested,
-                                ownerCurrent = latestOwnerCheck(),
+                                ownerCurrent = actionOwnerCurrent(),
                                 consentCurrent = consentNow(current),
                                 allowPublicPaging = latestCatalogue.value != null,
                             )
@@ -443,7 +452,7 @@ internal fun EntityBrowseSurface(
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         onBack = {
-                            if (surfaceAlive.value && latestEpoch.value === selectionEpoch && selectedRailKey == renderedKey) {
+                            if (surfaceAlive.value && latestRouteCheck() && latestEpoch.value === selectionEpoch && selectedRailKey == renderedKey) {
                                 selectedRailKey = null
                             }
                         },
@@ -458,12 +467,12 @@ internal fun EntityBrowseSurface(
                                     val live = latestCatalogue.value
                                     if (surfaceAlive.value && latestEpoch.value === selectionEpoch && live?.inFlight == null &&
                                         live?.windows?.get(media) === window && findAdmittedEntityCreditRail(
-                                            current, selectedRailKey, latestOwnerCheck(), consentNow(current), latestCatalogue.value != null,
+                                            current, selectedRailKey, actionOwnerCurrent(), consentNow(current), latestCatalogue.value != null,
                                         ) === selectedRail
                                     ) pageScope.launch {
                                         val stillSelected = {
                                             surfaceAlive.value && latestEpoch.value === selectionEpoch &&
-                                                selectedRailKey == renderedKey && latestOwnerCheck() &&
+                                                selectedRailKey == renderedKey && actionOwnerCurrent() &&
                                                 consentNow(latestData.value)
                                         }
                                         latestPageAction?.invoke(selectedRail, window, action, stillSelected)
@@ -483,7 +492,7 @@ internal fun EntityBrowseSurface(
                             is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
                             is EntityBrowseUiState.Error -> EntityBrowseError(
                                 message = state.message,
-                                onRetry = onRetry,
+                                onRetry = { if (surfaceAlive.value && latestRouteCheck()) onRetry() },
                             )
                             is EntityBrowseUiState.Success -> EntityBrowseContent(
                                 data = state.data,
@@ -491,7 +500,7 @@ internal fun EntityBrowseSurface(
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                 onOpenMeta = { preview ->
-                                    if (surfaceAlive.value && latestOwnerCheck()) latestOpenMeta(preview)
+                                    if (surfaceAlive.value && actionOwnerCurrent()) latestOpenMeta(preview)
                                 },
                                 publicPaging = publicCatalogue != null,
                                 onViewAllRail = if (gridAllowed && ownerCurrent && visibleData === state.data) {
@@ -500,7 +509,7 @@ internal fun EntityBrowseSurface(
                                         val requestedKey = renderedRail.creditRailKey()
                                         if (surfaceAlive.value && latestEpoch.value === selectionEpoch && selectedRailKey == null &&
                                             findAdmittedEntityCreditRail(
-                                                current, requestedKey, latestOwnerCheck(), consentNow(current), latestCatalogue.value != null,
+                                                current, requestedKey, actionOwnerCurrent(), consentNow(current), latestCatalogue.value != null,
                                             ) === renderedRail
                                         ) selectedRailKey = requestedKey
                                     }

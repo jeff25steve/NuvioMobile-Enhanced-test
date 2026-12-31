@@ -63,6 +63,7 @@ class EntityPublicCataloguePagingHostTest {
     @Test
     fun phoneLargeTextExplicitOlderPageRetryAndPreviousKeepExactActions() {
         val state = mutableStateOf(fixture(), referentialEqualityPolicy())
+        val routeCurrent = mutableStateOf(true)
         val opened = mutableListOf<MetaPreview>()
         var bound: ((MetaPreview) -> Unit)? = null
         val requests = mutableListOf<PublicCreditPageRequest>()
@@ -75,6 +76,7 @@ class EntityPublicCataloguePagingHostTest {
                         ownerKey = "owner", ownerAdmitted = true, watchedKeys = emptySet(),
                         fullyWatchedSeriesKeys = emptySet(), gridConsentObserved = true,
                         ownerIsCurrent = { true }, gridConsentIsCurrent = { true },
+                        routeIsCurrent = { routeCurrent.value },
                         onBack = {}, onOpenMeta = { opened += it }, onRetry = {},
                         onGridActionBound = { bound = it },
                         onPublicPageAction = { rail, window, action, current ->
@@ -100,6 +102,15 @@ class EntityPublicCataloguePagingHostTest {
         compose.onNodeWithContentDescription("View All").performClick()
         compose.onNodeWithTag("public_entity_next").assertIsDisplayed()
         val previousClick = assertNotNull(bound)
+        // Another destination can cover the grid during a transition while
+        // the owner remains valid. Preserve its context but deny stale actions.
+        compose.runOnIdle { routeCurrent.value = false; previousClick(movie) }
+        compose.onNodeWithTag("public_entity_next").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(requests.isEmpty())
+            assertTrue(opened.isEmpty())
+            routeCurrent.value = true
+        }
         compose.onNodeWithTag("public_entity_next").performClick()
         compose.onNodeWithTag("public_entity_retry").assertIsDisplayed()
         compose.onNodeWithText("Could not load this page. You can try again.").assertIsDisplayed()
@@ -116,6 +127,10 @@ class EntityPublicCataloguePagingHostTest {
             assertTrue(opened.isEmpty())
             assertEquals(listOf(cursor, cursor), requests.map { it.after })
         }
+        val currentClick = assertNotNull(bound)
+        compose.runOnIdle { routeCurrent.value = false; currentClick(older); assertTrue(opened.isEmpty()) }
+        compose.onNodeWithTag("poster_grid_title_${older.id}").assertIsDisplayed()
+        compose.runOnIdle { routeCurrent.value = true }
         compose.onNodeWithTag("poster_grid_title_${older.id}").performClick()
         compose.runOnIdle { assertSame(older, opened.single()) }
         capture("phone-older-terminal")
