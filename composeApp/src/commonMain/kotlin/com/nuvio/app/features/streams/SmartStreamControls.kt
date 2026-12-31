@@ -47,6 +47,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -391,12 +393,21 @@ private fun activeFilterChips(filters: SmartStreamFilters, labels: SmartLabels):
     }
 }
 
+/**
+ * Android modal windows establish their own density. Retain a larger inherited
+ * accessibility scale only on the same display density; otherwise keep the
+ * actual modal implementation (including platform nonlinear font scaling).
+ */
+internal fun smartSheetContentDensity(inherited: Density, modal: Density): Density =
+    if (inherited.density == modal.density && inherited.fontScale > modal.fontScale) inherited else modal
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SmartSheet(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
+    val inheritedDensity = LocalDensity.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val close: () -> Unit = {
@@ -408,15 +419,18 @@ private fun SmartSheet(
         if (closing) scrollState.stopScroll()
     }
     NuvioModalBottomSheet(onDismissRequest = close, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState, enabled = !closing)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            content(close)
+        val contentDensity = smartSheetContentDensity(inheritedDensity, LocalDensity.current)
+        CompositionLocalProvider(LocalDensity provides contentDensity) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState, enabled = !closing)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                content(close)
+            }
         }
     }
 }

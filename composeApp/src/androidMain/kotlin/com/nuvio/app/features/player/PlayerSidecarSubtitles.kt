@@ -41,11 +41,15 @@ internal class SidecarSubtitleController(
     private val getSubtitleDelayMs: () -> Int = { 0 },
     private val getAudioDelayUs: () -> Long = { 0L },
     private val presentCues: (List<Cue>) -> List<Cue> = { it },
+    private val admitRemoteSubtitle: () -> Boolean = { true },
+    private val remoteSubtitleReader: suspend (String, Map<String, String>, () -> Boolean) -> String =
+        PlayerRemoteSubtitleTransport::readText,
 ) {
     private var sidecarSubtitleJob: Job? = null
     private var libassSubtitleJob: Job? = null
     private var sidecarGenerationCounter = 0L
     private var activeSidecarGeneration = 0L
+    @Volatile private var activeSidecarRequiresRemoteOwner = false
     var activeSidecarSubtitleKey: String? = null
         private set
     var sidecarTimedCues: List<CuesWithTiming> = emptyList()
@@ -122,11 +126,12 @@ internal class SidecarSubtitleController(
         if (subtitleView == null) return
         val currentKey = activeSidecarSubtitleKey ?: return
         val generation = activeSidecarGeneration.takeIf { it != 0L } ?: return
+        if (!remoteOwnerForGenerationIsCurrent(currentKey, generation)) return
         if (changed) {
             // The new view has not received this attachment's generation or cues yet.
             // Cue projection dedup below is scoped to the exact view binding.
             postToSubtitleView { view ->
-                if (activeSidecarSubtitleKey == currentKey && activeSidecarGeneration == generation) {
+                if (remoteOwnerForGenerationIsCurrent(currentKey, generation)) {
                     view.setTag(R.id.player_view_sidecar_generation_tag, generation)
                     view.setCues(presentCues(emptyList()))
                 }
@@ -142,6 +147,7 @@ internal class SidecarSubtitleController(
         activeSidecarSubtitleKey = null
         subtitleMimeType = null
         activeSidecarGeneration = 0L
+        activeSidecarRequiresRemoteOwner = false
         AutoSyncSyncedSubtitle.clear() // AutoSync hook
         sidecarTimedCues = emptyList()
         resetSidecarCursor()
@@ -162,6 +168,7 @@ internal class SidecarSubtitleController(
         rawBodyLoader: (suspend () -> String)? = null,
     ): Boolean {
         if (!canAttachAddonSubtitleViaSidecar(url, useLibass)) return false
+        if (rawBodyLoader == null && !admitRemoteSubtitle()) return false
 
         val subtitleKey = url
         val urlMimeHint = PlayerSubtitleUtils.mimeTypeFromUrl(url)
@@ -172,12 +179,14 @@ internal class SidecarSubtitleController(
         activeSidecarGeneration = generation
         AutoSyncSyncedSubtitle.clear() // AutoSync hook
         activeSidecarSubtitleKey = subtitleKey
+        activeSidecarRequiresRemoteOwner = rawBodyLoader == null
         sidecarTimedCues = emptyList()
         resetSidecarCursor()
         fun isCurrent() =
-            activeSidecarSubtitleKey == subtitleKey && activeSidecarGeneration == generation
+            activeSidecarSubtitleKey == subtitleKey && activeSidecarGeneration == generation &&
+                (rawBodyLoader != null || admitRemoteSubtitle())
         postToSubtitleView { view ->
-            if (isCurrent()) {
+            if (isCurrent() && remoteOwnerForGenerationIsCurrent(subtitleKey, generation)) {
                 view.setTag(R.id.player_view_sidecar_generation_tag, generation)
                 view.setCues(presentCues(emptyList()))
             }
@@ -185,9 +194,7 @@ internal class SidecarSubtitleController(
 
         sidecarSubtitleJob = scope.launch(Dispatchers.Main.immediate) {
             try {
-                val rawBody = rawBodyLoader?.invoke() ?: withContext(Dispatchers.IO) {
-                    httpGetTextWithHeaders(url = url, headers = headers)
-                }
+                val rawBody = rawBodyLoader?.invoke() ?: remoteSubtitleReader(url, headers, admitRemoteSubtitle)
                 if (!isCurrent()) return@launch
 
                 val parseResult = withContext(Dispatchers.Default) {
@@ -198,10 +205,11 @@ internal class SidecarSubtitleController(
                 if (parseResult.cues.isEmpty()) {
                     Log.w(
                         SIDECAR_TAG,
-                        "Sidecar subtitle parse empty for url=$url urlMime=$urlMimeHint sniffed=${parseResult.effectiveMime} (buffer preserved; no media reload)"
+                        "Sidecar subtitle parse empty urlMime=$urlMimeHint sniffed=${parseResult.effectiveMime} (buffer preserved; no media reload)"
                     )
                     activeSidecarSubtitleKey = null
                     activeSidecarGeneration = 0L
+                    activeSidecarRequiresRemoteOwner = false
                     sidecarTimedCues = emptyList()
                     postToSubtitleView { view ->
                         if (activeSidecarGeneration == 0L && activeSidecarSubtitleKey == null) {
@@ -216,7 +224,7 @@ internal class SidecarSubtitleController(
                 subtitleMimeType = parseResult.effectiveMime
                 Log.d(
                     SIDECAR_TAG,
-                    "Sidecar subtitle ready url=$url cues=${parseResult.cues.size} mime=${parseResult.effectiveMime} source=${parseResult.source} (buffer preserved)"
+                    "Sidecar subtitle ready cues=${parseResult.cues.size} mime=${parseResult.effectiveMime} source=${parseResult.source} (buffer preserved)"
                 )
 
                 while (isActive && isCurrent()) {
@@ -228,16 +236,23 @@ internal class SidecarSubtitleController(
                 if (!isCurrent()) return@launch
                 Log.w(
                     SIDECAR_TAG,
-                    "Sidecar subtitle failed url=$url: ${e.message} (buffer preserved; no media reload)"
+                    "Sidecar subtitle failed (${e.javaClass.simpleName}) (buffer preserved; no media reload)"
                 )
                 activeSidecarSubtitleKey = null
                 activeSidecarGeneration = 0L
+                activeSidecarRequiresRemoteOwner = false
                 sidecarTimedCues = emptyList()
                 postToSubtitleView { view ->
                     if (activeSidecarGeneration == 0L && activeSidecarSubtitleKey == null) {
                         view.setTag(R.id.player_view_sidecar_generation_tag, null)
                         view.setCues(presentCues(emptyList()))
                     }
+                }
+            } finally {
+                if (rawBodyLoader == null && activeSidecarGeneration == generation &&
+                    activeSidecarSubtitleKey == subtitleKey && !admitRemoteSubtitle()
+                ) {
+                    stopSidecarAddonSubtitle()
                 }
             }
         }
@@ -248,12 +263,32 @@ internal class SidecarSubtitleController(
         renderSidecarCues(scheduleNext = false)
     }
 
+    /**
+     * A remote cue generation cannot project after source/account revocation,
+     * including explicit render/bind or a previously posted view callback.
+     * Externally prepared rawBodyLoader generations retain their caller's
+     * established ownership contract. Never clear a newer generation.
+     */
+    private fun remoteOwnerForGenerationIsCurrent(key: String, generation: Long): Boolean {
+        if (activeSidecarSubtitleKey != key || activeSidecarGeneration != generation) return false
+        if (!activeSidecarRequiresRemoteOwner || admitRemoteSubtitle()) return true
+        val retire: () -> Unit = {
+            if (activeSidecarSubtitleKey == key && activeSidecarGeneration == generation &&
+                activeSidecarRequiresRemoteOwner && !admitRemoteSubtitle()
+            ) stopSidecarAddonSubtitle()
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) retire()
+        else mainHandler.post { retire() }
+        return false
+    }
+
     private fun renderSidecarCues(scheduleNext: Boolean): Long {
+        val currentKey = activeSidecarSubtitleKey ?: return SIDECAR_RENDER_INTERVAL_MS
+        val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return SIDECAR_RENDER_INTERVAL_MS
+        if (!remoteOwnerForGenerationIsCurrent(currentKey, currentGeneration)) return SIDECAR_RENDER_INTERVAL_MS
         val binding = subtitleViewBinding.current() ?: return SIDECAR_RENDER_INTERVAL_MS
         val cues = sidecarTimedCues
         if (cues.isEmpty()) return SIDECAR_RENDER_INTERVAL_MS
-        val currentKey = activeSidecarSubtitleKey ?: return SIDECAR_RENDER_INTERVAL_MS
-        val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return SIDECAR_RENDER_INTERVAL_MS
         val player = getPlayer() ?: return SIDECAR_RENDER_INTERVAL_MS
         val delayUs = getSubtitleDelayMs().toLong() * 1_000L
         val positionUs = (player.currentPosition.coerceAtLeast(0L) * 1_000L + getAudioDelayUs() - delayUs)
@@ -263,8 +298,7 @@ internal class SidecarSubtitleController(
         if (active != null) {
             postToSubtitleView(binding) { view ->
                 if (
-                    activeSidecarSubtitleKey == currentKey &&
-                    activeSidecarGeneration == currentGeneration &&
+                    remoteOwnerForGenerationIsCurrent(currentKey, currentGeneration) &&
                     view.getTag(R.id.player_view_sidecar_generation_tag) == currentGeneration
                 ) {
                     view.setCues(presentCues(active))
@@ -379,6 +413,7 @@ internal class SidecarSubtitleController(
     ): Boolean {
         if (cues.isEmpty() || activeSidecarSubtitleKey != expectedCurrentUrl) return false
         if (expectedGeneration != null && activeSidecarGeneration != expectedGeneration) return false
+        if (!remoteOwnerForGenerationIsCurrent(expectedCurrentUrl, activeSidecarGeneration)) return false
 
         val urlChanged = newUrl != expectedCurrentUrl
         if (urlChanged) {
@@ -391,7 +426,7 @@ internal class SidecarSubtitleController(
         sidecarTimedCues = cues
         resetSidecarCursor()
         postToSubtitleView { view ->
-            if (activeSidecarSubtitleKey == newUrl && activeSidecarGeneration == committedGeneration) {
+            if (remoteOwnerForGenerationIsCurrent(newUrl, committedGeneration)) {
                 view.setTag(R.id.player_view_sidecar_generation_tag, committedGeneration)
             }
         }
@@ -501,7 +536,7 @@ private fun parseSidecarTimedCuesWithMime(rawText: String, mimeType: String): Li
     } catch (e: Exception) {
         Log.d(
             SIDECAR_TAG,
-            "Sidecar Media3 parse failed mime=$mimeType: ${e.message}"
+            "Sidecar Media3 parse failed mime=$mimeType (${e.javaClass.simpleName})"
         )
         emptyList()
     }
