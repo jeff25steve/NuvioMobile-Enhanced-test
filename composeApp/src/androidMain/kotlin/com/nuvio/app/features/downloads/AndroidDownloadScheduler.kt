@@ -87,11 +87,17 @@ internal object AndroidDownloadSchedulerLifecycleLock {
     fun <T> withLock(block: () -> T): T = synchronized(monitor, block)
 }
 
-internal class AndroidDownloadScheduler(
+internal class AndroidDownloadScheduler private constructor(
     val context: Context,
-    private val scheduledJobExists: ((Int) -> Boolean)? = null,
+    val store: AndroidDownloadStore,
+    private val scheduledJobExists: ((Int) -> Boolean)?,
 ) {
-    val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
+    constructor(context: Context, scheduledJobExists: ((Int) -> Boolean)? = null) : this(
+        context, AndroidDownloadStore(File(context.filesDir, "download-transfers")), scheduledJobExists,
+    )
+
+    internal constructor(context: Context, store: AndroidDownloadStore) : this(context, store, null)
+
     val directory = File(context.filesDir, "downloads")
     private val locks = KeyedMutex<String>()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -108,59 +114,98 @@ internal class AndroidDownloadScheduler(
         }?.takeIf { it.isNotBlank() }
         var stalePartialUri: String? = null
         val result = AndroidDownloadSchedulerLifecycleLock.withLock {
-            val previous = store.get(item.fileName)
-            var transfer = store.begin(item, exportTreeUri)
-            stalePartialUri = previous?.takeIf { it.item.id == item.id }?.partialDocumentUri
-                ?.takeIf { it != transfer.partialDocumentUri }
-            val existing = previous?.generation == transfer.generation
-            if (existing && Build.VERSION.SDK_INT >= 34) {
-                // A persisted store row is not proof that JobScheduler still owns the job.
-                // Recreate the generation when the system job disappeared; this also makes
-                // any late callback from the old job harmless.
-                if (hasScheduledJob(transfer.jobId)) return@withLock transfer
-                store.pauseIfDownloading(item.fileName, transfer.generation)
-                transfer = store.begin(item, exportTreeUri)
-            }
             try {
-                if (Build.VERSION.SDK_INT >= 34) {
-                    check(jobScheduler().schedule(buildJob(transfer)) == JobScheduler.RESULT_SUCCESS) {
-                        "Android could not start the download. Open the app and try again."
-                    }
-                } else {
-                    val work = OneTimeWorkRequestBuilder<DownloadsTransferWorker>()
-                        .setInputData(workDataOf(FILE_NAME to item.fileName, GENERATION to transfer.generation))
-                        .setConstraints(Constraints.Builder().setRequiredNetworkType(if (mobileDataAllowed()) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
-                        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                        .build()
-                    val operation = WorkManager.getInstance(context).enqueueUniqueWork(
-                        workName(transfer), if (existing) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, work,
-                    )
-                    operation.result.addListener({
-                        try {
-                            operation.result.get()
-                        } catch (error: Exception) {
-                            fail(transfer, error)
-                            notifyCurrent(item.fileName)
+                val previous = store.get(item.fileName)
+                var transfer = store.begin(item, exportTreeUri)
+                stalePartialUri = previous?.takeIf { it.item.id == item.id }?.partialDocumentUri
+                    ?.takeIf { it != transfer.partialDocumentUri }
+                val existing = previous?.generation == transfer.generation
+                if (existing && Build.VERSION.SDK_INT >= 34) {
+                    // A persisted store row is not proof that JobScheduler still owns the job.
+                    // Recreate the generation when the system job disappeared; this also makes
+                    // any late callback from the old job harmless.
+                    if (hasScheduledJob(transfer.jobId)) return@withLock transfer
+                    store.pauseIfDownloading(item.fileName, transfer.generation)
+                    transfer = store.begin(item, exportTreeUri)
+                }
+                try {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        check(jobScheduler().schedule(buildJob(transfer)) == JobScheduler.RESULT_SUCCESS) {
+                            "Android could not start the download. Open the app and try again."
                         }
-                    }, ContextCompat.getMainExecutor(context))
-                }
-            } catch (error: Exception) {
-                if (Build.VERSION.SDK_INT >= 34) {
-                    store.update(item.fileName, transfer.generation) {
-                        it.copy(item = it.item.copy(status = DownloadStatus.Queued, errorMessage = null))
+                    } else {
+                        val work = OneTimeWorkRequestBuilder<DownloadsTransferWorker>()
+                            .setInputData(workDataOf(FILE_NAME to item.fileName, GENERATION to transfer.generation))
+                            .setConstraints(Constraints.Builder().setRequiredNetworkType(if (mobileDataAllowed()) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
+                            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                            .build()
+                        val operation = WorkManager.getInstance(context).enqueueUniqueWork(
+                            workName(transfer), if (existing) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, work,
+                        )
+                        operation.result.addListener({
+                            try {
+                                operation.result.get()
+                            } catch (error: Exception) {
+                                fail(transfer, error)
+                                notifyCurrent(item.fileName)
+                            }
+                        }, ContextCompat.getMainExecutor(context))
                     }
-                    cancelScheduled(transfer)
-                    Log.w(TAG, "Download is queued until the app returns to foreground", error)
-                } else {
-                    fail(transfer, error)
+                } catch (error: Exception) {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        store.update(item.fileName, transfer.generation) {
+                            it.copy(item = it.item.copy(status = DownloadStatus.Queued, errorMessage = null))
+                        }
+                        cancelScheduled(transfer)
+                        Log.w(TAG, "Download is queued until the app returns to foreground", error)
+                    } else {
+                        fail(transfer, error)
+                    }
                 }
+                store.get(item.fileName) ?: transfer
+            } catch (error: DownloadResumeKeyPersistenceException) {
+                // A failed begin publishes no new generation. If a redelivery
+                // attempted to pause/rebegin an existing active job, retire only
+                // the admitted row while still under the lifecycle lock.
+                store.get(item.fileName)?.takeIf {
+                    it.item.id == item.id && it.item.status == DownloadStatus.Downloading
+                }?.let { active ->
+                    store.failResumeKeyPersistence(active.item.fileName, active.generation)?.let { failed ->
+                        try {
+                            cancelScheduled(active)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Log.w(TAG, "Unable to cancel failed download job")
+                        }
+                        // A notification failure must not replace the typed
+                        // error that releases the common queue operation.
+                        try {
+                            DownloadsLiveStatusPlatform.notifyTransfer(failed.item)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Log.w(TAG, "Unable to notify failed download state")
+                        }
+                    }
+                }
+                throw error
             }
-            store.get(item.fileName) ?: transfer
         }
         stalePartialUri?.let { stale ->
             cleanupScope.launch { AndroidDownloadExport.delete(stale) }
         }
         return result
+    }
+
+    fun enqueueOrReportFailure(
+        item: DownloadItem,
+        onFailure: (String) -> Unit,
+    ): AndroidDownloadTransfer? = try {
+        enqueue(item)
+    } catch (error: DownloadResumeKeyPersistenceException) {
+        onFailure(projectAndroidDownloadFailure(error))
+        null
     }
 
     @RequiresApi(34)
@@ -275,10 +320,18 @@ internal class AndroidDownloadScheduler(
     }
 
     suspend fun execute(
-        transfer: AndroidDownloadTransfer,
+        requestedTransfer: AndroidDownloadTransfer,
         network: Network? = null,
         onProgress: (AndroidDownloadTransfer) -> Unit,
-    ): Boolean = locks.withLock(transfer.item.fileName) {
+    ): Boolean = locks.withLock(requestedTransfer.item.fileName) {
+        // A redelivery can capture the same generation while the prior worker
+        // still owns this lock. Its proof/source/length may have changed before
+        // that worker settled the partial. Read the actual current record only
+        // after acquiring the file lock; an old snapshot cannot admit bytes.
+        val transfer = store.get(requestedTransfer.item.fileName)?.takeIf {
+            it.generation == requestedTransfer.generation &&
+                it.item.status == DownloadStatus.Downloading
+        } ?: return@withLock false
         val fileName = transfer.item.fileName
         if (!isActive(transfer)) return@withLock false
         val destination = File(directory, fileName)
@@ -289,21 +342,44 @@ internal class AndroidDownloadScheduler(
                 .connectionPool(ConnectionPool())
                 .build()
         } else downloadHttpClient
-        val subtitles = CoroutineScope(currentCoroutineContext()).launch {
-            try {
-                DownloadSubtitles.prepare(transfer.item, destination.toURI().toString())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.w(TAG, "Subtitle preparation failed for $fileName", error)
-            }
-        }
+        var subtitlePreparation: Job? = null
         try {
+            // Legacy scheduled records have no keyed representation proof. Persist
+            // a new key before the first network request, never invent a proof
+            // for bytes downloaded under the old record.
+            val resumeKey = transfer.resumeKey ?: updateActive(transfer) {
+                if (it.resumeKey != null) it else it.copy(
+                    resumeKey = DownloadResumeKey.generate(),
+                    validatorFingerprint = null,
+                )
+            }?.takeIf { it.item.status == DownloadStatus.Downloading }?.resumeKey ?: return@withLock false
+            val resumeFingerprint = transfer.validatorFingerprint.takeIf { transfer.resumeKey != null }
+            val subtitles = CoroutineScope(currentCoroutineContext()).launch {
+                try {
+                    DownloadSubtitles.prepare(transfer.item, destination.toURI().toString())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Subtitle preparation failed for $fileName", error)
+                }
+            }
+            subtitlePreparation = subtitles
             var lastProgressAt = 0L
             var lastReportedProgressBytes = -1L
             var hasReportedProgressReset = false
-            val onHeaders: (Long?, String?) -> Unit = { total, validator ->
-                updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
+            val onHeaders: (Long?, String?, String?) -> Unit = { total, validator, fingerprint ->
+                val updated = updateActive(transfer) {
+                    check(it.resumeKey === resumeKey) { "Download resume key changed" }
+                    it.copy(
+                        validator = validator,
+                        validatorFingerprint = fingerprint,
+                        item = it.item.copy(totalBytes = total),
+                    )
+                }
+                if (updated == null || updated.item.status != DownloadStatus.Downloading ||
+                    updated.resumeKey !== resumeKey || updated.validator != validator ||
+                    updated.validatorFingerprint != fingerprint
+                ) throw CancellationException("Download retired before response admission")
             }
             val reportProgress: (Long, Long?) -> Unit = { bytes, total ->
                 val now = SystemClock.elapsedRealtime()
@@ -341,6 +417,8 @@ internal class AndroidDownloadScheduler(
                     item = transfer.item,
                     sink = AndroidDownloadExport.sink(partialDocument),
                     validator = transfer.validator,
+                    resumeKey = resumeKey,
+                    validatorFingerprint = resumeFingerprint,
                     client = client,
                     onHeaders = onHeaders,
                     onProgress = reportProgress,
@@ -354,6 +432,9 @@ internal class AndroidDownloadScheduler(
                         .getOrDefault(current.item.downloadedBytes)
                     current.copy(
                         partialDocumentUri = null,
+                        validator = null,
+                        validatorFingerprint = null,
+                        resumeKey = null,
                         item = current.item.copy(
                             status = DownloadStatus.Completed,
                             localFileUri = finalUri,
@@ -372,6 +453,8 @@ internal class AndroidDownloadScheduler(
                     item = transfer.item,
                     sink = FileDownloadSink(partialFile),
                     validator = transfer.validator,
+                    resumeKey = resumeKey,
+                    validatorFingerprint = resumeFingerprint,
                     client = client,
                     onHeaders = onHeaders,
                     onProgress = reportProgress,
@@ -390,7 +473,11 @@ internal class AndroidDownloadScheduler(
                     AndroidDownloadExport.moveSubtitles(destination, exportedUri)
                     destination.delete()
                 }
-                current.copy(item = current.item.copy(
+                current.copy(
+                    validator = null,
+                    validatorFingerprint = null,
+                    resumeKey = null,
+                    item = current.item.copy(
                     status = DownloadStatus.Completed,
                     localFileUri = exportedUri ?: destination.toURI().toString(),
                     downloadedBytes = bytes,
@@ -404,18 +491,28 @@ internal class AndroidDownloadScheduler(
             false
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: DownloadResumeKeyPersistenceException) {
+            currentCoroutineContext().ensureActive()
+            store.failResumeKeyPersistence(fileName, transfer.generation)
+            false
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (!isActive(transfer)) return@withLock false
             val retry = shouldRetryAndroidDownload(error, transfer.retryCount)
-            if (retry) updateActive(transfer) { it.copy(retryCount = it.retryCount + 1) }
-            else fail(transfer, error)
-            retry
+            try {
+                if (retry) updateActive(transfer) { it.copy(retryCount = it.retryCount + 1) }
+                else fail(transfer, error)
+                retry
+            } catch (_: DownloadResumeKeyPersistenceException) {
+                currentCoroutineContext().ensureActive()
+                store.failResumeKeyPersistence(fileName, transfer.generation)
+                false
+            }
         } finally {
             // The subtitle child may be finishing synchronous storage I/O.
             // Keep the per-file lock until it can no longer recreate sidecars
             // after remove() obtains that same lock for cleanup.
-            retireDownloadSubtitlePreparation(subtitles)
+            subtitlePreparation?.let { retireDownloadSubtitlePreparation(it) }
             if (network != null) withContext(NonCancellable + Dispatchers.IO) { client.connectionPool.evictAll() }
         }
     }
@@ -448,8 +545,12 @@ internal class AndroidDownloadScheduler(
     } == true
 
     fun fail(transfer: AndroidDownloadTransfer, error: Exception) {
-        updateActive(transfer) {
-            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = error.message ?: "Download failed"))
+        try {
+            updateActive(transfer) {
+                it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = projectAndroidDownloadFailure(error)))
+            }
+        } catch (_: DownloadResumeKeyPersistenceException) {
+            store.failResumeKeyPersistence(transfer.item.fileName, transfer.generation)
         }
     }
 
@@ -478,7 +579,7 @@ internal class AndroidDownloadScheduler(
 
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
     retries < 4 && when (error) {
-        is InvalidDownloadRangeException -> false
+        is InvalidDownloadRangeException, is DownloadResumeKeyPersistenceException -> false
         is DownloadHttpException -> error.statusCode == 408 || error.statusCode == 429 || error.statusCode in 500..599
         is IOException -> true
         else -> false

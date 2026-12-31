@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,7 +81,14 @@ internal actual object DownloadsPlatformDownloader {
         onQueued: () -> Unit,
     ): DownloadsTaskHandle {
         val scheduler = checkNotNull(downloadScheduler) { "Downloads are not initialized" }
-        val transfer = scheduler.enqueue(request.item)
+        var failedStart: Job? = null
+        val transfer = scheduler.enqueueOrReportFailure(request.item) { message ->
+            // Use the ordinary asynchronous callback boundary. A synchronous
+            // queue failure could recursively start every other queued item.
+            failedStart = observerScope.launch { onFailure(message) }
+        } ?: return object : DownloadsTaskHandle {
+            override fun cancel() { failedStart?.cancel() }
+        }
         val observer = observerScope.launch {
             scheduler.store.transfers.map { it[request.destinationFileName] }
                 .distinctUntilChanged()
@@ -91,7 +99,7 @@ internal actual object DownloadsPlatformDownloader {
                         DownloadStatus.Queued -> onQueued()
                         DownloadStatus.Downloading -> onProgress(item.downloadedBytes, item.totalBytes)
                         DownloadStatus.Completed -> onSuccess(checkNotNull(item.localFileUri), item.totalBytes)
-                        DownloadStatus.Failed -> onFailure(item.errorMessage ?: "Download failed")
+                        DownloadStatus.Failed -> onFailure(downloadFailureForCallback(item.errorMessage))
                         DownloadStatus.Paused -> onPaused()
                     }
                     item.status == DownloadStatus.Queued || item.status == DownloadStatus.Downloading
@@ -110,10 +118,10 @@ internal actual object DownloadsPlatformDownloader {
                         if (localFileUri != null) {
                             onSuccess(localFileUri, current.item.totalBytes)
                         } else {
-                            onFailure(current.item.errorMessage.orEmpty())
+                            onFailure(downloadFailureForCallback(current.item.errorMessage))
                         }
                     }
-                    DownloadStatus.Failed -> onFailure(current.item.errorMessage.orEmpty())
+                    DownloadStatus.Failed -> onFailure(downloadFailureForCallback(current.item.errorMessage))
                 }
             }
         }

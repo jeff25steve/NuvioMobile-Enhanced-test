@@ -118,9 +118,9 @@ internal fun PlayerScreenRuntime.toggleOwnPlayback() {
             shouldPlay = false
             playerController?.pause()
         }
-        partyBehind -> {
-            shouldPlay = true
-            playerController?.play()
+        partyBehind || localAudioRouteBlocked -> {
+            partyBehind = true
+            requestExplicitPlayback()
         }
         else -> partyBlocksControl()
     }
@@ -219,9 +219,9 @@ internal fun PlayerScreenRuntime.startParty() {
 }
 
 private fun PlayerScreenRuntime.applyPartyPaused(paused: Boolean, force: Boolean) {
-    if (!force && shouldPlay == !paused) return
-    shouldPlay = !paused
-    if (paused) playerController?.pause() else playerController?.play()
+    val requested = partyPlaybackIntent(paused, force, shouldPlay, localAudioRouteBlocked) ?: return
+    shouldPlay = requested
+    if (requested) playerController?.play() else playerController?.pause()
 }
 
 private fun PlayerScreenRuntime.handlePartyMediaChange(media: PartyMedia) {
@@ -369,6 +369,12 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
                 continue
             }
             val playback = PartyRepository.playback.value
+            if (localAudioRouteBlocked) {
+                clearPartyNudge(playback)
+                mismatchSince = null
+                lastSeq = null
+                continue
+            }
             if (playback == null) {
                 if (initialLoadCompleted && !publishedInitial && party.isHost) {
                     publishedInitial = true

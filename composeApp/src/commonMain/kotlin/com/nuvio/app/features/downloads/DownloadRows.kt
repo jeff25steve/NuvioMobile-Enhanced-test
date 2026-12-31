@@ -74,7 +74,7 @@ internal fun ActiveDownloadRow(
         footer = {
             if (item.status == DownloadStatus.Failed) {
                 StatusText(
-                    text = item.errorMessage ?: stringResource(Res.string.downloads_status_failed),
+                    text = safeDownloadFailureMessage(item.errorMessage) ?: stringResource(Res.string.downloads_status_failed),
                     color = tokens.colors.danger,
                 )
             } else {

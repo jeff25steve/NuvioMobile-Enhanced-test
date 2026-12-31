@@ -12,6 +12,7 @@
 - [ ] Docs accuracy fix
 - [ ] Translation/localization only
 - [ ] Approved larger or directional change
+- [ ] Atomic integration cohort
 
 ## Why
 
@@ -34,7 +35,7 @@
 
 ## Policy check
 
-<!-- ALL boxes must be checked or the PR will be closed without review. -->
+<!-- ALL boxes must be checked or the PR will be closed without review. For the sole Atomic integration cohort category, replace these ordinary boxes with the exact cohort checklist in CONTRIBUTING.md; do not check an ordinary one-problem box for unrelated origins. -->
 - [ ] I have read and understood `CONTRIBUTING.md`.
 - [ ] This PR is small, focused, and limited to one problem.
 - [ ] This PR is not cosmetic-only.

@@ -99,6 +99,7 @@ private fun TrailerPlaybackSurface(
     var restoringPosition by remember { mutableStateOf(resumePositionMs > 0L) }
     var controller by remember { mutableStateOf<PlayerEngineController?>(null) }
     var snapshot by remember { mutableStateOf(PlayerPlaybackSnapshot()) }
+    var mounted by remember(state) { mutableStateOf(true) }
 
     LaunchedEffect(controller, snapshot.isLoading, snapshot.durationMs, restoringPosition) {
         val player = controller
@@ -111,6 +112,7 @@ private fun TrailerPlaybackSurface(
     }
     DisposableEffect(state) {
         onDispose {
+            mounted = false
             if (state.controller === controller) state.controller = null
         }
     }
@@ -121,8 +123,12 @@ private fun TrailerPlaybackSurface(
         modifier = Modifier.fillMaxSize(),
         playWhenReady = state.playWhenReady && !restoringPosition && !state.snapshot.isEnded &&
             presentationId == state.presentationId,
+        audioRoutePaused = state.audioRoutePaused,
         resizeMode = resizeMode,
         useNativeController = false,
+        onAudioRoutePlaybackIntentChanged = { requestedPlayback ->
+            if (mounted) state.onAudioRoutePlaybackIntentChanged(presentationId, requestedPlayback)
+        },
         onControllerReady = {
             controller = it
             if (presentationId == state.presentationId) state.controller = it
