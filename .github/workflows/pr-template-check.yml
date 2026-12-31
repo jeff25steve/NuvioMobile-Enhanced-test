@@ -2,7 +2,7 @@ name: PR Template Check
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -11,21 +11,59 @@ permissions:
 jobs:
   validate_pr_body:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout for workflow contract validation
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/workflows/
             /scripts/tests/test-android-pr-checkout-security.sh
+            /scripts/tests/test-integration-cohort.py
+            /scripts/ci/integration-cohort.py
+            /scripts/ci/pr-validation-plan.py
 
       - name: Enforce Android PR checkout credential contract
         run: bash scripts/tests/test-android-pr-checkout-security.sh
 
+      - name: Inspect immutable head and exact policy inputs
+        id: policy-inputs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          marker=unknown
+          policy_changed=true
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+             git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            if message="$(git show -s --format=%B "$HEAD_SHA")"; then
+              marker=false
+              if grep -Fx 'Nuvio-Integration-Cohort-v1' <<< "$message" >/dev/null; then
+                marker=true
+              fi
+            fi
+            if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+              .github/workflows/pr-template-check.yml .github/PULL_REQUEST_TEMPLATE.md CONTRIBUTING.md \
+              scripts/ci/integration-cohort.py scripts/ci/pr-validation-plan.py scripts/tests/test-integration-cohort.py; then
+              policy_changed=false
+            fi
+          fi
+          printf 'cohort_marker=%s\npolicy_changed=%s\n' "$marker" "$policy_changed" >> "$GITHUB_OUTPUT"
+
+      - name: Test changed integration policy
+        if: steps.policy-inputs.outputs.policy_changed == 'true'
+        run: python3 scripts/tests/test-integration-cohort.py
+
       - name: Validate required PR sections
+        id: pr-body
         uses: actions/github-script@v8
+        env:
+          COHORT_MARKER: ${{ steps.policy-inputs.outputs.cohort_marker }}
         with:
           script: |
             const pr = context.payload.pull_request;
@@ -127,7 +165,14 @@ jobs:
             }
 
             const checkedTypeText = prTypeChecked.join(" ");
-            const issueRequired =
+            const cohort = prTypeChecked.length === 1 &&
+              /^\s*-\s+\[[xX]\]\s+Atomic integration cohort\s*$/.test(checkedTypeText);
+            const marker = process.env.COHORT_MARKER;
+            const cohortRef = pr.head?.ref?.startsWith("dot/integration-cohort/") === true;
+            if ((cohort && (marker !== "true" || !cohortRef)) || (!cohort && (marker === "true" || cohortRef))) {
+              failedRules.push("The immutable cohort head marker, coordinator branch, and selected PR type must agree.");
+            }
+            const issueRequired = cohort ||
               /bug fix|ui glitch|behavior bug|approved larger|approved directional/i.test(checkedTypeText);
             const issueText = [
               cleanedContent("Issue or approval") || "",
@@ -136,6 +181,28 @@ jobs:
             const hasRecordedMaintainerApproval =
               /maintainer approval\s*:/i.test(issueText) &&
               /approved by (the )?(repository )?owner|approved by (the )?maintainer/i.test(issueText);
+
+            if (cohort) {
+              const expected = [
+                "I have read and understood `CONTRIBUTING.md`.",
+                "Each origin is one focused independently reviewed implementation PR.",
+                "This cohort contains only exact approved origin changes.",
+                "Every ordinary required validation lane remains required.",
+                "All origin scope, security, UI evidence, and testing requirements remain in force.",
+                "The original branches and PR records will be retained.",
+                "I will promote only the exact current-base tested combined tree under strict branch protection.",
+                "I listed the testing performed below.",
+              ];
+              const actual = policyChecked.map(line => line.replace(/^\s*-\s+\[[xX]\]\s+/, "").trim());
+              if (actual.length !== expected.length || new Set(actual).size !== expected.length ||
+                  expected.some(line => !actual.includes(line))) {
+                failedRules.push("Use the exact controlled cohort policy checklist from CONTRIBUTING.md.");
+              }
+              if (!hasRecordedMaintainerApproval || pr.base?.ref !== "main-build-testing" ||
+                  pr.head?.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+                failedRules.push("A cohort requires explicit owner approval, same-repository origins, and main-build-testing target.");
+              }
+            }
 
             if (issueRequired && !hasIssueReference(issueText) && !hasRecordedMaintainerApproval) {
               failedRules.push("Bug fixes, UI glitch fixes, behavior fixes, and approved changes must link an issue or include an explicit recorded maintainer approval when Issues are unavailable.");
@@ -161,5 +228,40 @@ jobs:
               lines.push("Please complete the PR template and make sure the PR fits CONTRIBUTING.md before review.");
               core.setFailed(lines.join("\n"));
             } else {
+              core.setOutput("cohort", cohort ? "true" : "false");
               core.info("PR template check passed.");
             }
+
+  # Fresh runner; this job has no candidate checkout, scripts or dependency
+  # on candidate job outputs. Its workflow definition is still pull_request
+  # merge YAML, so the owner must verify the exact unchanged workflow/tree.
+  validate_integration_cohort:
+    name: Verify controlled integration cohort
+    if: >-
+      github.event.pull_request.base.ref == 'main-build-testing' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'dot/integration-cohort/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted cohort admission from the exact event base
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted-cohort
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/integration-cohort.py
+            /scripts/ci/pr-validation-plan.py
+
+      - name: Verify exact cohort origin and current-base promotion admission
+        working-directory: trusted-cohort
+        env:
+          # Read-only metadata; candidate/origin code is never checked out or executed by this job.
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/integration-cohort.py
