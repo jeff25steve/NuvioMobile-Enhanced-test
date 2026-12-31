@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.net.InetAddress
@@ -30,6 +31,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -285,9 +287,28 @@ class AndroidDownloadLifecycleTest {
             try {
                 withTimeout(5_000L) { prefixSent.await() }
                 val partial = File(scheduler.directory, "${item.fileName}.part")
-                withTimeout(5_000L) {
-                    while (partial.length() == 0L) delay(10L)
+                fun prefixWaitState(): String {
+                    val current = scheduler.store.get(item.fileName)
+                    // Only closed diagnostics; never include source URLs, headers, or raw errors.
+                    return "workerActive=${running.isActive}, workerCompleted=${running.isCompleted}, " +
+                        "currentGeneration=${current?.generation == transfer.generation}, " +
+                        "status=${current?.item?.status}, totalBytes=${current?.item?.totalBytes}, " +
+                        "downloadedBytes=${current?.item?.downloadedBytes}, " +
+                        "safeFailure=${safeDownloadFailureMessage(current?.item?.errorMessage)}, " +
+                        "partialExists=${partial.exists()}, partialBytes=${partial.length()}"
                 }
+                val prefixStored = withTimeoutOrNull(5_000L) {
+                    while (partial.length() == 0L) {
+                        if (running.isCompleted) {
+                            val result = running.await()
+                            fail("Worker returned ${result::class.simpleName} before storing prefix; ${prefixWaitState()}")
+                        }
+                        delay(10L)
+                    }
+                    true
+                }
+                assertTrue(prefixStored == true,
+                    "Server flushed prefix but no bytes stored within 5000ms; ${prefixWaitState()}")
                 assertEquals("a", partial.readText(), "Only the delivered prefix may be stored")
                 assertTrue(running.isActive, "Worker must still be waiting for the rest of the response")
 
