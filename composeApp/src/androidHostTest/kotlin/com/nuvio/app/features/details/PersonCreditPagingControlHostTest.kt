@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -253,13 +254,33 @@ class PersonCreditPagingControlHostTest {
             }
         }
         fun openGrid() = compose.onNodeWithContentDescription("View All").performScrollTo().performClick()
+        fun shelfAction(): () -> Boolean {
+            val item = person.value.movieCredits.first()
+            val matcher = (hasText(item.name) or hasContentDescription(item.name, substring = true)) and hasClickAction()
+            val nodes = compose.onAllNodes(matcher).fetchSemanticsNodes()
+            assertTrue(nodes.isNotEmpty())
+            return assertNotNull(nodes.first().config[SemanticsActions.OnClick].action)
+        }
         fun posterAction() = assertNotNull(compose.onNodeWithTag("poster_grid_title_fixture-movie-0")
             .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         fun footerAction() = assertNotNull(compose.onNodeWithText("Load more credits")
             .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val retiredShelf = shelfAction()
+        compose.runOnIdle {
+            retiredShelf()
+            assertSame(person.value.movieCredits.first(), opened.single())
+            opened.clear()
+        }
         openGrid()
+        compose.runOnIdle { retiredShelf(); assertTrue(opened.isEmpty()) }
         val retiredSession = posterAction()
         compose.onNodeWithTag("credit_rail_back").performClick()
+        val retiredShelfFilter = shelfAction()
+        val selectShelfSeries = assertNotNull(compose.onNodeWithText("Series")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle { selectShelfSeries(); retiredShelfFilter(); assertTrue(opened.isEmpty()) }
+        compose.onNodeWithText("Series").assertIsSelected()
+        compose.onNodeWithText("All types").performClick()
         openGrid()
         compose.runOnIdle { retiredSession(); assertTrue(opened.isEmpty()) }
         val retiredFilter = posterAction()

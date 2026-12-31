@@ -582,7 +582,8 @@ internal fun PersonDetailContent(
                                 onOpenGrid = { if (shelfActionCurrent()) onOpenGrid() },
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                onOpenMeta = onOpenMeta,
+                                onOpenMeta = { item -> if (shelfActionCurrent() &&
+                                    (visiblePopular.any { it === item } || visibleLatest.any { it === item } || visibleUpcoming.any { it === item })) onOpenMeta(item) },
                                 fallbackProfilePhoto = initialProfilePhoto,
                                 avatarTransitionKey = avatarTransitionKey,
                                 sharedTransitionScope = sharedTransitionScope,
@@ -624,7 +625,7 @@ internal fun PersonDetailContent(
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         headerHorizontalPadding = 20.dp,
                                         onViewAllClick = ({ if (shelfActionCurrent()) onOpenGrid() }).takeIf { canOpenGrid },
-                                        onPosterClick = onOpenMeta,
+                                        onPosterClick = { item -> if (shelfActionCurrent() && visiblePopular.any { it === item }) onOpenMeta(item) },
                                     )
                                 }
 
@@ -640,7 +641,7 @@ internal fun PersonDetailContent(
                                         watchedKeys = watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         headerHorizontalPadding = 20.dp,
-                                        onPosterClick = onOpenMeta,
+                                        onPosterClick = { item -> if (shelfActionCurrent() && visibleLatest.any { it === item }) onOpenMeta(item) },
                                     )
                                 }
 
@@ -652,7 +653,7 @@ internal fun PersonDetailContent(
                                         watchedKeys = watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         headerHorizontalPadding = 20.dp,
-                                        onPosterClick = onOpenMeta,
+                                        onPosterClick = { item -> if (shelfActionCurrent() && visibleUpcoming.any { it === item }) onOpenMeta(item) },
                                     )
                                 }
 
@@ -814,7 +815,7 @@ private fun WidePersonDetailContent(
                             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                             headerHorizontalPadding = 0.dp,
                             onViewAllClick = onOpenGrid.takeIf { canOpenGrid },
-                            onPosterClick = onOpenMeta,
+                            onPosterClick = { item -> if (popularCredits.any { it === item }) onOpenMeta(item) },
                         )
                     }
                 }
@@ -830,7 +831,7 @@ private fun WidePersonDetailContent(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     headerHorizontalPadding = 0.dp,
-                    onPosterClick = onOpenMeta,
+                    onPosterClick = { item -> if (latestCredits.any { it === item }) onOpenMeta(item) },
                 )
             }
 
@@ -841,7 +842,7 @@ private fun WidePersonDetailContent(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     headerHorizontalPadding = 0.dp,
-                    onPosterClick = onOpenMeta,
+                    onPosterClick = { item -> if (upcomingCredits.any { it === item }) onOpenMeta(item) },
                 )
             }
 
