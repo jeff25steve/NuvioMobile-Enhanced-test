@@ -13,6 +13,7 @@ internal object PlatformPlaybackDataSourceFactory {
         useLongReadTimeout: Boolean = false,
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
         externalSubtitlesProvider: (() -> List<com.nuvio.app.features.streams.StreamSubtitle>)? = null,
+        subtitleRouteAuthority: SubtitleRouteAuthority? = null,
     ): DataSource.Factory {
         val subtitleProvider = externalSubtitlesProvider ?: { externalSubtitles }
         val httpFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(
@@ -24,7 +25,7 @@ internal object PlatformPlaybackDataSourceFactory {
             externalSubtitlesProvider = subtitleProvider,
         )
         val baseFactory: DataSource.Factory = DefaultDataSource.Factory(context, subtitleHeaderFactory)
-        return if (defaultResponseHeaders.isEmpty()) {
+        val mediaFactory = if (defaultResponseHeaders.isEmpty()) {
             baseFactory
         } else {
             ResponseHeaderOverridingDataSourceFactory(
@@ -32,6 +33,12 @@ internal object PlatformPlaybackDataSourceFactory {
                 defaultResponseHeaders = defaultResponseHeaders,
             )
         }
+        return SubtitleRoutingDataSourceFactory(
+            media = mediaFactory,
+            subtitles = subtitleDataSourceFactory(context),
+            authority = subtitleRouteAuthority,
+            externalSubtitlesProvider = subtitleProvider,
+        )
     }
     
     fun createHlsSegmentInspectionDataSourceFactory(
