@@ -5,9 +5,13 @@ import androidx.compose.ui.Modifier
 
 interface PlayerEngineController {
     val playbackEngine: AndroidPlaybackEngine? get() = null
+    /** Remote casting does not authorize an automatic return to a lost local audio output. */
+    val isRemotePlayback: Boolean get() = false
     val supportsInteractiveScrubbing: Boolean get() = playbackEngine == AndroidPlaybackEngine.ExoPlayer
     val supportsNightMode: Boolean get() = true
     fun play()
+    /** An explicit local play action, unlike remote synchronization or automatic recovery. */
+    fun playFromUser() = play()
     fun pause()
     fun seekTo(positionMs: Long)
     /** Enables decoder optimizations only while the user actively drags the timeline. */
@@ -128,6 +132,7 @@ expect fun PlatformPlayerSurface(
     useYoutubeChunkedPlayback: Boolean = false,
     modifier: Modifier = Modifier,
     playWhenReady: Boolean = true,
+    audioRoutePaused: Boolean,
     initialPositionMs: Long? = null,
     initialPositionRequestKey: String? = null,
     resizeMode: PlayerResizeMode = PlayerResizeMode.Fit,
@@ -138,7 +143,54 @@ expect fun PlatformPlayerSurface(
     /** A Live TV channel: an endless stream that gets live-specific buffering and recovery. */
     liveStream: Boolean = false,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit = { _, _ -> },
+    /** Terminal output-route pause or subsequent explicit play; not an ordinary buffering/focus event. */
+    onAudioRoutePlaybackIntentChanged: (Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
 )
+
+/** A route pause follows the same launch across automatic engine/source replacement. */
+internal data class AudioRoutePlaybackOwner(
+    val profileId: Int,
+    val launchId: Long?,
+    val parentMetaId: String,
+    val parentMetaType: String,
+    val videoId: String?,
+    val seasonNumber: Int?,
+    val episodeNumber: Int?,
+)
+
+/** Only a genuine new launch restores the default play intent after retiring a route pause. */
+internal fun isNewAudioRoutePlaybackLaunch(
+    retired: AudioRoutePlaybackOwner,
+    current: AudioRoutePlaybackOwner,
+): Boolean = retired.launchId != null && current.launchId != null && current.launchId != retired.launchId
+
+/** Only the currently mounted playback may report a terminal output-route intent. */
+internal fun audioRouteIntentForCurrentPlayback(
+    active: Boolean,
+    callbackKey: PlaybackKey,
+    currentKey: PlaybackKey,
+    callbackOwner: AudioRoutePlaybackOwner,
+    currentOwner: AudioRoutePlaybackOwner,
+    requestedPlayback: Boolean,
+): Boolean? = requestedPlayback.takeIf {
+    active && callbackKey == currentKey && callbackOwner == currentOwner
+}
+
+/** Automatic recovery, source replacement and remote playback cannot reopen a lost route. */
+internal fun routePlaybackRequest(requested: Boolean, routePaused: Boolean): Boolean =
+    requested && !routePaused
+
+/** A remote Party resume is not a local user's permission to reopen an audio output. */
+internal fun partyPlaybackIntent(
+    paused: Boolean,
+    force: Boolean,
+    currentShouldPlay: Boolean,
+    routePaused: Boolean,
+): Boolean? = when {
+    !paused && routePaused -> null
+    !force && currentShouldPlay == !paused -> null
+    else -> !paused
+}

@@ -224,7 +224,50 @@ internal class PlayerScreenRuntime(
         if (percentOnlyResumeFraction != null) 0L else initialPositionMs,
     )
     var activeInitialProgressFraction by mutableStateOf(percentOnlyResumeFraction ?: initialProgressFraction)
-    var shouldPlay by mutableStateOf(true)
+    private var routePausedOwner by mutableStateOf<AudioRoutePlaybackOwner?>(null)
+    val audioRoutePlaybackOwner: AudioRoutePlaybackOwner
+        get() = AudioRoutePlaybackOwner(
+            profileId, args.launchId, parentMetaId, parentMetaType,
+            args.videoId, args.seasonNumber, args.episodeNumber,
+        )
+    val audioRoutePaused: Boolean
+        get() = routePausedOwner == audioRoutePlaybackOwner
+    val localAudioRouteBlocked: Boolean
+        get() = audioRoutePaused && playerController?.isRemotePlayback != true
+    private var requestedPlayState by mutableStateOf(true)
+    var shouldPlay: Boolean
+        get() = routePlaybackRequest(requestedPlayState, localAudioRouteBlocked)
+        set(value) { requestedPlayState = routePlaybackRequest(value, localAudioRouteBlocked) }
+
+    fun reconcileAudioRoutePauseOwner() {
+        val retired = routePausedOwner ?: return
+        val current = audioRoutePlaybackOwner
+        if (retired != current) {
+            if (isNewAudioRoutePlaybackLaunch(retired, current)) {
+                routePausedOwner = null
+                requestedPlayState = true
+            } else {
+                // Metadata/profile changes cannot silently reopen the same or unknown launch.
+                // Rebind the pause to the current owner, never accept callbacks from the old one.
+                routePausedOwner = current
+                if (localAudioRouteBlocked) requestedPlayState = false
+            }
+        }
+    }
+
+    fun onCurrentAudioRoutePlaybackIntentChanged(requestedPlayback: Boolean) {
+        routePausedOwner = if (requestedPlayback) null else audioRoutePlaybackOwner
+        shouldPlay = requestedPlayback
+        if (!requestedPlayback && nextEpisodeAutoPlayAutomatic) cancelNextEpisodeAutoPlay()
+    }
+
+    fun requestExplicitPlayback() {
+        val controller = playerController
+        // Explicit play on an already-casting remote device is not consent for local audio.
+        if (controller?.isRemotePlayback != true) routePausedOwner = null
+        shouldPlay = true
+        controller?.playFromUser()
+    }
     var resizeMode by mutableStateOf(playerSettingsUiState.resizeMode)
     var videoZoom by mutableStateOf(1f)
     var rawVideoZoom: Float = 1f
