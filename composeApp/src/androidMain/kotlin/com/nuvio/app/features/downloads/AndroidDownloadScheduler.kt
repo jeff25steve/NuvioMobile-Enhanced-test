@@ -440,7 +440,7 @@ internal class AndroidDownloadScheduler(
 
     fun fail(transfer: AndroidDownloadTransfer, error: Exception) {
         updateActive(transfer) {
-            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = error.message ?: "Download failed"))
+            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = projectAndroidDownloadFailure(error)))
         }
     }
 
