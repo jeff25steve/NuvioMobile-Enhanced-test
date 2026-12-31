@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -116,6 +117,11 @@ class HomeHeroMotionFrameTraceTest {
         try {
             assertEquals(FIRST_RGB, upperRgb(first), "First actual settled artwork")
             assertEquals(SECOND_RGB, upperRgb(second), "Second actual settled artwork")
+            // The local flat-color scene must stay unpainted across its clear
+            // upper field, not just at one center pixel. A native press ripple
+            // can spread across the previous swipe origin after center readiness.
+            assertClearUpperField(first, FIRST_RGB, "first")
+            assertClearUpperField(second, SECOND_RGB, "second")
             val region = Rect(
                 left = minOf(firstBounds.left, secondBounds.left) - root.left - root.width * 0.10f,
                 top = minOf(firstBounds.top, secondBounds.top) - root.top,
@@ -210,6 +216,16 @@ class HomeHeroMotionFrameTraceTest {
                 compose.waitForIdle()
             }
             compose.onNodeWithText(FIRST_TITLE).assertIsDisplayed()
+            // Removing the duplicate full-bleed artwork indication must not
+            // remove its real touch navigation, or replace the title's action.
+            compose.runOnIdle { opened = null }
+            hero.performTouchInput { click(Offset(width * 0.5f, height * 0.2f)) }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals("motion-a", opened) }
+            compose.runOnIdle { opened = null }
+            compose.onNode(hasText(FIRST_TITLE) and hasClickAction())
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle { assertEquals("motion-a", opened) }
         } finally {
             first.recycle()
             second.recycle()
@@ -265,6 +281,26 @@ class HomeHeroMotionFrameTraceTest {
             compose.mainClock.autoAdvance = wasAutoAdvance
         }
         compose.waitForIdle()
+    }
+
+    private fun assertClearUpperField(bitmap: Bitmap, expectedRgb: Int, stage: String) {
+        // This is the flat-color fixture's clear scene, away from both the
+        // status-bar scrim and the lower artwork/text fade.
+        val left = bitmap.width * 10 / 100
+        val right = bitmap.width * 90 / 100
+        val top = bitmap.height * 12 / 100
+        val bottom = bitmap.height * 28 / 100
+        var mismatches = 0
+        var firstMismatch = ""
+        for (y in top until bottom) for (x in left until right) {
+            val actual = bitmap.getPixel(x, y) and 0xFFFFFF
+            if (actual != expectedRgb) {
+                if (mismatches == 0) firstMismatch = "($x,$y)=0x${actual.toString(16)}"
+                mismatches++
+            }
+        }
+        assertEquals(0, mismatches,
+            "$stage settled upper scene changed: $firstMismatch; ${(right - left) * (bottom - top)} sampled pixels")
     }
 
     private fun upperRgb(bitmap: Bitmap): Int =
