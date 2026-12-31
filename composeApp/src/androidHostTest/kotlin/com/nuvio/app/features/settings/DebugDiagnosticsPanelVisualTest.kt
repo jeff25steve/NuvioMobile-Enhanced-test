@@ -76,18 +76,18 @@ class DebugDiagnosticsPanelVisualTest {
         entry.performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, reads) }
+        capture("phone-top-320-200")
         assertReadable("Retained logs", 2f)
         compose.onNodeWithText("3 of 3000 retained").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("synthetic-private-log-value", substring = true, useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("synthetic-private-tag", substring = true, useUnmergedTree = true).assertDoesNotExist()
-        capture("phone-top-320-200")
-
         // A producer change does not cause a new snapshot while the dialog is open.
         compose.runOnIdle { count.value = 4 }
         compose.onNodeWithText("3 of 3000 retained").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, reads) }
         val refresh = compose.onNode(hasText("Refresh") and hasClickAction()).performScrollTo().assertIsDisplayed()
         assertTrue(refresh.fetchSemanticsNode().boundsInRoot.height >= 48f * densityPx)
+        val queuedRefresh = checkNotNull(refresh.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         capture("phone-bottom-320-200")
         refresh.performClick()
         compose.runOnIdle { assertEquals(2, reads) }
@@ -99,7 +99,7 @@ class DebugDiagnosticsPanelVisualTest {
         compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
         compose.runOnIdle { assertEquals(3, reads); active.value = false }
         compose.onNode(isDialog()).assertDoesNotExist()
-        compose.runOnIdle { queuedOpen(); assertEquals(3, reads) }
+        compose.runOnIdle { queuedOpen(); queuedRefresh(); assertEquals(3, reads) }
         compose.runOnIdle { active.value = true }
         compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
         compose.runOnIdle { assertEquals(4, reads) }
@@ -123,8 +123,8 @@ class DebugDiagnosticsPanelVisualTest {
         }
         compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
         compose.runOnIdle { assertEquals(1, reads) }
-        assertReadable("Retained logs", 1f)
         capture("tablet-top-900")
+        assertReadable("Retained logs", 1f)
         compose.onNodeWithText("Critical preload").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("120 ms").assertIsDisplayed()
         capture("tablet-startup-900")
@@ -150,8 +150,8 @@ class DebugDiagnosticsPanelVisualTest {
             }
         }
         compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
-        assertReadable("Retained logs", 2f)
         capture("phone-rtl-320-200")
+        assertReadable("Retained logs", 2f)
         compose.onNodeWithText("Critical preload").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("120 ms").assertIsDisplayed()
         compose.onNode(hasText("Refresh") and hasClickAction()).performScrollTo().assertIsDisplayed()
