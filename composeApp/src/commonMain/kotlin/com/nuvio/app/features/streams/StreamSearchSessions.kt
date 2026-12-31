@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -91,15 +90,8 @@ internal object StreamSearchSessions {
     // Shared across sessions so rapid title/episode changes cannot multiply plugin runtime pressure.
     private val pluginScraperLimiter = PluginScraperLimiter()
 
-    private data class Progress(
-        val completions: List<StreamLoadCompletion> = emptyList(),
-        val isComplete: Boolean = false,
-        val pluginWorkSkipped: Boolean = false,
-        val allowPluginScrapingDuringPlayback: Boolean = false,
-    )
-
     private class Session(val totalTasks: Int) {
-        val progress = MutableStateFlow(Progress())
+        val progress = MutableStateFlow(StreamSearchProgress())
         var job: Job? = null
         var completedAtMs: Long? = null
         var invalidated = false
@@ -125,16 +117,7 @@ internal object StreamSearchSessions {
             sourceConfiguration = targets.sourceConfiguration,
         )
         val session = acquire(key, targets, forceRefresh, allowPluginScrapingDuringPlayback)
-        var emitted = 0
-        emitAll(
-            session.progress.transformWhile { progress ->
-                while (emitted < progress.completions.size) {
-                    emit(progress.completions[emitted])
-                    emitted++
-                }
-                !progress.isComplete
-            },
-        )
+        emitAll(session.progress.completionsForCollector())
     }
 
     /**
@@ -225,7 +208,7 @@ internal object StreamSearchSessions {
                                     }
                                 },
                             ) { completion ->
-                                session.progress.update { it.copy(completions = it.completions + completion) }
+                                session.progress.update { it.append(completion) }
                             }
                         }
                         completedNormally = true
@@ -310,7 +293,7 @@ internal object StreamSearchSessions {
 
     private fun Session.cancel() {
         invalidated = true
-        progress.update { it.copy(isComplete = true) }
+        progress.update { it.invalidate() }
         job?.cancel()
     }
 }
@@ -359,7 +342,13 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
                 },
             )
-            onCompletion(StreamLoadCompletion.Addon(group.withDebridAvailability()))
+            val hasPending = LocalDebridAvailabilityService.hasPendingCacheCheck(listOf(group), setOf(group.addonId))
+            emitProgressiveAddonAvailability(
+                group = group,
+                hasPendingAvailability = hasPending,
+                finishAvailability = { group.withDebridAvailability() },
+                emit = onCompletion,
+            )
         }
     }
 
@@ -451,9 +440,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
  * A failed check leaves the streams unchecked rather than ending the whole search.
  */
 private suspend fun AddonStreamGroup.withDebridAvailability(): AddonStreamGroup {
-    if (streams.isEmpty()) return this
     val eligibleGroupIds = setOf(addonId)
-    if (!LocalDebridAvailabilityService.hasPendingCacheCheck(listOf(this), eligibleGroupIds)) return this
     val checking = LocalDebridAvailabilityService.markChecking(listOf(this), eligibleGroupIds).firstOrNull() ?: this
     return runCatchingUnlessCancelled {
         LocalDebridAvailabilityService.annotateCachedAvailability(listOf(checking), eligibleGroupIds).firstOrNull()

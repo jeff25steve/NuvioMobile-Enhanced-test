@@ -394,12 +394,15 @@ object StreamsRepository {
                 return StreamAutoPlayEvaluation(stream = ready.firstOrNull(), readyStreams = ready)
             }
 
-            fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
+            fun evaluateAutoPlay(
+                bingeGroupOnly: Boolean = false,
+                groups: List<AddonStreamGroup> = _uiState.value.groups,
+            ): StreamAutoPlayEvaluation =
                 if (smartAutoPlay && !bingeGroupOnly) {
                     smartRanking()?.let(::smartEvaluation) ?: StreamAutoPlayEvaluation()
                 } else StreamAutoPlaySelector.evaluateAutoPlay(
                     firstOnly = false,
-                    streams = _uiState.value.groups.asSequence().flatMap { it.streams },
+                    streams = groups.asSequence().flatMap { it.streams },
                     mode = autoPlayMode,
                     regexPattern = playerSettings.streamAutoPlayRegex,
                     source = playerSettings.streamAutoPlaySource,
@@ -585,10 +588,13 @@ object StreamsRepository {
                         delay(timeoutSeconds * 1_000L)
                         timeoutElapsed = true
                         if (!autoSelectTriggered) {
-                            val allStreams = _uiState.value.groups.flatMap { it.streams }
-                            if (allStreams.isNotEmpty()) {
-                                val evaluation = evaluateAutoPlay()
-                                if (evaluation.stream != null || !evaluation.hasPendingDebridCandidate) {
+                            val groups = _uiState.value.groups
+                            if (groups.any { it.streams.isNotEmpty() }) {
+                                val evaluation = evaluateAutoPlay(groups = groups)
+                                if (shouldSettleTimedOutAutoPlay(
+                                    evaluation, groups, playerSettings.streamAutoPlaySource,
+                                    playerSettings.streamAutoPlaySelectedAddons,
+                                )) {
                                     settleAutoPlay(evaluation)
                                 }
                             }

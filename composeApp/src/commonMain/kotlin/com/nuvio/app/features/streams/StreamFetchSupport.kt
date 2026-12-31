@@ -29,7 +29,9 @@ internal data class PluginProviderGroup(
 )
 
 internal sealed interface StreamLoadCompletion {
-    data class Addon(val group: AddonStreamGroup) : StreamLoadCompletion
+    data class Addon(val group: AddonStreamGroup) : StreamLoadCompletion {
+        val availabilityPreview: Boolean get() = group.availabilityPreview
+    }
     data class PluginScraper(
         val addonId: String,
         val streams: List<StreamItem>,
