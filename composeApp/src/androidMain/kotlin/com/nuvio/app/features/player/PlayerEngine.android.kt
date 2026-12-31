@@ -2712,15 +2712,18 @@ private fun ExoPlayerSurface(
                         )
                     ) {
                         sidecarController.stopSidecarAddonSubtitle(clearView = true)
-                        val headers = externalSubtitles.firstOrNull { it.url == url }?.headers.orEmpty()
+                        val headers = externalSubtitlesRef.get().firstOrNull { it.url == url }?.headers.orEmpty()
                         subtitleSelectionJob = coroutineScope.launch {
-                            if (aiostreamsAss.showExternal(url, headers)) {
+                            if (!admitRemoteSubtitle()) return@launch
+                            val attached = aiostreamsAss.showExternal(url, headers, admitRemoteSubtitle)
+                            if (!admitRemoteSubtitle()) return@launch
+                            if (attached) {
                                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                     .buildUpon()
                                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                     .build()
                             } else {
-                                InAppLogger.warn("ExoPlayer/Android", "libmpv ASS could not load url=${InAppLogger.redactUrl(url)}")
+                                InAppLogger.warn("ExoPlayer/Android", "libmpv ASS could not load external subtitle")
                             }
                         }
                         return
