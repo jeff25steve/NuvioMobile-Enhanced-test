@@ -1,0 +1,1011 @@
+name: Qualify exact corrected combined debug diagnostics host evidence v16
+on:
+  push:
+    branches: [dot/research-debug-native-v16-20261231]
+    paths: [.github/workflows/research-combined-feature-host.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: 'a0a15ed98ab325c04e12fb93ea509f0329b25d5d'
+  RESEARCH_DONOR: '81dcc53dcce012eb68875a5dd3ee336583201724'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-debug-native-v16-research
+  cancel-in-progress: true
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-debug-native-v16-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 40
+          persist-credentials: false
+      - name: Admit exact current base, original source, nine immutable debug origins and two reviewed corrections
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nresearch_source_donor=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" "$RESEARCH_DONOR" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_DONOR"
+          test "$(git rev-parse "$RESEARCH_DONOR"^1)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git rev-list --parents -n1 "$RESEARCH_DONOR" | wc -w)" -eq 14
+          test "$(git rev-parse "$RESEARCH_DONOR^{tree}")" = "1eb774250b9b3fef603b6d8f5d6a1b4e578fa71a"
+          test "$(git diff --name-only "$RESEARCH_DONOR" "$GITHUB_SHA")" = ".github/workflows/research-combined-feature-host.yml"
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          python3 - "$RESEARCH_PARENT" "$RESEARCH_DONOR" "$evidence" <<'PY'
+          import pathlib, subprocess, sys
+          base, donor, evidence = sys.argv[1:]
+          features = {
+            "922": {
+              "head": "4962969cf86e7cb406449abf487cb2ddf647978b",
+              "base": "021ab653b0c34e041c8fdc961ea134e0c44418dd",
+              "parents": [
+                "021ab653b0c34e041c8fdc961ea134e0c44418dd"
+              ],
+              "tree": "061b3198cdc55a9c76c949c337ee2fa9a3b32a69",
+              "paths": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugLogKeywordControlsTest.kt": {
+                  "pre": "",
+                  "post": "7e1722293e48f6f57716e892df974e62da9569ee",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/composeResources/values/debug_log_keyword.xml": {
+                  "pre": "",
+                  "post": "83c2bd54fa9e1605f05f1913e22277e60d080842",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogKeywordFilter.kt": {
+                  "pre": "",
+                  "post": "1c045413fc36003c19e67e090cc15f53cf3aeed7",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogsSettingsPage.kt": {
+                  "pre": "d89008e47ba02725ad03eb4e49c724b5bb1efe23",
+                  "post": "7e2f9d1991de04be79165072ebab586e90e8b50b",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/DebugLogKeywordFilterTest.kt": {
+                  "pre": "",
+                  "post": "bc4b2ae94dc6b482ae06c80d7f77b89d8d918933",
+                  "status": "added"
+                }
+              }
+            },
+            "951": {
+              "head": "fc1d8fd0a17a91c799d288a27925c886f8141f5e",
+              "base": "8c62877e80c2175dd727c7295c188b629dc641da",
+              "parents": [
+                "8c62877e80c2175dd727c7295c188b629dc641da"
+              ],
+              "tree": "d02c46c18e6e245592d3bdcd254b3e18dece9923",
+              "paths": {
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogDiagnosticSummary.kt": {
+                  "pre": "",
+                  "post": "ab42c79348238ae6f77afa00e9253d1da7b278f1",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogSnapshot.kt": {
+                  "pre": "",
+                  "post": "f180e2ebdb289deb3701bdbd81f8d2f4d871876c",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogger.kt": {
+                  "pre": "6b46584e76fc92a6a586032a5d882ba44aec4abc",
+                  "post": "39734e891549df8bb6de1843ab0aa50f589e78dd",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/InAppLoggerSnapshotTest.kt": {
+                  "pre": "",
+                  "post": "d8dd4c8042a4acce994fdea8dc6f91d89408b785",
+                  "status": "added"
+                }
+              }
+            },
+            "952": {
+              "head": "ca5dfcc831e82c48000177c9c6d88949deaf4473",
+              "base": "8c62877e80c2175dd727c7295c188b629dc641da",
+              "parents": [
+                "8c62877e80c2175dd727c7295c188b629dc641da"
+              ],
+              "tree": "6545e9c1068c6c11937585c3301fd9d7ad554cde",
+              "paths": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugLogViewerLifecycleHostTest.kt": {
+                  "pre": "",
+                  "post": "d566162d3497871349ca957039864ca2cb710d1b",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogViewerLifecycle.kt": {
+                  "pre": "",
+                  "post": "7316ced1ecaef7c0ebe972adc5933c181253b9a0",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogViewerProjection.kt": {
+                  "pre": "",
+                  "post": "1286131087228454a629ead831bebd746019c5ff",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogsSettingsPage.kt": {
+                  "pre": "d89008e47ba02725ad03eb4e49c724b5bb1efe23",
+                  "post": "efce744f9ba992c10f1120754b6d2a1f846c7d93",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/DebugLogViewerProjectionTest.kt": {
+                  "pre": "",
+                  "post": "4446e1a523a5dc6a8f33ed22d1915926f286476a",
+                  "status": "added"
+                }
+              }
+            },
+            "953": {
+              "head": "27840362e10feb76967a43a25cf8562b2cc10629",
+              "base": "fc1d8fd0a17a91c799d288a27925c886f8141f5e",
+              "parents": [
+                "fc1d8fd0a17a91c799d288a27925c886f8141f5e"
+              ],
+              "tree": "1b67e8643282f27f96c8dd54aa6bf839d27ba6fd",
+              "paths": {
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogRedaction.kt": {
+                  "pre": "",
+                  "post": "4f795e401554a6b406c58d23ae4a1f76158b039a",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogger.kt": {
+                  "pre": "39734e891549df8bb6de1843ab0aa50f589e78dd",
+                  "post": "3361bfa3c0fbc2d31719831a07310d5636ab6663",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/InAppLogRedactionTest.kt": {
+                  "pre": "",
+                  "post": "d08c3396050fdc2331737338453f575252544a6c",
+                  "status": "added"
+                }
+              }
+            },
+            "954": {
+              "head": "17843aee7646eabda08a37d7b211a8be20740174",
+              "base": "8c62877e80c2175dd727c7295c188b629dc641da",
+              "parents": [
+                "8c62877e80c2175dd727c7295c188b629dc641da"
+              ],
+              "tree": "7ee3e3115d75c1202f4d0247cd2ab9dec16e6ba6",
+              "paths": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlaybackInfoOnDemandHostTest.kt": {
+                  "pre": "",
+                  "post": "d62a330aa6dc1f2024315cd265173cc8ff7241d3",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackDiagnosticFacts.kt": {
+                  "pre": "",
+                  "post": "60538ad0425ec5ade8f8aa13f0007d8ea2d377f7",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackInfoModal.kt": {
+                  "pre": "ee88a413b79ec13333a6f210f3ff7635f9b03a4d",
+                  "post": "95e017ba1b52c3ed4bc5972454da794f0cfe37b7",
+                  "status": "modified"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenModalHosts.kt": {
+                  "pre": "f854d15f58b94ba594a69d7d0230c5236eabf7c4",
+                  "post": "ba9caafd6fd6538f48f765bd94a5d416fdea7534",
+                  "status": "modified"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt": {
+                  "pre": "a0eedb002df510e8269932332c4bc9be8ef7a905",
+                  "post": "0080fcde1c82a7a5a7b53609290e012d1b6f35cb",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/player/PlaybackDiagnosticFactsTest.kt": {
+                  "pre": "",
+                  "post": "ebed42e188ce22f49f7a54b7d395bd0d2a699011",
+                  "status": "added"
+                }
+              }
+            },
+            "955": {
+              "head": "321e89f66260b9b7f76c3bdd1c8d4509cbef6224",
+              "base": "27840362e10feb76967a43a25cf8562b2cc10629",
+              "parents": [
+                "27840362e10feb76967a43a25cf8562b2cc10629"
+              ],
+              "tree": "f29223ab4b2fd42fe6decce34a358cde0def2e7b",
+              "paths": {
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogDiagnosticSummary.kt": {
+                  "pre": "ab42c79348238ae6f77afa00e9253d1da7b278f1",
+                  "post": "259842e197d9c77e496a8057943cba2d667e038f",
+                  "status": "modified"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/StartupLogDiagnosticFacts.kt": {
+                  "pre": "",
+                  "post": "17dc4d1696dc1ea72d28df61e0879c1cfa014def",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/startup/StartupPreloader.kt": {
+                  "pre": "4dc52d0f3316933b0409720916b7a0d3cd86af05",
+                  "post": "44172f7cfec6cbcde99ef235aaff0997aeb81c48",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/StartupLogDiagnosticFactsTest.kt": {
+                  "pre": "",
+                  "post": "a3cd43425465e7e4821d27ab72e2767d36ea4892",
+                  "status": "added"
+                }
+              }
+            },
+            "957": {
+              "head": "015e206bfbff152998d2b08df93d8e307b829765",
+              "base": "321e89f66260b9b7f76c3bdd1c8d4509cbef6224",
+              "parents": [
+                "321e89f66260b9b7f76c3bdd1c8d4509cbef6224"
+              ],
+              "tree": "bfdddeae6beba28216c3c0af099e2ab5e45dcab3",
+              "paths": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/core/logging/InAppLogTimestampHostTest.kt": {
+                  "pre": "",
+                  "post": "b70959f72d0a8fd3fef40f884e7fb6736e1437d7",
+                  "status": "added"
+                },
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/core/logging/InAppLogger.android.kt": {
+                  "pre": "aff23ebc788511d7b050e5ec983dde3dc83db1d3",
+                  "post": "44105607c7eb70d7df6d3f6bf172b656e7d725c4",
+                  "status": "modified"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogClock.kt": {
+                  "pre": "",
+                  "post": "871904069a33afd4b906466a3311c5b21d03bd26",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogSnapshot.kt": {
+                  "pre": "f180e2ebdb289deb3701bdbd81f8d2f4d871876c",
+                  "post": "bc12436ec6e0cc0061a822400282cf92c8e89621",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/InAppLogSnapshotEqualityTest.kt": {
+                  "pre": "",
+                  "post": "d7b6bd8dc698258e2d07a40fc8e0c3d486e5ccce",
+                  "status": "added"
+                },
+                "composeApp/src/desktopMain/kotlin/com/nuvio/app/core/logging/InAppLogger.desktop.kt": {
+                  "pre": "aff23ebc788511d7b050e5ec983dde3dc83db1d3",
+                  "post": "44105607c7eb70d7df6d3f6bf172b656e7d725c4",
+                  "status": "modified"
+                }
+              }
+            },
+            "958": {
+              "head": "2cd648e3047acaa6b2a7502049aa82c4af3f6830",
+              "base": "321e89f66260b9b7f76c3bdd1c8d4509cbef6224",
+              "parents": [
+                "c4ead783f5fef2f66520b99114c2ce15189cec09"
+              ],
+              "tree": "51babcf510fbfe8e3bf560ec30e7fd0f0c71c8dd",
+              "paths": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsPanelVisualTest.kt": {
+                  "pre": "",
+                  "post": "782f4d0c067dcc5a0634168c27085495eb5b1957",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/composeResources/values/debug_diagnostics.xml": {
+                  "pre": "",
+                  "post": "4f585ce094d8276e3663dc01d779416eb4d189c1",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AdvancedSettingsPage.kt": {
+                  "pre": "21a6d29d0d9953b2ebd9a255fe9f73cdafc45968",
+                  "post": "a89d8db768047676a4b129b3122eb7dc073cfa32",
+                  "status": "modified"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsPanel.kt": {
+                  "pre": "",
+                  "post": "4ff8182231db5332c9b896202820579f469e3ed1",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsSession.kt": {
+                  "pre": "",
+                  "post": "10648c8272b1f14c2198ed043fb44126b66029e7",
+                  "status": "added"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsSessionTest.kt": {
+                  "pre": "",
+                  "post": "9bc8d07d3f656f294de0e00f61b7fb7088a4f376",
+                  "status": "added"
+                }
+              }
+            },
+            "960": {
+              "head": "eb92c7ddbc956f69dd1a050b9f9a15f3da076164",
+              "base": "8c62877e80c2175dd727c7295c188b629dc641da",
+              "parents": [
+                "8c62877e80c2175dd727c7295c188b629dc641da"
+              ],
+              "tree": "f251254d13a29ae7239de7478b40e7b0c7067f59",
+              "paths": {
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktHistoryService.kt": {
+                  "pre": "b5320882c18ae55ae6c463c5bedb7bd8c711aadf",
+                  "post": "4320f009fa411d8465348490eedbd6fd1a5fe4d8",
+                  "status": "modified"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktMutationDiagnostics.kt": {
+                  "pre": "",
+                  "post": "ddce26ebe003f6d9d6525694745d0f607b5364fe",
+                  "status": "added"
+                },
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktScrobbleRepository.kt": {
+                  "pre": "b3efcd9ad07d6aabb47b00f0f838e12d3ae7dfe7",
+                  "post": "c48d02feb4985ab1fd696d0f14260f17de02a953",
+                  "status": "modified"
+                },
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktMutationDiagnosticsTest.kt": {
+                  "pre": "",
+                  "post": "636c159030b6098d60b8acaedb80f6a3602bb1fc",
+                  "status": "added"
+                }
+              }
+            }
+          }
+          source = {
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/core/logging/InAppLogTimestampHostTest.kt": {
+              "blob": "b70959f72d0a8fd3fef40f884e7fb6736e1437d7",
+              "origins": [
+                957
+              ],
+              "current": ""
+            },
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/PlaybackInfoOnDemandHostTest.kt": {
+              "blob": "d62a330aa6dc1f2024315cd265173cc8ff7241d3",
+              "origins": [
+                954
+              ],
+              "current": ""
+            },
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsPanelVisualTest.kt": {
+              "blob": "782f4d0c067dcc5a0634168c27085495eb5b1957",
+              "origins": [
+                958
+              ],
+              "current": ""
+            },
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugLogKeywordControlsTest.kt": {
+              "blob": "7e1722293e48f6f57716e892df974e62da9569ee",
+              "origins": [
+                922
+              ],
+              "current": ""
+            },
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugLogViewerLifecycleHostTest.kt": {
+              "blob": "d566162d3497871349ca957039864ca2cb710d1b",
+              "origins": [
+                952
+              ],
+              "current": ""
+            },
+            "composeApp/src/androidMain/kotlin/com/nuvio/app/core/logging/InAppLogger.android.kt": {
+              "blob": "44105607c7eb70d7df6d3f6bf172b656e7d725c4",
+              "origins": [
+                957
+              ],
+              "current": "aff23ebc788511d7b050e5ec983dde3dc83db1d3"
+            },
+            "composeApp/src/commonMain/composeResources/values/debug_diagnostics.xml": {
+              "blob": "4f585ce094d8276e3663dc01d779416eb4d189c1",
+              "origins": [
+                958
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/composeResources/values/debug_log_keyword.xml": {
+              "blob": "83c2bd54fa9e1605f05f1913e22277e60d080842",
+              "origins": [
+                922
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogClock.kt": {
+              "blob": "871904069a33afd4b906466a3311c5b21d03bd26",
+              "origins": [
+                957
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogDiagnosticSummary.kt": {
+              "blob": "259842e197d9c77e496a8057943cba2d667e038f",
+              "origins": [
+                951,
+                955
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogger.kt": {
+              "blob": "3361bfa3c0fbc2d31719831a07310d5636ab6663",
+              "origins": [
+                951,
+                953
+              ],
+              "current": "6b46584e76fc92a6a586032a5d882ba44aec4abc"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogRedaction.kt": {
+              "blob": "4f795e401554a6b406c58d23ae4a1f76158b039a",
+              "origins": [
+                953
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/InAppLogSnapshot.kt": {
+              "blob": "bc12436ec6e0cc0061a822400282cf92c8e89621",
+              "origins": [
+                951,
+                957
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/core/logging/StartupLogDiagnosticFacts.kt": {
+              "blob": "17dc4d1696dc1ea72d28df61e0879c1cfa014def",
+              "origins": [
+                955
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/core/startup/StartupPreloader.kt": {
+              "blob": "44172f7cfec6cbcde99ef235aaff0997aeb81c48",
+              "origins": [
+                955
+              ],
+              "current": "4dc52d0f3316933b0409720916b7a0d3cd86af05"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackDiagnosticFacts.kt": {
+              "blob": "60538ad0425ec5ade8f8aa13f0007d8ea2d377f7",
+              "origins": [
+                954
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackInfoModal.kt": {
+              "blob": "95e017ba1b52c3ed4bc5972454da794f0cfe37b7",
+              "origins": [
+                954
+              ],
+              "current": "ee88a413b79ec13333a6f210f3ff7635f9b03a4d"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenModalHosts.kt": {
+              "blob": "ba9caafd6fd6538f48f765bd94a5d416fdea7534",
+              "origins": [
+                954
+              ],
+              "current": "f854d15f58b94ba594a69d7d0230c5236eabf7c4"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt": {
+              "blob": "0080fcde1c82a7a5a7b53609290e012d1b6f35cb",
+              "origins": [
+                954
+              ],
+              "current": "a0eedb002df510e8269932332c4bc9be8ef7a905"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AdvancedSettingsPage.kt": {
+              "blob": "a89d8db768047676a4b129b3122eb7dc073cfa32",
+              "origins": [
+                958
+              ],
+              "current": "21a6d29d0d9953b2ebd9a255fe9f73cdafc45968"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsPanel.kt": {
+              "blob": "4ff8182231db5332c9b896202820579f469e3ed1",
+              "origins": [
+                958
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsSession.kt": {
+              "blob": "10648c8272b1f14c2198ed043fb44126b66029e7",
+              "origins": [
+                958
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogKeywordFilter.kt": {
+              "blob": "1c045413fc36003c19e67e090cc15f53cf3aeed7",
+              "origins": [
+                922
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogsSettingsPage.kt": {
+              "blob": "8e198f76a7afcf259f26a19c76975e0c2b48071c",
+              "origins": [
+                952,
+                922
+              ],
+              "current": "d89008e47ba02725ad03eb4e49c724b5bb1efe23"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogViewerLifecycle.kt": {
+              "blob": "7316ced1ecaef7c0ebe972adc5933c181253b9a0",
+              "origins": [
+                952
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogViewerProjection.kt": {
+              "blob": "1286131087228454a629ead831bebd746019c5ff",
+              "origins": [
+                952
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktHistoryService.kt": {
+              "blob": "4320f009fa411d8465348490eedbd6fd1a5fe4d8",
+              "origins": [
+                960
+              ],
+              "current": "b5320882c18ae55ae6c463c5bedb7bd8c711aadf"
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktMutationDiagnostics.kt": {
+              "blob": "ddce26ebe003f6d9d6525694745d0f607b5364fe",
+              "origins": [
+                960
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktScrobbleRepository.kt": {
+              "blob": "c48d02feb4985ab1fd696d0f14260f17de02a953",
+              "origins": [
+                960
+              ],
+              "current": "b3efcd9ad07d6aabb47b00f0f838e12d3ae7dfe7"
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/InAppLoggerSnapshotTest.kt": {
+              "blob": "d8dd4c8042a4acce994fdea8dc6f91d89408b785",
+              "origins": [
+                951
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/InAppLogRedactionTest.kt": {
+              "blob": "d08c3396050fdc2331737338453f575252544a6c",
+              "origins": [
+                953
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/InAppLogSnapshotEqualityTest.kt": {
+              "blob": "d7b6bd8dc698258e2d07a40fc8e0c3d486e5ccce",
+              "origins": [
+                957
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/core/logging/StartupLogDiagnosticFactsTest.kt": {
+              "blob": "a3cd43425465e7e4821d27ab72e2767d36ea4892",
+              "origins": [
+                955
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/player/PlaybackDiagnosticFactsTest.kt": {
+              "blob": "ebed42e188ce22f49f7a54b7d395bd0d2a699011",
+              "origins": [
+                954
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsSessionTest.kt": {
+              "blob": "9bc8d07d3f656f294de0e00f61b7fb7088a4f376",
+              "origins": [
+                958
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/DebugLogKeywordFilterTest.kt": {
+              "blob": "bc4b2ae94dc6b482ae06c80d7f77b89d8d918933",
+              "origins": [
+                922
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/DebugLogViewerProjectionTest.kt": {
+              "blob": "4446e1a523a5dc6a8f33ed22d1915926f286476a",
+              "origins": [
+                952
+              ],
+              "current": ""
+            },
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/trakt/TraktMutationDiagnosticsTest.kt": {
+              "blob": "636c159030b6098d60b8acaedb80f6a3602bb1fc",
+              "origins": [
+                960
+              ],
+              "current": ""
+            },
+            "composeApp/src/desktopMain/kotlin/com/nuvio/app/core/logging/InAppLogger.desktop.kt": {
+              "blob": "44105607c7eb70d7df6d3f6bf172b656e7d725c4",
+              "origins": [
+                957
+              ],
+              "current": "aff23ebc788511d7b050e5ec983dde3dc83db1d3"
+            }
+          }
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          def parents(commit):
+              header = git("cat-file", "-p", commit).split("\n\n", 1)[0].splitlines()
+              return [line.split()[1] for line in header if line.startswith("parent ")]
+          def blob(commit, path):
+              row = git("ls-tree", commit, "--", path)
+              if not row:
+                  return ""
+              mode, kind, value = row.split("\t", 1)[0].split()
+              assert mode == "100644" and kind == "blob" and row.endswith("\t" + path), row
+              return value
+          historical = "820f99c9981ca7712a9bfba60866df0640fa1ae2"
+          original = "e2440563e3ce6d0a72d88c27a44752116365ae6e"
+          corrections = {"keyword":{"head":"188ca3b1dc2c5f00aae02cc05b4a99e6c2667896","tree":"a75a818f8a5ea351f4ba2532b45eaa389c8fe6a4","paths":{"composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogsSettingsPage.kt":{"pre":"8e198f76a7afcf259f26a19c76975e0c2b48071c","post":"c038096130d74f52c83b25f585672d7d06efe67a"},"composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogViewerLifecycle.kt":{"pre":"7316ced1ecaef7c0ebe972adc5933c181253b9a0","post":"ed24d1090f0bd0ca67640535a0b0dc28b6371f1a"},"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugLogViewerLifecycleHostTest.kt":{"pre":"d566162d3497871349ca957039864ca2cb710d1b","post":"cc9bd376efb323625405a6e6edc98dcf167c0abd"},"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugLogKeywordControlsTest.kt":{"pre":"7e1722293e48f6f57716e892df974e62da9569ee","post":"88fab463b391ce0f378acbeb715f4a7b54180c56"}}},"panel":{"head":"40eb22ebcd6ec89ce302e4f6ea4a3fefcf052790","tree":"36c01563f6a348b3588fc88fbb305c9854a995ba","paths":{"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsPanelVisualTest.kt":{"pre":"782f4d0c067dcc5a0634168c27085495eb5b1957","post":"434db190b5610c5eec52aa7827268e7e100ce564"},"composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsPanel.kt":{"pre":"4ff8182231db5332c9b896202820579f469e3ed1","post":"449ffe8ce12e6be96da495d1a8aa7be328b5ceef"},"composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsSession.kt":{"pre":"10648c8272b1f14c2198ed043fb44126b66029e7","post":"e025770ce22e5388b9932a1a9f8fdad96398ebce"},"composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/DebugDiagnosticsSessionTest.kt":{"pre":"9bc8d07d3f656f294de0e00f61b7fb7088a4f376","post":"cb3e683b5ea4862bf38a694e0531b4a5bc9a040a"}}}}
+          assert base == "a0a15ed98ab325c04e12fb93ea509f0329b25d5d" and donor == "81dcc53dcce012eb68875a5dd3ee336583201724"
+          assert parents(donor) == ["a0a15ed98ab325c04e12fb93ea509f0329b25d5d","e2440563e3ce6d0a72d88c27a44752116365ae6e","188ca3b1dc2c5f00aae02cc05b4a99e6c2667896","40eb22ebcd6ec89ce302e4f6ea4a3fefcf052790","fc1d8fd0a17a91c799d288a27925c886f8141f5e","27840362e10feb76967a43a25cf8562b2cc10629","321e89f66260b9b7f76c3bdd1c8d4509cbef6224","015e206bfbff152998d2b08df93d8e307b829765","2cd648e3047acaa6b2a7502049aa82c4af3f6830","ca5dfcc831e82c48000177c9c6d88949deaf4473","4962969cf86e7cb406449abf487cb2ddf647978b","17843aee7646eabda08a37d7b211a8be20740174","eb92c7ddbc956f69dd1a050b9f9a15f3da076164"]
+          assert parents(original) == [historical]
+          assert git("rev-parse", f"{original}^{{tree}}") == "6799db0fd6c5bb9fe139fb171d00596e4c04bad0"
+          subprocess.run(["git", "merge-base", "--is-ancestor", historical, base], check=True)
+          assert len(features) == 9 and len(source) == 39
+          expected_paths = {path for feature in features.values() for path in feature["paths"]}
+          assert expected_paths == set(source)
+          assert set(git("diff", "--name-only", historical, original).splitlines()) == expected_paths
+          assert set(git("diff", "--name-only", base, donor).splitlines()) == expected_paths
+          final, owners, evidence_rows, known_heads = {}, {}, [], set()
+          viewer = "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/DebugLogsSettingsPage.kt"
+          for pr in ['951','953','955','957','958','952','922','954','960']:
+              feature = features[pr]
+              head, parent = feature["head"], feature["base"]
+              assert head in parents(donor), pr
+              assert parents(head) == feature["parents"], pr
+              assert git("rev-parse", f"{head}^{{tree}}") == feature["tree"], pr
+              subprocess.run(["git", "merge-base", "--is-ancestor", parent, head], check=True)
+              if parent not in known_heads:
+                  subprocess.run(["git", "merge-base", "--is-ancestor", parent, historical], check=True)
+              assert set(git("diff", "--name-only", parent, head).splitlines()) == set(feature["paths"]), pr
+              evidence_rows.append(f"pr={pr} head={head} base={parent} ordered_parents={','.join(feature['parents'])} tree={feature['tree']}")
+              for path, obj in feature["paths"].items():
+                  assert path.startswith("composeApp/src/") and ".." not in pathlib.PurePosixPath(path).parts
+                  assert obj["status"] in {"added", "modified"}
+                  assert blob(parent, path) == obj["pre"] and blob(head, path) == obj["post"], (pr, path)
+                  assert (obj["status"] == "added") == (obj["pre"] == ""), path
+                  current = blob(base, path)
+                  assert current == source[path]["current"] == blob(historical, path), path
+                  prior = final.get(path, current)
+                  if path == viewer and pr == "922":
+                      assert owners[path] == [952] and current == obj["pre"]
+                      assert prior == "efce744f9ba992c10f1120754b6d2a1f846c7d93"
+                      final[path] = "8e198f76a7afcf259f26a19c76975e0c2b48071c"
+                  else:
+                      assert prior == obj["pre"], (pr, path, prior, obj["pre"])
+                      final[path] = obj["post"]
+                  owners.setdefault(path, []).append(int(pr))
+                  evidence_rows.append(f"pr={pr} pre={obj['pre'] or '-'} post={obj['post']} {path}")
+              known_heads.add(head)
+          assert set(final) == expected_paths
+          for path, obj in source.items():
+              assert final[path] == obj["blob"] and owners[path] == obj["origins"], path
+              assert blob(original, path) == obj["blob"], path
+          corrected_paths = set()
+          for kind, correction in corrections.items():
+              head = correction["head"]
+              assert head in parents(donor) and parents(head) == [original], kind
+              assert git("rev-parse", f"{head}^{{tree}}") == correction["tree"], kind
+              assert set(git("diff", "--name-only", original, head).splitlines()) == set(correction["paths"]), kind
+              evidence_rows.append(f"correction={kind} head={head} parent={original} tree={correction['tree']}")
+              for path, change in correction["paths"].items():
+                  assert path in expected_paths and path not in corrected_paths
+                  assert blob(original, path) == final[path] == change["pre"], path
+                  assert blob(head, path) == change["post"] and change["post"] != change["pre"], path
+                  final[path] = change["post"]
+                  corrected_paths.add(path)
+                  evidence_rows.append(f"correction={kind} pre={change['pre']} post={change['post']} {path}")
+          assert len(corrected_paths) == 8
+          assert set(final) == expected_paths
+          for path, obj in source.items():
+              assert blob(donor, path) == final[path], path
+              evidence_rows.append(f"donor={final[path]} current={obj['current'] or '-'} origins={','.join(map(str,obj['origins']))} {path}")
+          pathlib.Path(evidence, "source-blobs.txt").write_text("\n".join(evidence_rows) + "\n")
+          PY
+          git worktree add --detach "$work" "$RESEARCH_DONOR"
+          test "$(git -C "$work" rev-parse HEAD)" = "$RESEARCH_DONOR"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute combined exact feature tests and actual native component renders
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$RESEARCH_DONOR"
+          test -z "$(git diff --name-only)"
+          test -z "$(git diff --cached --name-only)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.core.startup.StartupPreloaderTest'
+            --tests 'com.nuvio.app.features.player.PlaybackDiagnosticsTest'
+            --tests 'com.nuvio.app.features.settings.DebugLogsSettingsLayoutTest'
+            --tests 'com.nuvio.app.features.trakt.TraktHistoryServiceTest'
+            --tests 'com.nuvio.app.features.trakt.TraktScrobbleRepositoryTest'
+            --tests 'com.nuvio.app.core.logging.InAppLoggerSnapshotTest'
+            --tests 'com.nuvio.app.core.logging.InAppLogRedactionTest'
+            --tests 'com.nuvio.app.core.logging.StartupLogDiagnosticFactsTest'
+            --tests 'com.nuvio.app.core.logging.InAppLogTimestampHostTest'
+            --tests 'com.nuvio.app.core.logging.InAppLogSnapshotEqualityTest'
+            --tests 'com.nuvio.app.features.settings.DebugDiagnosticsPanelVisualTest'
+            --tests 'com.nuvio.app.features.settings.DebugDiagnosticsSessionTest'
+            --tests 'com.nuvio.app.features.settings.DebugLogViewerLifecycleHostTest'
+            --tests 'com.nuvio.app.features.settings.DebugLogViewerProjectionTest'
+            --tests 'com.nuvio.app.features.settings.DebugLogKeywordControlsTest'
+            --tests 'com.nuvio.app.features.settings.DebugLogKeywordFilterTest'
+            --tests 'com.nuvio.app.features.player.PlaybackInfoOnDemandHostTest'
+            --tests 'com.nuvio.app.features.player.PlaybackDiagnosticFactsTest'
+            --tests 'com.nuvio.app.features.trakt.TraktMutationDiagnosticsTest'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+            if [[ -d "$result_dir/visual-evidence" && ! -L "$result_dir/visual-evidence" ]]; then
+              mkdir -p "$evidence/visual"
+              find "$result_dir/visual-evidence" -maxdepth 1 -type f \( -name 'debug-diagnostics-phone-top-320-200.png' -o -name 'debug-diagnostics-phone-bottom-320-200.png' -o -name 'debug-diagnostics-tablet-top-900.png' -o -name 'debug-diagnostics-tablet-startup-900.png' -o -name 'debug-diagnostics-phone-rtl-320-200.png' -o -name 'debug-log-keyword-field-320-200.png' \) -exec cp -- {} "$evidence/visual/" \;
+            fi
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, struct, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+            "com.nuvio.app.core.startup.StartupPreloaderTest": [
+              "post frame async trace labels stay within Android trace label limit",
+              "profile cache load is rejected after in memory state is cleared",
+              "post frame warmup trace labels identify every independent operation",
+              "async trace end failure does not replace original warmup exception",
+              "profile cache load is accepted while its generation remains current",
+              "async trace cookie remains paired across dispatcher switch",
+              "async trace is ended with its original cookie when warmup is cancelled",
+              "async trace begin failure does not block warmup work",
+              "downloads transfer store and repository load stay on the supplied IO dispatcher",
+              "app gate does not repeat cached profile loading after startup preload",
+              "app gate loads cached profiles when platform startup preload did not run",
+              "independent startup reads overlap the ordered critical reads",
+              "async trace end failure does not replace warmup result"
+            ],
+            "com.nuvio.app.features.player.PlaybackDiagnosticsTest": [
+              "firstCompletionMustMatchTheFirstLoadTaskForItsTrack",
+              "stackTraceFormattingContainsFailuresWithoutReplacingTheOriginalError",
+              "subtitleRestoreWaitsForTextTracksButCanRestoreDisabledStateImmediately",
+              "delayedCompletionFromBeforeTheCurrentAttemptIsRejected",
+              "nonDefaultPlaybackSpeedIsRestoredAfterPlayerRebuild",
+              "rebufferLoadsAndCompletionsAreTrackedPerTrackAndTask",
+              "beginningANewAttemptResetsFirstLoadAndCompletionTaskIds",
+              "subtitleRestoreOnlyDisablesTracksWhenTheyWereExplicitlyDisabled",
+              "beginningANewAttemptResetsRebufferTaskCorrelation",
+              "unexpectedPlaybackFailuresAreIdentifiedWithoutStackTraceFormatting",
+              "mediaIdentityPrefersStableMediaIdAndFallsBackToUri",
+              "loadEventsMustMatchTheMediaItemOwnedByThePrepareAttempt",
+              "decoderFailureCanFallBackInEitherConfiguredRendererPriorityDirection",
+              "droppedVideoFrameCountSaturatesInsteadOfOverflowing",
+              "bufferedDurationIsMeasuredAheadOfTheCurrentPlayhead",
+              "firstLoadsAreTrackedSeparatelyByMediaTrackAndTask",
+              "droppedVideoFrameCountRemainsSourceScopedAcrossPrepareAttempts"
+            ],
+            "com.nuvio.app.features.settings.DebugLogsSettingsLayoutTest": [
+              "phoneViewerWrapsLongLogLinesInsideTheAvailableWidth"
+            ],
+            "com.nuvio.app.features.trakt.TraktHistoryServiceTest": [
+              "an episode whose Trakt numbering is unknown is not written",
+              "an episode is written in Trakt numbering with its watched time",
+              "a confirmed removal is applied locally",
+              "a removal Trakt did not confirm keeps the movie watched",
+              "an item without a time is written as watched now",
+              "an item Trakt does not know is not applied locally",
+              "a playback Trakt already removed is dropped locally",
+              "removing a movie by tmdb id leaves a show with the same tmdb id alone"
+            ],
+            "com.nuvio.app.features.trakt.TraktScrobbleRepositoryTest": [
+              "episodeMappingInput_preservesAddonCatalogIdentity"
+            ],
+            "com.nuvio.app.core.logging.InAppLoggerSnapshotTest": [
+              "textCollectorCannotObserveAnUncommittedEntrySnapshot",
+              "boundedSnapshotsRetainExactOrderAndRemainImmutableAcrossEviction",
+              "concurrentProducersKeepEveryAdmittedEntryAndTextMatchesFinalSnapshot",
+              "onDemandSummaryContainsOnlyFixedCountsAndNoPrivateTagsOrMessages",
+              "formattingCategoryAndTruncationUnchanged"
+            ],
+            "com.nuvio.app.core.logging.InAppLogRedactionTest": [
+              "signedPathAuthorityQueryUserInfoAndFragmentNeverSurvive",
+              "localAndProviderSourcesKeepOnlyFixedUsefulFormatClasses",
+              "malformedUnknownUnicodeControlAndOversizedInputCannotLeak",
+              "exceptionMessageCauseAndHeaderNamesOrValuesAreNotDiagnosticText"
+            ],
+            "com.nuvio.app.core.logging.StartupLogDiagnosticFactsTest": [
+              "existingFixedStartupLogsProjectLatestDurationsWithoutRawMessages",
+              "wrongTagLevelUnknownOperationAndMalformedOrOverboundDurationAreIgnored",
+              "existingActualWarmupTraceFeedsExactProjectionWithoutAdditionalTimer",
+              "clearedOrEvictedFactsAreUnavailableRatherThanPersistedOrInvented"
+            ],
+            "com.nuvio.app.core.logging.InAppLogTimestampHostTest": [
+              "exactClockProjectionMatchesExistingFormatterAcrossZonesDstAndEpochs",
+              "localDayArithmeticFloorsNegativeEpochAndDoesNotOverflowLong"
+            ],
+            "com.nuvio.app.core.logging.InAppLogSnapshotEqualityTest": [
+              "exactUniformFullWindowCanReuseSnapshotJustAsStateFlowConflatesIt",
+              "equalityAndHashRemainStructuralAcrossEveryChunkBoundaryAndEviction"
+            ],
+            "com.nuvio.app.features.settings.DebugDiagnosticsPanelVisualTest": [
+              "phoneLargeTextOpensRefreshesAndClosesOnlyOnExplicitAction",
+              "tabletUsesSameLocalSnapshotAndShowsRecordedStartupFacts",
+              "phoneRtlLargeTextKeepsAllDiagnosticActionsReachable"
+            ],
+            "com.nuvio.app.features.settings.DebugDiagnosticsSessionTest": [
+              "noSnapshotUntilExplicitOpenAndRefreshOnlyWhileOpen",
+              "retiredSessionCannotBeReopenedByAQueuedAction"
+            ],
+            "com.nuvio.app.features.settings.DebugLogViewerLifecycleHostTest": [
+              "inactiveViewerHasNoLogSubscriptionAndReopeningUsesLatestSnapshot",
+              "retainedViewerActionsCannotReopenOrRestoreRetiredKeyword"
+            ],
+            "com.nuvio.app.features.settings.DebugLogViewerProjectionTest": [
+              "exactCategoryCountAndLimitedOrderedWindowMatchExistingProjection",
+              "unrelatedLogsAndOrdinaryRecompositionReuseExactVisibleWindowAndText",
+              "equalValueReplacementAndClearDoNotReuseOldRowIdentity",
+              "filteredWindowNeverRevealsOlderOrOtherCategoryRowsAndLevelChangesRefresh"
+            ],
+            "com.nuvio.app.features.settings.DebugLogKeywordControlsTest": [
+              "searchIsContextualBoundedAndCloseClearsTransientTextAtLargeFont",
+              "viewerClearsTransientKeywordOnCoverAndExplicitCloseThenAcceptsFreshInput"
+            ],
+            "com.nuvio.app.features.settings.DebugLogKeywordFilterTest": [
+              "blankQueryPreservesExactLatestVisibleWindowAndOrdering",
+              "matchesLiteralDisplayedLinesOnlyIgnoringCaseAndNotRawMessage",
+              "searchingNeverExposesOlderLinesOutsideTheVisibleCap",
+              "keywordBoundRejectsControlAndDoesNotSplitSurrogatePair",
+              "boundedMatcherAgreesWithStandardLiteralCaseIgnoringSearch",
+              "staleCopyCannotExportClearedOrReplacedEntriesButAppendIsAllowed"
+            ],
+            "com.nuvio.app.features.player.PlaybackInfoOnDemandHostTest": [
+              "actualModalDoesNotReadMediaJsonWhileClosedAndShowsCurrentExactCodecWhenOpened"
+            ],
+            "com.nuvio.app.features.player.PlaybackDiagnosticFactsTest": [
+              "currentSnapshotProjectsOnlyBoundedCategoricalFacts",
+              "staleSnapshotCannotContributePreviousSourceFacts",
+              "distinguishesOpeningBufferingPausedEndedAndRemoteWithoutRawDeviceName",
+              "malformedOrUnknownMetricsStayUnknownRatherThanInvented"
+            ],
+            "com.nuvio.app.features.trakt.TraktMutationDiagnosticsTest": [
+              "scrobbleRequestAndResponseKeepActionAndStatusWithoutPayloadOrCredentials",
+              "scrobbleTransportFailureReportsTypeAndAttemptWithoutRawThrowable",
+              "historyDiagnosticsDoNotExposeUnknownEpisodeIdentityOrProviderError",
+              "playbackDeletionFailureDoesNotExposeRemotePlaybackIdOrError"
+            ]
+          }
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              keys = {(c.get("classname"), c.get("name")) for c in cases}
+              assert len(keys) == len(cases), name
+              actual[name] = sorted(c.get('name') for c in cases)
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, case.get("name")))
+          print("ACTUAL-FOCUSED-INVENTORY", actual)
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert actual == {name: sorted(methods) for name, methods in expected.items()}, (actual, expected)
+          assert sum(map(len, actual.values())) == 85
+          expected_png = {"debug-diagnostics-phone-top-320-200.png", "debug-diagnostics-phone-bottom-320-200.png", "debug-diagnostics-tablet-top-900.png", "debug-diagnostics-tablet-startup-900.png", "debug-diagnostics-phone-rtl-320-200.png", "debug-log-keyword-field-320-200.png"}
+          images = {p.name: p for p in (root / "visual").glob("*.png")}
+          assert set(images) == expected_png, sorted(images)
+          for name, path in images.items():
+              with path.open("rb") as f:
+                  data = f.read(24)
+              assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
+              width, height = struct.unpack(">II", data[16:24])
+              assert width > 0 and height > 0, name
+              print("ACTUAL-NATIVE-CAPTURE", name, width, height)
+          assert not failures, failures
+          print("85 actual focused tests and 6 native component captures produced on the isolated combined graph; research only.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-debug-v16-host-and-visual-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
