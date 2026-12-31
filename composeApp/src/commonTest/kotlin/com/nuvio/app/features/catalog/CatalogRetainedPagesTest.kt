@@ -119,6 +119,16 @@ class CatalogRetainedPagesTest {
         assertSame(normal, cache.take(normal.owner, lease(), ""))
     }
 
+    @Test fun exactRouteLifetimeRetiresOnceWithoutAffectingOtherLaunches() {
+        val original = CatalogRouteLifetime()
+        val replacement = CatalogRouteLifetime()
+        assertTrue(original.isOpen())
+        original.retire()
+        original.retire()
+        assertFalse(original.isOpen())
+        assertTrue(replacement.isOpen())
+    }
+
     @Test fun hideFilterAndFreshLaunchNeverMatchThePriorOwner() {
         val cache = CatalogRetainedPages()
         val original = page(1)

@@ -301,9 +301,11 @@ object AddonRepository {
         manifestUrl: String,
         type: String,
         catalogId: String,
+        launchOwnerKey: Any,
     ): CatalogRetentionLease? {
         val operation = currentProfileOperation() ?: return null
         val snapshot = readIfCurrent(operation) { personMetaSnapshot } ?: return null
+        if (!snapshot.owner.matchesOwnerKey(launchOwnerKey)) return null
         var selected: ManagedAddon? = null
         if (!snapshot.owner.runIfCurrent {
                 runIfCurrent(operation) {

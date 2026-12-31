@@ -76,17 +76,21 @@ object CatalogRepository {
         force: Boolean = false,
         launchId: Long? = null,
         retainInstalledAddon: Boolean = false,
+        routeOwnerKey: Any? = null,
+        routeLifetime: CatalogRouteLifetime? = null,
         expectedCurrentOwner: CatalogStateOwner? = null,
     ) {
         // Settings, provider/profile gates and any initialization stay outside admissionLock.
         val epoch = synchronized(admissionLock) {
-            if (expectedCurrentOwner != null && activeRequest?.owner != expectedCurrentOwner) return
+            if (routeLifetime?.isOpen() == false ||
+                expectedCurrentOwner != null && activeRequest?.owner != expectedCurrentOwner
+            ) return
             pendingLaunchId = launchId
             ++loadEpoch
         }
-        val request = catalogRequest(target, launchId, retainInstalledAddon)
-        val lease = if (retainInstalledAddon && launchId != null && target is CatalogTarget.Addon) {
-            AddonRepository.captureCatalogRetentionLease(target.manifestUrl, target.contentType, target.catalogId)
+        val request = catalogRequest(target, launchId, retainInstalledAddon, routeOwnerKey, routeLifetime)
+        val lease = if (retainInstalledAddon && launchId != null && target is CatalogTarget.Addon && routeOwnerKey != null && routeLifetime?.isOpen() == true) {
+            AddonRepository.captureCatalogRetentionLease(target.manifestUrl, target.contentType, target.catalogId, routeOwnerKey)
         } else null
         if (lease != null) {
             CustomPosterUrlRepository.ensureLoaded()
@@ -98,17 +102,31 @@ object CatalogRepository {
                 activeRetentionLease?.let { old to it }
             }
         }
-        previous?.second?.readIfCurrent {
+        val retiredJob = previous?.second?.readIfCurrent {
             synchronized(admissionLock) {
-                if (epoch == loadEpoch && activeRequest === previous.first &&
-                    activeRetentionLease === previous.second
-                ) retainActiveRouteLocked(previous.first, previous.second)
+                if (epoch != loadEpoch || routeLifetime?.isOpen() == false || activeRequest !== previous.first ||
+                    activeRetentionLease !== previous.second
+                ) return@synchronized null
+                // Move the accepted state and retire its writer in one admission
+                // section. A superseding load can restore it, never share a mutable
+                // page index with a still-active request.
+                retainActiveRouteLocked(previous.first, previous.second)
+                scrollPositions.remove(previous.first.owner)
+                val oldJob = activeJob
+                activeJob = null
+                activeRequest = null
+                activeRetentionLease = null
+                acceptedPosterPattern = null
+                pageProjection = null
+                _uiState.value = CatalogUiState()
+                oldJob
             }
         }
+        retiredJob?.cancel()
         if (!force && lease != null) {
             val restored = lease.readIfCurrent {
                 synchronized(admissionLock) {
-                    if (epoch != loadEpoch) return@synchronized null
+                    if (epoch != loadEpoch || routeLifetime?.isOpen() == false) return@synchronized null
                     val pattern = currentHomePosterPattern()
                     val current = _uiState.value
                     if (activeRequest == request && current.owner == request.owner &&
@@ -146,7 +164,7 @@ object CatalogRepository {
         }
 
         fun prepareFresh(): Admission? = synchronized(admissionLock) {
-            if (epoch != loadEpoch) return@synchronized null
+            if (epoch != loadEpoch || routeLifetime?.isOpen() == false) return@synchronized null
             pendingLaunchId = null
             val current = _uiState.value
             if (!retainInstalledAddon && !force && activeRequest == request && current.owner == request.owner &&
@@ -170,7 +188,7 @@ object CatalogRepository {
             // Gate a fresh request exactly as a restored page; a revoked source never
             // gets a new fetch merely because an old route is being resumed.
             lease?.readIfCurrent { prepareFresh() } ?: synchronized(admissionLock) {
-                if (epoch != loadEpoch) return@synchronized null
+                if (epoch != loadEpoch || routeLifetime?.isOpen() == false) return@synchronized null
                 pendingLaunchId = null
                 launchId?.let(retainedPages::retireLaunch)
                 scrollPositions.remove(request.owner)
@@ -196,7 +214,7 @@ object CatalogRepository {
         val pattern = acceptedPosterPattern ?: return
         if (pattern != currentHomePosterPattern()) return
         val state = _uiState.value
-        if (state.owner != request.owner || state.items.isEmpty()) return
+        if (request.routeLifetime?.isOpen() != true || state.owner != request.owner || state.items.isEmpty()) return
         val scroll = scrollPositions.remove(request.owner) ?: CatalogScrollPosition()
         retainedPages.retain(RetainedCatalogPage(
             owner = request.owner,
@@ -299,7 +317,7 @@ object CatalogRepository {
         val admission = synchronized(admissionLock) {
             val request = activeRequest ?: return@synchronized null
             val current = _uiState.value
-            if (request.owner != owner || !current.acceptsPublication(owner, generation) ||
+            if (request.owner != owner || request.routeLifetime?.isOpen() == false || !current.acceptsPublication(owner, generation) ||
                 current.isLoading || !current.canLoadMore
             ) return@synchronized null
             preparePageLocked(request, reset = false, forceRefresh = false)
@@ -311,7 +329,7 @@ object CatalogRepository {
         val admission = synchronized(admissionLock) {
             val request = activeRequest ?: return@synchronized null
             val current = _uiState.value
-            if (request.owner != owner || !current.canRetryPage(owner, generation, skip)) {
+            if (request.owner != owner || request.routeLifetime?.isOpen() == false || !current.canRetryPage(owner, generation, skip)) {
                 return@synchronized null
             }
             preparePageLocked(request, reset = false, forceRefresh = true)
@@ -322,7 +340,7 @@ object CatalogRepository {
     /** Decide against the latest admitted request, not a possibly older Compose snapshot. */
     fun reconnect(owner: CatalogStateOwner) {
         val retainedRoute = synchronized(admissionLock) {
-            activeRequest?.takeIf { it.owner == owner && it.retainInstalledAddon }?.let {
+            activeRequest?.takeIf { it.owner == owner && it.retainInstalledAddon && it.routeLifetime?.isOpen() == true }?.let {
                 it to activeRetentionLease
             }
         }
@@ -334,6 +352,8 @@ object CatalogRepository {
                 force = true,
                 launchId = retainedRoute.first.launchId,
                 retainInstalledAddon = true,
+                routeOwnerKey = retainedRoute.first.routeOwnerKey,
+                routeLifetime = retainedRoute.first.routeLifetime,
                 expectedCurrentOwner = owner,
             )
             return
@@ -341,7 +361,7 @@ object CatalogRepository {
         val admission = synchronized(admissionLock) {
             val request = activeRequest ?: return@synchronized null
             val current = _uiState.value
-            if (request.owner != owner || current.owner != owner ||
+            if (request.owner != owner || current.owner != owner || request.routeLifetime?.isOpen() == false ||
                 request.retainInstalledAddon && activeRetentionLease == null
             ) return@synchronized null
             when (current.reconnectAction()) {
@@ -405,13 +425,13 @@ object CatalogRepository {
 
     private fun isCurrentRequest(request: CatalogRequest, requestJob: Job): Boolean {
         val lease = synchronized(admissionLock) {
-            if (!isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)) return false
+            if (request.routeLifetime?.isOpen() == false || !isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)) return false
             activeRetentionLease
         }
         // Never acquire account/profile/provider locks while holding admissionLock.
         return if (lease == null) !request.retainInstalledAddon else lease.readIfCurrent {
             synchronized(admissionLock) {
-                activeRetentionLease === lease && isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)
+                request.routeLifetime?.isOpen() != false && activeRetentionLease === lease && isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)
             }
         } == true
     }
@@ -598,11 +618,11 @@ object CatalogRepository {
     ) {
         val ownedState = state.copy(owner = request.owner, publicationGeneration = generation)
         val lease = synchronized(admissionLock) {
-            if (!isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)) return
+            if (request.routeLifetime?.isOpen() == false || !isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)) return
             activeRetentionLease
         }
         fun commit() = synchronized(admissionLock) {
-            if (activeRetentionLease === lease && pageProjection === projection &&
+            if (request.routeLifetime?.isOpen() != false && activeRetentionLease === lease && pageProjection === projection &&
                 _uiState.value.acceptsPublication(request.owner, generation) &&
                 isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob) &&
                 projection.commit(selection, items, pattern)
@@ -622,11 +642,11 @@ object CatalogRepository {
     ) {
         val ownedState = state.copy(owner = request.owner, publicationGeneration = generation)
         val lease = synchronized(admissionLock) {
-            if (!isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)) return
+            if (request.routeLifetime?.isOpen() == false || !isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)) return
             activeRetentionLease
         }
         fun commit() = synchronized(admissionLock) {
-            if (activeRetentionLease === lease && _uiState.value.acceptsPublication(request.owner, generation) &&
+            if (request.routeLifetime?.isOpen() != false && activeRetentionLease === lease && _uiState.value.acceptsPublication(request.owner, generation) &&
                 isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)
             ) {
                 _uiState.value = ownedState
@@ -635,12 +655,14 @@ object CatalogRepository {
         if (lease == null) commit() else lease.readIfCurrent { commit() }
     }
 
-    private fun catalogRequest(target: CatalogTarget, launchId: Long? = null, retainInstalledAddon: Boolean = false): CatalogRequest =
+    private fun catalogRequest(target: CatalogTarget, launchId: Long? = null, retainInstalledAddon: Boolean = false, routeOwnerKey: Any? = null, routeLifetime: CatalogRouteLifetime? = null): CatalogRequest =
         CatalogRequest(
             target = target,
             hideUnreleasedContent = HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent,
             launchId = launchId,
             retainInstalledAddon = retainInstalledAddon,
+            routeOwnerKey = routeOwnerKey,
+            routeLifetime = routeLifetime,
         )
 }
 
@@ -724,6 +746,8 @@ private data class CatalogRequest(
     val hideUnreleasedContent: Boolean,
     val launchId: Long? = null,
     val retainInstalledAddon: Boolean = false,
+    val routeOwnerKey: Any? = null,
+    val routeLifetime: CatalogRouteLifetime? = null,
 ) {
     val owner = CatalogStateOwner(target, hideUnreleasedContent, launchId)
 }

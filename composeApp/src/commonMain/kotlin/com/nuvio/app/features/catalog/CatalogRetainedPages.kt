@@ -1,6 +1,14 @@
 package com.nuvio.app.features.catalog
 
 import com.nuvio.app.features.home.MetaPreview
+import kotlinx.atomicfu.atomic
+
+/** An in-memory launch permit closed by Nav3's exact route disposal. */
+class CatalogRouteLifetime internal constructor() {
+    private val open = atomic(true)
+    internal fun isOpen(): Boolean = open.value
+    internal fun retire() { open.value = false }
+}
 
 /**
  * One exact installed add-on snapshot and manifest row. The fence enters the

@@ -147,6 +147,8 @@ fun CatalogScreen(
     routeLaunchId: Long? = null,
     routeActive: Boolean = true,
     retainInstalledAddon: Boolean = false,
+    routeOwnerKey: Any? = null,
+    routeLifetime: CatalogRouteLifetime? = null,
 ) {
     val repositoryUiState by CatalogRepository.uiState.collectAsStateWithLifecycle()
     val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
@@ -191,6 +193,8 @@ fun CatalogScreen(
                 target = target,
                 launchId = routeLaunchId,
                 retainInstalledAddon = retainInstalledAddon,
+                routeOwnerKey = routeOwnerKey,
+                routeLifetime = routeLifetime,
             )
         } else if (routeLaunchId != null) {
             CatalogRepository.pauseRoute(routeLaunchId)
@@ -330,6 +334,8 @@ fun CatalogScreen(
                                         force = true,
                                         launchId = routeLaunchId,
                                         retainInstalledAddon = retainInstalledAddon,
+                                        routeOwnerKey = routeOwnerKey,
+                                        routeLifetime = routeLifetime,
                                     )
                                 },
                             )

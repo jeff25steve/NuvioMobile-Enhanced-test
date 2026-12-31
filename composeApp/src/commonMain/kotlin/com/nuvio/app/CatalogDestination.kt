@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.catalog.CatalogRepository
+import com.nuvio.app.features.catalog.CatalogRouteLifetime
 import com.nuvio.app.features.catalog.CatalogScreen
 import com.nuvio.app.features.details.MetadataAccessOwner
 import com.nuvio.app.features.details.captureMetadataAccessOwner
@@ -26,6 +27,7 @@ internal data class CatalogLaunch(
     val subtitle: String,
     val target: CatalogTarget,
     val retentionOwner: MetadataAccessOwner? = null,
+    val lifetime: CatalogRouteLifetime = CatalogRouteLifetime(),
 )
 
 internal object CatalogLaunchStore {
@@ -37,17 +39,17 @@ internal object CatalogLaunchStore {
         val target = launch.target
         val owner = if (target is CatalogTarget.Addon) {
             captureMetadataAccessOwner()?.takeIf {
-                AddonRepository.captureCatalogRetentionLease(target.manifestUrl, target.contentType, target.catalogId) != null
+                AddonRepository.captureCatalogRetentionLease(target.manifestUrl, target.contentType, target.catalogId, it.key) != null
             }
         } else null
-        launches[launchId] = launch.copy(retentionOwner = owner)
+        launches[launchId] = launch.copy(retentionOwner = owner, lifetime = CatalogRouteLifetime())
         return launchId
     }
 
     fun get(launchId: Long): CatalogLaunch? = launches[launchId]
 
     fun remove(launchId: Long) {
-        launches.remove(launchId)
+        launches.remove(launchId)?.lifetime?.retire()
     }
 }
 
@@ -121,5 +123,7 @@ internal fun CatalogDestination(
         routeLaunchId = route.launchId,
         routeActive = routeActive,
         retainInstalledAddon = retentionOwner != null,
+        routeOwnerKey = retentionOwner?.key,
+        routeLifetime = launch.lifetime,
     )
 }

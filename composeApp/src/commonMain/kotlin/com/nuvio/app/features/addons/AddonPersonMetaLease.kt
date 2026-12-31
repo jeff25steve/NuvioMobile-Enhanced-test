@@ -64,6 +64,9 @@ internal class AddonPersonSnapshotOwner private constructor(
     fun isCurrent(): Boolean =
         owner.readIfCurrent { currentEffectiveRow() == effectiveRow } == true
 
+    /** Compare only the opaque launch identity, never a reusable numeric profile slot. */
+    fun matchesOwnerKey(key: Any): Boolean = owner.key == key
+
     /** Enter the existing account/profile fence before an add-on operation gate. */
     fun runIfCurrent(action: () -> Unit): Boolean =
         owner.readIfCurrent {
