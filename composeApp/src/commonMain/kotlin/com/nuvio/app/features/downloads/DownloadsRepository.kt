@@ -14,7 +14,6 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,8 +23,6 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
-import nuvio.composeapp.generated.resources.*
-import org.jetbrains.compose.resources.getString
 
 object DownloadsRepository {
     private val _uiState = MutableStateFlow(DownloadsUiState())
@@ -952,7 +949,7 @@ object DownloadsRepository {
                             if (current.status != DownloadStatus.Downloading) current
                             else current.copy(
                                 status = DownloadStatus.Failed,
-                                errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
+                                errorMessage = safeDownloadFailureMessage(message),
                                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                             )
                         }
@@ -1145,7 +1142,9 @@ internal object DownloadsCodec {
         val root = json.parseToJsonElement(payload) as? kotlinx.serialization.json.JsonObject
             ?: return StoredDownloadsPayload()
         val items = (root["items"] as? kotlinx.serialization.json.JsonArray).orEmpty()
-            .mapNotNull { element -> runCatching { json.decodeFromJsonElement<DownloadItem>(element) }.getOrNull() }
+            .mapNotNull { element ->
+                runCatching { json.decodeFromJsonElement<DownloadItem>(element).withSafeFailureMessage() }.getOrNull()
+            }
         val metadata = runCatching {
             root["showMetadata"]?.let { json.decodeFromJsonElement<Map<String, StoredOfflineMeta>>(it) }.orEmpty()
         }.getOrDefault(emptyMap())
@@ -1153,7 +1152,7 @@ internal object DownloadsCodec {
     }.getOrDefault(StoredDownloadsPayload())
 
     fun encodePayload(items: Collection<DownloadItem>): String =
-        json.encodeToString(StoredDownloadItemsPayload(items = items.toList()))
+        json.encodeToString(StoredDownloadItemsPayload(items = items.map { it.withSafeFailureMessage() }))
 
     fun encodeSource(
         url: String,
@@ -1182,6 +1181,7 @@ internal object DownloadsCodec {
     /**
      * Move signed URLs, authenticated request/response headers and subtitle URLs out of
      * the plaintext queue JSON before DownloadItem is decoded or re-encoded.
+     * Legacy failure text is also projected to the closed local vocabulary.
      */
     fun migrateLegacyDownloadSources(
         payload: String,
@@ -1206,10 +1206,24 @@ internal object DownloadsCodec {
             val requestElement = item["sourceHeaders"]
             val responseElement = item["sourceResponseHeaders"]
             val subtitlesElement = item["sourceSubtitles"]
+            val errorElement = item["errorMessage"]
+            val safeErrorElement = if (errorElement == null) null else {
+                val errorText = (errorElement as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.takeIf { it.isString }?.content
+                safeDownloadFailureMessage(errorText)?.let { kotlinx.serialization.json.JsonPrimitive(it) }
+                    ?: kotlinx.serialization.json.JsonNull
+            }
+            val errorChanged = safeErrorElement != errorElement
             if (
                 urlElement == null && requestElement == null &&
                 responseElement == null && subtitlesElement == null
-            ) return@map item
+            ) {
+                if (!errorChanged) return@map item
+                changed = true
+                return@map kotlinx.serialization.json.JsonObject(item.toMutableMap().apply {
+                    put("errorMessage", checkNotNull(safeErrorElement))
+                })
+            }
             val downloadId = item["id"]?.let {
                 (it as? kotlinx.serialization.json.JsonPrimitive)?.content
             }?.takeIf { it.isNotBlank() }
@@ -1231,6 +1245,8 @@ internal object DownloadsCodec {
             kotlinx.serialization.json.JsonObject(item.filterKeys {
                 it != "sourceUrl" && it != "sourceHeaders" &&
                     it != "sourceResponseHeaders" && it != "sourceSubtitles"
+            }.toMutableMap().apply {
+                if (errorChanged) put("errorMessage", checkNotNull(safeErrorElement))
             })
         }
         if (!changed) return payload
@@ -1241,6 +1257,11 @@ internal object DownloadsCodec {
         )
         return json.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), sanitizedRoot)
     }
+}
+
+private fun DownloadItem.withSafeFailureMessage(): DownloadItem {
+    val safe = safeDownloadFailureMessage(errorMessage)
+    return if (safe == errorMessage) this else copy(errorMessage = safe)
 }
 
 private fun voiceSearchMetadataFingerprint(
