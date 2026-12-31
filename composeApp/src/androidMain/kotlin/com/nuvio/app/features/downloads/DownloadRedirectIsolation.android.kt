@@ -42,8 +42,8 @@ internal fun OkHttpClient.Builder.isolateDownloadRedirectHeaders(): OkHttpClient
         val request = chain.request()
         val scope = request.tag(DownloadRedirectScope::class.java)
             ?: throw IOException("Missing download redirect scope")
-        if (!scope.crossesOrigin(request.url)) {
-            chain.proceed(request)
+        val isolated = if (!scope.crossesOrigin(request.url)) {
+            request
         } else {
             val redirected = request.newBuilder()
             // These are the only existing conditional transport headers
@@ -59,8 +59,12 @@ internal fun OkHttpClient.Builder.isolateDownloadRedirectHeaders(): OkHttpClient
             redirected.header("Connection", "Keep-Alive")
             redirected.header("Accept-Encoding", "identity")
             redirected.header("User-Agent", "okhttp/${OkHttp.VERSION}")
-            chain.proceed(redirected.build())
+            redirected.build()
         }
+        // Actual transfers always carry this proof. Direct client consumers
+        // retain the established credential-only/generated Range behavior.
+        val exchange = isolated.tag(DownloadRepresentationExchange::class.java)
+        chain.proceed(exchange?.prepare(isolated) ?: isolated)
     }
 
 private val DOWNLOAD_GENERATED_RANGE_HEADERS = setOf("range", "if-range")

@@ -33,7 +33,8 @@ class AndroidDownloadFailureProjectionTest {
             val error = assertFailsWith<IllegalArgumentException> {
                 transferAndroidDownload(
                     item, FileDownloadSink(File(dir, "partial")), validator = null,
-                    onHeaders = { _, _ -> error("invalid header must not reach response") },
+                    resumeKey = DownloadResumeKey.generate(),
+                    onHeaders = { _, _, _ -> error("invalid header must not reach response") },
                     onProgress = { _, _ -> },
                 )
             }

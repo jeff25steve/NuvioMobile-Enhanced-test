@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @RequiresApi(34)
@@ -40,8 +41,11 @@ class DownloadsTransferJobService : JobService() {
                     updateTransferredNetworkBytes(params, updated.item.downloadedBytes, 0L)
                     DownloadsLiveStatusPlatform.notifyTransfer(updated.item)
                 }
-                jobFinished(params, retry)
-                scheduler.notifyCurrent(fileName)
+                currentCoroutineContext().ensureActive()
+                if (runs[generation] === currentCoroutineContext()[Job]) {
+                    jobFinished(params, retry)
+                    scheduler.notifyCurrent(fileName)
+                }
             } finally {
                 if (runs[generation] === currentCoroutineContext()[Job]) runs.remove(generation)
             }
