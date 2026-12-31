@@ -79,6 +79,15 @@ private enum class AppGateScreen {
 private const val ProfileTransitionMinDurationWithOriginMs = 650L
 private const val ProfileTransitionMinDurationMs = 1000L
 
+/** Route-scoped, transient only: no admission survives a new gate controller or runtime. */
+@Composable
+internal fun rememberCachedAutomaticProfileSelection(
+    appGateController: AppGateController?,
+    renderMainContent: Boolean,
+    ownsAppRuntime: Boolean,
+): CachedAutomaticProfileSelection =
+    remember(appGateController, renderMainContent, ownsAppRuntime) { CachedAutomaticProfileSelection() }
+
 @Composable
 internal fun AppGate(
     initialTab: AppScreenTab,
@@ -189,7 +198,7 @@ internal fun AppGate(
 
     val gateScope = rememberCoroutineScope()
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
-    val cachedAutomaticSelection = remember { CachedAutomaticProfileSelection() }
+    val cachedAutomaticSelection = rememberCachedAutomaticProfileSelection(appGateController, renderMainContent, ownsAppRuntime)
     var introHoldElapsed by rememberSaveable(skipStartupLogoAnimation) {
         mutableStateOf(skipStartupLogoAnimation)
     }
