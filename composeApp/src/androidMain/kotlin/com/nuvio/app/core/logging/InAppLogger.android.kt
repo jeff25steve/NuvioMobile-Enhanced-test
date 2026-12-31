@@ -1,8 +1,10 @@
 package com.nuvio.app.core.logging
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.TimeZone
 
-internal actual fun currentInAppLogTimestamp(): String =
-    SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+internal actual fun currentInAppLogTimestamp(): String {
+    val now = System.currentTimeMillis()
+    // Sample the current system zone for every event, just as the previous
+    // formatter did. No retained formatter or stale zone/DST state.
+    return formatInAppLogClockTime(now, TimeZone.getDefault().getOffset(now))
+}
