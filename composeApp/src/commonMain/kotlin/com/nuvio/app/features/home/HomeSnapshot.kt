@@ -3,7 +3,10 @@ package com.nuvio.app.features.home
 import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.profiles.CachedProfileAssociation
+import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.Serializable
@@ -113,12 +116,54 @@ internal class HomeSnapshotRevisionCache {
     }
 }
 
+/** An admitted local profile lease plus its exact existing snapshot partition. */
+internal data class HomeSnapshotWriteOwner(
+    val lease: ProfileSettingsOwner,
+    val association: CachedProfileAssociation,
+    val profileKey: String,
+) {
+    override fun toString(): String = "HomeSnapshotWriteOwner"
+}
+
+private fun snapshotProfileKey(profile: NuvioProfile): String =
+    "${profile.userId}|${profile.id}|${profile.profileIndex}"
+
+internal fun homeSnapshotWriteOwner(
+    lease: ProfileSettingsOwner?,
+    association: CachedProfileAssociation?,
+    profile: NuvioProfile?,
+): HomeSnapshotWriteOwner? {
+    if (lease == null || association == null || profile == null) return null
+    if (profile.profileIndex != lease.profileId || association.profileIndex != lease.profileId) return null
+    // Do not write to a legacy account-less partition: it cannot establish an
+    // account association. A known account's locally created blank record id
+    // still has its exact index and ready revision for this admission.
+    if (profile.userId.isBlank() || profile.userId != association.accountId ||
+        profile.id != association.profileRecordId
+    ) return null
+    return HomeSnapshotWriteOwner(lease, association, snapshotProfileKey(profile))
+}
+
 internal object HomeSnapshotStore {
     private val revisionCache = HomeSnapshotRevisionCache()
     fun currentProfileKey(): String? {
         val profile = ProfileRepository.state.value.activeProfile ?: return null
-        return "${profile.userId}|${profile.id}|${profile.profileIndex}"
+        return snapshotProfileKey(profile)
     }
+
+    /** Capture before refresh preparation or any asynchronous provider work. */
+    fun captureWriteOwner(): HomeSnapshotWriteOwner? {
+        val lease = ProfileRepository.captureProfileSettingsOwner(ProfileRepository.activeProfileId) ?: return null
+        val association = ProfileRepository.captureCachedProfileAssociation(lease) ?: return null
+        return ProfileRepository.runIfCurrentCachedProfileAssociation(lease, association) {
+            homeSnapshotWriteOwner(lease, association, ProfileRepository.state.value.activeProfile)
+        }
+    }
+
+    fun isWriteOwnerCurrent(owner: HomeSnapshotWriteOwner): Boolean =
+        ProfileRepository.runIfCurrentCachedProfileAssociation(owner.lease, owner.association) {
+            homeSnapshotWriteOwner(owner.lease, owner.association, ProfileRepository.state.value.activeProfile) == owner
+        } == true
 
     private fun pathFor(profileKey: String): String =
         "home/${profileKey.length}_${profileKey.hashCode().toUInt()}.json"
@@ -161,11 +206,14 @@ internal object HomeSnapshotStore {
     }.getOrNull()
 
     fun save(
-        profileKey: String,
+        owner: HomeSnapshotWriteOwner,
         savedAtMillis: Long,
         sections: List<Pair<String, HomeCatalogSection>>,
         heroItems: List<MetaPreview>,
+        isCurrent: () -> Boolean,
     ) {
+        if (!isCurrent()) return
+        val profileKey = owner.profileKey
         runCatching {
             val payload = SnapshotPayload(
                 profileKey = profileKey,
@@ -186,7 +234,11 @@ internal object HomeSnapshotStore {
                 },
                 heroItems = heroItems.map { it.toSnapshotMeta() },
             )
-            AppFileCache.write(pathFor(profileKey), homeSnapshotJson.encodeToString(payload))
+            val encoded = homeSnapshotJson.encodeToString(payload)
+            // Serialization can outlive a profile/refresh transition. Check
+            // again immediately before I/O, outside every ownership lock.
+            if (!isCurrent()) return@runCatching
+            AppFileCache.write(pathFor(profileKey), encoded)
             revisionCache.update(profileKey, savedAtMillis)
         }
     }
