@@ -118,7 +118,6 @@ import com.nuvio.app.features.details.captureMetadataAccessOwner
 import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadItem
-import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.calendar.CalendarEntry
 import com.nuvio.app.features.calendar.CalendarScreen
@@ -1194,7 +1193,9 @@ internal fun MainAppContent(
                 sourceUrl = sourceUrl,
                 sourceHeaders = emptyMap(),
                 sourceResponseHeaders = emptyMap(),
-                externalSubtitles = DownloadSubtitles.localSubtitles(sourceUrl),
+                externalSubtitles = DownloadsRepository.localSubtitlesForPlayback(
+                    item, sourceUrl, allowExported = !playerSettings.externalPlayerEnabled,
+                ),
                 streamType = null,
                 logo = item.logo,
                 poster = item.poster,
@@ -1333,7 +1334,10 @@ internal fun MainAppContent(
                         sourceUrl = localSourceUrl,
                         sourceHeaders = emptyMap(),
                         sourceResponseHeaders = emptyMap(),
-                        externalSubtitles = DownloadSubtitles.localSubtitles(localSourceUrl),
+                        externalSubtitles = DownloadsRepository.localSubtitlesForPlayback(
+                            downloadedItem, localSourceUrl,
+                            allowExported = !forceExternalPlayer && !playerSettings.externalPlayerEnabled,
+                        ),
                         logo = logo,
                         poster = poster,
                         background = background,

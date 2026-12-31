@@ -1,6 +1,8 @@
 package com.nuvio.app.features.downloads
 
+import android.net.Uri
 import android.util.AtomicFile
+import com.nuvio.app.features.streams.StreamSubtitle
 import java.io.File
 import java.net.URI
 
@@ -46,4 +48,15 @@ internal actual fun scrubExportedDownloadSubtitleManifest(localVideoUri: String)
     if (AndroidDownloadExport.isContentUri(localVideoUri)) {
         runCatching { DownloadSubtitles.scrubLegacyManifest(DownloadSubtitleStorage(localVideoUri)) }
     }
+}
+
+internal actual fun readExportedDownloadSubtitles(localVideoUri: String): List<StreamSubtitle> {
+    if (!localVideoUri.startsWith("content://", ignoreCase = true) ||
+        Uri.parse(localVideoUri).authority.isNullOrBlank()
+    ) return emptyList()
+    // DownloadSubtitleStorage hashes the exact content URI and reads only
+    // app-private files. No provider open, permission grant, or remote request.
+    return runCatching {
+        DownloadSubtitles.localSubtitles(DownloadSubtitleStorage(localVideoUri))
+    }.getOrDefault(emptyList())
 }
