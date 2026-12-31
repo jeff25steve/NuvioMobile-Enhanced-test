@@ -91,7 +91,7 @@ internal actual object DownloadsPlatformDownloader {
                         DownloadStatus.Queued -> onQueued()
                         DownloadStatus.Downloading -> onProgress(item.downloadedBytes, item.totalBytes)
                         DownloadStatus.Completed -> onSuccess(checkNotNull(item.localFileUri), item.totalBytes)
-                        DownloadStatus.Failed -> onFailure(item.errorMessage ?: "Download failed")
+                        DownloadStatus.Failed -> onFailure(downloadFailureForCallback(item.errorMessage))
                         DownloadStatus.Paused -> onPaused()
                     }
                     item.status == DownloadStatus.Queued || item.status == DownloadStatus.Downloading
@@ -110,10 +110,10 @@ internal actual object DownloadsPlatformDownloader {
                         if (localFileUri != null) {
                             onSuccess(localFileUri, current.item.totalBytes)
                         } else {
-                            onFailure(current.item.errorMessage.orEmpty())
+                            onFailure(downloadFailureForCallback(current.item.errorMessage))
                         }
                     }
-                    DownloadStatus.Failed -> onFailure(current.item.errorMessage.orEmpty())
+                    DownloadStatus.Failed -> onFailure(downloadFailureForCallback(current.item.errorMessage))
                 }
             }
         }
