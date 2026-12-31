@@ -65,6 +65,7 @@ import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.DuplicateSafeLazyEntry
 import com.nuvio.app.core.ui.DuplicateSafeLazyKeysCache
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
@@ -97,6 +98,20 @@ private const val CATALOG_POSTER_CONTENT_TYPE = "catalog_poster"
 private const val CATALOG_FOOTER_CONTENT_TYPE = "catalog_footer"
 
 @Composable
+internal fun rememberCatalogKeyedEntries(items: List<MetaPreview>): List<DuplicateSafeLazyEntry<MetaPreview>> {
+    val projected = items as? CatalogProjectedItems
+    return if (projected != null) {
+        projected.keyedEntries
+    } else {
+        // Non-paged Library projections still use the existing duplicate-safe path.
+        val cache = remember {
+            DuplicateSafeLazyKeysCache<MetaPreview> { item -> item.stableKey() }
+        }
+        cache.getOrCreate(items)
+    }
+}
+
+@Composable
 fun CatalogScreen(
     title: String,
     subtitle: String,
@@ -112,10 +127,7 @@ fun CatalogScreen(
         CatalogStateOwner(target, homeCatalogSettingsUiState.hideUnreleasedContent)
     }
     val uiState = repositoryUiState.forOwner(owner)
-    val lazyKeyCache = remember {
-        DuplicateSafeLazyKeysCache<MetaPreview> { item -> item.stableKey() }
-    }
-    val keyedCatalogItems = lazyKeyCache.getOrCreate(uiState.items)
+    val keyedCatalogItems = rememberCatalogKeyedEntries(uiState.items)
     val posterCardStyle = rememberPosterCardStyleUiState()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val watchedUiState by remember {

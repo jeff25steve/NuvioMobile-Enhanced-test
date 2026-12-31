@@ -52,6 +52,8 @@ object CatalogRepository {
     private var activeRequest: CatalogRequest? = null
     private var nextPublicationGeneration = 0L
     private var loadEpoch = 0L
+    // Mutable key index is confined to admissionLock; published rows are immutable.
+    private var pageProjection: CatalogPageProjection? = null
     private val scrollPositions = linkedMapOf<CatalogStateOwner, CatalogScrollPosition>()
 
     fun load(
@@ -129,6 +131,7 @@ object CatalogRepository {
             val previous = activeJob
             activeJob = null
             activeRequest = null
+            pageProjection = null
             scrollPositions.clear()
             _uiState.value = CatalogUiState()
             previous
@@ -171,6 +174,7 @@ object CatalogRepository {
 
     // Called only while admissionLock is held. Lazy jobs do not execute here.
     private fun prepareLibraryLocked(request: CatalogRequest): Admission {
+        pageProjection = null
         val previousJob = activeJob
         val generation = ++nextPublicationGeneration
         val loading = _uiState.value.forOwner(request.owner).copy(
@@ -222,6 +226,11 @@ object CatalogRepository {
     ): Admission? {
         val current = _uiState.value.forOwner(request.owner)
         val requestedSkip = if (reset) 0 else current.nextSkip ?: return null
+        val projection = if (reset) {
+            CatalogPageProjection().also { pageProjection = it }
+        } else {
+            pageProjection ?: return null
+        }
         val previousJob = activeJob
         val generation = ++nextPublicationGeneration
 
@@ -266,13 +275,15 @@ object CatalogRepository {
                 onSuccess = { page ->
                     if (!isCurrentRequest(request, requestJob)) return@fold
 
-                    val mergedItems = if (reset) {
-                        dedupeCatalogItems(page.items)
-                    } else {
-                        mergeCatalogItems(current.items, page.items)
-                    }
+                    val incoming = page.items.withCatalogStableKeys()
+                    val selection = synchronized(admissionLock) {
+                        if (pageProjection !== projection ||
+                            !isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob)
+                        ) return@synchronized null
+                        projection.select(incoming)
+                    } ?: return@fold
                     val supportsPagination = request.target.supportsPagination || page.rawItemCount >= CATALOG_PAGE_SIZE
-                    val loadedNewItems = reset || mergedItems.size > current.items.size
+                    val loadedNewItems = reset || selection.additions.isNotEmpty()
                     val paginationState = nextCatalogPaginationState(
                         supportsPagination = supportsPagination,
                         requestedSkip = requestedSkip,
@@ -288,13 +299,17 @@ object CatalogRepository {
                     }
                     val posterPattern = CustomPosterUrlRepository.patternForScreen(posterScreen)
                     if (!isCurrentRequest(request, requestJob)) return@fold
-                    publishIfCurrent(request, requestJob, generation, CatalogUiState(
-                        items = mergedItems.withCustomPosterUrls(posterPattern),
-                        isLoading = false,
-                        nextSkip = paginationState.nextSkip,
-                        consecutiveDuplicatePages = paginationState.consecutiveDuplicatePages,
-                        errorMessage = null,
-                    ))
+                    val projectedItems = selection.project(posterPattern)
+                    publishPageIfCurrent(
+                        request, requestJob, generation, projection, selection, posterPattern, projectedItems,
+                        CatalogUiState(
+                            items = projectedItems,
+                            isLoading = false,
+                            nextSkip = paginationState.nextSkip,
+                            consecutiveDuplicatePages = paginationState.consecutiveDuplicatePages,
+                            errorMessage = null,
+                        ),
+                    )
                 },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
@@ -320,6 +335,30 @@ object CatalogRepository {
         activeJob = job
         _uiState.value = loading
         return Admission(previousJob, job)
+    }
+
+    // Index and UI snapshot advance together only for the admitted exact page.
+    // Poster resolution and constructing immutable chunks happen outside the lock.
+    private fun publishPageIfCurrent(
+        request: CatalogRequest,
+        requestJob: Job,
+        generation: Long,
+        projection: CatalogPageProjection,
+        selection: CatalogPageSelection,
+        pattern: String,
+        items: CatalogProjectedItems,
+        state: CatalogUiState,
+    ) {
+        val ownedState = state.copy(owner = request.owner, publicationGeneration = generation)
+        synchronized(admissionLock) {
+            if (pageProjection === projection &&
+                _uiState.value.acceptsPublication(request.owner, generation) &&
+                isCurrentCatalogRequest(activeRequest, request, activeJob, requestJob) &&
+                projection.commit(selection, items, pattern)
+            ) {
+                _uiState.value = ownedState
+            }
+        }
     }
 
     private fun publishIfCurrent(
