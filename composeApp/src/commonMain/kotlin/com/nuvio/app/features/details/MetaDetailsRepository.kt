@@ -171,6 +171,11 @@ object MetaDetailsRepository {
         return admitOwner(owner)?.also { ownerObservation.start() }
     }
 
+    private fun requestOwner(requiredOwner: MetadataAccessOwner?): MetadataAccessOwner? =
+        selectMetadataRequestOwner(requiredOwner, ::currentOwner) { requested ->
+            admitOwner(requested)?.also { ownerObservation.start() }
+        }
+
     private fun admitOwner(owner: MetadataAccessOwner): MetadataAccessOwner? {
         var oldJob: Job? = null
         val admitted = ownerSlot.admit(owner) { hadOwner ->
@@ -719,8 +724,19 @@ object MetaDetailsRepository {
         id: String,
         preferredMetaProviderKey: String? = null,
         catalogMetaProviderKey: String? = null,
+    ): MetaDetails? = peekMetadata(type, id, preferredMetaProviderKey, catalogMetaProviderKey, requiredOwner = null)
+
+    internal fun peekForOwner(type: String, id: String, requiredOwner: MetadataAccessOwner): MetaDetails? =
+        peekMetadata(type, id, preferredMetaProviderKey = null, catalogMetaProviderKey = null, requiredOwner = requiredOwner)
+
+    private fun peekMetadata(
+        type: String,
+        id: String,
+        preferredMetaProviderKey: String?,
+        catalogMetaProviderKey: String?,
+        requiredOwner: MetadataAccessOwner?,
     ): MetaDetails? {
-        val owner = currentOwner() ?: return null
+        val owner = requestOwner(requiredOwner) ?: return null
         val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         ownerSlot.read(owner) {
             _uiState.value.meta?.takeIf {
@@ -875,6 +891,12 @@ object MetaDetailsRepository {
         useCache: Boolean = true,
     ): MetaDetails? = fetchMetadata(type, id, cacheResult, useCache, AddonMetaPurpose.Display)
 
+    internal suspend fun fetchForOwner(type: String, id: String, requiredOwner: MetadataAccessOwner): MetaDetails? {
+        val owner = requestOwner(requiredOwner) ?: return null
+        return fetchMetadata(type, id, cacheResult = true, useCache = true,
+            purpose = AddonMetaPurpose.Display, requiredOwner = owner)
+    }
+
     /** Existing trailer lookup, bound to the exact already-admitted UI owner; no replacement capture. */
     internal suspend fun fetchForHomeTrailerSession(type: String, id: String, expectedEpoch: Long): MetaDetails? {
         val captured = ownerSlot.currentIfValidWhen {
@@ -978,8 +1000,15 @@ object MetaDetailsRepository {
 
     private val backgroundBackoffUntilByHost = mutableMapOf<String, Long>()
 
-    internal suspend fun fetchLightweight(type: String, id: String): MetaLookupOutcome {
-        val owner = currentOwner() ?: return MetaLookupOutcome.Unavailable
+    internal suspend fun fetchLightweight(type: String, id: String): MetaLookupOutcome =
+        fetchLightweightMetadata(type, id, requiredOwner = null)
+
+    internal suspend fun fetchLightweightForOwner(type: String, id: String, requiredOwner: MetadataAccessOwner): MetaLookupOutcome =
+        fetchLightweightMetadata(type, id, requiredOwner)
+
+    private suspend fun fetchLightweightMetadata(type: String, id: String, requiredOwner: MetadataAccessOwner?): MetaLookupOutcome {
+        val owner = requestOwner(requiredOwner) ?: return MetaLookupOutcome.Unavailable
+        if (!owner.isCurrent()) return MetaLookupOutcome.Unavailable
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
         if (!owner.isCurrent()) return MetaLookupOutcome.Unavailable
         val manifests = findReadyMetaManifestCandidates(
@@ -1028,7 +1057,7 @@ object MetaDetailsRepository {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                log.w(error) { "Lightweight meta request failed url=$url" }
+                log.w { lightweightMetaFailureDiagnostic(LightweightMetaFailure.Request, type, error) }
                 null
             }
             if (!owner.isCurrent()) return MetaLookupOutcome.Unavailable
@@ -1039,7 +1068,7 @@ object MetaDetailsRepository {
                 ownerSlot.read(owner) { backgroundBackoffUntilByHost[host] = until }
                 InAppLogger.warn(
                     "Metadata/AddonFetch",
-                    "Background lookups paused host=$host status=${response.status} for ${(until - now) / 1000}s",
+                    lightweightMetaThrottleDiagnostic(response.status, until - now),
                 )
                 throttledUntil = minOf(throttledUntil ?: until, until)
                 continue
@@ -1051,7 +1080,7 @@ object MetaDetailsRepository {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                log.w(error) { "Failed to parse lightweight meta url=$url" }
+                log.w { lightweightMetaFailureDiagnostic(LightweightMetaFailure.Parse, type, error) }
                 null
             }
             if (meta != null) {
@@ -1059,15 +1088,9 @@ object MetaDetailsRepository {
                     currentCoroutineContext().ensureActive()
                     return ownerSlot.read(owner) { MetaLookupOutcome.Loaded(meta) } ?: MetaLookupOutcome.Unavailable
                 }
-                log.w {
-                    "Ignoring mismatched lightweight meta from ${manifest.name}: " +
-                        "requested $type/$requestId, received ${meta.type}/${meta.id}"
-                }
-                InAppLogger.warn(
-                    "Metadata/AddonFetch",
-                    "Rejected mismatched lightweight meta source=${manifest.name} " +
-                        "requested=$type/$requestId received=${meta.type}/${meta.id}",
-                )
+                val mismatch = lightweightMetaMismatchDiagnostic(type, meta.type)
+                log.w { mismatch }
+                InAppLogger.warn("Metadata/AddonFetch", mismatch)
             }
         }
 

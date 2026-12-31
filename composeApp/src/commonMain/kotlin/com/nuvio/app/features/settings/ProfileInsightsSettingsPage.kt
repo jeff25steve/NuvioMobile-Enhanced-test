@@ -118,6 +118,8 @@ import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.ProfileMetadataHydrationFailure
+import com.nuvio.app.features.details.profileMetadataHydrationDiagnostic
 import com.nuvio.app.features.details.MetadataAccessOwner
 import com.nuvio.app.features.details.captureMetadataAccessOwner
 import com.nuvio.app.features.details.metadataOwnershipChanges
@@ -2493,13 +2495,13 @@ private suspend fun profileFetchPosterMetadata(type: String?, id: String?, owner
 
     for ((lookupType, lookupId) in profileMetaLookupCandidates(type, id)) {
         if (!owner.isCurrent()) return null to null
-        val meta = MetaDetailsRepository.peek(type = lookupType, id = lookupId)
+        val meta = MetaDetailsRepository.peekForOwner(type = lookupType, id = lookupId, requiredOwner = owner)
             ?: try {
-                if (owner.isCurrent()) MetaDetailsRepository.fetch(type = lookupType, id = lookupId) else null
+                MetaDetailsRepository.fetchForOwner(type = lookupType, id = lookupId, requiredOwner = owner)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                profileInsightsLog.w(error) { "Failed to hydrate profile metadata" }
+                profileInsightsLog.w { profileMetadataHydrationDiagnostic(ProfileMetadataHydrationFailure.Poster, error) }
                 null
             }
         if (!owner.isCurrent()) return null to null
@@ -2595,7 +2597,7 @@ private fun profileFallbackDurationMs(kind: String?, isEpisode: Boolean): Long =
 private fun profileCachedMeta(type: String?, id: String?, owner: MetadataAccessOwner): MetaDetails? {
     for ((lookupType, lookupId) in profileMetaLookupCandidates(type, id)) {
         if (!owner.isCurrent()) return null
-        MetaDetailsRepository.peek(type = lookupType, id = lookupId)?.let {
+        MetaDetailsRepository.peekForOwner(type = lookupType, id = lookupId, requiredOwner = owner)?.let {
             return it.takeIf { owner.isCurrent() }
         }
     }
@@ -2959,7 +2961,7 @@ private object ProfileTitleFactsStore {
                             var settled = false
                             try {
                                 if (!owner.isCurrent()) return@withPermit
-                                val outcome = MetaDetailsRepository.fetchLightweight(type = kind, id = id)
+                                val outcome = MetaDetailsRepository.fetchLightweightForOwner(type = kind, id = id, requiredOwner = owner)
                                 if (!owner.isCurrent()) return@withPermit
                                 settled = true
                                 when (outcome) {
@@ -2982,7 +2984,7 @@ private object ProfileTitleFactsStore {
                                 if (!owner.isCurrent()) return@withPermit
                                 settled = true
                                 recordFailure(owner, key)
-                                profileInsightsLog.w(error) { "Failed to hydrate title facts for $kind/$id" }
+                                profileInsightsLog.w { profileMetadataHydrationDiagnostic(ProfileMetadataHydrationFailure.TitleFacts, error) }
                             } finally {
                                 // Cancelled mid-flight (e.g. the tab was left): allow a retry next time.
                                 if (!settled) attemptedFetchKeys.remove(key)
