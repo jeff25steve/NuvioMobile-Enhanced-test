@@ -88,6 +88,7 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
 
     val runtime = remember { PlayerScreenRuntime(args) }
     runtime.args = args
+    runtime.reconcileAudioRoutePauseOwner()
     val miniPresentation = LocalPlayerMiniPresentation.current
     runtime.isMiniPresentation = miniPresentation == true
 
