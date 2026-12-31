@@ -59,6 +59,74 @@ jobs:
         if: steps.policy-inputs.outputs.policy_changed == 'true'
         run: python3 scripts/tests/test-integration-cohort.py
 
+      # Research-only visibility observation. This is not a promotion gate,
+      # does not change the existing checker, and must never be merged.
+      - name: Observe read-only ruleset visibility (research only)
+        if: >-
+          github.event.pull_request.head.ref == 'dot/research-ruleset-readonly-visibility-20261231' &&
+          github.event.pull_request.base.ref == 'main-build-testing' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const branch = "main-build-testing";
+            const rulesetId = 30956650;
+            const required = [
+              "validate_pr_body",
+              "Verify controlled integration cohort",
+              "Build fullDebug APK",
+              "Run Android host regression suite / Android host regression suite",
+              "Validate startup benchmark contracts",
+            ];
+            function strictActions(rule) {
+              if (rule?.type !== "required_status_checks") return false;
+              const p = rule.parameters;
+              if (p?.strict_required_status_checks_policy !== true ||
+                  !Array.isArray(p.required_status_checks)) return false;
+              return required.every(name => p.required_status_checks.some(
+                check => check.context === name && check.integration_id === 15368
+              ));
+            }
+            try {
+              const current = (await github.request("GET /repos/{owner}/{repo}/branches/{branch}",
+                { owner, repo, branch })).data;
+              const active = (await github.request("GET /repos/{owner}/{repo}/rules/branches/{branch}",
+                { owner, repo, branch })).data;
+              const detail = (await github.request("GET /repos/{owner}/{repo}/rulesets/{ruleset_id}",
+                { owner, repo, ruleset_id: rulesetId })).data;
+              const hasBypassField = Object.prototype.hasOwnProperty.call(detail, "bypass_actors");
+              const explicitEmpty = hasBypassField && Array.isArray(detail.bypass_actors) &&
+                detail.bypass_actors.length === 0;
+              const result = {
+                researchOnly: true,
+                branchProtected: current.protected === true,
+                eventBaseCurrent: current.commit?.sha === context.payload.pull_request.base.sha,
+                rulesetId: detail.id === rulesetId ? rulesetId : null,
+                rulesetActive: detail.enforcement === "active" && detail.target === "branch" &&
+                  detail.source_type === "Repository" && detail.source === `${owner}/${repo}`,
+                exactBranch: JSON.stringify(detail.conditions?.ref_name?.include) ===
+                  JSON.stringify([`refs/heads/${branch}`]) &&
+                  Array.isArray(detail.conditions?.ref_name?.exclude) &&
+                  detail.conditions.ref_name.exclude.length === 0,
+                strictActions: Array.isArray(active) && active.some(rule =>
+                  rule.ruleset_id === rulesetId && strictActions(rule)
+                ) && Array.isArray(detail.rules) && detail.rules.some(strictActions),
+                pullRequestRule: Array.isArray(active) && active.some(rule =>
+                  rule.ruleset_id === rulesetId && rule.type === "pull_request"
+                ) && Array.isArray(detail.rules) && detail.rules.some(rule => rule.type === "pull_request"),
+                bypassFieldVisible: hasBypassField,
+                explicitEmptyBypass: explicitEmpty,
+                updatedAt: detail.updated_at || null,
+                visibilityOnly: explicitEmpty ? "visible-not-promotion" : "HOLD",
+              };
+              core.info(JSON.stringify(result));
+            } catch (error) {
+              const status = Number.isInteger(error?.status) ? error.status : null;
+              core.info(JSON.stringify({ researchOnly: true, visibilityOnly: "HOLD", httpStatus: status }));
+            }
+
       - name: Validate required PR sections
         id: pr-body
         uses: actions/github-script@v8
