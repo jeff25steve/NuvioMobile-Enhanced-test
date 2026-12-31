@@ -1,0 +1,152 @@
+package com.nuvio.app.features.settings
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import com.nuvio.app.core.logging.InAppLogEntry
+import com.nuvio.app.core.logging.InAppLogLevel
+import com.nuvio.app.core.logging.summarizeInAppLogs
+import com.nuvio.app.core.ui.NuvioTheme
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w320dp-h844dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DebugDiagnosticsPanelVisualTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun phoneLargeTextOpensRefreshesAndClosesOnlyOnExplicitAction() {
+        val count = mutableStateOf(3)
+        var reads = 0
+        var densityPx = 0f
+        compose.setContent {
+            NuvioTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                    densityPx = LocalDensity.current.density
+                    Column(Modifier.fillMaxSize()) {
+                        SettingsGroup(isTablet = false) {
+                            DebugDiagnosticsEntry(isTablet = false) {
+                                reads++
+                                summary(count.value)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { assertEquals(0, reads) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNode(hasText("Diagnostics") and hasClickAction()).assertIsDisplayed().performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, reads) }
+        assertReadable("Retained logs", 2f)
+        compose.onNodeWithText("3 of 3000 retained").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("synthetic-private-log-value", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("synthetic-private-tag", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        capture("phone-top-320-200")
+
+        // A producer change does not cause a new snapshot while the dialog is open.
+        compose.runOnIdle { count.value = 4 }
+        compose.onNodeWithText("3 of 3000 retained").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, reads) }
+        val refresh = compose.onNode(hasText("Refresh") and hasClickAction()).performScrollTo().assertIsDisplayed()
+        assertTrue(refresh.fetchSemanticsNode().boundsInRoot.height >= 48f * densityPx)
+        capture("phone-bottom-320-200")
+        refresh.performClick()
+        compose.runOnIdle { assertEquals(2, reads) }
+        compose.onNodeWithText("4 of 3000 retained").performScrollTo().assertIsDisplayed()
+        assertReadable("Startup timings", 2f)
+        compose.onNode(hasText("Close") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(2, reads) }
+        compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(3, reads) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h700dp")
+    fun tabletUsesSameLocalSnapshotAndShowsRecordedStartupFacts() {
+        var reads = 0
+        compose.setContent {
+            NuvioTheme {
+                Column(Modifier.fillMaxSize()) {
+                    SettingsGroup(isTablet = true) {
+                        DebugDiagnosticsEntry(isTablet = true) {
+                            reads++
+                            summary(3)
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(1, reads) }
+        assertReadable("Retained logs", 1f)
+        capture("tablet-top-900")
+        compose.onNodeWithText("Critical preload").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("120 ms").assertIsDisplayed()
+        capture("tablet-startup-900")
+        compose.onNode(hasText("Close") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    private fun summary(count: Int) = summarizeInAppLogs(
+        buildList {
+            add(InAppLogEntry("00:00:00", InAppLogLevel.Warn, "Player", "Player", "fixture", "fixture"))
+            add(InAppLogEntry("00:00:00", InAppLogLevel.Error, "synthetic-private-tag", "synthetic-private-tag", "synthetic-private-log-value", "synthetic-private-log-value"))
+            add(InAppLogEntry("00:00:00", InAppLogLevel.Info, "App/StartupPreload", "App", "critical preload completed in 120ms", "fixture"))
+            if (count > 3) add(InAppLogEntry("00:00:00", InAppLogLevel.Debug, "App", "App", "fixture", "fixture"))
+        },
+        3000,
+    )
+
+    private fun assertReadable(label: String, expectedFontScale: Float) {
+        val node = compose.onNodeWithText(label, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(expectedFontScale, layout.layoutInput.density.fontScale)
+        assertTrue(!layout.hasVisualOverflow)
+    }
+
+    private fun capture(name: String) {
+        if (System.getenv("GITHUB_ACTIONS") != "true") return
+        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+        check(dir.mkdirs() || dir.isDirectory)
+        val bitmap = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        try {
+            File(dir, "debug-diagnostics-$name.png").outputStream().use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+            }
+        } finally { bitmap.recycle() }
+    }
+}

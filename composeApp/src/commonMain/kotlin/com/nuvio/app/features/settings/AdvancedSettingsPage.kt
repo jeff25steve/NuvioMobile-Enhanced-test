@@ -237,6 +237,7 @@ internal fun LazyListScope.advancedSettingsContent(
                     isTablet = isTablet,
                     onClick = onDebugLogsClick,
                 )
+                DebugDiagnosticsEntry(isTablet = isTablet)
             }
         }
     }
