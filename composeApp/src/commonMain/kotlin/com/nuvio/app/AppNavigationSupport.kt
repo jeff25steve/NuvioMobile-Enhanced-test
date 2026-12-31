@@ -71,8 +71,8 @@ internal fun disposeRouteResources(route: AppRoute) {
         }
 
         is CatalogRoute -> {
-            CatalogRepository.clear()
             CatalogLaunchStore.remove(route.launchId)
+            CatalogRepository.retireRoute(route.launchId)
         }
 
         is CollectionEditorRoute -> CollectionEditorRepository.clear()
