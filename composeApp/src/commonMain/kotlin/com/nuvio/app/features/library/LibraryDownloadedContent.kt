@@ -365,7 +365,9 @@ internal data class DownloadedLibraryProjection(
  * downloaded title sections. Group membership is updated by download ID so a progress tick
  * replaces one record instead of regrouping every download.
  */
-internal class DownloadedLibraryProjectionCache {
+internal class DownloadedLibraryProjectionCache(
+    private val maxMemoTitles: Int = 20_000,
+) {
     private val downloadsById = linkedMapOf<String, DownloadItem>()
     private val contentKeyById = linkedMapOf<String, String>()
     private val idsByContentKey = linkedMapOf<String, LinkedHashSet<String>>()
@@ -381,6 +383,13 @@ internal class DownloadedLibraryProjectionCache {
 
     private var cachedProjectionSections: List<LibrarySection>? = null
     private var cachedItems: List<LibraryItem> = emptyList()
+    // The existing unique title list remains the oversized fallback. Additional
+    // memo state never exceeds maxMemoTitles and holds only current active cards.
+    private val indexedProjectionItems = linkedMapOf<String, IndexedValue<LibraryItem>>()
+    private val dirtyProjectionKeys = linkedSetOf<String>()
+    private val activeEntriesByKey = mutableMapOf<String, DownloadedLibraryEntry>()
+    private var activeEntriesSnapshot: List<DownloadedLibraryEntry>? = null
+    private var memoEnabled = false
     private var cachedCompletedSourceSections: List<LibrarySection>? = null
     private var cachedActiveKeys: Set<String>? = null
     private var cachedCompletedSections: List<LibrarySection> = emptyList()
@@ -416,6 +425,7 @@ internal class DownloadedLibraryProjectionCache {
             cachedSectionsRevision = revision
             cachedProjectionSections = null
             cachedItems = emptyList()
+            resetActiveProjection()
             cachedCompletedSourceSections = null
             cachedActiveKeys = null
             cachedCompletedSections = emptyList()
@@ -426,21 +436,46 @@ internal class DownloadedLibraryProjectionCache {
     /** Rebuilds only live progress cards; completed sections are reused until membership changes. */
     fun project(sections: List<LibrarySection>): DownloadedLibraryProjection {
         if (cachedProjectionSections !== sections) {
-            cachedItems = sections
-                .asSequence()
-                .flatMap { it.items.asSequence() }
-                .distinctBy(::downloadedLibraryContentKey)
-                .toList()
             cachedProjectionSections = sections
+            resetActiveProjection()
+            // Bound input rows (including duplicates) before retaining a keyed
+            // corpus. Prepare first-winner order once, without an extra title list.
+            memoEnabled = sections.sumOf { it.items.size.toLong() } <= maxMemoTitles
+            cachedItems = if (memoEnabled) {
+                for (section in sections) {
+                    for (item in section.items) {
+                        val key = downloadedLibraryContentKey(item)
+                        if (key !in indexedProjectionItems) {
+                            indexedProjectionItems[key] = IndexedValue(indexedProjectionItems.size, item)
+                            dirtyProjectionKeys += key
+                        }
+                    }
+                }
+                emptyList()
+            } else {
+                sections.asSequence()
+                    .flatMap { it.items.asSequence() }
+                    .distinctBy(::downloadedLibraryContentKey)
+                    .toList()
+            }
             cachedCompletedSourceSections = null
             cachedActiveKeys = null
         }
-        val activeEntries = cachedItems.mapNotNull { item ->
-            activeDownloadShelfItem(
-                item = item,
-                allDownloads = downloadsForContentKey(downloadedLibraryContentKey(item)),
-                downloadsAreForItem = true,
-            )?.let { card -> DownloadedLibraryEntry(libraryItem = item, activeCard = card) }
+        val activeEntries = if (memoEnabled) {
+            for (key in dirtyProjectionKeys) {
+                val item = indexedProjectionItems[key]?.value ?: continue
+                activeEntryFor(item, key)?.let { entry ->
+                    activeEntriesByKey[key] = entry
+                    activeEntriesSnapshot = null
+                }
+            }
+            dirtyProjectionKeys.clear()
+            activeEntriesSnapshot ?: activeEntriesByKey.entries
+                .sortedBy { indexedProjectionItems.getValue(it.key).index }
+                .map { it.value }
+                .also { activeEntriesSnapshot = it }
+        } else {
+            cachedItems.mapNotNull { item -> activeEntryFor(item, downloadedLibraryContentKey(item)) }
         }
         val activeKeys = activeEntries.mapTo(linkedSetOf()) { entry ->
             downloadedLibraryContentKey(entry.libraryItem)
@@ -462,6 +497,34 @@ internal class DownloadedLibraryProjectionCache {
         )
     }
 
+    private fun activeEntryFor(item: LibraryItem, key: String): DownloadedLibraryEntry? {
+        val group = downloadsForContentKey(key)
+        // A group with no unfinished row cannot produce an action card, regardless
+        // of media type. Avoid sorting all completed episode files on cold rebuilds.
+        if (group.none { it.status != DownloadStatus.Completed }) return null
+        return activeDownloadShelfItem(
+            item = item,
+            allDownloads = group,
+            downloadsAreForItem = true,
+        )?.let { card -> DownloadedLibraryEntry(libraryItem = item, activeCard = card) }
+    }
+
+    private fun resetActiveProjection() {
+        indexedProjectionItems.clear()
+        dirtyProjectionKeys.clear()
+        activeEntriesByKey.clear()
+        activeEntriesSnapshot = null
+        memoEnabled = false
+    }
+
+    private fun retireProjectionGroup(key: String) {
+        if (key !in indexedProjectionItems) return
+        dirtyProjectionKeys += key
+        // Drop the exact old card immediately, even when the Downloaded tab
+        // is not visible. The next projection reads only the current group.
+        if (activeEntriesByKey.remove(key) != null) activeEntriesSnapshot = null
+    }
+
     private fun updateDownloadIndex(items: List<DownloadItem>) {
         if (items === previousItems) return
         var sameOrder = previousItems.size == items.size
@@ -481,6 +544,11 @@ internal class DownloadedLibraryProjectionCache {
     }
 
     private fun rebuildDownloadIndex(items: List<DownloadItem>) {
+        // Removed or reordered groups can no longer certify an old active card.
+        // This also retires a previous inventory before its replacement is read.
+        dirtyProjectionKeys.addAll(indexedProjectionItems.keys)
+        activeEntriesByKey.clear()
+        activeEntriesSnapshot = null
         downloadsById.clear()
         contentKeyById.clear()
         idsByContentKey.clear()
@@ -520,6 +588,7 @@ internal class DownloadedLibraryProjectionCache {
     }
 
     private fun refreshGroup(contentKey: String) {
+        retireProjectionGroup(contentKey)
         val ids = idsByContentKey[contentKey]
         if (ids.isNullOrEmpty()) {
             idsByContentKey.remove(contentKey)
