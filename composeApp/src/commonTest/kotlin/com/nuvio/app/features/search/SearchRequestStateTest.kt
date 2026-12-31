@@ -129,6 +129,18 @@ class SearchRequestStateTest {
     }
 
     @Test
+    fun `local dedup admits only the exact current remote publication even while loading`() {
+        val request = buildSearchRequestSignature("Matrix", true, false, emptyList(), emptyList())
+        val partial = SearchUiState(isLoading = true)
+        val equalButRetired = partial.copy()
+        assertTrue(searchPublicationMatchesRequest(request, partial, partial, " MATRIX ", true))
+        assertFalse(searchPublicationMatchesRequest(request, partial, equalButRetired, "matrix", true))
+        assertFalse(searchPublicationMatchesRequest(request, partial, partial, "other", true))
+        assertFalse(searchPublicationMatchesRequest(request, partial, partial, "matrix", false))
+        assertFalse(searchPublicationMatchesRequest(null, partial, partial, "matrix", true))
+    }
+
+    @Test
     fun `server configuration revision flow ignores failure-only updates`() = runTest {
         val serverState = MutableStateFlow(ServersUiState())
         val revisions = mutableListOf<Int>()

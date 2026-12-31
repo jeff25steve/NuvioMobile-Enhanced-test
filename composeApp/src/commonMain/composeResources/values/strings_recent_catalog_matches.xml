@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_recent_catalog_matches">Recently loaded matches</string>
+    <string name="search_recent_catalog_matches_note">Catalogue titles; availability may vary.</string>
+    <string name="search_provider_results">Provider search</string>
+</resources>

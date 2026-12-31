@@ -48,6 +48,16 @@ internal fun <T> canReuseRequestState(
     cachedRequestKey: T?,
 ): Boolean = !forceRefresh && requestKey == cachedRequestKey
 
+internal fun searchPublicationMatchesRequest(
+    request: SearchRequestSignature?,
+    current: SearchUiState,
+    observed: SearchUiState,
+    query: String,
+    hideUnreleasedContent: Boolean,
+): Boolean = request != null && current === observed &&
+    request.normalizedQuery == query.trim().lowercase() &&
+    request.hideUnreleasedContent == hideUnreleasedContent
+
 internal fun serverConfigurationRevisionFlow(
     serverUiState: StateFlow<ServersUiState>,
 ): Flow<Int> = serverUiState
@@ -189,6 +199,15 @@ object SearchRepository {
                 _uiState.value = completedState
             }
         }
+    }
+
+    /** Local suggestions may deduplicate only against this current remote publication. */
+    internal fun isCurrentSearchResult(
+        query: String,
+        hideUnreleasedContent: Boolean,
+        observed: SearchUiState,
+    ): Boolean {
+        return searchPublicationMatchesRequest(lastRequestKey, _uiState.value, observed, query, hideUnreleasedContent)
     }
 
     fun cancelPendingSearch() {
