@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.ManagedAddon
@@ -80,10 +81,10 @@ internal fun rememberPlaybackAvailability(): PlaybackAvailability {
     } else {
         PluginsUiState(pluginsEnabled = false)
     }
-    val downloads by remember {
+    val downloadAvailabilityRevision by remember {
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
-    }.collectAsStateWithLifecycle()
+    }.collectMappedAsState { it.playbackAvailabilityRevision }
     val servers by remember {
         ServerRepository.ensureLoaded()
         ServerRepository.uiState
@@ -92,7 +93,7 @@ internal fun rememberPlaybackAvailability(): PlaybackAvailability {
         UsenetRepository.ensureLoaded()
         UsenetRepository.uiState
     }.collectAsStateWithLifecycle()
-    return remember(addons, plugins, downloads, servers.revision, usenet.sources.ready) {
+    return remember(addons, plugins, downloadAvailabilityRevision, servers.revision, usenet.sources.ready) {
         PlaybackAvailability(addons.addons, plugins)
     }
 }

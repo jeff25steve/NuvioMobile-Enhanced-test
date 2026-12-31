@@ -167,6 +167,8 @@ data class DownloadItem(
 data class DownloadsUiState(
     val items: List<DownloadItem> = emptyList(),
     val isLoaded: Boolean = false,
+    internal val playbackAvailabilityRevision: Long = 0L,
+    internal val hasActiveDownloads: Boolean = items.any { it.isActive },
 ) {
     val activeItems: List<DownloadItem>
         get() = items.filter { it.status != DownloadStatus.Completed }

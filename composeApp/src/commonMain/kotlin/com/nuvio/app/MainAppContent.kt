@@ -425,9 +425,8 @@ internal fun MainAppContent(
         if (isIos) DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
     }.collectMappedAsState { it.isLoaded }
-    val completedDownloadKeys by remember { DownloadsRepository.uiState }.collectMappedAsState { state ->
-        state.completedItems.map { it.id to it.localFileUri }
-    }
+    val completedDownloadRevision by remember { DownloadsRepository.uiState }
+        .collectMappedAsState { it.playbackAvailabilityRevision }
     val networkCondition by NetworkStatusRepository.uiState.collectMappedAsState { it.condition }
     val playbackAvailability = rememberPlaybackAvailability()
     val playbackUnavailableMessage = stringResource(Res.string.playback_unavailable_message)
@@ -820,7 +819,7 @@ internal fun MainAppContent(
         offlineLaunchRouteHandled,
         networkCondition,
         downloadsLoaded,
-        completedDownloadKeys,
+        completedDownloadRevision,
     ) {
         if (!ownsAppRuntime) return@LaunchedEffect
         if (
