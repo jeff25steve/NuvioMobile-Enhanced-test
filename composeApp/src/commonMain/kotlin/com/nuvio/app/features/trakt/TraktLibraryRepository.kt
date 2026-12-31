@@ -373,48 +373,7 @@ object TraktLibraryRepository {
     private fun rebuildUiState(
         listTabs: List<TraktListTab>,
         entriesByList: Map<String, List<LibraryItem>>,
-    ): TraktLibraryUiState {
-        val normalizedEntriesByList = linkedMapOf<String, List<LibraryItem>>()
-        listTabs.forEach { tab ->
-            normalizedEntriesByList[tab.key] = entriesByList[tab.key].orEmpty()
-        }
-
-        val membershipByContent = mutableMapOf<String, MutableSet<String>>()
-        normalizedEntriesByList.forEach { (listKey, entries) ->
-            entries.forEach { entry ->
-                allContentKeys(entry).forEach { key ->
-                    membershipByContent
-                        .getOrPut(key) { mutableSetOf() }
-                        .add(listKey)
-                }
-            }
-        }
-
-        val entriesWithMembership = normalizedEntriesByList.mapValues { (_, entries) ->
-            entries.map { entry ->
-                entry.copy(listKeys = membershipByContent[contentKey(entry.id, entry.type)].orEmpty())
-            }
-        }
-
-        val allItemsByContent = linkedMapOf<String, LibraryItem>()
-        entriesWithMembership.values
-            .flatten()
-            .sortedByDescending { it.savedAtEpochMs }
-            .forEach { entry ->
-                val key = contentKey(entry.id, entry.type)
-                allItemsByContent[key] = entry.copy(listKeys = membershipByContent[key].orEmpty())
-            }
-
-        return TraktLibraryUiState(
-            listTabs = listTabs,
-            entriesByList = entriesWithMembership,
-            allItems = allItemsByContent.values.toList().sortedByDescending { it.savedAtEpochMs },
-            membershipByContent = membershipByContent.mapValues { it.value.toSet() },
-            isLoading = false,
-            hasLoaded = true,
-            errorMessage = null,
-        )
-    }
+    ): TraktLibraryUiState = rebuildTraktLibraryUiState(listTabs, entriesByList)
 
     private suspend fun fetchSnapshot(
         headers: Map<String, String>,
@@ -877,21 +836,11 @@ object TraktLibraryRepository {
         )
     }
 
-    private fun contentKey(itemId: String, itemType: String): String {
-        val parsed = parseTraktContentIds(itemId)
-        val normalizedId = normalizeTraktContentId(parsed, fallback = itemId.trim())
-        val stableId = normalizedId.ifBlank { itemId.trim() }
-        return "${normalizeType(itemType)}:$stableId"
-    }
+    private fun contentKey(itemId: String, itemType: String): String =
+        traktLibraryContentKey(itemId, itemType)
 
-    private fun allContentKeys(entry: LibraryItem): Set<String> {
-        val type = normalizeType(entry.type)
-        val keys = mutableSetOf(contentKey(entry.id, entry.type))
-        entry.imdbId?.takeIf { it.isNotBlank() }?.let { keys.add("$type:$it") }
-        entry.tmdbId?.let { keys.add("$type:tmdb:$it") }
-        entry.traktId?.let { keys.add("$type:trakt:$it") }
-        return keys
-    }
+    private fun allContentKeys(entry: LibraryItem): Set<String> =
+        traktLibraryAllContentKeys(entry)
 
     private fun isSuccessfulAddResponse(body: String): Boolean {
         if (body.isBlank()) return false
@@ -916,14 +865,7 @@ object TraktLibraryRepository {
             else -> "$defaultMessage ($status)"
         }
 
-    private fun normalizeType(type: String): String {
-        val normalized = type.trim().lowercase()
-        return when (normalized) {
-            "movie", "film" -> "movie"
-            "tv", "show", "series", "tvshow" -> "series"
-            else -> normalized
-        }
-    }
+    private fun normalizeType(type: String): String = normalizeTraktLibraryType(type)
 
     private fun extractYear(releaseInfo: String?): Int? {
         if (releaseInfo.isNullOrBlank()) return null
