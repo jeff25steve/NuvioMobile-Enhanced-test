@@ -133,13 +133,13 @@ internal fun creditQuery(
     }.orEmpty()
     val orderBy = if (page == null) "DESC($sortExpression) ?work" else "DESC(?pageSort) STR(?work)"
     val limit = page?.let { it.size + 1 } ?: 300
-    val entityClassFamilies = page != null && kind != CreditKind.PERSON
-    val classes = if (entityClassFamilies) """(wd:Q11424 "movie") (wd:Q506240 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") (wd:Q526877 "series")"""
+    val pagedClassFamilies = page != null
+    val classes = if (pagedClassFamilies) """(wd:Q11424 "movie") (wd:Q506240 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") (wd:Q526877 "series")"""
         else """(wd:Q11424 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series")"""
-    val classPath = if (entityClassFamilies) "wdt:P31/wdt:P279*" else "wdt:P31"
-    val excludeParts = if (entityClassFamilies) """
+    val classPath = if (pagedClassFamilies) "wdt:P31/wdt:P279*" else "wdt:P31"
+    val excludeParts = if (pagedClassFamilies) """
         FILTER NOT EXISTS {
-          VALUES ?partClass { wd:Q21191270 wd:Q3464665 wd:Q61704031 wd:Q24856 }
+          VALUES ?partClass { wd:Q1983062 wd:Q21191270 wd:Q3464665 wd:Q61704031 wd:Q24856 }
           ?work wdt:P31/wdt:P279* ?partClass.
         }
     """.trimIndent() else ""
