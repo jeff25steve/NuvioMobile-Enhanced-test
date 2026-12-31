@@ -35,3 +35,18 @@ internal fun List<AddonStreamGroup>.areAutoPlaySourcesLoaded(
         StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> group.addonId !in installedAddonIds
     }
 }
+
+/** A matching direct row may win at timeout; hidden pending rows must not become a false no-match. */
+internal fun shouldSettleTimedOutAutoPlay(
+    evaluation: StreamAutoPlayEvaluation,
+    groups: List<AddonStreamGroup>,
+    source: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
+    selectedAddons: Set<String> = emptySet(),
+): Boolean = evaluation.stream != null || (
+    !evaluation.hasPendingDebridCandidate &&
+        groups.none { group ->
+            group.isLoading && group.availabilityPreview &&
+                source != StreamAutoPlaySource.ENABLED_PLUGINS_ONLY &&
+                (selectedAddons.isEmpty() || group.addonName in selectedAddons)
+        }
+    )

@@ -352,6 +352,8 @@ data class AddonStreamGroup(
     val streams: List<StreamItem>,
     val isLoading: Boolean = false,
     val error: String? = null,
+    /** Direct rows are usable, but hidden rows still await the provider availability result. */
+    val availabilityPreview: Boolean = false,
 )
 
 val StreamItem.isLocalDownload: Boolean

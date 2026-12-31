@@ -34,8 +34,7 @@ internal suspend fun emitProgressiveAddonAvailability(
     }
     if (directRows.isNotEmpty()) {
         emit(StreamLoadCompletion.Addon(
-            group = group.copy(streams = directRows, isLoading = true),
-            availabilityPreview = true,
+            group = group.copy(streams = directRows, isLoading = true, availabilityPreview = true),
         ))
     }
 

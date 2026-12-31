@@ -115,7 +115,7 @@ class ProgressiveAddonAvailabilityTest {
 
     @Test
     fun completedOrInvalidatedSessionNeverReplaysObsoletePreview() {
-        val preview = StreamLoadCompletion.Addon(group.copy(streams = listOf(direct), isLoading = true), availabilityPreview = true)
+        val preview = StreamLoadCompletion.Addon(group.copy(streams = listOf(direct), isLoading = true, availabilityPreview = true))
         val other = StreamLoadCompletion.Addon(AddonStreamGroup("Other", "addon:other", listOf(direct)))
         val final = StreamLoadCompletion.Addon(group)
         val live = listOf(preview, other)
@@ -150,7 +150,7 @@ class ProgressiveAddonAvailabilityTest {
     @Test
     fun suspendedCatchUpSkipsPreviewWhenFinalArrivesBeforeReplayResumes() = runTest {
         val other = StreamLoadCompletion.Addon(AddonStreamGroup("Other", "addon:other", listOf(direct)))
-        val preview = StreamLoadCompletion.Addon(group.copy(streams = listOf(direct), isLoading = true), availabilityPreview = true)
+        val preview = StreamLoadCompletion.Addon(group.copy(streams = listOf(direct), isLoading = true, availabilityPreview = true))
         val final = StreamLoadCompletion.Addon(group)
         val progress = MutableStateFlow(StreamSearchProgress(completions = listOf(other, preview)))
         val entered = CompletableDeferred<Unit>()
@@ -193,5 +193,25 @@ class ProgressiveAddonAvailabilityTest {
         val newFinal = replace(newOrder, newAfterPreview, group)
         assertEquals(oldFinal, newFinal)
         assertTrue(newFinal.areAutoPlaySourcesLoaded(StreamAutoPlaySource.ALL_SOURCES, ids))
+    }
+    @Test
+    fun boundedTimeoutCannotSettleNullFromNonmatchingPreviewWhileResolverIsPending() {
+        val preview = group.copy(streams = listOf(direct), isLoading = true, availabilityPreview = true)
+        val noMatch = StreamAutoPlayEvaluation()
+        val directMatch = StreamAutoPlayEvaluation(stream = direct, readyStreams = listOf(direct))
+        val checked = torrent.copy(debridCacheStatus = StreamDebridCacheStatus("provider", "Provider", StreamDebridCacheState.CACHED))
+        val final = group.copy(streams = listOf(checked, direct))
+        val resolverMatch = StreamAutoPlayEvaluation(stream = checked, readyStreams = listOf(checked))
+
+        assertFalse(shouldSettleTimedOutAutoPlay(noMatch, listOf(preview)))
+        assertTrue(shouldSettleTimedOutAutoPlay(directMatch, listOf(preview)), "An actual direct match still wins at timeout")
+        assertTrue(shouldSettleTimedOutAutoPlay(resolverMatch, listOf(final)))
+        assertTrue(shouldSettleTimedOutAutoPlay(noMatch, listOf(final)))
+        assertTrue(shouldSettleTimedOutAutoPlay(noMatch, listOf(preview), StreamAutoPlaySource.ENABLED_PLUGINS_ONLY),
+            "An excluded add-on cannot delay the plugin-only policy")
+        assertTrue(shouldSettleTimedOutAutoPlay(noMatch, listOf(preview), selectedAddons = setOf("Other")),
+            "An explicitly excluded add-on cannot delay timeout")
+        assertTrue(shouldSettleTimedOutAutoPlay(noMatch, listOf(preview.copy(isLoading = false))),
+            "Retired previews cannot extend the wait forever")
     }
 }
