@@ -1,0 +1,4 @@
+<resources>
+    <string name="collections_editor_duplicate_folder_draft">Duplicate as new draft</string>
+    <string name="collections_editor_duplicate_folder_title">%1$s (copy)</string>
+</resources>

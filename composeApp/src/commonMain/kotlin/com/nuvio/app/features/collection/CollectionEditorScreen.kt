@@ -47,10 +47,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateDpAsState
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -72,6 +75,7 @@ import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.trakt.TraktPublicListSearchResult
+import kotlinx.atomicfu.atomic
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableCollectionItemScope
@@ -626,6 +630,21 @@ private fun FolderListItem(
     }
 }
 
+/** A contextual editor action only for a currently saved folder, never a permanent grid control. */
+@Composable
+internal fun CollectionFolderDuplicateDraftAction(
+    state: CollectionEditorUiState,
+    hasCurrentOwner: Boolean,
+    onDuplicate: (CollectionEditorUiState, String) -> Unit,
+) {
+    if (!hasCurrentOwner || !state.canDuplicateFolderDraft()) return
+    val folder = state.editingFolder ?: return
+    val copyTitle = stringResource(Res.string.collections_editor_duplicate_folder_title, folder.title)
+    TextButton(onClick = { onDuplicate(state, copyTitle) }) {
+        Text(stringResource(Res.string.collections_editor_duplicate_folder_draft))
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FolderEditorPage(
@@ -635,6 +654,12 @@ private fun FolderEditorPage(
     onSave: () -> Unit,
 ) {
     val folder = state.editingFolder ?: return
+    val screenActive = LocalScreenActive.current
+    val currentScreenActive by rememberUpdatedState(screenActive)
+    val duplicateLifetime = remember(state.editorSessionIdentity, folder.id) { atomic(true) }
+    DisposableEffect(duplicateLifetime) {
+        onDispose { duplicateLifetime.value = false }
+    }
     val bottomInset = nuvioSafeBottomPadding()
     val catalogPickerTitle = stringResource(Res.string.collections_editor_select_catalogs)
     val tmdbSourcePickerTitle = stringResource(Res.string.collections_editor_tmdb_sources)
@@ -675,6 +700,16 @@ private fun FolderEditorPage(
                             value = folder.title,
                             onValueChange = { CollectionEditorRepository.updateFolderTitle(it) },
                             placeholder = stringResource(Res.string.collections_editor_placeholder_folder),
+                        )
+                        CollectionFolderDuplicateDraftAction(
+                            state = state,
+                            hasCurrentOwner = screenActive &&
+                                CollectionEditorRepository.hasDuplicateFolderDraftOwner(state),
+                            onDuplicate = { expected, copyTitle ->
+                                CollectionEditorRepository.duplicateFolderDraft(expected, copyTitle) {
+                                    duplicateLifetime.value && currentScreenActive
+                                }
+                            },
                         )
                     }
                 }
