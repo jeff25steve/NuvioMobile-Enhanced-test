@@ -8,14 +8,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.logging.InAppDiagnosticCategory
@@ -27,6 +29,7 @@ import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogSurface
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import nuvio.composeapp.generated.resources.*
@@ -37,20 +40,25 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun DebugDiagnosticsEntry(
     isTablet: Boolean,
-    readSnapshot: () -> InAppLogDiagnosticSummary = InAppLogger::diagnosticSummary,
+    readSnapshot: () -> InAppLogDiagnosticSummary = { InAppLogger.diagnosticSummary() },
 ) {
     val latestReader = rememberUpdatedState(readSnapshot)
     val session = remember { DebugDiagnosticsSession { latestReader.value() } }
+    val active = LocalScreenActive.current
+    val currentActive = rememberUpdatedState(active)
+    DisposableEffect(session) { onDispose { session.retire() } }
+    SideEffect { if (!active) session.close() }
     SettingsNavigationRow(
         title = stringResource(Res.string.debug_diagnostics_title),
         description = stringResource(Res.string.debug_diagnostics_description),
         isTablet = isTablet,
-        onClick = session::open,
+        enabled = active,
+        onClick = { if (currentActive.value) session.open() },
     )
-    session.snapshot?.let { snapshot ->
+    session.snapshot?.takeIf { active }?.let { snapshot ->
         DebugDiagnosticsDialog(
             snapshot = snapshot,
-            onRefresh = session::refresh,
+            onRefresh = { if (currentActive.value) session.refresh() },
             onDismiss = session::close,
         )
     }
@@ -63,22 +71,28 @@ private fun DebugDiagnosticsDialog(
     onDismiss: () -> Unit,
 ) {
     val parentDensity = LocalDensity.current
+    val parentLayoutDirection = LocalLayoutDirection.current
     DialogSurface(onDismissRequest = onDismiss) {
         // A platform dialog can introduce a separate density scope. Retain the
         // larger caller text scale only on the same display density.
         val dialogDensity = LocalDensity.current
         val contentDensity = if (dialogDensity.density == parentDensity.density &&
             parentDensity.fontScale > dialogDensity.fontScale
-        ) Density(dialogDensity.density, parentDensity.fontScale) else dialogDensity
-        CompositionLocalProvider(LocalDensity provides contentDensity) {
+        ) parentDensity else dialogDensity
+        CompositionLocalProvider(
+            LocalDensity provides contentDensity,
+            LocalLayoutDirection provides parentLayoutDirection,
+        ) {
             val tokens = MaterialTheme.nuvio
             Text(
                 text = stringResource(Res.string.debug_diagnostics_title),
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.titleLarge,
                 color = tokens.colors.textPrimary,
             )
             Text(
                 text = stringResource(Res.string.debug_diagnostics_snapshot_note),
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.colors.textSecondary,
             )
@@ -93,6 +107,7 @@ private fun DebugDiagnosticsDialog(
                                 AppVersionConfig.VERSION_NAME,
                                 AppVersionConfig.VERSION_CODE,
                             ),
+                            modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = tokens.colors.textPrimary,
@@ -105,6 +120,7 @@ private fun DebugDiagnosticsDialog(
                                 snapshot.retainedCount,
                                 snapshot.retainedLimit,
                             ),
+                            modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.colors.textSecondary,
                         )
@@ -157,6 +173,7 @@ private fun DebugDiagnosticsDialog(
                         ) {
                             Text(
                                 text = stringResource(Res.string.debug_diagnostics_startup_unavailable),
+                                modifier = Modifier.fillMaxWidth(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = tokens.colors.textSecondary,
                             )
@@ -178,6 +195,7 @@ private fun DebugDiagnosticsDialog(
                             if (startup.recordedSlowCriticalWarning) {
                                 Text(
                                     text = stringResource(Res.string.debug_diagnostics_slow_preload),
+                                modifier = Modifier.fillMaxWidth(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = tokens.colors.textPrimary,
                                 )
@@ -185,6 +203,7 @@ private fun DebugDiagnosticsDialog(
                             if (startup.warmupDurationMs.isNotEmpty()) {
                                 Text(
                                     text = stringResource(Res.string.debug_diagnostics_warmup_note),
+                                modifier = Modifier.fillMaxWidth(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.colors.textSecondary,
                                 )
@@ -228,6 +247,7 @@ private fun DebugDiagnosticSection(
     ) {
         Text(
             text = title,
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.nuvio.colors.textPrimary,
             fontWeight = FontWeight.SemiBold,
@@ -244,8 +264,8 @@ private fun DebugDiagnosticFact(label: String, value: String, stacked: Boolean) 
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s2),
         ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textSecondary)
-            Text(value, style = MaterialTheme.typography.bodyLarge, color = tokens.colors.textPrimary, fontWeight = FontWeight.SemiBold)
+            Text(label, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textSecondary)
+            Text(value, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, color = tokens.colors.textPrimary, fontWeight = FontWeight.SemiBold)
         }
     } else {
         Row(

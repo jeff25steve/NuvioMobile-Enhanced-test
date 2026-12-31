@@ -11,16 +11,22 @@ internal class DebugDiagnosticsSession(
 ) {
     var snapshot: InAppLogDiagnosticSummary? by mutableStateOf(null)
         private set
+    private var retired = false
 
     fun open() {
-        if (snapshot == null) snapshot = readSnapshot()
+        if (!retired && snapshot == null) snapshot = readSnapshot()
     }
 
     fun refresh() {
-        if (snapshot != null) snapshot = readSnapshot()
+        if (!retired && snapshot != null) snapshot = readSnapshot()
     }
 
     fun close() {
         snapshot = null
+    }
+
+    fun retire() {
+        retired = true
+        close()
     }
 }

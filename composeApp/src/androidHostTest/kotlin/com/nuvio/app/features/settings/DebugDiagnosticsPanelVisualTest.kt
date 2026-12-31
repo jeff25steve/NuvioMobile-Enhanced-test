@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -22,10 +23,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.app.core.logging.InAppLogEntry
 import com.nuvio.app.core.logging.InAppLogLevel
 import com.nuvio.app.core.logging.summarizeInAppLogs
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.LocalScreenActive
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,12 +47,16 @@ class DebugDiagnosticsPanelVisualTest {
 
     @Test fun phoneLargeTextOpensRefreshesAndClosesOnlyOnExplicitAction() {
         val count = mutableStateOf(3)
+        val active = mutableStateOf(true)
         var reads = 0
         var densityPx = 0f
         compose.setContent {
             NuvioTheme {
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, 2f),
+                    LocalScreenActive provides active.value,
+                ) {
                     densityPx = LocalDensity.current.density
                     Column(Modifier.fillMaxSize()) {
                         SettingsGroup(isTablet = false) {
@@ -64,7 +71,9 @@ class DebugDiagnosticsPanelVisualTest {
         }
         compose.runOnIdle { assertEquals(0, reads) }
         compose.onNode(isDialog()).assertDoesNotExist()
-        compose.onNode(hasText("Diagnostics") and hasClickAction()).assertIsDisplayed().performClick()
+        val entry = compose.onNode(hasText("Diagnostics") and hasClickAction()).assertIsDisplayed()
+        val queuedOpen = checkNotNull(entry.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        entry.performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, reads) }
         assertReadable("Retained logs", 2f)
@@ -88,7 +97,12 @@ class DebugDiagnosticsPanelVisualTest {
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.runOnIdle { assertEquals(2, reads) }
         compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
-        compose.runOnIdle { assertEquals(3, reads) }
+        compose.runOnIdle { assertEquals(3, reads); active.value = false }
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.runOnIdle { queuedOpen(); assertEquals(3, reads) }
+        compose.runOnIdle { active.value = true }
+        compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(4, reads) }
     }
 
     @Test
@@ -114,6 +128,33 @@ class DebugDiagnosticsPanelVisualTest {
         compose.onNodeWithText("Critical preload").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("120 ms").assertIsDisplayed()
         capture("tablet-startup-900")
+        compose.onNode(hasText("Close") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun phoneRtlLargeTextKeepsAllDiagnosticActionsReachable() {
+        compose.setContent {
+            NuvioTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, 2f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        SettingsGroup(isTablet = false) {
+                            DebugDiagnosticsEntry(isTablet = false) { summary(3) }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
+        assertReadable("Retained logs", 2f)
+        capture("phone-rtl-320-200")
+        compose.onNodeWithText("Critical preload").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("120 ms").assertIsDisplayed()
+        compose.onNode(hasText("Refresh") and hasClickAction()).performScrollTo().assertIsDisplayed()
         compose.onNode(hasText("Close") and hasClickAction()).performScrollTo().performClick()
         compose.onNode(isDialog()).assertDoesNotExist()
     }

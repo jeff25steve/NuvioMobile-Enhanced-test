@@ -31,5 +31,18 @@ class DebugDiagnosticsSessionTest {
         session.open()
         assertEquals(3, reads)
     }
+    @Test fun retiredSessionCannotBeReopenedByAQueuedAction() {
+        var reads = 0
+        val session = DebugDiagnosticsSession { reads++; summary(reads) }
+        session.open()
+        assertEquals(1, reads)
+        session.retire()
+        assertNull(session.snapshot)
+        session.open()
+        session.refresh()
+        assertEquals(1, reads)
+        assertNull(session.snapshot)
+    }
+
     private fun summary(count: Int) = InAppLogDiagnosticSummary(count, 3000, emptyMap(), emptyMap())
 }
