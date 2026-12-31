@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
+import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
 
@@ -136,6 +137,27 @@ internal object PlayerPlaybackNetworking {
 
     internal fun createSubtitleHttpDataSourceFactory(): DataSource.Factory =
         OkHttpDataSource.Factory(subtitleHttpClient)
+
+    // Whole-body subtitle consumers historically allow up to 60s between reads.
+    // Share the exact redirect/UA/TLS policy and connection resources, not media defaults.
+    private val rawSubtitleHttpClient by lazy {
+        subtitleHttpClient.newBuilder()
+            .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(120, TimeUnit.SECONDS)
+            // Network interceptors run on every actual exchange, including a
+            // same-origin redirect or a UA retry after admission was revoked.
+            // The raw reader supplies an opaque per-call source-owner fence.
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val admission = request.tag(RemoteSubtitleRequestAdmission::class.java)
+                    ?: throw RemoteSubtitleReadException(RemoteSubtitleFailure.OWNER_CHANGED)
+                admission.requireCurrent()
+                chain.proceed(request)
+            }
+            .build()
+    }
+
+    internal fun createSubtitleHttpCall(request: Request): Call = rawSubtitleHttpClient.newCall(request)
 
     fun createHttpDataSourceFactory(
         defaultHeaders: Map<String, String> = emptyMap(),
