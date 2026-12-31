@@ -1,0 +1,451 @@
+name: Qualify isolated major catalog and queue host evidence v12
+on:
+  push:
+    branches: [dot/research-major-catalog-queue-host-v12-20261231]
+    paths: [.github/workflows/research-combined-feature-host.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: '4f608f18f1b54924da4d306c37f7819431a774dc'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-major-catalog-queue-host-v12
+  cancel-in-progress: false
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-major-catalog-queue-host-v12-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 14
+          persist-credentials: false
+      - name: Admit exact current base and 2 disjoint major draft heads
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-only "$RESEARCH_PARENT" "$GITHUB_SHA")" = ".github/workflows/research-combined-feature-host.yml"
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/android-java27/action.yml)" = 37ee4f486f7f44c31fb5e5f8122ee5a92980f773
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/gradle/maven-central-mirror.init.gradle)" = 5f5f22f1191d773de23e2de590e0bd68c1b674a8
+          test "$(git rev-parse "$RESEARCH_PARENT":scripts/ci/prepare-host-runtime-properties.py)" = 29911474f136fa338b62c2c6710cb1aa160dfa71
+          test "$(git rev-parse "$RESEARCH_PARENT":scripts/gradle/host-test-outcome.init.gradle)" = 2ab27c7c9a785728f2eac00e6a760e7137216367
+          test "$(git rev-parse "$RESEARCH_PARENT":gradle/wrapper/gradle-wrapper.properties)" = 1768ef23d1bfb3a581afb6131787c3080fa5ae5c
+          git fetch --no-tags --depth=12 origin \
+            +refs/pull/930/head:refs/remotes/pull/930/head \
+            +refs/pull/931/head:refs/remotes/pull/931/head
+          git worktree add --detach "$work" "$RESEARCH_PARENT"
+          test "$(git -C "$work" rev-parse HEAD)" = "$RESEARCH_PARENT"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+          python3 - "$RESEARCH_PARENT" "$work" "$evidence" <<'PY'
+          import pathlib, subprocess, sys
+          base, work, evidence = sys.argv[1:]
+          features = {
+            "930": {
+              "head": "3cdf3b3f791583af9037da2e84b601da46a1c658",
+              "base": "4f608f18f1b54924da4d306c37f7819431a774dc",
+              "parents": [
+                "c11c5b144ba56591c3489410d71025a7b0ba93b3"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/DownloadQueueTerminalHandoffHostTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadQueueDrainGate.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsRepository.kt"
+              ],
+              "preimages": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/DownloadQueueTerminalHandoffHostTest.kt": "",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadQueueDrainGate.kt": "",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsRepository.kt": "6cc2250468cbcd4b530b0fc4322c4ffac75f0041"
+              }
+            },
+            "931": {
+              "head": "5fcf048b6701c0dbd648e242a3e01c1a66ea79e3",
+              "base": "4f608f18f1b54924da4d306c37f7819431a774dc",
+              "parents": [
+                "8bae3f94230d6104a41f642e494e4316a181fb27"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/catalog/CatalogPageProjectionGridTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogPageProjection.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogRepository.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/catalog/CatalogPageProjectionTest.kt"
+              ],
+              "preimages": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/catalog/CatalogPageProjectionGridTest.kt": "",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogPageProjection.kt": "",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogRepository.kt": "88bbde5cbafeea0a828d8a84f9982dfc56de8a80",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt": "09b97194278ac357e22e709675ce48c6db3debbe",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/catalog/CatalogPageProjectionTest.kt": ""
+              }
+            }
+          }
+          overlays = [
+            [
+              930,
+              "3cdf3b3f791583af9037da2e84b601da46a1c658",
+              "1801d018b9497cdf5980b5ed67212c9ce7b98f7b",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/DownloadQueueTerminalHandoffHostTest.kt",
+              "added"
+            ],
+            [
+              930,
+              "3cdf3b3f791583af9037da2e84b601da46a1c658",
+              "fc56ec6652defdde1b84de2a7e733a0f05f405d0",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadQueueDrainGate.kt",
+              "added"
+            ],
+            [
+              930,
+              "3cdf3b3f791583af9037da2e84b601da46a1c658",
+              "43530948e5a1c694f68a06f60bef3569b00ba911",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsRepository.kt",
+              "modified"
+            ],
+            [
+              931,
+              "5fcf048b6701c0dbd648e242a3e01c1a66ea79e3",
+              "23476e3bc09fc797427f8ec846ee7e149934de6d",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/catalog/CatalogPageProjectionGridTest.kt",
+              "added"
+            ],
+            [
+              931,
+              "5fcf048b6701c0dbd648e242a3e01c1a66ea79e3",
+              "953e73acb5cdda91d8d7bb394e8b9c5cad1e98cf",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogPageProjection.kt",
+              "added"
+            ],
+            [
+              931,
+              "5fcf048b6701c0dbd648e242a3e01c1a66ea79e3",
+              "f8eb3e7f0a9c29c5ffb64e0575347094f8bfbac2",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogRepository.kt",
+              "modified"
+            ],
+            [
+              931,
+              "5fcf048b6701c0dbd648e242a3e01c1a66ea79e3",
+              "ce21e7168c06f7bde7f0b0c499b16a54113afced",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt",
+              "modified"
+            ],
+            [
+              931,
+              "5fcf048b6701c0dbd648e242a3e01c1a66ea79e3",
+              "e1e7109baab504543130683444b78868b869db01",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/catalog/CatalogPageProjectionTest.kt",
+              "added"
+            ]
+          ]
+          controls = {
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/catalog/CatalogPaginationStateTest.kt": "7d25a08dff82b385a2b3a925b31b4ad6a02438ac",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/catalog/CatalogRequestOwnershipTest.kt": "4b7efb19fb594c5a8c43fc8b33a318df991404d9",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadQueuePolicyTest.kt": "786ef14e07ff9c4b8787ff401c1fb907a0c3b6f1",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/features/downloads/DownloadProfileOwnershipTest.kt": "e04056df4b57e7da11b77de9c5d750636c95eb31",
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/AndroidDownloadLifecycleTest.kt": "06da179be101da3de5973f51b9d48ad1508927f1",
+            "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/AndroidDownloadFailureProjectionTest.kt": "1798cc86024b12a8219d8d6f38b3e34954349d63",
+            "composeApp/src/commonTest/kotlin/com/nuvio/app/core/ui/DuplicateSafeLazyKeysTest.kt": "6081ce19592a186d44ed31e74950c1c63f5abfb0"
+          }
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          def parents(commit):
+              header = git("cat-file", "-p", commit).split("\n\n", 1)[0].splitlines()
+              return [line.split()[1] for line in header if line.startswith("parent ")]
+          assert base == "4f608f18f1b54924da4d306c37f7819431a774dc"
+          assert len(features) == 2
+          expected_paths = {row[3] for row in overlays}
+          assert len(expected_paths) == len(overlays) == 8
+          assert expected_paths == {p for f in features.values() for p in f["paths"]}
+          assert not (expected_paths & controls.keys())
+          rows = []
+          for pr, feature in features.items():
+              head, base_ref = feature["head"], feature["base"]
+              assert git("rev-parse", f"refs/remotes/pull/{pr}/head") == head, pr
+              assert parents(head) == feature["parents"], pr
+              assert parents(feature["parents"][0]) == [base], pr
+              assert base_ref == base, pr
+              subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
+              assert set(git("diff", "--name-only", base, head).splitlines()) == set(feature["paths"]), pr
+              rows.append(f"pr={pr} head={head} base={base} ordered_parents={','.join(feature['parents'])}")
+          for pr, head, blob, path, status in overlays:
+              feature = features[str(pr)]
+              assert head == feature["head"] and path in feature["paths"], path
+              assert path.startswith("composeApp/src/") and ".." not in pathlib.PurePosixPath(path).parts
+              assert status in {"added", "modified"}, path
+              assert git("ls-tree", head, "--", path) == f"100644 blob {blob}\t{path}", path
+              preimage = git("ls-tree", base, "--", path)
+              assert preimage == (f"100644 blob {feature['preimages'][path]}\t{path}" if feature["preimages"][path] else ""), path
+              assert (status == "added") == (preimage == ""), path
+              target = pathlib.Path(work, path)
+              subprocess.run(["git", "-C", work, "restore", "--source", head, "--staged", "--worktree", "--", path], check=True)
+              assert target.is_file() and not target.is_symlink(), path
+              assert git("-C", work, "hash-object", str(target)) == blob, path
+              rows.append(f"{pr} {blob} {path}")
+          for path, blob in controls.items():
+              assert git("ls-tree", base, "--", path) == f"100644 blob {blob}\t{path}", path
+              target = pathlib.Path(work, path)
+              assert target.is_file() and not target.is_symlink()
+              assert git("-C", work, "hash-object", str(target)) == blob
+              rows.append(f"control {blob} {path}")
+          assert set(git("-C", work, "diff", "--cached", "--name-only", base).splitlines()) == expected_paths
+          assert not git("-C", work, "diff", "--name-only")
+          pathlib.Path(evidence, "source-blobs.txt").write_text("\n".join(rows) + "\n")
+          PY
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute exact major candidate and original control tests
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$RESEARCH_PARENT"
+          test "$(git diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 8
+          test -z "$(git diff --name-only)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.features.downloads.DownloadQueueTerminalHandoffHostTest'
+            --tests 'com.nuvio.app.features.catalog.CatalogPageProjectionGridTest'
+            --tests 'com.nuvio.app.features.catalog.CatalogPageProjectionTest'
+            --tests 'com.nuvio.app.features.catalog.CatalogPaginationStateTest'
+            --tests 'com.nuvio.app.features.catalog.CatalogRequestOwnershipTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadQueuePolicyTest'
+            --tests 'com.nuvio.app.features.downloads.DownloadProfileOwnershipTest'
+            --tests 'com.nuvio.app.features.downloads.AndroidDownloadLifecycleTest'
+            --tests 'com.nuvio.app.features.downloads.AndroidDownloadFailureProjectionTest'
+            --tests 'com.nuvio.app.core.ui.DuplicateSafeLazyKeysTest'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+            "com.nuvio.app.features.downloads.DownloadQueueTerminalHandoffHostTest": [
+              "terminalHandoffFillsVacatedSlotButNotOtherwiseBlockedShow",
+              "synchronousTerminalBurstsAreIterativeAndPreserveOrdering",
+              "staleAndUnchangedTerminalCallbacksCannotRetireOrWakeNewGeneration",
+              "replacementDuringTerminalUpdateDoesNotRetireNewHandle",
+              "currentOwnerSupersedesPendingRetiredOwnerWithoutReentrancy",
+              "failedDrainReleasesGateAndTerminalFailureRetiresExactOperation",
+              "concurrentRequestWhileDrainingCannotLoseTheExitWakeup",
+              "conflatedNativeProgressStillCommitsTheExactQueuedTerminalState"
+            ],
+            "com.nuvio.app.features.catalog.CatalogPageProjectionGridTest": [
+              "pagedGridKeepsKeysAndRememberedItemAcrossPageAndPatternChanges",
+              "ordinaryListStillUsesCollisionSafeKeysWhenSwitchingFromPagedGrid"
+            ],
+            "com.nuvio.app.features.catalog.CatalogPageProjectionTest": [
+              "samePatternOnlyResolvesNewUniqueRowsAndRetainsPrefixIdentity",
+              "blankPatternAvoidsAllPosterTransformWorkAndRetainsPrefix",
+              "changedPatternReprojectsExactlyExistingLegacySemanticsIncludingMissingValuesAndBlank",
+              "exactTypedKeysAndFirstOccurrenceOrderStayUnchanged",
+              "unchangedDuplicatePageReusesPublishedRowsAndKeyedView",
+              "obsoleteOrForeignSelectionCannotMutateAcceptedIndex",
+              "pagesKeepListAndIndexedKeyedSemanticsAcrossChunkBoundaries",
+              "longCatalogDoesLinearPosterVisitsRatherThanCumulativeResolutions"
+            ],
+            "com.nuvio.app.features.catalog.CatalogPaginationStateTest": [
+              "pagination advances by returned raw item count",
+              "pagination advances through duplicate page with returned next skip",
+              "pagination stops after duplicate page limit",
+              "pagination support matches skip extra case insensitively"
+            ],
+            "com.nuvio.app.features.catalog.CatalogRequestOwnershipTest": [
+              "same request key is not enough to accept a superseded job",
+              "a completed request cannot publish after the active key changes",
+              "a different catalog or release filter never renders a previous catalog state",
+              "publication owner and generation both have to match across forced refreshes"
+            ],
+            "com.nuvio.app.features.downloads.DownloadQueuePolicyTest": [
+              "network policy blocks starts",
+              "queued items remain queued while network policy disallows downloads",
+              "total limit blocks starts",
+              "per show limit blocks starts",
+              "max shows blocks new show",
+              "movie with null show key may start",
+              "next queued is oldest eligible and skips blocked item",
+              "blocked network does not traverse a large queue",
+              "full download allowance does not traverse queued items",
+              "selection matches original queue ordering and limits across mixed queues"
+            ],
+            "com.nuvio.app.features.downloads.DownloadProfileOwnershipTest": [
+              "profileKeySeparatesTheSameDownloadIdAcrossAccounts",
+              "profileKeySeparatesADeletedAndRecreatedProfileAtTheSameIndex",
+              "profileCleanupPlanKeepsOnlyOperationsOwnedByTheDeletedAccountAndIndex",
+              "profileCleanupPlanIncludesPersistedAndVisibleItemsOncePerDestination",
+              "updateChangesOnlyTheMatchingDownloadAndPreservesListOrder",
+              "updateReturnsNullWhenDownloadIsAbsentOrAlreadyUnchanged",
+              "completedDownloadWithMissingFileBecomesRetryableWithoutLosingItsSource",
+              "markingNonCompletedDownloadUnavailableDoesNotChangeItsState"
+            ],
+            "com.nuvio.app.features.downloads.AndroidDownloadLifecycleTest": [
+              "scheduledDownloadsArePersistedUserInitiatedTransfers",
+              "completedManagedTransfersAreExcludedFromNotificationTracking",
+              "transferStateAndCredentialsSurviveProcessRecreation",
+              "missingSystemJobIsPausedInsteadOfSilentlyRescheduling",
+              "staleWorkerCannotOverwriteAResumedTransfer",
+              "pauseIfDownloadingOnlyTransitionsTheMatchingActiveGeneration",
+              "pauseIfDownloadingCannotRewindACompletedTransfer",
+              "stalePauseCannotChangeAResumedGeneration",
+              "schedulerPauseReturnsTheCompletedStateInsteadOfRewindingIt",
+              "backgroundExecutionDoesNotNeedRepositoryOrActivityCallbacks",
+              "pausedTransferIsNotRestartedBySystemRedelivery",
+              "completedRenameIsRecoveredAfterProcessDeathBeforeStateCommit",
+              "cancellingWorkerAfterUserPauseKeepsPausedStateAndPartialBytes",
+              "schedulerLifecycleLockSerializesCriticalSectionsAcrossThreads"
+            ],
+            "com.nuvio.app.features.downloads.AndroidDownloadFailureProjectionTest": [
+              "actualInvalidProviderHeaderCannotBecomePersistedOrForwardedErrorText",
+              "legacyTransferRecordAndRawUpdateAreScrubbedWithoutChangingGenerationOrStatus",
+              "actionableTypedHttpRangeTimeoutAndIoFailuresRemainUseful"
+            ],
+            "com.nuvio.app.core.ui.DuplicateSafeLazyKeysTest": [
+              "duplicate lazy keys receive stable occurrence suffixes",
+              "generated keys never collide with existing literal keys",
+              "distinct base keys with identical string forms stay distinct",
+              "key cache reuses one projection for the same source instance",
+              "key cache rebuilds projection when source instance changes"
+            ]
+          }
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              names = []
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  method = case.get("name")
+                  assert method is not None, case.attrib
+                  # JUnit4 normally reports the exact JVM method; allow only its optional empty argument suffix.
+                  method = method.removesuffix("()")
+                  names.append(method)
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, method))
+              assert len(set(names)) == len(names), name
+              assert int(suite.get("tests", "-1")) == len(names), name
+              for attribute in ("failures", "errors", "skipped"):
+                  if int(suite.get(attribute, "0")):
+                      failures.append((name, attribute, suite.get(attribute)))
+              actual[name] = names
+          print("ACTUAL-FOCUSED-INVENTORY", {name: sorted(methods) for name, methods in actual.items()})
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert set(actual) == set(expected), (set(actual), set(expected))
+          for name, methods in expected.items():
+              assert sorted(actual[name]) == sorted(methods), (name, actual[name], methods)
+          assert sum(map(len, actual.values())) == 66
+          assert not failures, failures
+          print("66 exact focused candidate and control tests passed on isolated graph; research only, not ordinary Android/R8 gate.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-major-v12-catalog-queue-host-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
