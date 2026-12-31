@@ -24,6 +24,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -36,7 +37,7 @@ private fun PlayerScreenRuntime.nextEpisodeTimingPlan() = nextEpisodeTimingCache
     minutes = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
 )
 
-internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
+internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(allowPreload: Boolean = true): Boolean {
     // The episode picker owns the interactive stream search while it is open.
     // Do not let a threshold-triggered preload or auto-advance replace its selection.
     if (showEpisodesPanel) return false
@@ -45,7 +46,7 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
         isShortPlaceholderDuration(playbackSnapshot.durationMs)
     ) return false
     // Preload: trigger source fetch before the button appears
-    if (playerSettingsUiState.preloadNextEpisodeSources && !nextEpisodePreloadTriggered && nextEpisodeInfo != null && !isNetworkOffline()) {
+    if (allowPreload && playerSettingsUiState.preloadNextEpisodeSources && !nextEpisodePreloadTriggered && nextEpisodeInfo != null && !isNetworkOffline()) {
         val preloadLeadMs = maxOf(playerSettingsUiState.streamAutoPlayTimeoutSeconds.toLong() * 1_000L, 10_000L)
             .coerceAtMost(30_000L)
         val timing = nextEpisodeTimingPlan()
@@ -66,6 +67,8 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
 }
 
 internal fun PlayerScreenRuntime.cancelNextEpisodeAutoPlay() {
+    nextEpisodeAutoPlayGeneration = null
+    nextEpisodeAutoPlayPreparing = false
     nextEpisodeAutoPlayJob?.cancel()
     nextEpisodeAutoPlayJob = null
     nextEpisodeAutoPlayAutomatic = false
@@ -91,12 +94,26 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     onSourceNameChanged: (String?) -> Unit,
     onCountdownChanged: (Int?) -> Unit,
     onNextEpisodeCardVisibleChanged: (Boolean) -> Unit,
+    isAutomaticRequestCurrent: (() -> Boolean)? = null,
+    onAutomaticEpisodeStreamSelected: (CoroutineScope.(StreamItem, MetaVideo, PlayerSourceFallbackTried) -> Unit)? = null,
+    onAutomaticPreparationChanged: (Boolean) -> Unit = {},
 ): Job? {
     val nextVideoId = nextEpisodeInfo?.videoId ?: return null
-    val nextVideo = allEpisodes.firstOrNull { video -> video.id == nextVideoId } ?: return null
+    val nextVideo = allEpisodes.firstOrNull { video ->
+        video.id == nextVideoId && (isAutomaticRequestCurrent == null ||
+            (video.season == nextEpisodeInfo.season && video.episode == nextEpisodeInfo.episode))
+    } ?: return null
     if (nextEpisodeInfo.hasAired != true) return null
 
-    val downloadedNextEpisode = DownloadsRepository.findPlayableDownload(
+    val downloadedNextEpisode = if (isAutomaticRequestCurrent != null) {
+        DownloadsRepository.findPlayableDownloadForExactEpisode(
+            parentMetaId = parentMetaId,
+            parentMetaType = parentMetaType,
+            seasonNumber = nextVideo.season,
+            episodeNumber = nextVideo.episode,
+            videoId = nextVideo.id,
+        )
+    } else DownloadsRepository.findPlayableDownload(
         parentMetaId = parentMetaId,
         seasonNumber = nextVideo.season,
         episodeNumber = nextVideo.episode,
@@ -108,7 +125,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     }
 
     // Offline: the auto-play fan-out is a network search, so skip it entirely.
-    if (isNetworkOffline()) return null
+    if (isNetworkOffline() || isAutomaticRequestCurrent?.invoke() == false) return null
 
     previousJob?.cancel()
     onSearchingChanged(true)
@@ -165,6 +182,14 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     }
 
     return launch {
+        fun automaticRequestRetired(): Boolean {
+            if (isAutomaticRequestCurrent?.invoke() != false) return false
+            onSearchingChanged(false)
+            onCountdownChanged(null)
+            onSourceNameChanged(null)
+            return true
+        }
+        if (automaticRequestRetired()) return@launch
         // Connectivity may have dropped between the request and the actual search.
         if (isNetworkOffline()) {
             onSearchingChanged(false)
@@ -325,6 +350,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         // A debrid result that cannot be played (expired, no longer cached, a failed resolve) moves
         // on to the next source auto selection would pick when falling back is on, the way the
         // stream screen does. Only the last failure is shown.
+        if (automaticRequestRetired()) return@launch
         val resolveRun = selectedStream?.let { stream ->
             resolveWithSourceFallback<StreamItem, DirectDebridPlayableResult>(
                 first = stream,
@@ -353,6 +379,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 },
             )
         }
+        if (automaticRequestRetired()) return@launch
         resolveRun?.failure?.let { result ->
             result.toastMessage()?.let { NuvioToastController.show(it) }
             PlayerStreamsRepository.loadEpisodeStreams(
@@ -369,10 +396,27 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         if (selected != null) {
             onSourceNameChanged((selected.name?.takeIf { it.isNotBlank() } ?: selected.addonName).trim())
             for (i in 3 downTo 1) {
+                if (automaticRequestRetired()) return@launch
                 onCountdownChanged(i)
                 delay(1000)
             }
-            onEpisodeStreamSelected(selected, nextVideo, resolveRun.tried)
+            if (automaticRequestRetired()) return@launch
+            if (onAutomaticEpisodeStreamSelected != null) {
+                // Async automatic preparation is a child of this job, not of the
+                // entire player session. Show the existing searching state while it
+                // completes and keep the countdown from starting another request.
+                onCountdownChanged(null)
+                onSearchingChanged(true)
+                onAutomaticPreparationChanged(true)
+                try {
+                    coroutineScope { onAutomaticEpisodeStreamSelected.invoke(this, selected, nextVideo, resolveRun.tried) }
+                } finally {
+                    onAutomaticPreparationChanged(false)
+                    onSearchingChanged(false)
+                }
+            } else {
+                onEpisodeStreamSelected(selected, nextVideo, resolveRun.tried)
+            }
             onNextEpisodeCardVisibleChanged(false)
             onCountdownChanged(null)
             onSourceNameChanged(null)
