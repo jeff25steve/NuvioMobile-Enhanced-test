@@ -22,9 +22,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.logging.InAppLogLevel
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.ui.LocalScreenActive
+import kotlinx.atomicfu.atomic
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs_description
@@ -50,8 +54,7 @@ import nuvio.composeapp.generated.resources.settings_advanced_debugging_showing_
 import nuvio.composeapp.generated.resources.settings_advanced_section_debugging
 import org.jetbrains.compose.resources.stringResource
 
-private const val ALL_FILTER_VALUE = "__all__"
-private const val MAX_DISPLAYED_LOG_LINES = 500
+private const val ALL_FILTER_VALUE = DEBUG_LOG_ALL_FILTER_VALUE
 
 internal fun LazyListScope.debugLogsSettingsContent(
     isTablet: Boolean,
@@ -71,30 +74,35 @@ private fun DebugLogsSection(
     highlightedSearchAnchorKey: String?,
 ) {
     val clipboardManager = LocalClipboardManager.current
-    val logEntries by InAppLogger.entries.collectAsState()
+    val screenActive = LocalScreenActive.current
+    val currentScreenActive by rememberUpdatedState(screenActive)
+    val logEntries = collectActiveDebugLogEntries(InAppLogger.entries, screenActive)
     var selectedCategory by rememberSaveable { mutableStateOf(ALL_FILTER_VALUE) }
     var selectedLevel by rememberSaveable { mutableStateOf(ALL_FILTER_VALUE) }
-
-    val categoryOptions = buildList {
-        add(ALL_FILTER_VALUE)
-        addAll(logEntries.map { it.category }.distinct().sorted())
-        if (selectedCategory != ALL_FILTER_VALUE && selectedCategory !in this) {
-            add(selectedCategory)
+    val memo = remember(screenActive) { DebugLogViewerMemo() }
+    val actionLifetime = remember(memo) { atomic(true) }
+    DisposableEffect(memo, actionLifetime) {
+        onDispose {
+            actionLifetime.value = false
+            memo.clear()
         }
     }
-    val levelOptions = buildList {
-        add(ALL_FILTER_VALUE)
-        addAll(InAppLogLevel.values().map { it.label })
+
+    val renderedCategory = selectedCategory
+    val renderedLevel = selectedLevel
+    val window = memo.project(logEntries, renderedCategory, renderedLevel)
+    val categoryOptions = window.categoryOptions
+    val levelOptions = remember {
+        buildList {
+            add(ALL_FILTER_VALUE)
+            addAll(InAppLogLevel.values().map { it.label })
+        }
     }
-    val filteredEntries = logEntries.filter { entry ->
-        (selectedCategory == ALL_FILTER_VALUE || entry.category == selectedCategory) &&
-            (selectedLevel == ALL_FILTER_VALUE || entry.level.label == selectedLevel)
-    }
-    val displayedEntries = filteredEntries.takeLast(MAX_DISPLAYED_LOG_LINES)
-    val logText = displayedEntries.joinToString(separator = "\n") { it.line }
+    val displayedEntries = window.entries
+    val logText = memo.textFor(displayedEntries)
     val viewerText = when {
         logEntries.isEmpty() -> stringResource(Res.string.settings_advanced_debugging_empty)
-        filteredEntries.isEmpty() -> stringResource(Res.string.settings_advanced_debugging_no_filter_matches)
+        window.filteredCount == 0 -> stringResource(Res.string.settings_advanced_debugging_no_filter_matches)
         else -> logText
     }
 
@@ -124,7 +132,12 @@ private fun DebugLogsSection(
                 searchAnchorKey = "debug-copy-logs",
                 highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                 onClick = {
-                    clipboardManager.setText(AnnotatedString(logText))
+                    if (actionLifetime.value && currentScreenActive &&
+                        selectedCategory == renderedCategory && selectedLevel == renderedLevel &&
+                        debugLogViewerEntriesStillRetained(displayedEntries, InAppLogger.entries.value)
+                    ) {
+                        clipboardManager.setText(AnnotatedString(logText))
+                    }
                 },
             )
             SettingsGroupDivider(isTablet = isTablet)
@@ -135,7 +148,7 @@ private fun DebugLogsSection(
                 isTablet = isTablet,
                 searchAnchorKey = "debug-clear-logs",
                 highlightedSearchAnchorKey = highlightedSearchAnchorKey,
-                onClick = InAppLogger::clear,
+                onClick = { if (actionLifetime.value && currentScreenActive) InAppLogger.clear() },
             )
             SettingsGroupDivider(isTablet = isTablet)
             SettingsSearchAnchorContainer(
@@ -145,9 +158,9 @@ private fun DebugLogsSection(
                 Box(modifier = anchorModifier.fillMaxWidth()) {
                     DebugLogTextPanel(
                         text = viewerText,
-                        isEmpty = logEntries.isEmpty() || filteredEntries.isEmpty(),
+                        isEmpty = displayedEntries.isEmpty(),
                         displayedCount = displayedEntries.size,
-                        filteredCount = filteredEntries.size,
+                        filteredCount = window.filteredCount,
                         retainedCount = logEntries.size,
                         retainedLimit = InAppLogger.maxRetainedEntries,
                         isTablet = isTablet,
