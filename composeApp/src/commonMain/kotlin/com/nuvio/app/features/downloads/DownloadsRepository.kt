@@ -496,6 +496,7 @@ object DownloadsRepository {
         stream: StreamItem,
         episodeOverview: String? = null,
         showMeta: MetaDetails? = null,
+        offlineMetadataMemo: OfflineBatchMetadataMemo? = null,
     ): DownloadEnqueueResult {
         val owner = ensureLoadedForCurrentProfile()
 
@@ -588,6 +589,7 @@ object DownloadsRepository {
         publish(currentItems)
         updateOfflineMetadata(
             meta = showMeta,
+            batchMemo = offlineMetadataMemo,
             parentMetaId = parentMetaId,
             parentMetaType = parentMetaType,
             title = title,
@@ -611,12 +613,13 @@ object DownloadsRepository {
     }
 
     private fun updateOfflineMetadata(
-        meta: MetaDetails?, parentMetaId: String, parentMetaType: String, title: String,
+        meta: MetaDetails?, batchMemo: OfflineBatchMetadataMemo?, parentMetaId: String, parentMetaType: String, title: String,
         logo: String?, poster: String?, background: String?, videoId: String, episodeTitle: String?,
         episodeThumbnail: String?, episodeOverview: String?, seasonNumber: Int?, episodeNumber: Int?,
     ) {
         if (meta != null) {
-            OfflineMetadataRepository.merge(meta)
+            if (batchMemo != null) OfflineMetadataRepository.mergeForBatch(meta, batchMemo)
+            else OfflineMetadataRepository.merge(meta)
         } else {
             OfflineMetadataRepository.recordBasic(
                 showId = parentMetaId, type = parentMetaType, title = title, logo = logo,

@@ -40,46 +40,51 @@ internal object BatchDownloadQueuer {
     fun queue(meta: MetaDetails, items: List<BatchQueueItem>, owner: BatchSourcePlanIdentity): Boolean {
         if (!owner.isCurrent()) return false
         scope.launch(queueJob + Dispatchers.Default) {
-            var failedCount = 0
-            for (item in items) {
-                if (!owner.isCurrent()) break
-                val target = meta.batchTargetFor(item.episode, item.season)
-                val resolved = resolveOwnedBatchSource(owner::isCurrent) {
-                    resolveDownloadableStream(item.stream, target)
-                } ?: break
-                val streamToEnqueue = when (resolved) {
-                    is StreamCandidateResolution.Success -> resolved.stream
-                    StreamCandidateResolution.MissingApiKey -> {
-                        // Only debrid sources need the key; other episodes may use direct links.
-                        InAppLogger.warn("Downloads/Batch", "Missing debrid API key, skipping S${target.season}E${target.episode}")
-                        failedCount++
-                        continue
+            val metadataMemo = if (items.size >= 8) OfflineBatchMetadataMemo(meta, owner::isCurrent) else null
+            try {
+                var failedCount = 0
+                for (item in items) {
+                    if (!owner.isCurrent()) break
+                    val target = meta.batchTargetFor(item.episode, item.season)
+                    val resolved = resolveOwnedBatchSource(owner::isCurrent) {
+                        resolveDownloadableStream(item.stream, target)
+                    } ?: break
+                    val streamToEnqueue = when (resolved) {
+                        is StreamCandidateResolution.Success -> resolved.stream
+                        StreamCandidateResolution.MissingApiKey -> {
+                            // Only debrid sources need the key; other episodes may use direct links.
+                            InAppLogger.warn("Downloads/Batch", "Missing debrid API key, skipping S${target.season}E${target.episode}")
+                            failedCount++
+                            continue
+                        }
+                        is StreamCandidateResolution.Failed -> {
+                            InAppLogger.warn("Downloads/Batch", "Skipping S${target.season}E${target.episode}: ${resolved.reason}")
+                            failedCount++
+                            continue
+                        }
                     }
-                    is StreamCandidateResolution.Failed -> {
-                        InAppLogger.warn("Downloads/Batch", "Skipping S${target.season}E${target.episode}: ${resolved.reason}")
-                        failedCount++
-                        continue
-                    }
-                }
 
-                val didEnqueue = withContext(Dispatchers.Main) {
-                    if (!owner.isCurrent()) return@withContext false
-                    if (!enqueue(meta, item.episode, target, streamToEnqueue)) failedCount++
-                    true
+                    val didEnqueue = withContext(Dispatchers.Main) {
+                        if (!owner.isCurrent()) return@withContext false
+                        if (!enqueue(meta, item.episode, target, streamToEnqueue, metadataMemo)) failedCount++
+                        true
+                    }
+                    if (!didEnqueue) break
                 }
-                if (!didEnqueue) break
-            }
-            if (failedCount > 0 && owner.isCurrent()) {
-                val message = if (failedCount == 1) {
-                    Res.string.batch_download_failed_single
-                } else {
-                    Res.string.batch_download_failed_multiple
+                if (failedCount > 0 && owner.isCurrent()) {
+                    val message = if (failedCount == 1) {
+                        Res.string.batch_download_failed_single
+                    } else {
+                        Res.string.batch_download_failed_multiple
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (!owner.isCurrent()) return@withContext
+                        val text = getString(message, failedCount)
+                        if (owner.isCurrent()) NuvioToastController.show(text)
+                    }
                 }
-                withContext(Dispatchers.Main) {
-                    if (!owner.isCurrent()) return@withContext
-                    val text = getString(message, failedCount)
-                    if (owner.isCurrent()) NuvioToastController.show(text)
-                }
+            } finally {
+                metadataMemo?.clear()
             }
         }
         return true
@@ -91,7 +96,13 @@ internal object BatchDownloadQueuer {
         queueJob = SupervisorJob()
     }
 
-    private fun enqueue(meta: MetaDetails, episode: MetaVideo, target: BatchEpisodeTarget, stream: StreamItem): Boolean {
+    private fun enqueue(
+        meta: MetaDetails,
+        episode: MetaVideo,
+        target: BatchEpisodeTarget,
+        stream: StreamItem,
+        metadataMemo: OfflineBatchMetadataMemo?,
+    ): Boolean {
         val episodeDetails = episode.takeUnless { target.isSingleTitle }
         val result = DownloadsRepository.enqueueFromStream(
             contentType = meta.type,
@@ -108,6 +119,7 @@ internal object BatchDownloadQueuer {
             episodeThumbnail = episodeDetails?.thumbnail,
             stream = stream,
             showMeta = meta,
+            offlineMetadataMemo = metadataMemo,
         )
         val succeeded = result.isSuccess
         if (!succeeded) InAppLogger.warn("Downloads/Batch", "Enqueue returned ${result.name} for S${target.season}E${target.episode}")

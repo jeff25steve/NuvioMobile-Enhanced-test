@@ -3,6 +3,7 @@ package com.nuvio.app.features.downloads
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.MetaVideo
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -219,6 +220,179 @@ private fun mergeOfflineVideos(
         .take(MAX_STORED_VIDEOS)
 }
 
+/**
+ * Batch-local witness for repeating the same immutable details merge. It never keeps
+ * a second serialized metadata payload or copies embedded source streams, and cannot
+ * outlive the queue owner's batch. A proof is intentionally conservative: any richer
+ * saved row, omitted coordinate, duplicate, cap, changed input or store epoch falls
+ * back to the existing complete merge.
+ */
+class OfflineBatchMetadataMemo internal constructor(
+    meta: MetaDetails,
+    private val isOwnerCurrent: () -> Boolean,
+) {
+    private var expected: MetaDetails? = meta
+    private var witness: InputWitness? = null
+    private var evaluatedStored: StoredOfflineMeta? = null
+    private var evaluatedEpoch: Long = Long.MIN_VALUE
+    private var acceptedStored: StoredOfflineMeta? = null
+    private var acceptedStoredSnapshot: StoredOfflineMeta? = null
+
+    internal fun ownerCurrent(): Boolean {
+        if (expected == null) return false
+        return try {
+            isOwnerCurrent()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            clear()
+            false
+        }
+    }
+
+    internal fun clear() {
+        expected = null
+        witness = null
+        evaluatedStored = null
+        acceptedStored = null
+        acceptedStoredSnapshot = null
+        evaluatedEpoch = Long.MIN_VALUE
+    }
+
+    internal fun mergeIfNeeded(
+        meta: MetaDetails,
+        existing: () -> StoredOfflineMeta?,
+        retainedDownloads: List<DownloadItem>,
+        epoch: Long,
+        ownerCurrent: Boolean,
+        canonicalMerge: () -> Boolean,
+    ): Boolean {
+        if (!ownerCurrent || meta !== expected) {
+            clear()
+            return canonicalMerge()
+        }
+        val reusable = try {
+            canReuse(meta, existing(), retainedDownloads, epoch)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            clear()
+            false
+        }
+        if (reusable) return false
+
+        val changed = canonicalMerge()
+        // The optimization must never turn a completed ordinary merge into a failure.
+        try {
+            evaluate(meta, existing(), epoch)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            clear()
+        }
+        return changed
+    }
+
+    private fun canReuse(
+        meta: MetaDetails,
+        stored: StoredOfflineMeta?,
+        retainedDownloads: List<DownloadItem>,
+        epoch: Long,
+    ): Boolean {
+        val input = witness ?: return false
+        if (!input.matches(meta)) {
+            clear()
+            return false
+        }
+        if (acceptedStored != null && acceptedStored === stored && acceptedStoredSnapshot != stored) {
+            // A mutable backing collection must not silently invalidate the proof even if
+            // the stored object retains its identity.
+            acceptedStored = null
+            acceptedStoredSnapshot = null
+            evaluatedStored = null
+        }
+        // The previous canonical result contains each fresh row exactly once in order,
+        // with no retained-only/richer row. Retaining or not retaining any of those
+        // identical rows cannot change the merge; no canonical persistence is due.
+        return acceptedStored != null && acceptedStored === stored &&
+            acceptedStoredSnapshot == stored && evaluatedEpoch == epoch &&
+            retainedDownloads.all { item ->
+                if (item.parentMetaId != meta.id || item.parentMetaType != meta.type) true
+                else {
+                    val key = episodeCoordinates(item.seasonNumber, item.episodeNumber)
+                    key == null || key in input.coordinates
+                }
+            }
+    }
+
+    private fun evaluate(meta: MetaDetails, stored: StoredOfflineMeta?, epoch: Long) {
+        if (meta !== expected || stored == null) return
+        if (evaluatedStored === stored && evaluatedEpoch == epoch) return
+        evaluatedStored = stored
+        evaluatedEpoch = epoch
+        acceptedStored = null
+        acceptedStoredSnapshot = null
+        val input = witness ?: InputWitness.capture(meta)?.also { witness = it } ?: run {
+            clear()
+            return
+        }
+        if (!input.matches(meta)) {
+            clear()
+            return
+        }
+        if (stored.showId != meta.id || stored.type != meta.type || stored.videos.size != input.videos.size ||
+            stored.genres.size > 128 || stored.seasonPosters.size > MAX_STORED_VIDEOS ||
+            stored.cast.size > MAX_STORED_CAST
+        ) return
+        // Compare the actual canonical persisted row representation, including all
+        // bounded scalar/detail fields, before proving a future merge is a no-op.
+        if (input.videos.indices.all { input.videos[it].toStored() == stored.videos[it] }) {
+            acceptedStored = stored
+            acceptedStoredSnapshot = stored.copy(
+                videos = stored.videos.toList(),
+                genres = stored.genres.toList(),
+                seasonPosters = stored.seasonPosters.toMap(),
+                cast = stored.cast.toList(),
+            )
+        }
+    }
+
+    private class InputWitness(
+        val videos: List<MetaVideo>,
+        private val genres: List<String>,
+        private val seasonPosters: Map<Int, String>,
+        private val castPrefix: List<MetaPerson>,
+        val coordinates: Set<Pair<Int, Int>>,
+    ) {
+        fun matches(meta: MetaDetails): Boolean =
+            videos.size == meta.videos.size &&
+                videos.indices.all { videos[it] === meta.videos[it] } &&
+                genres == meta.genres && seasonPosters == meta.seasonPosters &&
+                castPrefix.size == minOf(meta.cast.size, MAX_STORED_CAST) &&
+                castPrefix.indices.all { castPrefix[it] == meta.cast[it] }
+
+        companion object {
+            fun capture(meta: MetaDetails): InputWitness? {
+                if (meta.videos.size !in 64..MAX_STORED_VIDEOS ||
+                    meta.genres.size > 128 || meta.seasonPosters.size > MAX_STORED_VIDEOS
+                ) return null
+                val coordinates = mutableSetOf<Pair<Int, Int>>()
+                for (video in meta.videos) {
+                    val key = episodeCoordinates(video.season, video.episode) ?: continue
+                    if (!coordinates.add(key)) return null
+                }
+                return InputWitness(
+                    videos = meta.videos.toList(),
+                    genres = meta.genres.toList(),
+                    seasonPosters = meta.seasonPosters.toMap(),
+                    castPrefix = meta.cast.take(MAX_STORED_CAST),
+                    coordinates = coordinates,
+                )
+            }
+        }
+    }
+}
+
 /** Persists offline title details independently from frequently updated download progress. */
 internal data class OfflineVoiceSearchMetadataSnapshot(
     val revision: Long,
@@ -231,11 +405,13 @@ internal object OfflineMetadataRepository {
     private val store = OfflineMetadataStore()
     private var downloads: List<DownloadItem> = emptyList()
     private var loaded = false
+    private var batchMergeEpoch = 0L
     private var voiceSearchRevision = 0L
     private var voiceSearchFingerprint: Int? = null
 
     private fun ensureLoadedLocked() {
         if (loaded) return
+        batchMergeEpoch++
         loaded = true
         store.replaceAll(runCatching {
             DownloadsStorage.loadOfflineMetadataPayload()?.let {
@@ -255,6 +431,7 @@ internal object OfflineMetadataRepository {
     }
 
     fun clear() = synchronized(lock) {
+        batchMergeEpoch++
         store.clear()
         downloads = emptyList()
         loaded = true
@@ -307,6 +484,20 @@ internal object OfflineMetadataRepository {
     fun merge(meta: MetaDetails): Boolean = synchronized(lock) {
         ensureLoadedLocked()
         mergeLocked(meta)
+    }
+
+    internal fun mergeForBatch(meta: MetaDetails, memo: OfflineBatchMetadataMemo): Boolean {
+        // Queue owner admission is local and synchronous on Main. Do not acquire another
+        // ownership lock while holding the metadata store lock.
+        val admitted = memo.ownerCurrent()
+        val changed = synchronized(lock) {
+            ensureLoadedLocked()
+            memo.mergeIfNeeded(meta, { store[meta.id] }, downloads, batchMergeEpoch, admitted) {
+                mergeLocked(meta)
+            }
+        }
+        if (!memo.ownerCurrent()) memo.clear()
+        return changed
     }
 
     private fun mergeLocked(meta: MetaDetails): Boolean {
