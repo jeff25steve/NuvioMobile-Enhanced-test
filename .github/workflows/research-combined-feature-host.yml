@@ -1,0 +1,619 @@
+name: Qualify isolated combined feature host evidence v10
+on:
+  push:
+    branches: [dot/research-combined-feature-host-v10-20261231]
+    paths: [.github/workflows/research-combined-feature-host.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: 'a137a8b15824a49908308ceec2c36c10d155f514'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-combined-feature-host-research
+  cancel-in-progress: true
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-combined-feature-host-v10-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 14
+          persist-credentials: false
+      - name: Admit exact current base, 3 draft heads and source overlays
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-only "$RESEARCH_PARENT" "$GITHUB_SHA")" = ".github/workflows/research-combined-feature-host.yml"
+          # Exact current graph after official ExoPlayer activation.
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          git fetch --no-tags --depth=12 origin \
+            +refs/pull/877/head:refs/remotes/pull/877/head \
+            +refs/pull/885/head:refs/remotes/pull/885/head \
+            +refs/pull/900/head:refs/remotes/pull/900/head
+          git worktree add --detach "$work" "$RESEARCH_PARENT"
+          test "$(git -C "$work" rev-parse HEAD)" = "$RESEARCH_PARENT"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+          python3 - "$RESEARCH_PARENT" "$work" "$evidence" <<'PY'
+          import pathlib, re, subprocess, sys
+          base, work, evidence = sys.argv[1:]
+          features = {
+            "877": {
+              "head": "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "base": "dd457bf73212f616f61160bd2ff67c9f0d189a9c",
+              "parents": [
+                "5a13157aeb18afdd3b0daaa5ed8838bfbcc97fd7"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioDescriptionTrackPreferenceTest.kt",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioTrackRoleEvidenceTest.kt",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/AudioDescriptionPreference.kt",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+                "composeApp/src/commonMain/composeResources/values/strings.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AudioTrackModal.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt"
+              ],
+              "preimages": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioDescriptionTrackPreferenceTest.kt": "",
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioTrackRoleEvidenceTest.kt": "",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/AudioDescriptionPreference.kt": "",
+                "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt": "76abfa0a506974d878549452d685e23b3fa44d2b",
+                "composeApp/src/commonMain/composeResources/values/strings.xml": "e4363b392434719a596814cc0b065d02e03c1d07",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AudioTrackModal.kt": "5bbc38994d932c71bff0196d4807577bb82d5bce",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt": "3305462823dfebb86d0b1d45f4bf9eaa0c08538d"
+              }
+            },
+            "885": {
+              "head": "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "base": "a137a8b15824a49908308ceec2c36c10d155f514",
+              "parents": [
+                "b032dc3e2cb369045f5ae25cf9340e8e1e0b37af",
+                "a137a8b15824a49908308ceec2c36c10d155f514"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/SmartDynamicRangeFilterVisualEvidenceTest.kt",
+                "composeApp/src/commonMain/composeResources/values-b+zh+Hant/strings_smart_streams.xml",
+                "composeApp/src/commonMain/composeResources/values-id/strings_smart_streams.xml",
+                "composeApp/src/commonMain/composeResources/values-in/strings_smart_streams.xml",
+                "composeApp/src/commonMain/composeResources/values/strings_smart_streams.xml",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamControls.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamLabels.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamQuality.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamRanking.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamSettings.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartSheetDensityTest.kt",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartStreamDynamicRangeFilterTest.kt"
+              ],
+              "preimages": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/SmartDynamicRangeFilterVisualEvidenceTest.kt": "",
+                "composeApp/src/commonMain/composeResources/values-b+zh+Hant/strings_smart_streams.xml": "5e592d3e099d256aa77ffa926f1b846634300c1a",
+                "composeApp/src/commonMain/composeResources/values-id/strings_smart_streams.xml": "2d089e4e0ca15e943fec3280d044edcfe3baae4e",
+                "composeApp/src/commonMain/composeResources/values-in/strings_smart_streams.xml": "2d089e4e0ca15e943fec3280d044edcfe3baae4e",
+                "composeApp/src/commonMain/composeResources/values/strings_smart_streams.xml": "02991611ddb2775bb652b53f091229b4c3cdd50f",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamControls.kt": "760188a86297cbb14df7b6975c23f11392f6bb94",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamLabels.kt": "9ff59fe2f78bd263f0ff5697405fc38ef5d77a4d",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamQuality.kt": "1bc6b877815a84a3e365bc185156e14c02deef60",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamRanking.kt": "b2677638a6f09c421b8bb98c17c92c907fbcbb75",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamSettings.kt": "90a1ab1d3df9e088d3d867636ab30e47f2938aad",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartSheetDensityTest.kt": "",
+                "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartStreamDynamicRangeFilterTest.kt": ""
+              }
+            },
+            "900": {
+              "head": "bf742888b2802c93000d500a4a72f07d3d5facb1",
+              "base": "a137a8b15824a49908308ceec2c36c10d155f514",
+              "parents": [
+                "6a6ce7b99bb3ead3c33138c6bf7dc212d776e41d",
+                "a137a8b15824a49908308ceec2c36c10d155f514"
+              ],
+              "paths": [
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingAccessibilityTest.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/AppShellComponents.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/PosterLift.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingSection.kt"
+              ],
+              "preimages": {
+                "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingAccessibilityTest.kt": "",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/AppShellComponents.kt": "82a66c2943904c501491a221d6397f3bcbe00529",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt": "1945a15e940038b6312f1fa42d4ea177b0c95898",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/PosterLift.kt": "00ecd23a71850577f04f20d322d19821b606a741",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt": "5995937db119bfc138f60d2cbfee99c350f621b1",
+                "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingSection.kt": "bfd0fd4ca34cc47351fa6a2fb78884342dd3d987"
+              }
+            }
+          }
+          overlays = [
+            [
+              877,
+              "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "4f85df3e27ac1509cb56957471afac262e99183e",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioDescriptionTrackPreferenceTest.kt",
+              "added"
+            ],
+            [
+              877,
+              "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "cd0edb1593101b652fab953f02a8f6d1c7e6c6a8",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/player/AudioTrackRoleEvidenceTest.kt",
+              "added"
+            ],
+            [
+              877,
+              "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "f05d6d1ceb33cfdd596e40c208efa0c47ce3d4d4",
+              "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/AudioDescriptionPreference.kt",
+              "added"
+            ],
+            [
+              877,
+              "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "de233fc244f44acb99b5c06e25cc38c487338109",
+              "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt",
+              "modified"
+            ],
+            [
+              877,
+              "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "86da15269e0407712ce145ab6d2c9c7891325058",
+              "composeApp/src/commonMain/composeResources/values/strings.xml",
+              "modified"
+            ],
+            [
+              877,
+              "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "351e0cb64b2e92d21a615fbbfead062bd5c1a961",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/AudioTrackModal.kt",
+              "modified"
+            ],
+            [
+              877,
+              "9f3c1a7972e4b00ed5e433eefb795ff70be79f56",
+              "54ee256323f5826f22009cef550955a9d13bc2a2",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "0c8fa66f7672fcdce3c4788b63fb55985cc5bcea",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/streams/SmartDynamicRangeFilterVisualEvidenceTest.kt",
+              "added"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "217ac8e593fb0c2a13f6ed4989cfdc5b020a5120",
+              "composeApp/src/commonMain/composeResources/values-b+zh+Hant/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "50932e2b2ea783abcbe4e27922060e0ac887ffc6",
+              "composeApp/src/commonMain/composeResources/values-id/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "50932e2b2ea783abcbe4e27922060e0ac887ffc6",
+              "composeApp/src/commonMain/composeResources/values-in/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "aeab07d8995b46fe659a4d92b7d0c2636cea6295",
+              "composeApp/src/commonMain/composeResources/values/strings_smart_streams.xml",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "e6ab7825475068117c9319464681afa31aaa1f0b",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamControls.kt",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "cc1cc9c63970476a84493b595ced7cdf6d7f3373",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamLabels.kt",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "553e7421ff702f19b41c234a574ea9fc94e7b380",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamQuality.kt",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "20a7381e3ee39ce74a0dd9a8a152b76594ed4f76",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamRanking.kt",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "4c4cbbe98606423eeec3d3810a963f2a0a0522de",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/SmartStreamSettings.kt",
+              "modified"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "53b4b86cb8e4d062a4086f74d99d1fe54217cf90",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartSheetDensityTest.kt",
+              "added"
+            ],
+            [
+              885,
+              "0a32a7f59e9c83851198cafcddcb32220193ca0c",
+              "a7407da31780b7b337f827ea4b6fb66da40dba7b",
+              "composeApp/src/commonTest/kotlin/com/nuvio/app/features/streams/SmartStreamDynamicRangeFilterTest.kt",
+              "added"
+            ],
+            [
+              900,
+              "bf742888b2802c93000d500a4a72f07d3d5facb1",
+              "4756f40d9efcee413b60d87ac41e258784d0c1a6",
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingAccessibilityTest.kt",
+              "added"
+            ],
+            [
+              900,
+              "bf742888b2802c93000d500a4a72f07d3d5facb1",
+              "38d9f0c744da45051de4f8a3b23443b26441c913",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/AppShellComponents.kt",
+              "modified"
+            ],
+            [
+              900,
+              "bf742888b2802c93000d500a4a72f07d3d5facb1",
+              "71b8462fc50a2d19dc0cfd5f490c084b4ebdc74d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt",
+              "modified"
+            ],
+            [
+              900,
+              "bf742888b2802c93000d500a4a72f07d3d5facb1",
+              "aa5e23e43de1cc0b0f6dab3d3026839154282e7d",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/PosterLift.kt",
+              "modified"
+            ],
+            [
+              900,
+              "bf742888b2802c93000d500a4a72f07d3d5facb1",
+              "843950642e9764e18a98c304e198036b4e8e5122",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt",
+              "modified"
+            ],
+            [
+              900,
+              "bf742888b2802c93000d500a4a72f07d3d5facb1",
+              "04ed9d4d2954da7561467727450e083fe1076cc3",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeContinueWatchingSection.kt",
+              "modified"
+            ]
+          ]
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          def parents(commit):
+              header = git("cat-file", "-p", commit).split("\n\n", 1)[0].splitlines()
+              return [line.split()[1] for line in header if line.startswith("parent ")]
+          assert base == "a137a8b15824a49908308ceec2c36c10d155f514"
+          assert len(features) == 3
+          expected_paths = {row[3] for row in overlays}
+          assert len(expected_paths) == len(overlays) == 25
+          assert expected_paths == {p for f in features.values() for p in f["paths"]}
+          rows = []
+          for pr, feature in features.items():
+              head, base_ref = feature["head"], feature["base"]
+              assert git("rev-parse", f"refs/remotes/pull/{pr}/head") == head, pr
+              assert parents(head) == feature["parents"], (pr, parents(head), feature["parents"])
+              subprocess.run(["git", "merge-base", "--is-ancestor", base_ref, head], check=True)
+              subprocess.run(["git", "merge-base", "--is-ancestor", base_ref, base], check=True)
+              assert set(git("diff", "--name-only", base_ref, head).splitlines()) == set(feature["paths"]), pr
+              rows.append(f"pr={pr} head={head} base={base_ref} ordered_parents={','.join(feature['parents'])}")
+          certified_overlaps = {
+              "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt": (
+                  877, "76abfa0a506974d878549452d685e23b3fa44d2b",
+                  "c85158abdf7cad840c37dd688b1adeaf0f3acf14",
+                  "de233fc244f44acb99b5c06e25cc38c487338109",
+                  "66dba38de7d11c0320cfe0c6401695e3ecdb9e92"
+              ),
+          }
+          for pr, head, blob, path, status in overlays:
+              feature = features[str(pr)]
+              assert head == feature["head"] and path in feature["paths"], path
+              assert path.startswith("composeApp/src/") and ".." not in pathlib.PurePosixPath(path).parts
+              assert status in {"added", "modified"}, path
+              assert git("ls-tree", head, "--", path) == f"100644 blob {blob}\t{path}", path
+              preimage = git("ls-tree", feature["base"], "--", path)
+              current = git("ls-tree", base, "--", path)
+              assert preimage == (f"100644 blob {feature['preimages'][path]}\t{path}" if feature['preimages'][path] else ""), path
+              target = pathlib.Path(work, path)
+              if path in certified_overlaps:
+                  expected_pr, ancestor_blob, current_blob, candidate_blob, composed_blob = certified_overlaps[path]
+                  assert pr == expected_pr and blob == candidate_blob
+                  assert preimage == f"100644 blob {ancestor_blob}\t{path}"
+                  assert current == f"100644 blob {current_blob}\t{path}"
+                  # Reconstruct the reviewed old-coordinate edit blocks from
+                  # Git's exact textual diffs, independently of merge heuristics.
+                  def blob_lines(rev):
+                      raw = subprocess.check_output(["git", "show", f"{rev}:{path}"])
+                      assert raw.endswith(b"\n")
+                      return raw.decode("utf-8").split("\n")
+                  original = blob_lines(feature["base"])
+                  direct = blob_lines(base)
+                  audio = blob_lines(head)
+                  def edits(end):
+                      patch = subprocess.check_output(["git", "diff", "--no-color", "--no-ext-diff", "--unified=3", feature["base"], end, "--", path]).decode("utf-8")
+                      result, cursor, block = [], None, None
+                      def flush():
+                          nonlocal block
+                          if block is not None:
+                              result.append(block)
+                              block = None
+                      for line in patch.rstrip("\n").split("\n"):
+                          if line.startswith("@@"):
+                              flush()
+                              match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+                              assert match is not None, line
+                              cursor = int(match[1]) - (0 if match[2] == "0" else 1)
+                              continue
+                          if cursor is None:
+                              continue
+                          mark, text = line[0], line[1:]
+                          if mark == " ":
+                              flush()
+                              assert original[cursor] == text, cursor
+                              cursor += 1
+                          elif mark == "-":
+                              assert original[cursor] == text, cursor
+                              if block is None:
+                                  block = [cursor, cursor, [], []]
+                              block[1] += 1
+                              block[2].append(text)
+                              cursor += 1
+                          elif mark == "+":
+                              if block is None:
+                                  block = [cursor, cursor, [], []]
+                              block[3].append(text)
+                          else:
+                              raise AssertionError(line)
+                      flush()
+                      return result
+                  def apply(lines, changes):
+                      result = lines[:]
+                      for i, j, old, new in sorted(changes, key=lambda a: (a[0], a[1]), reverse=True):
+                          assert result[i:j] == old, (i, j)
+                          result[i:j] = new
+                      return result
+                  direct_edits, audio_edits = edits(base), edits(head)
+                  print("CERTIFIED-EDIT-BLOCKS", len(direct_edits), len(audio_edits))
+                  assert direct_edits and audio_edits
+                  assert apply(original, direct_edits) == direct
+                  assert apply(original, audio_edits) == audio
+                  for i, j, _, _ in direct_edits:
+                      for k, l, _, _ in audio_edits:
+                          assert not (max(i, k) < min(j, l) or i == j == k == l or
+                                      i == j and k < i < l or k == l and i < k < j), (i, j, k, l)
+                  def remap(changes, prior):
+                      result = []
+                      for i, j, old, new in changes:
+                          shift = sum(len(n) - (b - a) for a, b, _, n in prior if b <= i)
+                          result.append([i + shift, j + shift, old, new])
+                      return result
+                  audio_after_direct = remap(audio_edits, direct_edits)
+                  direct_after_audio = remap(direct_edits, audio_edits)
+                  merged = apply(direct, audio_after_direct)
+                  assert merged == apply(audio, direct_after_audio)
+                  def reverse(changes):
+                      result, shift = [], 0
+                      for i, j, old, new in sorted(changes, key=lambda a: (a[0], a[1])):
+                          k = i + shift
+                          result.append([k, k + len(new), new, old])
+                          shift += len(new) - (j - i)
+                      return result
+                  assert apply(merged, reverse(audio_after_direct)) == direct
+                  assert apply(merged, reverse(direct_after_audio)) == audio
+                  assert apply(direct, reverse(direct_edits)) == original
+                  assert apply(audio, reverse(audio_edits)) == original
+                  assert target.is_file() and not target.is_symlink()
+                  target.write_bytes("\n".join(merged).encode("utf-8"))
+                  assert git("-C", work, "hash-object", str(target)) == composed_blob, path
+                  subprocess.run(["git", "-C", work, "add", "--", path], check=True)
+                  rows.append(f"{pr} combined={composed_blob} current={current_blob} candidate={blob} {path}")
+              else:
+                  assert current == preimage, (pr, path, current, preimage)
+                  assert (status == "added") == (preimage == ""), path
+                  subprocess.run(["git", "-C", work, "restore", "--source", head, "--staged", "--worktree", "--", path], check=True)
+                  assert target.is_file() and not target.is_symlink(), path
+                  assert git("-C", work, "hash-object", str(target)) == blob, path
+                  rows.append(f"{pr} {blob} {path}")
+          assert set(git("-C", work, "diff", "--cached", "--name-only", base).splitlines()) == expected_paths
+          assert not git("-C", work, "diff", "--name-only")
+          pathlib.Path(evidence, "source-blobs.txt").write_text("\n".join(rows) + "\n")
+          PY
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute combined exact feature tests and actual native component renders
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$RESEARCH_PARENT"
+          test "$(git diff --cached --name-only "$RESEARCH_PARENT" | wc -l)" -eq 25
+          test -z "$(git diff --name-only)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.features.player.AudioDescriptionTrackPreferenceTest'
+            --tests 'com.nuvio.app.features.player.AudioTrackRoleEvidenceTest'
+            --tests 'com.nuvio.app.features.streams.SmartDynamicRangeFilterVisualEvidenceTest'
+            --tests 'com.nuvio.app.features.streams.SmartStreamDynamicRangeFilterTest'
+            --tests 'com.nuvio.app.features.streams.SmartSheetDensityTest'
+            --tests 'com.nuvio.app.features.home.components.HomeContinueWatchingAccessibilityTest'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+            if [[ -d "$result_dir/visual-evidence" && ! -L "$result_dir/visual-evidence" ]]; then
+              mkdir -p "$evidence/visual"
+              find "$result_dir/visual-evidence" -maxdepth 1 -type f \( -name 'audio-role-row-*.png' -o -name 'smart-dynamic-range-filter-*.png' \) -exec cp -- {} "$evidence/visual/" \;
+            fi
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, struct, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+            "com.nuvio.app.features.player.AudioDescriptionTrackPreferenceTest": 7,
+            "com.nuvio.app.features.player.AudioTrackRoleEvidenceTest": 7,
+            "com.nuvio.app.features.streams.SmartDynamicRangeFilterVisualEvidenceTest": 1,
+            "com.nuvio.app.features.streams.SmartStreamDynamicRangeFilterTest": 6,
+            "com.nuvio.app.features.streams.SmartSheetDensityTest": 3,
+            "com.nuvio.app.features.home.components.HomeContinueWatchingAccessibilityTest": 6
+          }
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              keys = {(c.get("classname"), c.get("name")) for c in cases}
+              assert len(keys) == len(cases), name
+              actual[name] = len(cases)
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, case.get("name")))
+          print("ACTUAL-FOCUSED-INVENTORY", actual)
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert actual == expected, (actual, expected)
+          assert sum(actual.values()) == 30
+          expected_png = {"audio-role-row-phone320-font200-rtl-selected.png", "audio-role-row-phone320-font200-rtl-unselected.png", "smart-dynamic-range-filter-phone-font200.png"}
+          images = {p.name: p for p in (root / "visual").glob("*.png")}
+          assert set(images) == expected_png, sorted(images)
+          for name, path in images.items():
+              with path.open("rb") as f:
+                  data = f.read(24)
+              assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
+              width, height = struct.unpack(">II", data[16:24])
+              assert width > 0 and height > 0, name
+              print("ACTUAL-NATIVE-CAPTURE", name, width, height)
+          assert not failures, failures
+          print("30 actual focused tests and 3 native component captures produced on the isolated combined graph; research only.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-combined-v10-feature-host-and-visual-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
