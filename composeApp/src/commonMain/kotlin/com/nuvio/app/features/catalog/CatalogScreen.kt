@@ -112,10 +112,16 @@ fun CatalogScreen(
         CatalogStateOwner(target, homeCatalogSettingsUiState.hideUnreleasedContent)
     }
     val uiState = repositoryUiState.forOwner(owner)
-    val lazyKeyCache = remember {
-        DuplicateSafeLazyKeysCache<MetaPreview> { item -> item.stableKey() }
+    val projectedCatalogItems = uiState.items as? CatalogProjectedItems
+    val keyedCatalogItems = if (projectedCatalogItems != null) {
+        projectedCatalogItems.keyedEntries
+    } else {
+        // Non-paged Library projections still use the existing duplicate-safe path.
+        val lazyKeyCache = remember {
+            DuplicateSafeLazyKeysCache<MetaPreview> { item -> item.stableKey() }
+        }
+        lazyKeyCache.getOrCreate(uiState.items)
     }
-    val keyedCatalogItems = lazyKeyCache.getOrCreate(uiState.items)
     val posterCardStyle = rememberPosterCardStyleUiState()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val watchedUiState by remember {
