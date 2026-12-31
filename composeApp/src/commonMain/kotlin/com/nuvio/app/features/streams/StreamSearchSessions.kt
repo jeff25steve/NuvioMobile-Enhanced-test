@@ -6,11 +6,13 @@ import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
+import com.nuvio.app.features.debrid.DebridServiceCredential
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraperLimiter
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource
 import com.nuvio.app.features.usenet.UsenetStreamSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -19,11 +21,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.merge
+import com.nuvio.app.features.plugins.pluginSettingsSearchRevision
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,16 +37,6 @@ import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
 import org.jetbrains.compose.resources.getString
-
-/** One source search: the same title, episode and source setup for the same profile. */
-internal data class StreamSearchKey(
-    val profileId: Int,
-    val type: String,
-    val videoId: String,
-    val season: Int?,
-    val episode: Int?,
-    val sourceConfiguration: String,
-)
 
 /** The addons, servers and plugin scrapers one search queries. */
 internal class StreamSearchTargets(
@@ -53,24 +49,33 @@ internal class StreamSearchTargets(
     val pluginProviderGroups: List<PluginProviderGroup>,
     /** The built-in Usenet search, when it is set up and can search this title. */
     val usenetSource: UsenetStreamSource? = null,
-    /** The debrid account streams are checked with, as the checked streams are kept with the search. */
-    val debridConfiguration: String = LocalDebridAvailabilityService.cacheCheckConfiguration(),
+    val parentMetaId: String? = null,
+    val parentMetaType: String? = type,
+    val sourceVersion: StreamSearchSourceConfiguration? = null,
+    val configurationChanges: Flow<Unit> = emptyFlow(),
+    val isConfigurationCurrent: () -> Boolean = { true },
 ) {
+    val mediaKey = streamSearchMediaKey(type, videoId, season, episode, parentMetaId, parentMetaType)
     val totalTasks: Int
         get() = streamAddons.size + serverSources.size + pluginProviderGroups.sumOf { it.scrapers.size } +
             (if (usenetSource != null) 1 else 0)
 
-    /** Changes whenever the queried sources or the debrid account change, so a search for an older setup is not reused. */
-    val sourceConfiguration: String
-        get() = buildList {
-            streamAddons.forEach { add("addon:${it.addonId}") }
-            serverSources.forEach { add("server:${it.addonId}") }
-            usenetSource?.let { add("usenet:${it.configurationKey}") }
-            pluginProviderGroups.forEach { group ->
-                add("plugin:${group.addonId}:${group.scrapers.joinToString(",") { it.id }}")
-            }
-            add("debrid:$debridConfiguration")
-        }.joinToString("|")
+    /** Exact source snapshots; cache keys retain only opaque tokens and local server IDs. */
+    val sourceConfiguration = StreamSearchSourceConfiguration(
+        addonTokens = streamAddons.flatMap { listOfNotNull(it.manifest.streamSearchToken, it.presentationToken) },
+        serverIds = serverSources.map { it.addonId },
+        serverRevision = serverSources.firstOrNull()?.sourceRevision ?: 0,
+        pluginGroups = pluginProviderGroups.map { group ->
+            StreamSearchPluginGroupIdentity(
+                grouped = group.addonId.startsWith("plugin-repo:"),
+                scraperTokens = group.scrapers.map { it.streamSearchToken },
+                presentationToken = group.presentationToken,
+            )
+        },
+        usenetToken = usenetSource?.streamSearchToken,
+        pluginSettingsToken = if (pluginProviderGroups.isEmpty()) null
+            else sourceVersion?.pluginSettingsToken ?: pluginSettingsSearchRevision.current,
+    )
 }
 
 /**
@@ -90,11 +95,15 @@ internal object StreamSearchSessions {
     // Shared across sessions so rapid title/episode changes cannot multiply plugin runtime pressure.
     private val pluginScraperLimiter = PluginScraperLimiter()
 
-    private class Session(val totalTasks: Int) {
+    private class Session(
+        val totalTasks: Int,
+        val authority: StreamSearchAuthority,
+        val sourceVersion: StreamSearchSourceConfiguration?,
+        val configurationCurrent: () -> Boolean,
+    ) {
         val progress = MutableStateFlow(StreamSearchProgress())
         var job: Job? = null
         var completedAtMs: Long? = null
-        var invalidated = false
     }
 
     /**
@@ -103,21 +112,15 @@ internal object StreamSearchSessions {
      * held for the same request or [forceRefresh] is set.
      */
     fun search(
-        profileId: Int,
+        owner: OwnedStreamSearch,
         targets: StreamSearchTargets,
         forceRefresh: Boolean,
         allowPluginScrapingDuringPlayback: Boolean = false,
     ): Flow<StreamLoadCompletion> = flow {
-        val key = StreamSearchKey(
-            profileId = profileId,
-            type = targets.type,
-            videoId = targets.videoId,
-            season = targets.season,
-            episode = targets.episode,
-            sourceConfiguration = targets.sourceConfiguration,
-        )
-        val session = acquire(key, targets, forceRefresh, allowPluginScrapingDuringPlayback)
-        emitAll(session.progress.completionsForCollector())
+        if (!targets.isConfigurationCurrent()) return@flow
+        val key = owner.authority.keyFor(targets.mediaKey, targets.sourceConfiguration) ?: return@flow
+        val session = acquire(key, owner, targets, forceRefresh, allowPluginScrapingDuringPlayback) ?: return@flow
+        emitAll(session.progress.completionsForCollector().takeWhile { owner.authority.isCurrent() && targets.isConfigurationCurrent() })
     }
 
     /**
@@ -126,37 +129,51 @@ internal object StreamSearchSessions {
      */
     fun releaseIdleSessions() {
         scope.launch {
-            mutex.withLock {
+            val retired = mutex.withLock {
+                val detached = ArrayList<Session>()
                 val iterator = sessions.entries.iterator()
                 while (iterator.hasNext()) {
                     val session = iterator.next().value
                     if (session.progress.value.isComplete) {
                         iterator.remove()
-                        session.cancel()
+                        session.invalidateLocked(detached)
                     }
                 }
+                detached
             }
+            retired.forEach { it.job?.cancel() }
         }
     }
 
     /** Drops every held search, for example after the source setup or the profile changed. */
-    suspend fun clear() = mutex.withLock {
-        sessions.values.forEach { it.cancel() }
-        sessions.clear()
+    suspend fun clear() {
+        val retired = mutex.withLock {
+            val detached = ArrayList<Session>()
+            sessions.values.forEach { it.invalidateLocked(detached) }
+            sessions.clear()
+            detached
+        }
+        retired.forEach { it.job?.cancel() }
     }
 
     private suspend fun acquire(
         key: StreamSearchKey,
+        owner: OwnedStreamSearch,
         targets: StreamSearchTargets,
         forceRefresh: Boolean,
         allowPluginScrapingDuringPlayback: Boolean,
-    ): Session {
+    ): Session? {
+        if (!owner.authority.isCurrent() || !targets.isConfigurationCurrent()) return null
+        retireStaleSessions()
+        if (!owner.authority.isCurrent() || !targets.isConfigurationCurrent()) return null
         var created: Session? = null
+        val retired = ArrayList<Session>()
         val selected = mutex.withLock {
-            removeExpiredLocked()
-            removeObsoleteLocked(key)
+            // Source revision checks read immutable local snapshots only, never owner locks.
+            if (!targets.isConfigurationCurrent()) return@withLock null
+            removeExpiredLocked(retired)
             if (forceRefresh) {
-                sessions.remove(key)?.cancel()
+                sessions.remove(key)?.invalidateLocked(retired)
             } else {
                 val existing = sessions[key]
                 if (existing != null) {
@@ -167,62 +184,89 @@ internal object StreamSearchSessions {
                                 pluginWorkSkipped = existing.progress.value.pluginWorkSkipped,
                             )
                         ) {
-                            sessions.remove(key)?.cancel()
+                            sessions.remove(key)?.invalidateLocked(retired)
                         } else {
-                            log.d { "Joining player source search for ${key.type} ${key.videoId}" }
+                            log.d { "Joining current player source search" }
                             return@withLock existing
                         }
                     } else {
-                        log.d { "Joining source search for ${key.type} ${key.videoId}" }
+                        log.d { "Joining current source search" }
                         return@withLock existing
                     }
                 }
             }
-            Session(targets.totalTasks).also { session ->
+            Session(targets.totalTasks, owner.authority, targets.sourceVersion, targets.isConfigurationCurrent).also { session ->
                 if (allowPluginScrapingDuringPlayback) {
                     session.progress.update { it.copy(allowPluginScrapingDuringPlayback = true) }
                 }
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     var completedNormally = false
                     try {
+                        if (!owner.authority.isCurrent() || !targets.isConfigurationCurrent()) return@launch
                         coroutineScope {
-                            launchStreamSearchTasks(
-                                targets = targets,
-                                forceRefresh = forceRefresh,
-                                pluginScraperLimiter = pluginScraperLimiter,
-                                allowPluginScrapingDuringPlayback = { session.progress.value.allowPluginScrapingDuringPlayback },
-                                awaitPlayerPriority = {
-                                    session.progress.first { it.allowPluginScrapingDuringPlayback }
-                                },
-                                skipPlugins = {
-                                    mutex.withLock {
-                                        val progress = session.progress.value
-                                        val skip = shouldSkipPluginScraperSearch(
-                                            playbackActive = PlaybackActivity.isActive,
-                                            allowPluginScrapingDuringPlayback = progress.allowPluginScrapingDuringPlayback,
-                                        )
-                                        if (skip) {
-                                            session.progress.update { it.copy(pluginWorkSkipped = true) }
-                                        }
-                                        skip
+                            val worker = launch {
+                                coroutineScope {
+                                    launchStreamSearchTasks(
+                                        targets = targets,
+                                        owner = owner.authority,
+                                        cacheCheckCredential = owner.cacheCheckCredential,
+                                        forceRefresh = forceRefresh,
+                                        pluginScraperLimiter = pluginScraperLimiter,
+                                        allowPluginScrapingDuringPlayback = { session.progress.value.allowPluginScrapingDuringPlayback },
+                                        awaitPlayerPriority = {
+                                            session.progress.first { it.allowPluginScrapingDuringPlayback }
+                                        },
+                                        skipPlugins = {
+                                            mutex.withLock {
+                                                val progress = session.progress.value
+                                                val skip = shouldSkipPluginScraperSearch(
+                                                    playbackActive = PlaybackActivity.isActive,
+                                                    allowPluginScrapingDuringPlayback = progress.allowPluginScrapingDuringPlayback,
+                                                )
+                                                if (skip) {
+                                                    session.progress.update { it.copy(pluginWorkSkipped = true) }
+                                                }
+                                                skip
+                                            }
+                                        },
+                                    ) { completion ->
+                                        if (owner.authority.isCurrent() && targets.isConfigurationCurrent()) session.progress.update { it.append(completion) }
                                     }
-                                },
-                            ) { completion ->
-                                session.progress.update { it.append(completion) }
+                                }
+                            }
+                            val ownerWatch = launch {
+                                merge(owner.authority.changes, targets.configurationChanges).collect {
+                                    if (!owner.authority.isCurrent() || !targets.isConfigurationCurrent()) worker.cancel()
+                                }
+                            }
+                            try {
+                                worker.join()
+                                if (worker.isCancelled) throw CancellationException("Stream search owner retired")
+                            } finally {
+                                ownerWatch.cancel()
                             }
                         }
-                        completedNormally = true
+                        completedNormally = owner.authority.isCurrent() && targets.isConfigurationCurrent()
                     } finally {
                         complete(key, session, completedNormally)
                     }
                 }
                 sessions[key] = session
-                trimLocked()
+                trimLocked(key.authority, targets.sourceVersion, retired)
                 created = session
             }
         }
-        withContext(NonCancellable) { created?.job?.start() }
-        return selected
+        return withContext(NonCancellable) {
+            retired.forEach { it.job?.cancel() }
+            if (selected == null) return@withContext null
+            if (selected.progress.value.invalidated || !owner.authority.isCurrent() || !targets.isConfigurationCurrent()) {
+                retire(key, selected)
+                null
+            } else {
+                created?.job?.start()
+                selected
+            }
+        }
     }
 
     private suspend fun complete(
@@ -234,7 +278,7 @@ internal object StreamSearchSessions {
         // must never join a completed empty or intentionally partial session.
         // Only bounded cache bookkeeping runs here, not any provider work.
         mutex.withLock {
-            if (session.invalidated || sessions[key] !== session) return@withLock
+            if (session.progress.value.invalidated || sessions[key] !== session) return@withLock
             val progress = session.progress.value
             val hasResults = progress.completions.any { completion ->
                 when (completion) {
@@ -251,7 +295,7 @@ internal object StreamSearchSessions {
         session.progress.update { it.copy(isComplete = true) }
     }
 
-    private fun removeExpiredLocked() {
+    private fun removeExpiredLocked(retired: MutableList<Session>) {
         val now = epochMs()
         val iterator = sessions.entries.iterator()
         while (iterator.hasNext()) {
@@ -259,48 +303,54 @@ internal object StreamSearchSessions {
             val completedAt = session.completedAtMs ?: continue
             if (now - completedAt >= COMPLETED_TTL_MS) {
                 iterator.remove()
-                session.cancel()
+                session.invalidateLocked(retired)
             }
         }
     }
 
-    /** Another profile's searches, and searches for the same episode with an older source setup, are dropped. */
-    private fun removeObsoleteLocked(requested: StreamSearchKey) {
-        val iterator = sessions.entries.iterator()
-        while (iterator.hasNext()) {
-            val (existing, session) = iterator.next()
-            val otherProfile = existing.profileId != requested.profileId
-            val sameEpisode = existing.type == requested.type &&
-                existing.videoId == requested.videoId &&
-                existing.season == requested.season &&
-                existing.episode == requested.episode
-            if (otherProfile || (sameEpisode && existing.sourceConfiguration != requested.sourceConfiguration)) {
-                iterator.remove()
-                session.cancel()
-            }
+    /** A retired caller must never evict a replacement owner's live search. */
+    private suspend fun retireStaleSessions() {
+        val candidates = mutex.withLock { sessions.entries.map { it.key to it.value } }
+        // Ownership gates may take account/profile locks, never while holding the session mutex.
+        candidates.forEach { (key, session) ->
+            if (!session.authority.isCurrent() || !session.configurationCurrent()) retire(key, session)
         }
     }
 
-    private fun trimLocked() {
+    private suspend fun retire(key: StreamSearchKey, session: Session) {
+        val detached = mutex.withLock {
+            if (sessions[key] !== session) false else {
+                sessions.remove(key)
+                session.progress.update { it.invalidate() }
+                true
+            }
+        }
+        if (detached) session.job?.cancel()
+    }
+
+    private fun trimLocked(requested: StreamSearchAuthorityKey, sourceVersion: StreamSearchSourceConfiguration?, retired: MutableList<Session>) {
         while (sessions.size > MAX_SESSIONS) {
-            val oldest = sessions.entries.iterator()
-            if (!oldest.hasNext()) return
-            val session = oldest.next().value
-            oldest.remove()
-            session.cancel()
+            // A stale admission may have crossed a profile transition while waiting
+            // for the mutex. It may discard only its own oldest entry, never another
+            // owner's held work. Stale other owners are retired by their own fence.
+            val oldest = sessions.entries.firstOrNull { it.key.authority == requested && it.value.sourceVersion == sourceVersion } ?: return
+            sessions.remove(oldest.key)
+            oldest.value.invalidateLocked(retired)
         }
     }
 
-    private fun Session.cancel() {
-        invalidated = true
+    /** Fence publication with the map removal; run Job cancellation outside the mutex. */
+    private fun Session.invalidateLocked(retired: MutableList<Session>) {
         progress.update { it.invalidate() }
-        job?.cancel()
+        retired += this
     }
 }
 
 /** Queries every addon, server and plugin scraper of [targets] in parallel and reports each result. */
 private fun CoroutineScope.launchStreamSearchTasks(
     targets: StreamSearchTargets,
+    owner: StreamSearchAuthority,
+    cacheCheckCredential: DebridServiceCredential?,
     forceRefresh: Boolean,
     pluginScraperLimiter: PluginScraperLimiter,
     allowPluginScrapingDuringPlayback: () -> Boolean,
@@ -311,6 +361,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
     val log = Logger.withTag("StreamSearch")
     targets.streamAddons.forEach { addon ->
         launch {
+            if (!owner.isCurrent() || !targets.isConfigurationCurrent()) return@launch
             val url = buildAddonResourceUrl(
                 manifestUrl = addon.manifest.transportUrl,
                 resource = "stream",
@@ -342,28 +393,41 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
                 },
             )
-            val hasPending = LocalDebridAvailabilityService.hasPendingCacheCheck(listOf(group), setOf(group.addonId))
+            if (!owner.isCurrent() || !targets.isConfigurationCurrent()) return@launch
+            val hasPending = LocalDebridAvailabilityService.hasPendingCacheCheckForAccount(
+                listOf(group), setOf(group.addonId), cacheCheckCredential,
+            )
             emitProgressiveAddonAvailability(
                 group = group,
                 hasPendingAvailability = hasPending,
-                finishAvailability = { group.withDebridAvailability() },
+                finishAvailability = {
+                    if (!owner.isCurrent() || !targets.isConfigurationCurrent()) throw CancellationException("Stream search owner retired")
+                    group.withDebridAvailability(cacheCheckCredential)
+                },
                 emit = onCompletion,
             )
         }
     }
 
     targets.serverSources.forEach { source ->
-        launch { onCompletion(StreamLoadCompletion.Addon(source.load())) }
+        launch {
+            if (!owner.isCurrent() || !targets.isConfigurationCurrent()) return@launch
+            onCompletion(StreamLoadCompletion.Addon(source.load()))
+        }
     }
 
     targets.usenetSource?.let { source ->
         // Each update replaces the group; it stays loading until every indexer answered.
-        launch { source.search().collect { group -> onCompletion(StreamLoadCompletion.Addon(group)) } }
+        launch {
+            if (!owner.isCurrent() || !targets.isConfigurationCurrent()) return@launch
+            source.search().collect { group -> onCompletion(StreamLoadCompletion.Addon(group)) }
+        }
     }
 
     targets.pluginProviderGroups.forEach { providerGroup ->
         providerGroup.scrapers.forEach { scraper ->
             launch {
+                if (!owner.isCurrent() || !targets.isConfigurationCurrent()) return@launch
                 fun skippedCompletion() = StreamLoadCompletion.PluginScraper(
                     addonId = providerGroup.addonId,
                     streams = emptyList(),
@@ -385,6 +449,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
                         onSkipped = ::skippedCompletion,
                         withSlot = { block -> pluginScraperLimiter.withSlot { block() } },
                         execute = {
+                            if (!owner.isCurrent() || !targets.isConfigurationCurrent()) throw CancellationException("Stream search owner retired")
                             InAppLogger.info(
                                 "Streams/PluginFetch",
                                 "Executing scraper=${scraper.name} provider=${providerGroup.addonName} type=${targets.type} id=${targets.videoId} season=${targets.season ?: -1} episode=${targets.episode ?: -1}",
@@ -439,11 +504,11 @@ private fun CoroutineScope.launchStreamSearchTasks(
  * as on TV, so every screen joining the search gets the checked streams instead of asking again.
  * A failed check leaves the streams unchecked rather than ending the whole search.
  */
-private suspend fun AddonStreamGroup.withDebridAvailability(): AddonStreamGroup {
+private suspend fun AddonStreamGroup.withDebridAvailability(account: DebridServiceCredential?): AddonStreamGroup {
     val eligibleGroupIds = setOf(addonId)
-    val checking = LocalDebridAvailabilityService.markChecking(listOf(this), eligibleGroupIds).firstOrNull() ?: this
+    val checking = LocalDebridAvailabilityService.markCheckingForAccount(listOf(this), eligibleGroupIds, account).firstOrNull() ?: this
     return runCatchingUnlessCancelled {
-        LocalDebridAvailabilityService.annotateCachedAvailability(listOf(checking), eligibleGroupIds).firstOrNull()
+        LocalDebridAvailabilityService.annotateCachedAvailabilityForAccount(listOf(checking), eligibleGroupIds, account).firstOrNull()
     }.getOrNull() ?: this
 }
 

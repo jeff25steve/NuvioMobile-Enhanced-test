@@ -164,6 +164,7 @@ fun StreamsScreen(
     ) -> Unit = { _, _, _, _ -> },
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    streamSearchLaunchId: Long? = null,
 ) {
     val useNativeNavigation = LocalUseNativeNavigation.current
     val nativeNavigationBarHidden = LocalNativeNavigationBarHidden.current
@@ -246,7 +247,7 @@ fun StreamsScreen(
     val effectiveResumePositionMs = resumeState.positionMs
     val effectiveResumeProgressFraction = resumeState.progressFraction
 
-    LaunchedEffect(type, videoId, seasonNumber, episodeNumber, manualSelection) {
+    LaunchedEffect(type, videoId, parentMetaId, parentMetaType, seasonNumber, episodeNumber, manualSelection, streamSearchLaunchId) {
         MetaDetailsRepository.trimCachedMetadata()
         StreamsRepository.load(
             type = type,
@@ -257,6 +258,8 @@ fun StreamsScreen(
             manualSelection = manualSelection,
             downloadedProviderLabel = downloadedProviderLabel,
             runtimeMinutes = runtimeMinutes,
+            parentMetaType = parentMetaType,
+            streamSearchLaunchId = streamSearchLaunchId,
         )
     }
 
@@ -292,6 +295,8 @@ fun StreamsScreen(
             manualSelection = manualSelection,
             downloadedProviderLabel = downloadedProviderLabel,
             runtimeMinutes = runtimeMinutes,
+            parentMetaType = parentMetaType,
+            streamSearchLaunchId = streamSearchLaunchId,
         )
     }
 

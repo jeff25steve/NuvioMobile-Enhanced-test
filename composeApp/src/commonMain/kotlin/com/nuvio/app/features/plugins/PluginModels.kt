@@ -49,7 +49,18 @@ data class PluginRepositoryItem(
     val lastUpdated: Long = 0L,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
-)
+) {
+    internal var streamSearchPresentationToken = Any()
+        private set
+
+    /** Preserve opaque identity for a harmless refresh, not a changed visible provider label. */
+    internal fun withStableStreamSearchIdentityFrom(previous: PluginRepositoryItem): PluginRepositoryItem {
+        if (this !== previous && manifestUrl == previous.manifestUrl && name == previous.name) {
+            streamSearchPresentationToken = previous.streamSearchPresentationToken
+        }
+        return this
+    }
+}
 
 data class PluginScraper(
     val id: String,
@@ -67,6 +78,9 @@ data class PluginScraper(
     val formats: List<String>? = null,
     val code: String,
 ) {
+    /** A changed scraper snapshot invalidates a held search without exposing its code or URL. */
+    internal val streamSearchToken = Any()
+
     fun supportsType(type: String): Boolean {
         val normalizedType = normalizePluginType(type)
         return supportedTypes.map { normalizePluginType(it) }.contains(normalizedType)

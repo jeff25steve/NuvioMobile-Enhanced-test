@@ -525,7 +525,7 @@ object AddonRepository {
                         } else {
                             changed = true
                             shouldRefresh = enabled && addon.manifest == null && !addon.isRefreshing
-                            addon.copy(enabled = enabled)
+                            addon.copy(enabled = enabled).withStableStreamSearchIdentityFrom(addon)
                         }
                     },
                 )
@@ -616,7 +616,7 @@ object AddonRepository {
                                                 manifest = manifest,
                                                 isRefreshing = false,
                                                 errorMessage = null,
-                                            )
+                                            ).withStableStreamSearchIdentityFrom(addon)
                                         },
                                         onFailure = { error ->
                                             InAppLogger.error(
@@ -628,7 +628,7 @@ object AddonRepository {
                                                 errorMessage = error.message?.takeIf { it.isNotBlank() }
                                                     ?: refreshFailureFallback
                                                     ?: "Manifest refresh failed",
-                                            )
+                                            ).withStableStreamSearchIdentityFrom(addon)
                                         },
                                     )
                                 }
@@ -660,7 +660,7 @@ object AddonRepository {
                         current.copy(
                             addons = current.addons.map { addon ->
                                 if (addon.manifestUrl == manifestUrl) {
-                                    addon.copy(isRefreshing = false)
+                                    addon.copy(isRefreshing = false).withStableStreamSearchIdentityFrom(addon)
                                 } else {
                                     addon
                                 }
@@ -755,7 +755,7 @@ object AddonRepository {
                         addon.copy(
                             isRefreshing = true,
                             errorMessage = null,
-                        )
+                        ).withStableStreamSearchIdentityFrom(addon)
                     } else {
                         addon
                     }
@@ -860,19 +860,19 @@ private fun ManagedAddon?.toPendingAddon(
             isRefreshing = false,
             userSetName = userSetName ?: this.userSetName,
             enabled = enabled ?: this.enabled,
-        )
+        ).withStableStreamSearchIdentityFrom(this)
         isRefreshing -> copy(
             manifestUrl = manifestUrl,
             userSetName = userSetName ?: this.userSetName,
             enabled = enabled ?: this.enabled,
-        )
+        ).withStableStreamSearchIdentityFrom(this)
         else -> copy(
             manifestUrl = manifestUrl,
             isRefreshing = enabled ?: this.enabled,
             errorMessage = null,
             userSetName = userSetName ?: this.userSetName,
             enabled = enabled ?: this.enabled,
-        )
+        ).withStableStreamSearchIdentityFrom(this)
     }
 
 private fun dedupeManifestUrls(urls: List<String>): List<String> =

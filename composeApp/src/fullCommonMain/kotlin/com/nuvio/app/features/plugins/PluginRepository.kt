@@ -197,7 +197,7 @@ actual object PluginRepository {
                     existing.copy(
                         isRefreshing = shouldRefresh,
                         errorMessage = if (shouldRefresh) null else existing.errorMessage,
-                    )
+                    ).withStableStreamSearchIdentityFrom(existing)
                 }
             }
             val nextScrapers = existingState.scrapers.filter { scraper ->
@@ -347,11 +347,14 @@ actual object PluginRepository {
                                         if (state.repositories.none { it.manifestUrl == manifestUrl }) {
                                             state
                                         } else {
+                                            val previousById = state.scrapers.associateBy { it.id }
                                             state.copy(
                                                 repositories = state.repositories.map { existing ->
-                                                    if (existing.manifestUrl == manifestUrl) repository else existing
+                                                    if (existing.manifestUrl == manifestUrl) repository.withStableStreamSearchIdentityFrom(existing) else existing
                                                 },
-                                                scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
+                                                scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers.map { next ->
+                                                    previousById[next.id]?.takeIf { old -> old == next } ?: next
+                                                },
                                             )
                                         }
                                     }
@@ -365,7 +368,7 @@ actual object PluginRepository {
                                                         isRefreshing = false,
                                                         errorMessage = error.message
                                                             ?: runBlocking { getString(Res.string.plugins_repository_refresh_failed) },
-                                                    )
+                                                    ).withStableStreamSearchIdentityFrom(existing)
                                                 } else {
                                                     existing
                                                 }
@@ -610,7 +613,7 @@ actual object PluginRepository {
             state.copy(
                 repositories = state.repositories.map { repo ->
                     if (repo.manifestUrl == manifestUrl) {
-                        repo.copy(isRefreshing = true, errorMessage = null)
+                        repo.copy(isRefreshing = true, errorMessage = null).withStableStreamSearchIdentityFrom(repo)
                     } else {
                         repo
                     }

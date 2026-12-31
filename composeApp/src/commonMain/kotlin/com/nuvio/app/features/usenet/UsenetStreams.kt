@@ -52,6 +52,8 @@ internal class UsenetStreamSource(
     /** Changes with any source setting, so a held search for an older setup is not reused. */
     val configurationKey: String get() = config.hashCode().toString(16)
 
+    internal val streamSearchToken: Any get() = config.streamSearchToken
+
     fun loadingGroup(): AddonStreamGroup =
         AddonStreamGroup(addonName = addonName, addonId = addonId, streams = emptyList(), isLoading = true)
 

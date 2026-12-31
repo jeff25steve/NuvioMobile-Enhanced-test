@@ -43,10 +43,9 @@ internal object PluginStorage {
         preferences?.getString("settings_${scraperId}", null)
 
     fun saveScraperSettings(scraperId: String, payload: String) {
-        preferences
-            ?.edit()
-            ?.putString("settings_${scraperId}", payload)
-            ?.apply()
+        pluginSettingsSearchRevision.saveIfChanged({ loadScraperSettings(scraperId) }, payload) {
+            preferences?.edit()?.putString("settings_${scraperId}", payload)?.apply()
+        }
     }
 }
 

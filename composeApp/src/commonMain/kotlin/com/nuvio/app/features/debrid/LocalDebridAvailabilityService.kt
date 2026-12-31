@@ -9,8 +9,14 @@ object LocalDebridAvailabilityService {
     fun hasPendingCacheCheck(
         groups: List<AddonStreamGroup>,
         eligibleGroupIds: Set<String>? = null,
+    ): Boolean = hasPendingCacheCheckForAccount(groups, eligibleGroupIds, cacheCheckAccount())
+
+    internal fun hasPendingCacheCheckForAccount(
+        groups: List<AddonStreamGroup>,
+        eligibleGroupIds: Set<String>?,
+        account: DebridServiceCredential?,
     ): Boolean {
-        cacheCheckAccount() ?: return false
+        if (account == null) return false
         return groups
             .filter { group -> eligibleGroupIds == null || group.addonId in eligibleGroupIds }
             .any { group ->
@@ -24,8 +30,14 @@ object LocalDebridAvailabilityService {
     fun markChecking(
         groups: List<AddonStreamGroup>,
         eligibleGroupIds: Set<String>? = null,
+    ): List<AddonStreamGroup> = markCheckingForAccount(groups, eligibleGroupIds, cacheCheckAccount())
+
+    internal fun markCheckingForAccount(
+        groups: List<AddonStreamGroup>,
+        eligibleGroupIds: Set<String>?,
+        account: DebridServiceCredential?,
     ): List<AddonStreamGroup> {
-        val account = cacheCheckAccount() ?: return groups
+        if (account == null) return groups
         return groups.updateAvailabilityStatus(eligibleGroupIds) { stream ->
             if (stream.localAvailabilityHash() == null || stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED) {
                 stream
@@ -44,8 +56,14 @@ object LocalDebridAvailabilityService {
     suspend fun annotateCachedAvailability(
         groups: List<AddonStreamGroup>,
         eligibleGroupIds: Set<String>? = null,
+    ): List<AddonStreamGroup> = annotateCachedAvailabilityForAccount(groups, eligibleGroupIds, cacheCheckAccount())
+
+    internal suspend fun annotateCachedAvailabilityForAccount(
+        groups: List<AddonStreamGroup>,
+        eligibleGroupIds: Set<String>?,
+        account: DebridServiceCredential?,
     ): List<AddonStreamGroup> {
-        val account = cacheCheckAccount() ?: return groups
+        if (account == null) return groups
         val hashes = groups
             .filter { group -> eligibleGroupIds == null || group.addonId in eligibleGroupIds }
             .flatMap { group ->

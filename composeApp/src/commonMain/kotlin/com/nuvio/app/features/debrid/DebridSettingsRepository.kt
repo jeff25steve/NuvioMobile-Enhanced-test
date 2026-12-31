@@ -68,7 +68,7 @@ object DebridSettingsRepository {
         }
 
     /** Must be entered after account/profile ownership; never acquire those locks from this block. */
-    internal fun <T> withCurrentResolverCredential(profileId: Int, token: Any, action: () -> T): T? =
+    internal fun <T> withCurrentResolverCredential(profileId: Int, token: Any?, action: () -> T): T? =
         CloudLibraryRepository.withCloudSettingsLock {
             val owned = cloudSettings.value ?: return@withCloudSettingsLock null
             if (ProfileRepository.activeProfileId != profileId || owned.profileId != profileId ||

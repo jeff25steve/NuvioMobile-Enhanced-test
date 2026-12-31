@@ -87,10 +87,9 @@ internal object PluginStorage {
         NSUserDefaults.standardUserDefaults.stringForKey("settings_${scraperId}")
 
     fun saveScraperSettings(scraperId: String, payload: String) {
-        NSUserDefaults.standardUserDefaults.setObject(
-            payload,
-            forKey = "settings_${scraperId}",
-        )
+        pluginSettingsSearchRevision.saveIfChanged({ loadScraperSettings(scraperId) }, payload) {
+            NSUserDefaults.standardUserDefaults.setObject(payload, forKey = "settings_${scraperId}")
+        }
     }
 
     private fun scraperCodeDirectory(profileId: Int): String =
