@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="credit_catalogue_browse_type">Browse %1$s</string>
+    <string name="credit_catalogue_browse">Browse public catalogue</string>
+    <string name="credit_catalogue_next">Next page</string>
+    <string name="credit_catalogue_previous">Previous page</string>
+    <string name="credit_catalogue_first">First page</string>
+    <string name="credit_catalogue_retry">Retry page</string>
+    <string name="credit_catalogue_loading">Loading verified titles…</string>
+    <string name="credit_catalogue_failed">Could not load this page. You can try again.</string>
+    <string name="credit_catalogue_end">No more verified titles from this source.</string>
+    <string name="credit_catalogue_partial">The initial title list may be incomplete.</string>
+    <string name="credit_catalogue_empty_page">No verified titles in this page.</string>
+    <plurals name="credit_catalogue_page_title_count">
+        <item quantity="one">%1$d title on this page</item>
+        <item quantity="other">%1$d titles on this page</item>
+    </plurals>
+</resources>

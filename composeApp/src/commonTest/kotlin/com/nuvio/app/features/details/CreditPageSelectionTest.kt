@@ -168,7 +168,7 @@ class CreditPageSelectionTest {
             emptyList(), listOf(MetaPreview("tt1234567", "series", "Show")), mazePersonId = 123)
         val result = resolvePublicPersonCreditPage(
             loadAddon = { PersonCreditPageData(addon, emptyList()) },
-            loadPublic = { public },
+            loadPublic = { PersonCreditPageData(public) },
             ownerIsCurrent = { true },
         )
         assertEquals(PersonCreditPageData(public.copy(name = "Name", biography = "Bio"), requiresAddonPermission = true, independentPublic = public), result)
@@ -223,14 +223,14 @@ class CreditPageSelectionTest {
         var allowed = true
         assertEquals(PersonCreditPageData(public), resolvePublicPersonCreditPage(
             loadAddon = { allowed = false; PersonCreditPageData(addon, listOf("movie:tt1234567")) },
-            loadPublic = { public },
+            loadPublic = { PersonCreditPageData(public) },
             ownerIsCurrent = { true },
             addonIsAllowed = { allowed },
         ))
         allowed = true
         assertEquals(PersonCreditPageData(public), resolvePublicPersonCreditPage(
             loadAddon = { PersonCreditPageData(addon.copy(movieCredits = emptyList()), emptyList()) },
-            loadPublic = { allowed = false; public },
+            loadPublic = { allowed = false; PersonCreditPageData(public) },
             ownerIsCurrent = { true },
             addonIsAllowed = { allowed },
         ))
@@ -255,7 +255,7 @@ class CreditPageSelectionTest {
             PersonCreditPageData(public.copy(name = "Name", profilePhoto = "addon photo"), requiresAddonPermission = true, independentPublic = public),
             resolvePublicPersonCreditPage(
                 loadAddon = { PersonCreditPageData(addon, emptyList()) },
-                loadPublic = { public },
+                loadPublic = { PersonCreditPageData(public) },
                 ownerIsCurrent = { true },
             ),
         )
@@ -271,7 +271,7 @@ class CreditPageSelectionTest {
         var requests = 0
         val result = resolvePublicPersonCreditPage(
             loadAddon = { PersonCreditPageData(addon, listOf(movie.stableKey())) },
-            loadPublic = { missing -> assertEquals(PublicCreditMedia.SERIES, missing); requests++; public },
+            loadPublic = { missing -> assertEquals(PublicCreditMedia.SERIES, missing); requests++; PersonCreditPageData(public) },
             ownerIsCurrent = { true },
         )
         assertEquals(1, requests)
@@ -287,7 +287,7 @@ class CreditPageSelectionTest {
         val public = PersonDetail(0, "Public person", null, null, null, null, null, null, listOf(film), listOf(MetaPreview("tt7654321", "series", "Other")), mazePersonId = 123)
         val result = resolvePublicPersonCreditPage(
             loadAddon = { PersonCreditPageData(addon, listOf(show.stableKey())) },
-            loadPublic = { missing -> assertEquals(PublicCreditMedia.MOVIE, missing); public },
+            loadPublic = { missing -> assertEquals(PublicCreditMedia.MOVIE, missing); PersonCreditPageData(public) },
             ownerIsCurrent = { true },
         )
         assertEquals(PersonCreditPageData(addon.copy(movieCredits = listOf(film)), listOf(show.stableKey()), true, independentPublic = public.copy(tvCredits = emptyList(), mazePersonId = null)), result)
@@ -305,7 +305,7 @@ class CreditPageSelectionTest {
         var current = true
         assertNull(resolvePublicPersonCreditPage(
             loadAddon = { page },
-            loadPublic = { current = false; addon.copy(movieCredits = emptyList(), tvCredits = listOf(show)) },
+            loadPublic = { current = false; PersonCreditPageData(addon.copy(movieCredits = emptyList(), tvCredits = listOf(show))) },
             ownerIsCurrent = { current },
         ))
     }
@@ -340,7 +340,7 @@ class CreditPageSelectionTest {
             loadPublic = { missing ->
                 assertEquals(PublicCreditMedia.SERIES, missing)
                 allowed = false
-                addon.copy(movieCredits = emptyList(), tvCredits = listOf(show))
+                PersonCreditPageData(addon.copy(movieCredits = emptyList(), tvCredits = listOf(show)))
             },
             ownerIsCurrent = { true },
             addonIsAllowed = { allowed },
@@ -363,7 +363,7 @@ class CreditPageSelectionTest {
                 assertEquals(listOf(page.copy(requiresAddonPermission = true)), partials)
                 kotlinx.coroutines.delay(1000)
                 sourceCurrent = false
-                public
+                PersonCreditPageData(public)
             },
             ownerIsCurrent = { true },
             onPartial = { partials += it },
@@ -383,5 +383,24 @@ class CreditPageSelectionTest {
             ownerIsCurrent = { current },
             onPartial = { current = false },
         ))
+    }
+
+    @Test
+    fun globalImdbConflictCannotSupplyOtherTypeWhileExactAliasesKeepFirstRoute() = runTest {
+        val installed = MetaPreview("imdb:tt1234567", "movie", "Installed film")
+        val conflicting = MetaPreview("tt1234567", "series", "Contradictory public work")
+        val valid = MetaPreview("tt7654321", "series", "Verified show")
+        val alias = valid.copy(id = "imdb:tt7654321")
+        val addon = PersonDetail(99, "Name", null, null, null, null, null, null, listOf(installed), emptyList())
+        val public = PersonDetail(0, "Name", null, null, null, null, null, null, emptyList(), listOf(conflicting, valid, alias))
+        val result = resolvePublicPersonCreditPage(
+            loadAddon = { PersonCreditPageData(addon, listOf(installed.stableKey())) },
+            loadPublic = { PersonCreditPageData(public) },
+            ownerIsCurrent = { true },
+        )!!
+        assertEquals(listOf(installed), result.person.movieCredits)
+        assertEquals(listOf(valid), result.person.tvCredits)
+        assertEquals(listOf(conflicting, valid), result.independentPublic?.tvCredits)
+        assertEquals(listOf(conflicting, valid), result.withoutRetiredAddon()?.person?.tvCredits)
     }
 }

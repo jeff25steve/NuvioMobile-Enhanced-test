@@ -215,6 +215,13 @@ object MetaDetailsRepository {
             availability.ready && availability.epoch == expectedEpoch
         } == true
 
+    /** Re-enter only the original still-admitted UI epoch; never capture a replacement owner. */
+    internal fun captureCurrentMetadataOwnerEpoch(expectedEpoch: Long): MetadataAccessOwner? =
+        ownerSlot.currentIfValidWhen {
+            val availability = ownerAvailabilityState.value
+            expectedEpoch > 0L && availability.ready && availability.epoch == expectedEpoch
+        }
+
     internal fun withCurrentMetadataOwner(expectedRevision: Long, action: () -> Unit): Boolean =
         ownerSlot.readCurrent {
             if (metadataRevision.value != expectedRevision) false else { action(); true }

@@ -67,6 +67,8 @@ internal data class PersonCreditPageData(
     val requiresAddonPermission: Boolean = false,
     val sourceIsCurrent: () -> Boolean = { true },
     val independentPublic: PersonDetail? = null,
+    val publicPaging: PersonCreditPaging? = null,
+    val initialPublicWindow: PersonCreditInitialWindow? = null,
 )
 
 internal fun PersonDetail.hasFilmography(): Boolean =
@@ -102,28 +104,36 @@ internal suspend fun resolveMissingPersonCreditSource(
 
 /** Preserve every admitted installed work and its exact route/order. Public data
  * may fill only an empty media category, never overwrite a populated bucket. */
+private val exactPersonCreditImdb = Regex("tt[0-9]{7,10}")
+internal fun MetaPreview.personCreditImdbId(): String? = id.removePrefix("imdb:").takeIf(exactPersonCreditImdb::matches)
+
 private fun PersonCreditPageData.withMissingCredits(
     media: PublicCreditMedia,
-    supplement: PersonDetail?,
+    supplement: PersonCreditPageData?,
 ): PersonCreditPageData {
     if (supplement == null || person.missingCreditMedia() != media) return this
-    val additions = (if (media == PublicCreditMedia.MOVIE) supplement.movieCredits else supplement.tvCredits)
-        .filter { it.type == media.type }.distinctBy(MetaPreview::stableKey)
-    if (additions.isEmpty()) return this
+    val publicPerson = supplement.person
+    val occupiedImdb = (person.movieCredits.asSequence() + person.tvCredits.asSequence())
+        .mapNotNull(MetaPreview::personCreditImdbId).toSet()
+    val publicCandidates = (if (media == PublicCreditMedia.MOVIE) publicPerson.movieCredits else publicPerson.tvCredits)
+        .filter { it.type == media.type }
+        .distinctBy { item -> item.personCreditImdbId()?.let { "${item.type}:$it" } ?: item.stableKey() }
+    val additions = publicCandidates.filter { it.personCreditImdbId()?.let(occupiedImdb::contains) != true }
     val independent = when (media) {
-        PublicCreditMedia.MOVIE -> supplement.copy(movieCredits = additions, tvCredits = emptyList(), mazePersonId = null)
-        PublicCreditMedia.SERIES -> supplement.copy(movieCredits = emptyList(), tvCredits = additions)
+        PublicCreditMedia.MOVIE -> publicPerson.copy(movieCredits = publicCandidates, tvCredits = emptyList(), mazePersonId = null)
+        PublicCreditMedia.SERIES -> publicPerson.copy(movieCredits = emptyList(), tvCredits = publicCandidates)
     }
+    if (additions.isEmpty()) return copy(independentPublic = independent, publicPaging = supplement.publicPaging)
     return copy(person = when (media) {
         PublicCreditMedia.MOVIE -> person.copy(movieCredits = additions)
-        PublicCreditMedia.SERIES -> person.copy(tvCredits = additions, mazePersonId = supplement.mazePersonId)
-    }, independentPublic = independent)
+        PublicCreditMedia.SERIES -> person.copy(tvCredits = additions, mazePersonId = publicPerson.mazePersonId)
+    }, independentPublic = independent, publicPaging = supplement.publicPaging)
 }
 
 /** A populated category is not evidence that the whole filmography is complete. */
 internal suspend fun resolvePublicPersonCreditPage(
     loadAddon: suspend () -> PersonCreditPageData?,
-    loadPublic: suspend (PublicCreditMedia?) -> PersonDetail?,
+    loadPublic: suspend (PublicCreditMedia?) -> PersonCreditPageData?,
     ownerIsCurrent: () -> Boolean,
     addonIsAllowed: () -> Boolean = { true },
     onPartial: (PersonCreditPageData) -> Unit = {},
@@ -144,7 +154,7 @@ internal suspend fun resolvePublicPersonCreditPage(
         // The supplement was requested for only the missing category, and cannot
         // represent a complete standalone replacement if installed consent changed.
         if (!addonIsAllowed()) return null
-        if (!addon.sourceIsCurrent()) return supplement?.let { PersonCreditPageData(it) }
+        if (!addon.sourceIsCurrent()) return supplement
         return addon.withMissingCredits(missing, supplement)
     }
 
@@ -152,10 +162,10 @@ internal suspend fun resolvePublicPersonCreditPage(
     currentCoroutineContext().ensureActive()
     if (!ownerIsCurrent()) return null
     return when {
-        addon == null || !addonIsAllowed() || !addon.sourceIsCurrent() -> public?.let { PersonCreditPageData(it) }
+        addon == null || !addonIsAllowed() || !addon.sourceIsCurrent() -> public
         public != null -> PersonCreditPageData(
-            mergePreferredPersonCreditHeader(public, addon.person), requiresAddonPermission = true,
-            sourceIsCurrent = addon.sourceIsCurrent, independentPublic = public,
+            mergePreferredPersonCreditHeader(public.person, addon.person), requiresAddonPermission = true,
+            sourceIsCurrent = addon.sourceIsCurrent, independentPublic = public.person, publicPaging = public.publicPaging,
         )
         else -> addon
     }

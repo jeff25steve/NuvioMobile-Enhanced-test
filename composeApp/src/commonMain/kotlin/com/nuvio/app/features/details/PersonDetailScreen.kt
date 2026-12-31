@@ -1,5 +1,17 @@
 package com.nuvio.app.features.details
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -63,6 +75,8 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.nuvio.app.core.i18n.localizedShortMonthName
 import com.nuvio.app.core.ui.SkeletonPosterRow
+import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.landscapePosterHeightForWidth
 import com.nuvio.app.core.ui.landscapePosterWidth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
@@ -82,9 +96,8 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.navigation.LocalUseNativeNavigation
-
-internal fun personFilmographyCredits(movieCredits: List<MetaPreview>, tvCredits: List<MetaPreview>): List<MetaPreview> =
-    (movieCredits + tvCredits).distinctBy(MetaPreview::stableKey)
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private fun isPersonAddonAllowedNow(): Boolean {
     val settings = TmdbSettingsRepository.snapshot()
@@ -93,7 +106,7 @@ private fun isPersonAddonAllowedNow(): Boolean {
 
 private sealed interface PersonDetailUiState {
     data object Loading : PersonDetailUiState
-    data class Success(val personDetail: PersonDetail, val providerOrderedKeys: List<String>?, val requiresAddonPermission: Boolean, val sourceIsCurrent: () -> Boolean, val independentPublic: PersonDetail? = null) : PersonDetailUiState
+    data class Success(val personDetail: PersonDetail, val providerOrderedKeys: List<String>?, val requiresAddonPermission: Boolean, val sourceIsCurrent: () -> Boolean, val independentPublic: PersonDetail? = null, val rawPage: PersonCreditPageData? = null) : PersonDetailUiState
     data class Error(val message: String) : PersonDetailUiState
 }
 
@@ -111,10 +124,13 @@ fun PersonDetailScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
     creditSource: CreditSource? = null,
+    routeIsCurrent: () -> Boolean = { true },
 ) {
     var retry by remember { mutableStateOf(0) }
     val ownerAccess = rememberCreditPageOwner(listOf(personId, personName, preferCrew, creditSource), retry)
     val owner = ownerAccess.owner
+    val filmographyIdentity = remember(personId, personName, preferCrew, creditSource, owner?.key) { Any() }
+    var creditGridOpen by remember(filmographyIdentity) { mutableStateOf(false) }
     var uiState by remember(personId, personName, preferCrew, creditSource, owner?.key) {
         mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading)
     }
@@ -134,24 +150,70 @@ fun PersonDetailScreen(
     }.collectAsStateWithLifecycle()
     val addonAllowed = tmdbSettings.useCredits && !playerSettings.privateViewingEnabled && OpenMetadata.enabled(tmdbSettings)
 
+    val pagingScope = rememberCoroutineScope()
+    var pageJob by remember(filmographyIdentity, retry, addonAllowed) { mutableStateOf<Job?>(null) }
+    var pageAttempt by remember(filmographyIdentity, retry, addonAllowed) { mutableStateOf<Any?>(null) }
+    var failedPage by remember(filmographyIdentity, retry, addonAllowed) { mutableStateOf<PublicCreditPageRequest?>(null) }
+    DisposableEffect(filmographyIdentity, retry, addonAllowed) {
+        onDispose { pageJob?.cancel() }
+    }
+    val routeActive = routeIsCurrent()
+    LaunchedEffect(routeActive) { if (!routeActive) pageJob?.cancel() }
+
+    fun publish(requestOwner: MetadataAccessOwner, detail: PersonCreditPageData) {
+        val needsCreditPermission = detail.requiresAddonPermission || detail.publicPaging != null
+        if (!requestOwner.isCurrent() || needsCreditPermission && !isPersonAddonAllowedNow()) return
+        val admitted = (if (detail.sourceIsCurrent()) detail else detail.withoutRetiredAddon() ?: return).seedPublicWindow()
+        val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
+            repo.ensureLoaded()
+            repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.DETAILS)
+        }
+        val nextState = PersonDetailUiState.Success(admitted.person.withCustomPosterUrls(pattern),
+            admitted.providerOrderedKeys, admitted.requiresAddonPermission, admitted.sourceIsCurrent,
+            admitted.independentPublic?.withCustomPosterUrls(pattern), admitted)
+        if (admitted.sourceIsCurrent() && (!needsCreditPermission || isPersonAddonAllowedNow())) {
+            requestOwner.readIfCurrent { uiState = nextState }
+        }
+    }
+
+    fun loadMore(expected: PersonCreditPaging, kind: PersonFilmographyKind) {
+        val requestOwner = owner ?: return
+        if (!routeIsCurrent() || !requestOwner.isCurrent() || !isPersonAddonAllowedNow() || pageAttempt != null) return
+        val state = uiState as? PersonDetailUiState.Success ?: return
+        val raw = state.rawPage?.takeIf { it.publicPaging === expected } ?: return
+        val request = expected.requestFor(kind) ?: return
+        val attempt = Any()
+        pageAttempt = attempt
+        failedPage = null
+        pageJob = pagingScope.launch {
+            try {
+                fun current() = routeIsCurrent() && requestOwner.isCurrent() && isPersonAddonAllowedNow() &&
+                    pageAttempt === attempt && uiState === state
+                if (!current()) return@launch
+                val page = OpenMetadata.publicCreditPage(expected.source, CreditKind.PERSON, requestOwner, request, isCurrentRoute = ::current)
+                if (!current()) return@launch
+                val advanced = page?.let { raw.appendPublicPage(request, it) }
+                if (advanced != null) publish(requestOwner, advanced)
+                else failedPage = request
+            } finally {
+                if (pageAttempt === attempt) { pageAttempt = null; pageJob = null }
+            }
+        }
+    }
+
+    fun resetWindow(expected: PersonCreditPaging) {
+        val requestOwner = owner ?: return
+        if (!routeIsCurrent() || !requestOwner.isCurrent() || !isPersonAddonAllowedNow() || pageAttempt != null) return
+        val raw = (uiState as? PersonDetailUiState.Success)?.rawPage?.takeIf { it.publicPaging === expected } ?: return
+        val reset = raw.resetPublicWindow() ?: return
+        failedPage = null
+        publish(requestOwner, reset)
+    }
+
     LaunchedEffect(personId, personName, preferCrew, creditSource, owner?.key, retry, addonAllowed) {
         val requestOwner = owner ?: return@LaunchedEffect
         if (!requestOwner.isCurrent()) return@LaunchedEffect
         uiState = PersonDetailUiState.Loading
-        fun publish(detail: PersonCreditPageData) {
-            if (!requestOwner.isCurrent() || (detail.requiresAddonPermission && !isPersonAddonAllowedNow())) return
-            val admitted = if (detail.sourceIsCurrent()) detail else
-                detail.independentPublic?.let { PersonCreditPageData(it) } ?: return
-            val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
-                repo.ensureLoaded()
-                repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.DETAILS)
-            }
-            val nextState = PersonDetailUiState.Success(admitted.person.withCustomPosterUrls(pattern),
-                admitted.providerOrderedKeys, admitted.requiresAddonPermission, admitted.sourceIsCurrent, admitted.independentPublic?.withCustomPosterUrls(pattern))
-            if (admitted.sourceIsCurrent() && (!detail.requiresAddonPermission || isPersonAddonAllowedNow())) {
-                requestOwner.readIfCurrent { uiState = nextState }
-            }
-        }
         val detail = resolveCreditPage(
             preferProvider = personId > 0 && TmdbSettingsRepository.hasEffectiveApiCredential(),
             loadPreferred = {
@@ -176,10 +238,14 @@ fun PersonDetailScreen(
                                 }
                             }
                             source?.let { admitted ->
-                                OpenMetadata.credits(admitted, CreditKind.PERSON, requestOwner, missing)
-                                    .person(admitted, personName)
-                            }?.takeIf { fallback ->
-                                creditSource != null || fallback.hasFilmography() ||
+                                val credits = OpenMetadata.credits(admitted, CreditKind.PERSON, requestOwner, missing,
+                                    initialPage = PublicCreditPageRequest(300, missing))
+                                val fallback = credits.person(admitted, personName)
+                                PersonCreditPageData(fallback, publicPaging = PersonCreditPaging.start(admitted, missing,
+                                    credits.wikiPage?.nextCursor, credits.titles.size))
+                            }?.takeIf { page ->
+                                val fallback = page.person
+                                creditSource != null || fallback.hasFilmography() || page.publicPaging != null ||
                                     !fallback.biography.isNullOrBlank() || !fallback.birthday.isNullOrBlank() ||
                                     !fallback.deathday.isNullOrBlank() || !fallback.placeOfBirth.isNullOrBlank()
                             }
@@ -187,7 +253,7 @@ fun PersonDetailScreen(
                     },
                     ownerIsCurrent = requestOwner::isCurrent,
                     addonIsAllowed = ::isPersonAddonAllowedNow,
-                    onPartial = ::publish,
+                    onPartial = { partial -> publish(requestOwner, partial) },
                 )
             },
             hasTitles = { it.person.hasFilmography() },
@@ -197,7 +263,7 @@ fun PersonDetailScreen(
             ownerIsCurrent = requestOwner::isCurrent,
         )
         if (detail != null) {
-            publish(detail)
+            publish(requestOwner, detail)
         } else if (requestOwner.isCurrent()) {
             val message = getString(Res.string.person_load_failed, personName)
             requestOwner.readIfCurrent { uiState = PersonDetailUiState.Error(message) }
@@ -209,16 +275,23 @@ fun PersonDetailScreen(
     val admittedState = installedAddons.let {
         val state = uiState
         if (state !is PersonDetailUiState.Success) state
-        else if (state.requiresAddonPermission && !addonAllowed) null
+        else if ((state.requiresAddonPermission || state.rawPage?.publicPaging != null) && !addonAllowed) null
         else if (state.sourceIsCurrent()) state
         else state.independentPublic?.let { independent ->
-            PersonDetailUiState.Success(independent, null, false, { true })
+            PersonDetailUiState.Success(independent, null, false, { true }, rawPage = state.rawPage?.withoutRetiredAddon())
         }
     }
     // Never present a stale owner's local state or permit navigation from it.
     val visibleState = owner?.readIfCurrent { admittedState }
         ?: if (!ownerAccess.admitted) PersonDetailUiState.Error(stringResource(Res.string.person_load_failed, personName))
         else PersonDetailUiState.Loading
+
+    val renderedState = uiState
+    val gridVisible = creditGridOpen && visibleState is PersonDetailUiState.Success
+    PlatformBackHandler(enabled = gridVisible && routeActive) { creditGridOpen = false }
+    LaunchedEffect(visibleState is PersonDetailUiState.Success) {
+        if (visibleState !is PersonDetailUiState.Success) creditGridOpen = false
+    }
 
     Box(
         modifier = modifier
@@ -238,22 +311,41 @@ fun PersonDetailScreen(
                 message = state.message,
                 onRetry = { retry++ },
             )
-            is PersonDetailUiState.Success -> PersonDetailContent(
-                person = state.personDetail,
-                providerOrderedKeys = state.providerOrderedKeys,
-                watchedKeys = watchedUiState.watchedKeys,
-                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                onOpenMeta = { preview ->
-                    if (owner?.isCurrent() == true && state.sourceIsCurrent() && (!state.requiresAddonPermission || isPersonAddonAllowedNow())) onOpenMeta(preview)
-                },
-                initialProfilePhoto = initialProfilePhoto,
-                avatarTransitionKey = resolvedAvatarTransitionKey,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-            )
+            is PersonDetailUiState.Success -> {
+                val initialGridKeys = remember(state.rawPage?.initialPublicWindow) {
+                    state.rawPage?.initialPublicWindow?.person?.let { initial ->
+                        personFilmographyCredits(initial.movieCredits, initial.tvCredits).mapTo(mutableSetOf(), MetaPreview::stableKey)
+                    }.orEmpty()
+                }
+                fun currentVisible(): Boolean = uiState === renderedState && routeIsCurrent() &&
+                    owner?.isCurrent() == true && state.sourceIsCurrent() &&
+                    ((!state.requiresAddonPermission && state.rawPage?.publicPaging == null) || isPersonAddonAllowedNow())
+                PersonDetailContent(
+                    person = state.personDetail,
+                    providerOrderedKeys = state.providerOrderedKeys,
+                    filmographyIdentity = filmographyIdentity,
+                    publicPaging = state.rawPage?.publicPaging,
+                    loadingMore = pageAttempt != null,
+                    failedPage = failedPage,
+                    onLoadMore = { kind -> state.rawPage?.publicPaging?.let { loadMore(it, kind) } },
+                    onResetWindow = { state.rawPage?.publicPaging?.let(::resetWindow) },
+                    initialGridKeys = initialGridKeys,
+                    gridOpen = creditGridOpen,
+                    onOpenGrid = { if (currentVisible()) creditGridOpen = true },
+                    onCloseGrid = { creditGridOpen = false },
+                    gridIsCurrent = { creditGridOpen && currentVisible() },
+                    watchedKeys = watchedUiState.watchedKeys,
+                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                    onOpenMeta = { preview -> if (currentVisible()) onOpenMeta(preview) },
+                    initialProfilePhoto = initialProfilePhoto,
+                    avatarTransitionKey = resolvedAvatarTransitionKey,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                )
+            }
             }
 
-        if (!LocalUseNativeNavigation.current) {
+        if (!LocalUseNativeNavigation.current && !gridVisible) {
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
@@ -273,9 +365,10 @@ fun PersonDetailScreen(
 
 @Composable
 @OptIn(ExperimentalSharedTransitionApi::class)
-private fun PersonDetailContent(
+internal fun PersonDetailContent(
     person: PersonDetail,
     providerOrderedKeys: List<String>?,
+    filmographyIdentity: Any,
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onOpenMeta: (MetaPreview) -> Unit,
@@ -283,6 +376,16 @@ private fun PersonDetailContent(
     avatarTransitionKey: String,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    publicPaging: PersonCreditPaging? = null,
+    loadingMore: Boolean = false,
+    failedPage: PublicCreditPageRequest? = null,
+    onLoadMore: (PersonFilmographyKind) -> Unit = {},
+    onResetWindow: () -> Unit = {},
+    initialGridKeys: Set<String> = emptySet(),
+    gridOpen: Boolean = false,
+    onOpenGrid: () -> Unit = {},
+    onCloseGrid: () -> Unit = {},
+    gridIsCurrent: () -> Boolean = { gridOpen },
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val isLandscapeShelfMode = posterCardStyle.catalogLandscapeModeEnabled
@@ -298,9 +401,17 @@ private fun PersonDetailContent(
     }
     val accentColor = MaterialTheme.colorScheme.primary
 
-    val allCredits = remember(person.movieCredits, person.tvCredits) {
-        personFilmographyCredits(person.movieCredits, person.tvCredits)
+    val projection = remember(person.movieCredits, person.tvCredits) {
+        personFilmographyProjection(person.movieCredits, person.tvCredits)
     }
+    val canFilter = projection.canFilter || publicPaging?.let { paging ->
+        (person.movieCredits.isNotEmpty() || paging.requestFor(PersonFilmographyKind.Movies) != null) &&
+            (person.tvCredits.isNotEmpty() || paging.requestFor(PersonFilmographyKind.Series) != null)
+    } == true
+    val allowUnloaded = canFilter && !projection.canFilter
+    val filmographySelection = rememberPersonFilmographySelection(filmographyIdentity, canFilter)
+    val selectedKind = projection.effective(filmographySelection.value, allowUnloaded)
+    val allCredits = projection.allCredits
 
     val todayDate = remember { CurrentDateProvider.todayIsoDate() }
 
@@ -326,6 +437,22 @@ private fun PersonDetailContent(
             }
             .sortedBy { it.rawReleaseDate ?: "" }
     }
+
+    // Filter the existing admitted rails after their established provider/date ordering.
+    // The All view reuses the original lists, and switching type never refetches or resorts.
+    val visiblePopular = remember(projection, popularCredits, selectedKind, allowUnloaded) { projection.filterRail(popularCredits, selectedKind, allowUnloaded) }
+    val visibleLatest = remember(projection, latestCredits, selectedKind, allowUnloaded) { projection.filterRail(latestCredits, selectedKind, allowUnloaded) }
+    val visibleUpcoming = remember(projection, upcomingCredits, selectedKind, allowUnloaded) { projection.filterRail(upcomingCredits, selectedKind, allowUnloaded) }
+
+    val canOpenGrid = visiblePopular.size >= 8 || publicPaging?.requestFor(selectedKind) != null ||
+        publicPaging?.isOlderWindow == true
+    val gridItems = remember(visiblePopular, publicPaging?.windowGeneration, initialGridKeys) {
+        if (publicPaging?.isOlderWindow == true) visiblePopular.filterNot { it.stableKey() in initialGridKeys }
+        else visiblePopular
+    }
+    val latestGridItems = rememberUpdatedState(gridItems)
+    val surfaceAlive = remember(filmographyIdentity) { mutableStateOf(true) }
+    DisposableEffect(filmographyIdentity) { onDispose { surfaceAlive.value = false } }
 
     val scrollState = rememberScrollState()
     val haptic = LocalHapticFeedback.current
@@ -359,96 +486,224 @@ private fun PersonDetailContent(
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(accentGradient),
-        )
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useWideLayout = maxWidth >= PERSON_DETAIL_WIDE_LAYOUT_MIN_WIDTH
-            AnimatedVisibility(
-                visible = true,
-                enter = fadeIn(),
+    key(filmographyIdentity) {
+        val shelfState = rememberSaveableStateHolder()
+        if (gridOpen) {
+            val footer: (@Composable () -> Unit)? = if (publicPaging?.requestFor(selectedKind) != null ||
+                publicPaging?.isOlderWindow == true) {
+                {
+                    PersonCreditLoadMoreControl(publicPaging, selectedKind, loadingMore, failedPage,
+                        onLoadMore, onResetWindow, Modifier.fillMaxWidth().padding(bottom = nuvioSafeBottomPadding(8.dp)))
+                }
+            } else null
+            val header: (@Composable () -> Unit)? = if (canFilter) {
+                {
+                    PersonFilmographyFilterControl(true, selectedKind, { filmographySelection.value = it },
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            } else null
+            CreditRailGrid(
+                title = stringResource(Res.string.person_detail_credits),
+                subtitle = person.name,
+                items = gridItems,
+                watchedKeys = watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                onBack = onCloseGrid,
+                onOpenMeta = { item ->
+                    if (surfaceAlive.value && gridIsCurrent() && latestGridItems.value === gridItems &&
+                        gridItems.any { it === item }) onOpenMeta(item)
+                },
+                pageIdentity = if (gridItems.isEmpty()) null else selectedKind to (publicPaging?.windowGeneration ?: 0L),
+                pageCountOnly = publicPaging?.isOlderWindow == true,
+                emptyPageMessage = stringResource(Res.string.person_no_loaded_credits),
+                pageFooter = footer,
+                headerContent = header,
+            )
+        } else shelfState.SaveableStateProvider("person-credit-shelves") {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
             ) {
-                if (useWideLayout) {
-                    WidePersonDetailContent(
-                        person = person,
-                        providerOrdered = providerOrdered,
-                        popularCredits = popularCredits,
-                        latestCredits = latestCredits,
-                        upcomingCredits = upcomingCredits,
-                        watchedKeys = watchedKeys,
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                        onOpenMeta = onOpenMeta,
-                        fallbackProfilePhoto = initialProfilePhoto,
-                        avatarTransitionKey = avatarTransitionKey,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(scrollState)
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(top = 48.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(accentGradient),
+                )
+
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useWideLayout = maxWidth >= PERSON_DETAIL_WIDE_LAYOUT_MIN_WIDTH
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(),
                     ) {
-                        HeroSection(
-                            person = person,
-                            collapseProgress = collapseProgress,
-                            fallbackProfilePhoto = initialProfilePhoto,
-                            avatarTransitionKey = avatarTransitionKey,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope,
-                        )
-
-                        if (popularCredits.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(24.dp))
-                            DetailPosterRailSection(
-                                title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
-                                items = popularCredits,
+                        if (useWideLayout) {
+                            WidePersonDetailContent(
+                                person = person,
+                                providerOrdered = providerOrdered,
+                                popularCredits = visiblePopular,
+                                latestCredits = visibleLatest,
+                                upcomingCredits = visibleUpcoming,
+                                filmographyCanFilter = canFilter,
+                                filmographyKind = selectedKind,
+                                onFilmographyKind = { filmographySelection.value = it },
+                                publicPaging = publicPaging,
+                                loadingMore = loadingMore,
+                                failedPage = failedPage,
+                                onLoadMore = onLoadMore,
+                                onResetWindow = onResetWindow,
+                                canOpenGrid = canOpenGrid,
+                                onOpenGrid = onOpenGrid,
                                 watchedKeys = watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                headerHorizontalPadding = 20.dp,
-                                onPosterClick = onOpenMeta,
+                                onOpenMeta = onOpenMeta,
+                                fallbackProfilePhoto = initialProfilePhoto,
+                                avatarTransitionKey = avatarTransitionKey,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
                             )
-                        }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(scrollState)
+                                    .windowInsetsPadding(WindowInsets.statusBars)
+                                    .padding(top = 48.dp),
+                            ) {
+                                HeroSection(
+                                    person = person,
+                                    collapseProgress = collapseProgress,
+                                    fallbackProfilePhoto = initialProfilePhoto,
+                                    avatarTransitionKey = avatarTransitionKey,
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                )
 
-                        if (latestCredits.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(24.dp))
-                            DetailPosterRailSection(
-                                title = stringResource(Res.string.person_latest),
-                                items = latestCredits,
-                                watchedKeys = watchedKeys,
-                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                headerHorizontalPadding = 20.dp,
-                                onPosterClick = onOpenMeta,
-                            )
-                        }
+                                if (canFilter) {
+                                    Spacer(modifier = Modifier.height(24.dp))
+                                    PersonFilmographyFilterControl(
+                                        canFilter = true,
+                                        selected = selectedKind,
+                                        onSelect = { filmographySelection.value = it },
+                                        modifier = Modifier.padding(horizontal = 20.dp),
+                                    )
+                                }
 
-                        if (upcomingCredits.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(24.dp))
-                            DetailPosterRailSection(
-                                title = stringResource(Res.string.person_upcoming),
-                                items = upcomingCredits,
-                                watchedKeys = watchedKeys,
-                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                headerHorizontalPadding = 20.dp,
-                                onPosterClick = onOpenMeta,
-                            )
-                        }
+                                if (visiblePopular.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(if (canFilter) 12.dp else 24.dp))
+                                    DetailPosterRailSection(
+                                        title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
+                                        items = visiblePopular,
+                                        watchedKeys = watchedKeys,
+                                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                        headerHorizontalPadding = 20.dp,
+                                        onViewAllClick = onOpenGrid.takeIf { canOpenGrid },
+                                        onPosterClick = onOpenMeta,
+                                    )
+                                }
 
-                        PersonCreditSources(person.mazePersonId, Modifier.padding(horizontal = 12.dp))
-                        Spacer(modifier = Modifier.height(32.dp))
+                                if (visiblePopular.isEmpty()) PersonCreditLoadMoreControl(publicPaging, selectedKind, loadingMore, failedPage,
+                                    onLoadMore, onResetWindow, Modifier.align(Alignment.CenterHorizontally))
+
+                                if (visibleLatest.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(24.dp))
+                                    DetailPosterRailSection(
+                                        title = stringResource(Res.string.person_latest),
+                                        items = visibleLatest,
+                                        watchedKeys = watchedKeys,
+                                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                        headerHorizontalPadding = 20.dp,
+                                        onPosterClick = onOpenMeta,
+                                    )
+                                }
+
+                                if (visibleUpcoming.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(24.dp))
+                                    DetailPosterRailSection(
+                                        title = stringResource(Res.string.person_upcoming),
+                                        items = visibleUpcoming,
+                                        watchedKeys = watchedKeys,
+                                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                        headerHorizontalPadding = 20.dp,
+                                        onPosterClick = onOpenMeta,
+                                    )
+                                }
+
+                                PersonCreditSources(person.mazePersonId, Modifier.padding(horizontal = 12.dp))
+                                Spacer(modifier = Modifier.height(32.dp))
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/** A narrowing to one kind also retires the previous inaccessible selection. */
+@Composable
+internal fun rememberPersonFilmographySelection(
+    ownerIdentity: Any,
+    canFilter: Boolean,
+): MutableState<PersonFilmographyKind> = remember(ownerIdentity, canFilter) {
+    mutableStateOf(PersonFilmographyKind.All)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PersonFilmographyFilterControl(
+    canFilter: Boolean,
+    selected: PersonFilmographyKind,
+    onSelect: (PersonFilmographyKind) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!canFilter) return
+    FlowRow(
+        modifier = modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (kind in PersonFilmographyKind.entries) {
+            FilterChip(
+                selected = selected == kind,
+                onClick = { onSelect(kind) },
+                label = {
+                    Text(stringResource(when (kind) {
+                        PersonFilmographyKind.All -> Res.string.library_filter_all_types
+                        PersonFilmographyKind.Movies -> Res.string.media_movies
+                        PersonFilmographyKind.Series -> Res.string.media_series
+                    }))
+                },
+            )
+        }
+    }
+}
+
+/** Contextual continuation only after a verified public sentinel. No scroll
+ * trigger or automatic request, and the previous first window remains reachable. */
+@Composable
+internal fun PersonCreditLoadMoreControl(
+    paging: PersonCreditPaging?,
+    selected: PersonFilmographyKind,
+    loading: Boolean,
+    failedPage: PublicCreditPageRequest?,
+    onLoadMore: (PersonFilmographyKind) -> Unit,
+    onResetWindow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val request = paging?.requestFor(selected)
+    if (request == null && paging?.isOlderWindow != true) return
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (request != null) TextButton(onClick = { onLoadMore(selected) }, enabled = !loading) {
+            Text(stringResource(when {
+                loading -> Res.string.person_loading_more_credits
+                failedPage == request -> Res.string.action_retry
+                paging?.reachedCapacity == true -> Res.string.person_browse_older_credits
+                else -> Res.string.person_load_more_credits
+            }))
+        }
+        if (paging?.isOlderWindow == true) TextButton(onClick = onResetWindow, enabled = !loading) {
+            Text(stringResource(Res.string.person_back_to_first_credits))
         }
     }
 }
@@ -467,6 +722,16 @@ private fun WidePersonDetailContent(
     popularCredits: List<MetaPreview>,
     latestCredits: List<MetaPreview>,
     upcomingCredits: List<MetaPreview>,
+    filmographyCanFilter: Boolean,
+    filmographyKind: PersonFilmographyKind,
+    onFilmographyKind: (PersonFilmographyKind) -> Unit,
+    publicPaging: PersonCreditPaging?,
+    loadingMore: Boolean,
+    failedPage: PublicCreditPageRequest?,
+    onLoadMore: (PersonFilmographyKind) -> Unit,
+    onResetWindow: () -> Unit,
+    canOpenGrid: Boolean,
+    onOpenGrid: () -> Unit,
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onOpenMeta: (MetaPreview) -> Unit,
@@ -506,16 +771,30 @@ private fun WidePersonDetailContent(
                 .padding(start = 40.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(34.dp),
         ) {
-            if (popularCredits.isNotEmpty()) {
-                DetailPosterRailSection(
-                    title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
-                    items = popularCredits,
-                    watchedKeys = watchedKeys,
-                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    headerHorizontalPadding = 0.dp,
-                    onPosterClick = onOpenMeta,
-                )
+            if (filmographyCanFilter || popularCredits.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PersonFilmographyFilterControl(
+                        canFilter = filmographyCanFilter,
+                        selected = filmographyKind,
+                        onSelect = onFilmographyKind,
+                        modifier = Modifier.padding(end = 20.dp),
+                    )
+                    if (popularCredits.isNotEmpty()) {
+                        DetailPosterRailSection(
+                            title = stringResource(if (person.tmdbId > 0 && !providerOrdered) Res.string.person_popular else Res.string.person_detail_credits),
+                            items = popularCredits,
+                            watchedKeys = watchedKeys,
+                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                            headerHorizontalPadding = 0.dp,
+                            onViewAllClick = onOpenGrid.takeIf { canOpenGrid },
+                            onPosterClick = onOpenMeta,
+                        )
+                    }
+                }
             }
+
+            if (popularCredits.isEmpty()) PersonCreditLoadMoreControl(publicPaging, filmographyKind, loadingMore, failedPage,
+                onLoadMore, onResetWindow, Modifier.align(Alignment.CenterHorizontally))
 
             if (latestCredits.isNotEmpty()) {
                 DetailPosterRailSection(

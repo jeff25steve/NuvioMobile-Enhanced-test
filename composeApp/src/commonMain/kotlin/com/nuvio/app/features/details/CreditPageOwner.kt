@@ -6,12 +6,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.collect
 
 internal data class CreditPageOwnerAccess(
     val owner: MetadataAccessOwner?,
     val admitted: Boolean,
 )
+
+/** Production navigation supplies its original, process-local grant; standalone UI previews
+ * retain the existing first-ready behavior when no route grant was supplied. */
+internal val LocalCreditRouteOwner = staticCompositionLocalOf<CreditRouteOwner?> { null }
+
+internal fun initialCreditPageOwner(
+    required: CreditRouteOwner?,
+    capture: () -> MetadataAccessOwner?,
+): CreditPageOwnerAccess {
+    val owner = if (required == null) capture() else required.ownerIfCurrent()
+    return CreditPageOwnerAccess(owner, required != null || owner != null)
+}
 
 internal fun refreshCreditPageOwner(
     access: CreditPageOwnerAccess,
@@ -32,11 +45,11 @@ internal fun refreshCreditPageOwner(
  */
 @Composable
 internal fun rememberCreditPageOwner(routeIdentity: Any, retry: Int): CreditPageOwnerAccess {
-    var access by remember(routeIdentity) {
-        val owner = captureMetadataAccessOwner()
-        mutableStateOf(CreditPageOwnerAccess(owner, owner != null))
+    val required = LocalCreditRouteOwner.current
+    var access by remember(routeIdentity, required) {
+        mutableStateOf(initialCreditPageOwner(required, ::captureMetadataAccessOwner))
     }
-    LaunchedEffect(routeIdentity, retry) {
+    LaunchedEffect(routeIdentity, required, retry) {
         metadataOwnershipChanges().collect {
             access = refreshCreditPageOwner(access, ::captureMetadataAccessOwner)
         }
