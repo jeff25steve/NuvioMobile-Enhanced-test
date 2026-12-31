@@ -13,6 +13,8 @@ internal class TrailerPlaybackState {
     var snapshot by mutableStateOf(PlayerPlaybackSnapshot())
     var playWhenReady by mutableStateOf(true)
         private set
+    var audioRoutePaused by mutableStateOf(false)
+        private set
     var error by mutableStateOf<String?>(null)
     var scrubPositionMs by mutableStateOf<Long?>(null)
     var controller: PlayerEngineController? = null
@@ -27,14 +29,29 @@ internal class TrailerPlaybackState {
         presentationId += 1
     }
 
+    /** A retired inline/fullscreen presentation cannot change the active route intent. */
+    fun onAudioRoutePlaybackIntentChanged(ownerPresentationId: Int, requestedPlayback: Boolean) {
+        if (ownerPresentationId == presentationId) {
+            audioRoutePaused = !requestedPlayback
+            playWhenReady = requestedPlayback
+        }
+    }
+
     fun togglePlayback() {
+        if (audioRoutePaused) {
+            audioRoutePaused = false
+            if (snapshot.isEnded) seekTo(0L)
+            playWhenReady = true
+            controller?.playFromUser()
+            return
+        }
         if (snapshot.isEnded) {
             seekTo(0L)
             playWhenReady = true
-            controller?.play()
+            controller?.playFromUser()
         } else {
             playWhenReady = if (snapshot.isLoading) !playWhenReady else !snapshot.isPlaying
-            if (playWhenReady) controller?.play() else controller?.pause()
+            if (playWhenReady) controller?.playFromUser() else controller?.pause()
         }
     }
 

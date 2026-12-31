@@ -161,6 +161,29 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertTrue(plan["run_profile_variants"])
         self.assertTrue(plan["run_benchmark_contracts"])
 
+    def test_exact_official_exoplayer_inputs_route_full_host_contract_without_custom_source(self):
+        def enabled(paths, base="main-build-testing"):
+            plan = planner.classify_paths(paths, base_ref=base)
+            return {key for key in planner.LANE_KEYS if plan[key]}
+        expected = {"run_full_debug", "run_host_regression", "run_benchmark_contracts"}
+        self.assertTrue(planner.OFFICIAL_EXOPLAYER_INPUTS)
+        self.assertTrue(planner.OFFICIAL_EXOPLAYER_CONTRACTS)
+        for path in planner.OFFICIAL_EXOPLAYER_INPUTS:
+            with self.subTest(path=path):
+                self.assertEqual(expected, enabled([path]))
+                for base in ("", "enhanced"):
+                    self.assertEqual(set(planner.LANE_KEYS), enabled([path], base))
+        for path in planner.OFFICIAL_EXOPLAYER_CONTRACTS:
+            self.assertEqual({"run_benchmark_contracts"}, enabled([path]))
+        for path in planner.OFFICIAL_EXOPLAYER_SHARED_INPUTS:
+            self.assertEqual(set(planner.LANE_KEYS), enabled([path]))
+        self.assertEqual(set(planner.LANE_KEYS), enabled([
+            "tools/media3/official-exoplayer/unknown-new-input.py",
+            "tools/media3/official-exoplayer/publication.sha256",
+        ]))
+        mixed = ["tools/media3/official-exoplayer/publication.sha256", "composeApp/src/androidPlaystore/Store.kt"]
+        self.assertEqual(expected | {"run_playstore_debug"}, enabled(mixed))
+
     def test_media3_patch_change_runs_patch_tests_but_not_mobile_apk_builds(self):
         plan = planner.classify_paths([
             "tools/media3/patches/1.11.1/0025-example.patch",

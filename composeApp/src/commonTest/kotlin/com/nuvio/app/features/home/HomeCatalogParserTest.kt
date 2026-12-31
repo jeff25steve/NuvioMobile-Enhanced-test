@@ -6,6 +6,68 @@ import kotlin.test.assertEquals
 class HomeCatalogParserTest {
 
     @Test
+    fun `canonical genres win and undocumented aliases do not change catalog metadata`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            """
+            {"metas":[
+              {"id":"one","type":"movie","name":"One","genres":["Drama"],"genre":["Comedy"],"year":"2099",
+               "links":[{"category":"Genres","name":"Action","url":"stremio:///discover/action"}]},
+              {"id":"two","type":"movie","name":"Two","genre":["Comedy"],"year":"2099"}
+            ]}
+            """.trimIndent(),
+        )
+        assertEquals(listOf("Drama"), result.items[0].genres)
+        assertEquals(emptyList(), result.items[1].genres)
+        assertEquals(null, result.items[0].releaseInfo)
+        assertEquals(null, result.items[1].releaseInfo)
+    }
+
+    @Test
+    fun `genre links supply existing catalog facts without admitting malformed names or unrelated links`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            """
+            {"metas":[{"id":"one","type":"movie","name":"One","genres":[],
+                "links":[
+                  {"category":" Genres ","name":" Action ","url":"stremio:///discover/action"},
+                  {"category":"gEnReS","name":"action","url":"stremio:///discover/action"},
+                  {"category":"Genres","name":"Thriller","url":"stremio:///discover/thriller"},
+                  {"category":"Actors","name":"Actor","url":"stremio:///discover/actor"},
+                  {"category":"Genre","name":"Wrong category","url":"stremio:///discover/genre"},
+                  {"category":"Related Genres","name":"Wrong category","url":"stremio:///discover/genre"},
+                  {"category":"Genres","name":18,"url":"stremio:///discover/invalid"},
+                  {"category":42,"name":"Wrong type","url":"stremio:///discover/invalid"},
+                  {"category":"Genres","name":"Blank URL","url":" "},
+                  {"category":"Genres","name":"Missing URL"},
+                  {"category":"Genres","name":"Nonstring URL","url":false},
+                  {"category":"Genres","name":" " ,"url":"stremio:///discover/invalid"},
+                  {"category":"Genres","name":"bad\u202Ename","url":"stremio:///discover/invalid"},
+                  {"category":"Genres","name":"bad\nname","url":"stremio:///discover/invalid"},
+                  null,17,["Genres"]
+                ]}]}
+            """.trimIndent(),
+        )
+        assertEquals(listOf("Action", "Thriller"), result.items.single().genres)
+    }
+
+    @Test
+    fun `genre links have bounded names output and scan`() {
+        fun link(name: String, category: String = "Genres") =
+            """{"category":"$category","name":"$name","url":"stremio:///discover/genre"}"""
+        val valid = (1..17).map { link("Genre $it") }
+        val overflow = List(128) { link("Other", "Actors") } + link("Beyond scan")
+        val result = HomeCatalogParser.parseCatalogResponse(
+            """
+            {"metas":[
+              {"id":"one","type":"movie","name":"One","links":[${(listOf(link("x".repeat(161))) + valid).joinToString(",")}]},
+              {"id":"two","type":"movie","name":"Two","links":[${overflow.joinToString(",")}]}
+            ]}
+            """.trimIndent(),
+        )
+        assertEquals((1..16).map { "Genre $it" }, result.items[0].genres)
+        assertEquals(emptyList(), result.items[1].genres)
+    }
+
+    @Test
     fun `parse catalog response de-duplicates repeated metas but preserves raw count`() {
         val result = HomeCatalogParser.parseCatalogResponse(
             """

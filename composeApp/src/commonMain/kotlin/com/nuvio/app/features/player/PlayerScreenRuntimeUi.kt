@@ -405,6 +405,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     ) {
         val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activePlaybackSourceUrl
         val playbackKey = activePlaybackKey
+        val playbackRouteOwner = audioRoutePlaybackOwner
         val initialPositionRequestKey = currentInitialPositionRequestKey()
 
         val resolvedAutoEngineState = remember(sourcePlaybackKey) {
@@ -416,7 +417,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
         if (playerSurfaceSourceUrl != null) {
-            key(playbackKey) {
+            key(playbackKey, playbackRouteOwner) {
                 val active = remember { mutableStateOf(true) }
                 DisposableEffect(Unit) {
                     onDispose { active.value = false }
@@ -434,6 +435,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     streamType = activeStreamType,
                     modifier = videoModifier,
                     playWhenReady = shouldPlay,
+                    audioRoutePaused = audioRoutePaused,
                     initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
                     initialPositionRequestKey = initialPositionRequestKey,
                     resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
@@ -445,6 +447,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         if (active.value && playbackKey == activePlaybackKey && key == currentInitialPositionRequestKey()) {
                             initialSeekApplied = handled
                         }
+                    },
+                    onAudioRoutePlaybackIntentChanged = { requestedPlayback ->
+                        audioRouteIntentForCurrentPlayback(
+                            active.value, playbackKey, activePlaybackKey,
+                            playbackRouteOwner, audioRoutePlaybackOwner, requestedPlayback,
+                        )?.let { onCurrentAudioRoutePlaybackIntentChanged(it) }
                     },
                     onControllerReady = { controller ->
                         if (active.value && playbackKey == activePlaybackKey) {

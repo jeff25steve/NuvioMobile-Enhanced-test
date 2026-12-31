@@ -70,6 +70,9 @@ jobs:
           MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
+      - name: Prepare exact official ExoPlayer 1.11.1 for the app dependency graph
+        uses: ./.github/actions/prepare-official-exoplayer
+
       - name: Set up Java 27 for the Nuvio application build
         uses: ./.github/actions/android-java27
 
@@ -137,6 +140,7 @@ jobs:
           [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           python3 scripts/ci/verify-sentry-environment.py debug --apk "$apk"
+          bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
 
       - name: Upload Play Store debug APK
         id: upload-playstore

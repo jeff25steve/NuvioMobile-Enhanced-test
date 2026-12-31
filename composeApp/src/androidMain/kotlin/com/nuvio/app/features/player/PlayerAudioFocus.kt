@@ -18,22 +18,40 @@ internal val playbackAudioAttributes: AudioAttributes = AudioAttributes.Builder(
 /** Tracks whether a transient interruption may resume playback after focus returns. */
 internal class AudioFocusResumePolicy {
     private var resumeOnGain = false
+    private var blockedByNoisyOutput = false
 
     fun onTransientLoss(wasPlaying: Boolean) {
-        resumeOnGain = resumeOnGain || wasPlaying
+        resumeOnGain = !blockedByNoisyOutput && (resumeOnGain || wasPlaying)
     }
 
     fun onUserPause() {
         resumeOnGain = false
     }
 
-    /** A route-loss pause is terminal for any deferred focus-resume intent. */
-    fun onExoPause(reason: Int) {
-        if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) onUserPause()
+    /** A noisy route pause retires both deferred focus resume and stale play intent. */
+    fun onExoPause(reason: Int): Boolean {
+        if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) return false
+        onUserPause()
+        blockedByNoisyOutput = true
+        return true
+    }
+
+    /** Only explicit player play can reopen a lost route; remote/automatic intent cannot. */
+    fun onExoPlay(reason: Int): Boolean {
+        if (!blockedByNoisyOutput || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) return false
+        clearNoisyOutputPause()
+        return true
+    }
+
+    /** Lifecycle/recovery cannot interpret an unchanged true request as permission to resume. */
+    fun resolveExoPlaybackIntent(requested: Boolean): Boolean = requested && !blockedByNoisyOutput
+
+    private fun clearNoisyOutputPause() {
+        blockedByNoisyOutput = false
     }
 
     fun consumeResumeOnGain(): Boolean {
-        val shouldResume = resumeOnGain
+        val shouldResume = !blockedByNoisyOutput && resumeOnGain
         resumeOnGain = false
         return shouldResume
     }
@@ -93,9 +111,12 @@ internal class PlayerAudioFocus(
     }
 
     /** Ignore ordinary pause notifications from our own transient focus callback. */
-    fun onExoPause(reason: Int) {
-        resumePolicy.onExoPause(reason)
-    }
+    fun onExoPause(reason: Int): Boolean = resumePolicy.onExoPause(reason)
+
+    fun onExoPlay(reason: Int): Boolean = resumePolicy.onExoPlay(reason)
+
+    fun resolveExoPlaybackIntent(requested: Boolean): Boolean =
+        resumePolicy.resolveExoPlaybackIntent(requested)
 
     fun abandon() {
         hasFocus = false

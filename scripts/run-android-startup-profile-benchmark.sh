@@ -36,6 +36,9 @@ if (( API_LEVEL <= 33 )); then
   [[ "$ROOT_ID" == *"uid=0"* ]] || fail "Authenticated Home measurement requires API 34+ or a rooted API 28-33 device. AndroidX Macrobenchmark reinstalls the target app on unrooted pre-34 devices and clears sign-in data. Device API: $API_LEVEL."
 fi
 
+bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only \
+  || fail "Prepare the exact official ExoPlayer publication with JDK 21 / SDK 36 (see Android build runbook) before benchmarking."
+
 TIMESTAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
 OUTPUT_DIR="${NUVIO_STARTUP_BENCHMARK_OUTPUT:-$ROOT_DIR/build/android-startup-profile-benchmark/$TIMESTAMP}"
 mkdir -p "$OUTPUT_DIR"
@@ -112,6 +115,7 @@ run_gradle_step "00-build-full-benchmarkRelease" \
   -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore
 full_apk="$(find androidApp/build/outputs/apk -type f -name '*.apk' -path '*/full/benchmarkRelease/*' -print | head -n 1)"
 [[ -n "$full_apk" ]] || fail "Could not find the full benchmarkRelease APK."
+bash tools/media3/official-exoplayer/verify-apk-notices.sh "$full_apk"
 if ! adb -s "$DEVICE_SERIAL" install -r "$full_apk"; then
   fail "Could not install benchmark APK. If a previous benchmark build uses another signing key, save its results and remove only $BENCHMARK_PACKAGE. Do not uninstall production com.nuvio.media."
 fi

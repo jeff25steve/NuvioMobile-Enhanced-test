@@ -322,6 +322,7 @@ actual fun PlatformPlayerSurface(
     useYoutubeChunkedPlayback: Boolean,
     modifier: Modifier,
     playWhenReady: Boolean,
+    audioRoutePaused: Boolean,
     initialPositionMs: Long?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
@@ -331,6 +332,7 @@ actual fun PlatformPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
+    onAudioRoutePlaybackIntentChanged: (Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
@@ -352,6 +354,7 @@ actual fun PlatformPlayerSurface(
     )
 
     // Cast providers are not given ClearKey material, so encrypted streams stay local.
+    val latestAudioRoutePaused = rememberUpdatedState(audioRoutePaused)
     val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && clearKeys.isNullOrBlank() && playbackDrm == null)
     if (castBridge != null) {
         SideEffect {
@@ -365,6 +368,7 @@ actual fun PlatformPlayerSurface(
                 ),
                 snapshotSink = onSnapshot,
                 controllerSink = onControllerReady,
+                localRoutePaused = { latestAudioRoutePaused.value },
             )
         }
     }
@@ -438,6 +442,7 @@ actual fun PlatformPlayerSurface(
                 useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
                 modifier = modifier,
                 playWhenReady = playWhenReady && castBridge?.isCasting != true,
+                audioRoutePaused = audioRoutePaused,
                 initialPositionMs = initialPositionMs,
                 initialPositionRequestKey = initialPositionRequestKey,
                 resizeMode = resizeMode,
@@ -446,6 +451,9 @@ actual fun PlatformPlayerSurface(
                 discPlaybackEnabled = discPlaybackEnabled,
                 liveStream = liveStream,
                 onInitialPositionHandled = onInitialPositionHandled,
+                onAudioRoutePlaybackIntentChanged = { requestedPlayback ->
+                    if (castBridge?.isCasting != true) onAudioRoutePlaybackIntentChanged(requestedPlayback)
+                },
                 onControllerReady = surfaceOnControllerReady,
                 onSnapshot = surfaceOnSnapshot,
                 onError = surfaceOnError,
@@ -464,6 +472,10 @@ actual fun PlatformPlayerSurface(
                     externalSubtitles = externalSubtitles,
                     modifier = modifier,
                     playWhenReady = playWhenReady && castBridge?.isCasting != true,
+                    audioRoutePaused = audioRoutePaused,
+                    onAudioRoutePlaybackIntentChanged = { requestedPlayback ->
+                        if (castBridge?.isCasting != true) onAudioRoutePlaybackIntentChanged(requestedPlayback)
+                    },
                     resizeMode = resizeMode,
                     videoOutput = playerSettings.androidLibmpvVideoOutput,
                     renderQuality = playerSettings.androidLibmpvRenderQuality,
@@ -523,6 +535,7 @@ private fun ExoPlayerSurface(
     useYoutubeChunkedPlayback: Boolean,
     modifier: Modifier,
     playWhenReady: Boolean,
+    audioRoutePaused: Boolean,
     initialPositionMs: Long?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
@@ -531,6 +544,7 @@ private fun ExoPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
+    onAudioRoutePlaybackIntentChanged: (Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
@@ -542,6 +556,8 @@ private fun ExoPlayerSurface(
     val latestOnError = rememberUpdatedState(onError)
     val latestAnimeContent = rememberUpdatedState(animeContent)
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
+    val latestOnAudioRoutePlaybackIntentChanged = rememberUpdatedState(onAudioRoutePlaybackIntentChanged)
+    val latestAudioRoutePaused = rememberUpdatedState(audioRoutePaused)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
     val coroutineScope = rememberCoroutineScope()
 
@@ -605,7 +621,13 @@ private fun ExoPlayerSurface(
     var selectedExternalSubtitleMimeType by remember(playerSourceKey) { mutableStateOf<String?>(null) }
     // Addon subtitle attached by media reload. A player rebuild (libass VIDEO_EFFECT) prepares
     // resolvedMediaItem again, so it must carry this subtitle or the selection is lost.
-    var attachedAddonSubtitleConfig by remember(playerSourceKey) {
+    val subtitleRouteAuthority = remember(context, playerSourceKey, liveStream, diskCacheOwner) {
+        SubtitleRouteAuthority(capturePlaybackSubtitleOwnerFence())
+    }
+    DisposableEffect(subtitleRouteAuthority) {
+        onDispose { subtitleRouteAuthority.retire() }
+    }
+    var attachedAddonSubtitleConfig by remember(playerSourceKey, subtitleRouteAuthority) {
         mutableStateOf<MediaItem.SubtitleConfiguration?>(null)
     }
     val latestSubtitleDelayMs = rememberUpdatedState(subtitleDelayMs)
@@ -720,6 +742,7 @@ private fun ExoPlayerSurface(
         liveStream,
         networkBytesRead,
         diskCacheOwner,
+        subtitleRouteAuthority,
     ) {
         val loopbackSource = isLoopbackPlaybackSource(sourceUrl)
         PlatformPlaybackDataSourceFactory.create(
@@ -729,6 +752,7 @@ private fun ExoPlayerSurface(
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             useLongReadTimeout = loopbackSource,
             externalSubtitlesProvider = { externalSubtitlesRef.get() },
+            subtitleRouteAuthority = subtitleRouteAuthority,
         ).let { factory ->
             // Reuse the resolved item from this composition. MIME resolution can inspect local
             // provider content synchronously; constructing another item here repeats that work.
@@ -840,6 +864,9 @@ private fun ExoPlayerSurface(
         } else {
             setMediaItem(videoMediaItem)
         }
+        // A marked config may survive a concrete player rebuild for this source,
+        // but once the actual MediaItem removes/replaces it, retire its route.
+        subtitleRouteAuthority.retainOnly(videoMediaItem.localConfiguration?.subtitleConfigurations.orEmpty().map { it.uri })
     }
 
     // Identity belongs to this concrete ExoPlayer build, not just its URL.
@@ -859,6 +886,9 @@ private fun ExoPlayerSurface(
         animeRebuildGeneration,
         decoderExclusionGeneration,
         liveStream,
+        // A replaced source authority owns a different DataSource.Factory.
+        // Never keep a concrete player bound to its retired predecessor.
+        subtitleRouteAuthority,
     ) { Any() }
 
     // Each concrete player gets a fresh meter-maturity window; the session key changes on rebuild.
@@ -1140,8 +1170,10 @@ private fun ExoPlayerSurface(
             context = context,
             controls = AndroidPlayerNowPlayingController.PlaybackControls(
                 play = {
-                    exoPlayer.playWhenReady = true
-                    exoPlayer.play()
+                    if (!exoPlayerReleased.get() && currentAudioSyncSessionKey === audioSyncSessionKey) {
+                        exoPlayer.playWhenReady = true
+                        exoPlayer.play()
+                    }
                 },
                 pause = { audioFocus.onUserPause(); exoPlayer.pause() },
                 seekTo = { positionMs -> exoPlayer.seekTo(positionMs.coerceAtLeast(0L)) },
@@ -1317,10 +1349,14 @@ private fun ExoPlayerSurface(
         if (isInPip) displayedVideoHeightPx(subtitleViewSizeOutsidePip, exoPlayer.videoSize, resizeMode) ?: 0f else null,
     )
 
+    val admitRemoteSubtitle = {
+        currentAudioSyncSessionKey === audioSyncSessionKey && subtitleRouteAuthority.isOwnerCurrent()
+    }
     val sidecarController = remember(exoPlayer, coroutineScope) {
         SidecarSubtitleController(
             scope = coroutineScope,
             getPlayer = { exoPlayer },
+            admitRemoteSubtitle = admitRemoteSubtitle,
             getSubtitleDelayMs = { latestSubtitleDelayMs.value },
             getAudioDelayUs = effectiveAudioDelayUsProvider,
             presentCues = { cues ->
@@ -1381,7 +1417,8 @@ private fun ExoPlayerSurface(
         beginExoPlayerPrepareAttempt(reason = "bluray:$reason", details = "startPositionMs=$startPositionMs", mediaItem = mediaItem)
         exoPlayer.setPlaybackMediaItem(mediaItem, startPositionMs)
         exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        // An automatic disc-title transition must not reopen a lost audio route.
+        exoPlayer.playWhenReady = audioFocus.resolveExoPlaybackIntent(!latestAudioRoutePaused.value)
         discSnapshotVersion += 1
     }
 
@@ -1827,9 +1864,17 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!ownsErrorSession()) return
                 updateAlwaysFrameRateState(playWhenReady = playWhenReady)
-                if (playWhenReady) audioFocus.request()
-                else audioFocus.onExoPause(reason)
+                if (playWhenReady) {
+                    if (audioFocus.onExoPlay(reason) ||
+                        (latestAudioRoutePaused.value && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    ) latestOnAudioRoutePlaybackIntentChanged.value(true)
+                    audioFocus.request()
+                } else if (audioFocus.onExoPause(reason)) {
+                    // Report only a terminal route loss; transient focus pause remains resumable.
+                    latestOnAudioRoutePlaybackIntentChanged.value(false)
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -2381,7 +2426,7 @@ private fun ExoPlayerSurface(
                         "ExoPlayer/Android",
                         "lifecycle ON_START restorePlayWhenReady=${latestPlayWhenReady.value}",
                     )
-                    exoPlayer.playWhenReady = latestPlayWhenReady.value
+                    exoPlayer.playWhenReady = audioFocus.resolveExoPlaybackIntent(latestPlayWhenReady.value)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     val isInPictureInPicture =
@@ -2433,7 +2478,7 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer, playWhenReady) {
-        exoPlayer.playWhenReady = latestPlayWhenReady.value
+        exoPlayer.playWhenReady = audioFocus.resolveExoPlaybackIntent(latestPlayWhenReady.value)
         syncPlayerViewKeepScreenOn()
         dispatchExoPlayerSnapshot()
     }
@@ -2451,6 +2496,12 @@ private fun ExoPlayerSurface(
 
                 private val audioTrackCache = AudioTrackCache()
                 override fun play() {
+                    if (latestAudioRoutePaused.value || !audioFocus.resolveExoPlaybackIntent(requested = true)) return
+                    playFromUser()
+                }
+
+                override fun playFromUser() {
+                    if (exoPlayerReleased.get() || currentAudioSyncSessionKey !== audioSyncSessionKey) return
                     InAppLogger.debug("ExoPlayer/Android", "control play positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)}")
                     exoPlayer.playWhenReady = true
                     exoPlayer.play()
@@ -2497,6 +2548,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun retry() {
+                    if (exoPlayerReleased.get() || currentAudioSyncSessionKey !== audioSyncSessionKey) return
                     InAppLogger.info("ExoPlayer/Android", "control retry positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)}")
                     beginExoPlayerPrepareAttempt(reason = "manual_retry")
                     exoPlayer.prepare()
@@ -2637,6 +2689,20 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun setSubtitleUri(url: String) {
+                    if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return
+                    val isLocalSubtitle = url.isLocalSubtitleUri()
+                    if (isLocalSubtitle) {
+                        // Local startup/download subtitles come from the current local launch,
+                        // not an arbitrary addon file/content URI.
+                        if (!isLocalFileSource || externalSubtitlesRef.get().none { it.url == url }) {
+                            InAppLogger.warn("ExoPlayer/Android", "Rejected unauthorized local external subtitle")
+                            return
+                        }
+                    } else if (validatedSubtitleHttpUri(url) == null) {
+                        InAppLogger.warn("ExoPlayer/Android", "Rejected invalid external subtitle URI")
+                        return
+                    }
+                    if (!isLocalSubtitle && !admitRemoteSubtitle()) return
                     Log.d(TAG, "setSubtitleUri: url=${url.redactedForLogs()}")
                     InAppLogger.info("ExoPlayer/Android", "set external subtitle url=${InAppLogger.redactUrl(url)}")
                     subtitleSelectionJob?.cancel()
@@ -2659,9 +2725,9 @@ private fun ExoPlayerSurface(
                         }
                         return
                     }
-                    if (sidecarController.canAttachAddonSubtitleViaSidecar(url, useLibass)) {
-                        Log.d(TAG, "setSubtitleUri: using buffer-preserving sidecar for url=${url.redactedForLogs()}")
-                        val headers = externalSubtitles.firstOrNull { it.url == url }?.headers.orEmpty()
+                    if (!isLocalSubtitle && sidecarController.canAttachAddonSubtitleViaSidecar(url, useLibass)) {
+                        Log.d(TAG, "setSubtitleUri: using buffer-preserving remote sidecar")
+                        val headers = externalSubtitlesRef.get().firstOrNull { it.url == url }?.headers.orEmpty()
                         val attached = sidecarController.startSidecarAddonSubtitle(
                             url = url,
                             headers = headers,
@@ -2677,6 +2743,7 @@ private fun ExoPlayerSurface(
                         }
                     }
                     subtitleSelectionJob = coroutineScope.launch {
+                        if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return@launch
                         val currentPosition = exoPlayer.currentPosition
                         val wasPlaying = exoPlayer.isPlaying
                         val currentMediaItem = exoPlayer.currentMediaItem ?: run {
@@ -2692,7 +2759,12 @@ private fun ExoPlayerSurface(
                             "external subtitle resolved mime=$resolvedMime positionMs=$currentPosition wasPlaying=$wasPlaying",
                         )
                         Log.d(TAG, "setSubtitleUri: currentPosition=$currentPosition, wasPlaying=$wasPlaying")
-                        val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(markedSubtitleUri(url))
+                        val subtitleUri = if (isLocalSubtitle) Uri.parse(url) else subtitleRouteAuthority.mark(url)
+                            ?: return@launch
+                        // A direct/local configuration must not inherit the previous sidecar cues.
+                        // Retire that generation only after the actual route is admitted.
+                        sidecarController.stopSidecarAddonSubtitle(clearView = true)
+                        val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(subtitleUri)
                             .setId(addonSubtitleTrackId(url))
                             .setMimeType(resolvedMime)
                             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
@@ -2717,12 +2789,13 @@ private fun ExoPlayerSurface(
                         beginExoPlayerPrepareAttempt(reason = "external_subtitle_set", details = "positionMs=$currentPosition", mediaItem = newMediaItem)
                         exoPlayer.setPlaybackMediaItem(newMediaItem, currentPosition)
                         exoPlayer.prepare()
-                        exoPlayer.playWhenReady = wasPlaying
+                        exoPlayer.playWhenReady = audioFocus.resolveExoPlaybackIntent(wasPlaying)
                         Log.d(TAG, "setSubtitleUri: prepare() called, waiting for STATE_READY")
                     }
                 }
 
                 override fun clearExternalSubtitle() {
+                    if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return
                     Log.d(TAG, "clearExternalSubtitle called")
                     InAppLogger.info("ExoPlayer/Android", "clear external subtitle")
                     subtitleSelectionJob?.cancel()
@@ -2744,7 +2817,7 @@ private fun ExoPlayerSurface(
                         beginExoPlayerPrepareAttempt(reason = "external_subtitle_clear", details = "positionMs=$currentPosition", mediaItem = newMediaItem)
                         exoPlayer.setPlaybackMediaItem(newMediaItem, currentPosition)
                         exoPlayer.prepare()
-                        exoPlayer.playWhenReady = wasPlaying
+                        exoPlayer.playWhenReady = audioFocus.resolveExoPlaybackIntent(wasPlaying)
                     } else {
                         selectSubtitleTrack(-1)
                     }
@@ -2752,6 +2825,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
+                    if (currentAudioSyncSessionKey !== audioSyncSessionKey || !subtitleRouteAuthority.isSourceLive()) return
                     Log.d(TAG, "clearExternalSubtitleAndSelect: trackIndex=$trackIndex")
                     InAppLogger.info("ExoPlayer/Android", "clear external subtitle and select builtInIndex=$trackIndex")
                     subtitleSelectionJob?.cancel()
@@ -2775,7 +2849,7 @@ private fun ExoPlayerSurface(
                         beginExoPlayerPrepareAttempt(reason = "external_subtitle_clear_select", details = "positionMs=$currentPosition", mediaItem = newMediaItem)
                         exoPlayer.setPlaybackMediaItem(newMediaItem, currentPosition)
                         exoPlayer.prepare()
-                        exoPlayer.playWhenReady = wasPlaying
+                        exoPlayer.playWhenReady = audioFocus.resolveExoPlaybackIntent(wasPlaying)
                     } else {
                         pendingSubtitleTrackIndex.clear()
                         selectSubtitleTrack(trackIndex)
@@ -2970,6 +3044,8 @@ private fun LibmpvPlayerSurface(
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     modifier: Modifier,
     playWhenReady: Boolean,
+    audioRoutePaused: Boolean,
+    onAudioRoutePlaybackIntentChanged: (Boolean) -> Unit,
     resizeMode: PlayerResizeMode,
     videoOutput: AndroidLibmpvVideoOutput,
     renderQuality: AndroidLibmpvRenderQuality,
@@ -2992,6 +3068,8 @@ private fun LibmpvPlayerSurface(
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
+    val latestAudioRoutePaused = rememberUpdatedState(audioRoutePaused)
+    val latestOnAudioRoutePlaybackIntentChanged = rememberUpdatedState(onAudioRoutePlaybackIntentChanged)
     val coroutineScope = rememberCoroutineScope()
     val playbackDiagnostics = remember { PlaybackDiagnostics() }
     val sanitizedSourceHeaders = remember(sourceHeaders) {
@@ -3019,7 +3097,12 @@ private fun LibmpvPlayerSurface(
             AndroidPlayerNowPlayingController(
                 context = context,
                 controls = AndroidPlayerNowPlayingController.PlaybackControls(
-                    play = { view.setPaused(false) },
+                    play = {
+                        if (playerViewRef === view) {
+                            if (latestAudioRoutePaused.value) latestOnAudioRoutePlaybackIntentChanged.value(true)
+                            view.setPaused(false)
+                        }
+                    },
                     pause = {
                         audioFocus.onUserPause()
                         view.setPaused(true)

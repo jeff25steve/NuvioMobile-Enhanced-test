@@ -3,6 +3,7 @@ package com.nuvio.app.features.servers
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.streams.StreamSubtitle
+import com.nuvio.app.features.streams.remoteSubtitleRows
 import com.nuvio.app.features.tracking.TrackingExternalIds
 import kotlinx.serialization.Serializable
 
@@ -221,8 +222,10 @@ enum class ServerPlayMethod(val wireName: String) {
 class ServerDownload(
     val url: String,
     val headers: Map<String, String>,
-    val subtitles: List<StreamSubtitle> = emptyList(),
+    subtitles: List<StreamSubtitle> = emptyList(),
 ) {
+    val subtitles: List<StreamSubtitle> = subtitles.remoteSubtitleRows()
+
     override fun toString(): String = "ServerDownload(headers=${headers.size}, subtitles=${subtitles.size})"
 }
 
@@ -231,13 +234,15 @@ class ServerPlaybackSession(
     val mediaSourceId: String,
     val url: String,
     val headers: Map<String, String>,
-    val subtitles: List<StreamSubtitle>,
+    subtitles: List<StreamSubtitle>,
     val playSessionId: String?,
     val playMethod: ServerPlayMethod,
     val audioTracks: List<ServerTrack> = emptyList(),
     val burnInSubtitles: List<ServerTrack> = emptyList(),
     val transcodeReasons: List<String> = emptyList(),
 ) {
+    val subtitles: List<StreamSubtitle> = subtitles.remoteSubtitleRows()
+
     override fun toString(): String = "ServerPlaybackSession(item=${target.item.itemId}, method=$playMethod)"
 }
 
