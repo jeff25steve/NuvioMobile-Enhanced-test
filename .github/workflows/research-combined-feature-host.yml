@@ -1,0 +1,541 @@
+name: Qualify exact combined keyless credit catalogue host evidence v15b
+on:
+  push:
+    branches: [dot/research-keyless-native-v15b-20261231]
+    paths: [.github/workflows/research-combined-feature-host.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RESEARCH_PARENT: 'a0a15ed98ab325c04e12fb93ea509f0329b25d5d'
+  RESEARCH_DONOR: '68f56a6729a343ca2045597463c67657cf599181'
+  GRADLE_MAX_WORKERS: '2'
+  HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+concurrency:
+  group: isolated-keyless-native-v15b-research
+  cancel-in-progress: true
+jobs:
+  exact:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/dot/research-keyless-native-v15b-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 40
+          persist-credentials: false
+      - name: Admit exact current base, prior composite, three reviewed origins and two reviewed native corrections
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          work="$RUNNER_TEMP/combined-feature-worktree"
+          mkdir -p "$evidence"
+          printf 'tested_research_event=%s\nresearch_parent=%s\nresearch_source_donor=%s\nresearch_only=true\n' "$GITHUB_SHA" "$RESEARCH_PARENT" "$RESEARCH_DONOR" > "$evidence/context.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RESEARCH_DONOR"
+          test "$(git rev-parse "$RESEARCH_DONOR"^1)" = "$RESEARCH_PARENT"
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 2
+          test "$(git rev-list --parents -n1 "$RESEARCH_DONOR" | wc -w)" -eq 8
+          test "$(git rev-parse "$RESEARCH_DONOR^{tree}")" = "54e271808294a7d35483e47c389e7e05ff2032a5"
+          test "$(git diff --name-only "$RESEARCH_DONOR" "$GITHUB_SHA")" = ".github/workflows/research-combined-feature-host.yml"
+          test "$(git rev-parse "$RESEARCH_PARENT":settings.gradle.kts)" = b76db12a927d896b5a558b95babd1814faf4f4ad
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/workflows/android-host-regression.yml)" = e53c8e2ed01d90923ed22926117a9e5eff1e4936
+          test "$(git rev-parse "$RESEARCH_PARENT":.github/actions/prepare-official-exoplayer/action.yml)" = 38fbd0f565cfc4b6b6a1ed999b8ffd600f8af4d1
+          python3 - "$RESEARCH_PARENT" "$RESEARCH_DONOR" "$evidence" <<'PY'
+          import json, pathlib, subprocess, sys
+          base, donor, evidence = sys.argv[1:]
+          historical = "8c62877e80c2175dd727c7295c188b629dc641da"
+          origins = ["8888d2e7f63c7ee94831718d75854e5aa9e53687","2f56d721272610f0bc08ab862641db7cf98fe462","7f79ff22c17a32fa8fecace1d5b4922c64a7df15"]
+          trees = ["3c8a2fb43ece91485ebb23ccf9e1fed37cec9efd", "1b662e17cde00efbf6f38d7800a04ac3e7a46921", "666715f8bc8b03ab2f989875573ec47e3e143bbb"]
+          manifest = json.loads(r'''[{"path":"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/EntityCreditRailGridTest.kt","current":null,"posts":[null,"1b2f621a653bc792b513775c8ceb6c2dc670fc8a",null],"blob":"1b2f621a653bc792b513775c8ceb6c2dc670fc8a"},{"path":"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/EntityPublicCataloguePagingHostTest.kt","current":null,"posts":[null,"88a83d6fa212b3acd871b2f22bb132cc120b7a6b",null],"blob":"88a83d6fa212b3acd871b2f22bb132cc120b7a6b"},{"path":"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/PersonCreditPagingControlHostTest.kt","current":null,"posts":["ee57e0e04f4ab59ab1d3b3027abfba67da4d36c6",null,null],"blob":"ee57e0e04f4ab59ab1d3b3027abfba67da4d36c6"},{"path":"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/PersonFilmographyFilterControlTest.kt","current":null,"posts":["239f0630836108768700d8e785f88000171da5ea",null,null],"blob":"239f0630836108768700d8e785f88000171da5ea"},{"path":"composeApp/src/androidHostTest/kotlin/com/nuvio/app/navigation/CreditRouteConfigurationHostTest.kt","current":null,"posts":["8270aac1156ac4d4027b649c04527ce40b8592de",null,null],"blob":"8270aac1156ac4d4027b649c04527ce40b8592de"},{"path":"composeApp/src/commonMain/composeResources/values/credit_rail_grid.xml","current":null,"posts":["eb3d2d27a0491a1197eddabe33c071450ecb24f4","eb3d2d27a0491a1197eddabe33c071450ecb24f4",null],"blob":"eb3d2d27a0491a1197eddabe33c071450ecb24f4"},{"path":"composeApp/src/commonMain/composeResources/values/public_credit_catalogue.xml","current":null,"posts":["1aebcd65ec8a7f0cc75749a1701dd2418e3a537e","1aebcd65ec8a7f0cc75749a1701dd2418e3a537e",null],"blob":"1aebcd65ec8a7f0cc75749a1701dd2418e3a537e"},{"path":"composeApp/src/commonMain/composeResources/values/strings.xml","current":"e4363b392434719a596814cc0b065d02e03c1d07","posts":["d63346c31649ed3d8a564e674429de0001278f7d",null,null],"blob":"d63346c31649ed3d8a564e674429de0001278f7d"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/DetailsDestinations.kt","current":"80ff7745f3c0fe2b7bac4b1865eae2972e042e5e","posts":["9c4dc4c52a6e30f35e0602ca4103ac6d9f547fa9",null,null],"blob":"730f761755befb534a08b65821dc1bd3b8fbac0e"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/AddonPersonMetadata.kt","current":"eec8011a2777e5b0006517dfc547fe19346f4c45","posts":["9d0e7d1a964a2000991f42f462b78d5badccc43e","9d0e7d1a964a2000991f42f462b78d5badccc43e",null],"blob":"9d0e7d1a964a2000991f42f462b78d5badccc43e"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/CreditPageOwner.kt","current":"848090dbedf1eae3e658efa355ee2392a87a29cf","posts":["0157cd9863abefeda6cfee70491759849e91fab6",null,null],"blob":"0157cd9863abefeda6cfee70491759849e91fab6"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/CreditPageSelection.kt","current":"44c2d5a67cfcd444267a1b673a2912424ff08311","posts":["e44cb016f1765853995ef4e9efa39520c16928a6","f1baac4fc587a9f23b64ab028e3dc0e1503cfe1f",null],"blob":"e44cb016f1765853995ef4e9efa39520c16928a6"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/CreditRailGrid.kt","current":null,"posts":["17e7c66aa1d0b1682a5da100b9b2a3fb0d47cf88","13821b2a447295615f32d13609d64eac2c05e836",null],"blob":"17e7c66aa1d0b1682a5da100b9b2a3fb0d47cf88"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/CreditRouteAdmission.kt","current":null,"posts":["fdf64c894caba5753e281fc8e1cc618c9d8f6be0",null,null],"blob":"fdf64c894caba5753e281fc8e1cc618c9d8f6be0"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/EntityCreditRailSelection.kt","current":null,"posts":[null,"19e847f65c1dc6089debb0cb6798af8784a584ef",null],"blob":"19e847f65c1dc6089debb0cb6798af8784a584ef"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsRepository.kt","current":"36245bf4baf5bc1860e148295ad944edd7bcc584","posts":["073e01e2c6de5e9ea037255e8cf9ed8954372314",null,null],"blob":"073e01e2c6de5e9ea037255e8cf9ed8954372314"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/OpenMetadata.kt","current":"d7190a8f0cd411e0330b4ae752237ec7a48a451a","posts":["6c151771cc2026c0592761c474e08acd8e51f4e7","6c151771cc2026c0592761c474e08acd8e51f4e7",null],"blob":"6c151771cc2026c0592761c474e08acd8e51f4e7"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonCreditPaging.kt","current":null,"posts":["042e2f487a4e792ddb71b400f57a37a6ebb88240",null,null],"blob":"042e2f487a4e792ddb71b400f57a37a6ebb88240"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonDetailScreen.kt","current":"d317faa3171d1af27ffb2caa6210b2551113c0d0","posts":["4751f1db7890007f62c3b17716f0d13cb662b7f9","a20dcdcfd9a47ce0a46535b2b45dab486c451905",null],"blob":"4751f1db7890007f62c3b17716f0d13cb662b7f9"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonFilmographyProjection.kt","current":null,"posts":["3d2a1b45c7ae90cb64165dd4fe2189e1833daf52",null,null],"blob":"3d2a1b45c7ae90cb64165dd4fe2189e1833daf52"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicCreditIdentity.kt","current":"2c8d91ec49347498ace3617e8fe22e3e6e79202c","posts":[null,null,"c7386675ca27b88cb3b9c2d0f678cdad639e7063"],"blob":"c7386675ca27b88cb3b9c2d0f678cdad639e7063"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicCreditPagination.kt","current":null,"posts":["4b65566aff4a456c0b7b2020faae31c8153d83b6","4b65566aff4a456c0b7b2020faae31c8153d83b6",null],"blob":"4b65566aff4a456c0b7b2020faae31c8153d83b6"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicCredits.kt","current":"a7745526c52e55e8786472bda31b362121e457ad","posts":["498fa67da0e12f4435f4d4fe092e1e8f000a0c8e","1b3d560c1d3c043746bc547d2c27ce05594a2b77",null],"blob":"498fa67da0e12f4435f4d4fe092e1e8f000a0c8e"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PublicEntityCatalogueWindow.kt","current":null,"posts":["a5d03e274c4badcba296f241e737c87299409e59","a5d03e274c4badcba296f241e737c87299409e59",null],"blob":"a5d03e274c4badcba296f241e737c87299409e59"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/TmdbEntityBrowseScreen.kt","current":"da8e4221c47e3cadf1308702b5ac12c1aa8b2528","posts":[null,"adea648af656716372696975c9b33cbaf6b12ae6",null],"blob":"adea648af656716372696975c9b33cbaf6b12ae6"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/PosterGrid.kt","current":"7f71fc58a0a1aea47f61ea3612cc61f67948274c","posts":["f24ef29942d81df63db308d58fc0ece90f38e06c","f24ef29942d81df63db308d58fc0ece90f38e06c",null],"blob":"f24ef29942d81df63db308d58fc0ece90f38e06c"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/navigation/Routes.kt","current":"3544a8bf9c31af87338a48b73d94e6bee56941a9","posts":["77d557c80d58151bda302d74b6090aef3826febc",null,null],"blob":"77d557c80d58151bda302d74b6090aef3826febc"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/AddonPersonCreditIdentityTest.kt","current":null,"posts":["c3f638f3d767318682b547f13be526b11ea10d74","c3f638f3d767318682b547f13be526b11ea10d74",null],"blob":"c3f638f3d767318682b547f13be526b11ea10d74"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/AddonPersonMetadataTest.kt","current":"c9ba8d08a97ffad4b7afffd1d53d81b5de551140","posts":["dd37a106f2c898f1372e3480972fd65204185179","dd37a106f2c898f1372e3480972fd65204185179",null],"blob":"dd37a106f2c898f1372e3480972fd65204185179"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/CreditPageSelectionTest.kt","current":"728da9f967c960118a3e8edda378c87a5011f40f","posts":["6697ce2a54f6996d9d05a5960bf2a11a960416f9","fab8552aa788c79704ff380202305fb34c97d6b0",null],"blob":"6697ce2a54f6996d9d05a5960bf2a11a960416f9"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/CreditRouteAdmissionTest.kt","current":null,"posts":["a49c9fec8d307b00e5b12629461ebf8cd9feff7f",null,null],"blob":"a49c9fec8d307b00e5b12629461ebf8cd9feff7f"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/EntityCreditIdentityFallbackTest.kt","current":null,"posts":[null,null,"831a4e0292b24c6483135c8d0d2e1ff8bce642da"],"blob":"831a4e0292b24c6483135c8d0d2e1ff8bce642da"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/EntityCreditRailSelectionTest.kt","current":null,"posts":[null,"ad0f403242a753c5333eb4f461bdb06b56ffa408",null],"blob":"ad0f403242a753c5333eb4f461bdb06b56ffa408"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PersonCreditPagingTest.kt","current":null,"posts":["a0db610be9c1eae96697c33c118e5fed7fb19b96",null,null],"blob":"a0db610be9c1eae96697c33c118e5fed7fb19b96"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PersonFilmographyProjectionTest.kt","current":null,"posts":["4e562611d7e024ac626b6e878b4568e98db934f9",null,null],"blob":"4e562611d7e024ac626b6e878b4568e98db934f9"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PersonPagedCreditClassesTest.kt","current":null,"posts":["8e10798443e725d3ab1678066541be0bb367060e",null,null],"blob":"8e10798443e725d3ab1678066541be0bb367060e"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicCreditGroupedQueryTest.kt","current":null,"posts":["28ade2b4eec0412b1973d16b44829720d4dde37e","28ade2b4eec0412b1973d16b44829720d4dde37e",null],"blob":"28ade2b4eec0412b1973d16b44829720d4dde37e"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicCreditIdentityGroupedTest.kt","current":null,"posts":[null,null,"8bedb6d691a9756859f7bc09ab0ae8846cd06940"],"blob":"8bedb6d691a9756859f7bc09ab0ae8846cd06940"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicCreditIdentityTest.kt","current":"5f68eb238e498622a5969205b373d6346e7d83ee","posts":[null,null,"a42b112148359d8c503c1347297b55e0dcfe8614"],"blob":"a42b112148359d8c503c1347297b55e0dcfe8614"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicCreditMediaQueryTest.kt","current":null,"posts":["6ebe5a8db5093ebc22ad7442d8d372843c6d7833","6ebe5a8db5093ebc22ad7442d8d372843c6d7833",null],"blob":"6ebe5a8db5093ebc22ad7442d8d372843c6d7833"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicCreditPaginationTest.kt","current":null,"posts":["373450dc41944d5b25b9cce4841f8b5d435f4382","373450dc41944d5b25b9cce4841f8b5d435f4382",null],"blob":"373450dc41944d5b25b9cce4841f8b5d435f4382"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicEntityCatalogueWindowTest.kt","current":null,"posts":["b227575fc77a4b980f5e05efd7e02eef1bb5f1ca","b227575fc77a4b980f5e05efd7e02eef1bb5f1ca",null],"blob":"b227575fc77a4b980f5e05efd7e02eef1bb5f1ca"},{"path":"composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/PublicEntityPagingSelectionTest.kt","current":null,"posts":[null,"7869d370209580191b4ec2a2ff091a5956959705",null],"blob":"7869d370209580191b4ec2a2ff091a5956959705"}]''')
+          old_base = "820f99c9981ca7712a9bfba60866df0640fa1ae2"
+          original = "eb4988e525373fa2efd088d2c9b049825f587b45"
+          corrections = json.loads(r'''[{"head":"ef83d59718f851d63a263ea209b71f2aac79a5df","tree":"44a50e740162a141a728476d8cd3fcd8e0945d1b","paths":[{"path":"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/EntityPublicCataloguePagingHostTest.kt","pre":"88a83d6fa212b3acd871b2f22bb132cc120b7a6b","post":"5f293fb64af52c6c93c6f39b16e46ff9ecd4a928"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/CreditRailGrid.kt","pre":"17e7c66aa1d0b1682a5da100b9b2a3fb0d47cf88","post":"d6351a3e4a3334dc9747b01ef262e20074d81bbd"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/TmdbEntityBrowseScreen.kt","pre":"adea648af656716372696975c9b33cbaf6b12ae6","post":"c0ca0f2d1c6c21d9a21628e9183197bfba810d0c"}]},{"head":"ff7e75987a84a395623b370a8b2c610a0d3b1a6f","tree":"73b35b3e89fcfba1836533e4b8fe1a354368a54f","paths":[{"path":"composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/details/PersonCreditPagingControlHostTest.kt","pre":"ee57e0e04f4ab59ab1d3b3027abfba67da4d36c6","post":"943288abfa36f99ed9abdfdb3ec9baf5c9bd33b0"},{"path":"composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/PersonDetailScreen.kt","pre":"4751f1db7890007f62c3b17716f0d13cb662b7f9","post":"e4b5176cb91b0cae238ead9755fc928d0040df56"}]}]''')
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          def parents(commit):
+              return [line.split()[1] for line in git("cat-file", "-p", commit).split("\n\n", 1)[0].splitlines() if line.startswith("parent ")]
+          def blob(commit, path):
+              row = git("ls-tree", commit, "--", path)
+              if not row:
+                  return None
+              mode, kind, value = row.split("\t", 1)[0].split()
+              assert mode == "100644" and kind == "blob" and row.endswith("\t" + path), row
+              return value
+          assert parents(donor) == [base, original, *(c["head"] for c in corrections), *origins]
+          assert parents(original) == [old_base, *origins]
+          assert git("rev-parse", original+"^{tree}") == "409b08a103f46ea765e1da5813ff3213282cf0cb"
+          assert parents(base) == [old_base]
+          assert git("rev-parse", base+"^{tree}") == "60bcc725237ba96b7f75cb5b075521fbfecc3890"
+          assert set(git("diff", "--name-only", old_base, base).splitlines()) == {
+              "composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/home/components/HomeHeroMotionFrameTraceTest.kt",
+              "composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt",
+          }
+          assert len(manifest) == 43 and len({row["path"] for row in manifest}) == 43
+          subprocess.run(["git", "merge-base", "--is-ancestor", historical, base], check=True)
+          rows = []
+          for i, origin in enumerate(origins):
+              assert git("rev-parse", origin+"^{tree}") == trees[i]
+              subprocess.run(["git", "merge-base", "--is-ancestor", historical, origin], check=True)
+              paths = {row["path"] for row in manifest if row["posts"][i] is not None}
+              assert len(paths) == [33,24,4][i]
+              assert set(git("diff", "--name-only", historical, origin).splitlines()) == paths
+              rows.append(f"origin={origin} tree={trees[i]} paths={len(paths)}")
+          paths = {row["path"] for row in manifest}
+          assert set(git("diff", "--name-only", old_base, original).splitlines()) == paths
+          assert set(git("diff", "--name-only", base, donor).splitlines()) == paths
+          original_by_path = {row["path"]: row["blob"] for row in manifest}
+          replacement_by_path = {}
+          correction_rows = []
+          for i, correction in enumerate(corrections):
+              head = correction["head"]
+              tree = correction["tree"]
+              changes = correction["paths"]
+              changed = {row["path"] for row in changes}
+              assert len(changes) == len(changed) == [3,2][i]
+              assert parents(head) == [original]
+              assert git("rev-parse", head+"^{tree}") == tree
+              assert set(git("diff", "--name-only", original, head).splitlines()) == changed
+              correction_rows.append(f"correction={head} tree={tree} paths={len(changes)}")
+              for change in changes:
+                  path = change["path"]
+                  assert path in paths and path not in replacement_by_path
+                  assert original_by_path[path] == change["pre"] == blob(original, path)
+                  assert change["post"] == blob(head, path) and change["post"] != change["pre"]
+                  replacement_by_path[path] = change["post"]
+                  correction_rows.append(f"pre={change['pre']} post={change['post']} {path}")
+          assert len(replacement_by_path) == 5
+          differing = []
+          for row in manifest:
+              path = row["path"]
+              assert path.startswith("composeApp/src/") and ".." not in pathlib.PurePosixPath(path).parts
+              assert blob(base, path) == blob(old_base, path) == row["current"] == blob(historical, path), path
+              for i, origin in enumerate(origins):
+                  assert blob(origin, path) == (row["posts"][i] or row["current"]), (i,path)
+              if len(set(p for p in row["posts"] if p)) > 1:
+                  differing.append(path.rsplit("/", 1)[-1])
+                  assert row["blob"] == row["posts"][0], path
+              if path.endswith("/DetailsDestinations.kt"):
+                  assert row["posts"][0] == "9c4dc4c52a6e30f35e0602ca4103ac6d9f547fa9"
+                  assert row["blob"] == "730f761755befb534a08b65821dc1bd3b8fbac0e"
+              else:
+                  assert row["blob"] == next(p for p in row["posts"] if p), path
+              assert blob(original, path) == row["blob"], path
+              final_blob = replacement_by_path.get(path, row["blob"])
+              assert blob(donor, path) == final_blob, path
+              rows.append(f"donor={final_blob} current={row['current'] or '-'} origins={row['posts']} {path}")
+          assert set(differing) == {"CreditPageSelection.kt","CreditRailGrid.kt","PersonDetailScreen.kt","PublicCredits.kt","CreditPageSelectionTest.kt"}
+          pathlib.Path(evidence, "source-blobs.txt").write_text("\n".join(rows) + "\n")
+          pathlib.Path(evidence, "correction-blobs.txt").write_text("\n".join(correction_rows) + "\n")
+          PY
+          git worktree add --detach "$work" "$RESEARCH_DONOR"
+          test "$(git -C "$work" rev-parse HEAD)" = "$RESEARCH_DONOR"
+          ! git -C "$work" symbolic-ref -q HEAD
+          test -z "$(git -C "$work" status --porcelain)"
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-disabled: true
+      - name: Restore exact-key public patched UI candidate (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+      - name: Restore exact official ExoPlayer public publication (read only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/official-exoplayer-maven
+          key: media3-official-exoplayer-v1-${{ hashFiles('tools/media3/official-exoplayer/publication.sha256', 'tools/media3/official-exoplayer/verify-publication.py', 'tools/media3/official-exoplayer/verify-attribution.sh', 'tools/media3/official-exoplayer/source-mirror.sh', 'tools/media3/official-exoplayer/LICENSE', 'tools/media3/official-exoplayer/NOTICE.md', 'tools/media3/prepare-patched-exoplayer-for-app-build.sh', 'tools/media3/official-exoplayer/0031-exoplayer-progressive-retry-position.patch', 'tools/media3/official-exoplayer/0032-exoplayer-modification-notices.patch', 'tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch', '.github/gradle/maven-central-mirror.init.gradle') }}
+      - name: Prepare and prove pinned Media3 UI and official core bytes
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+          MEDIA3_EXOPLAYER_CACHE_DIR: ${{ runner.temp }}/official-exoplayer-maven
+        run: |
+          set -euo pipefail
+          mirror=".github/gradle/maven-central-mirror.init.gradle"
+          echo "73c122ae26a6563b3a954c9ee82df3bf7bc1d034a43ca9df3b004610cbf7a751  $mirror" | sha256sum -c -
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          install -m 0644 "$mirror" "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          test -f "$aar" && test ! -L "$aar"
+          test "$(sha256sum "$aar" | awk '{print $1}')" = 95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab
+          test "$(git hash-object "$aar")" = 6ca522abe745785ef62b6a06793ff1af87399c35
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+          core=tools/media3/repository/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar
+          test -f "$core" && test ! -L "$core"
+          test "$(sha256sum "$core" | awk '{print $1}')" = da399ad3d6fc3ea51f456aba9537807e27732c6ab69778e81d065ad52176b7c5
+          sha256sum "$aar" "$core" > "$RUNNER_TEMP/combined-feature-evidence/media3-aar-sha256.txt"
+          cp tools/media3/official-exoplayer/publication.sha256 "$RUNNER_TEMP/combined-feature-evidence/official-publication.sha256"
+      - name: Set up exact application Java
+        uses: ./.github/actions/android-java27
+      - name: Verify pinned app toolchain and prepare synthetic host inputs
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$properties"
+          actual="$(./gradlew --version)"
+          grep -Fq 'Gradle 9.9.4' <<< "$actual"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$actual"
+          python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Execute combined exact feature tests and actual native component renders
+        working-directory: ${{ runner.temp }}/combined-feature-worktree
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence/host"
+          mkdir -p "$evidence"
+          test "$(git rev-parse HEAD)" = "$RESEARCH_DONOR"
+          test -z "$(git diff --name-only)"
+          test -z "$(git diff --cached --name-only)"
+          args=(
+            :composeApp:testAndroidHostTest
+            --tests 'com.nuvio.app.features.details.EntityCreditRailGridTest'
+            --tests 'com.nuvio.app.features.details.EntityPublicCataloguePagingHostTest'
+            --tests 'com.nuvio.app.features.details.PersonCreditPagingControlHostTest'
+            --tests 'com.nuvio.app.features.details.PersonFilmographyFilterControlTest'
+            --tests 'com.nuvio.app.navigation.CreditRouteConfigurationHostTest'
+            --tests 'com.nuvio.app.features.details.AddonPersonCreditIdentityTest'
+            --tests 'com.nuvio.app.features.details.AddonPersonMetadataTest'
+            --tests 'com.nuvio.app.features.details.CreditPageSelectionTest'
+            --tests 'com.nuvio.app.features.details.CreditRouteAdmissionTest'
+            --tests 'com.nuvio.app.features.details.EntityCreditIdentityFallbackTest'
+            --tests 'com.nuvio.app.features.details.EntityCreditRailSelectionTest'
+            --tests 'com.nuvio.app.features.details.PersonCreditPagingTest'
+            --tests 'com.nuvio.app.features.details.PersonFilmographyProjectionTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditGroupedQueryTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditIdentityGroupedTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditIdentityTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditMediaQueryTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditPaginationTest'
+            --tests 'com.nuvio.app.features.details.PublicEntityCatalogueWindowTest'
+            --tests 'com.nuvio.app.features.details.PublicEntityPagingSelectionTest'
+            --tests 'com.nuvio.app.PosterDetailsNavigationTest'
+            --tests 'com.nuvio.app.features.details.PersonCreditSourcesHostTest'
+            --tests 'com.nuvio.app.features.details.PersonCreditSourcesTest'
+            --tests 'com.nuvio.app.features.details.PersonFilmographyCreditsTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditAliasArtworkTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditsClickTest'
+            --tests 'com.nuvio.app.features.details.PublicCreditsTest'
+            --tests 'com.nuvio.app.features.details.MetaDetailsRepositoryTest'
+            --tests 'com.nuvio.app.features.details.MetaDetailsRequestOwnershipTest'
+            --tests 'com.nuvio.app.features.details.MetadataOwnerSlotTest'
+            --tests 'com.nuvio.app.features.details.PersonPagedCreditClassesTest'
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+            --configuration-cache --no-build-cache --init-script scripts/gradle/host-test-outcome.init.gradle
+            "-Dorg.gradle.jvmargs=$HOST_GRADLE_JVMARGS" -Dorg.gradle.vfs.watch=false
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+            --max-workers="$GRADLE_MAX_WORKERS" --configure-on-demand --stacktrace --console=plain
+          )
+          printf '%s\n' "${args[@]}" > "$evidence/gradle-arguments.txt"
+          set +e
+          ./gradlew "${args[@]}" 2>&1 | tee "$evidence/gradle.log"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          printf 'gradle_exit=%s\ntee_exit=%s\n' "${status[0]}" "${status[1]}" > "$evidence/status.txt"
+          result_dir=composeApp/build/test-results/testAndroidHostTest
+          if [[ -d "$result_dir" ]]; then
+            find "$result_dir" -maxdepth 1 -type f -name 'TEST-*.xml' -exec cp -- {} "$evidence/" \;
+            if [[ -d "$result_dir/visual-evidence" && ! -L "$result_dir/visual-evidence" ]]; then
+              mkdir -p "$evidence/visual"
+              find "$result_dir/visual-evidence" -maxdepth 1 -type f \( -name 'person-credit-paging-window.png' -o -name 'person-credit-paging-unloaded-series.png' -o -name 'person-credit-paging-filtered-grid.png' -o -name 'person-credit-paging-filtered-grid-tablet.png' -o -name 'person-filmography-filter-narrow-large-text.png' -o -name 'person-filmography-filter-phone-screen-movies.png' -o -name 'person-filmography-filter-phone-screen-series.png' -o -name 'person-filmography-filter-tablet-screen-movies.png' -o -name 'person-filmography-filter-tablet-screen-series.png' -o -name 'entity-public-catalogue-phone-older-terminal.png' -o -name 'entity-public-catalogue-tablet-tv-terminal.png' -o -name 'entity-public-catalogue-landscape-rtl-terminal.png' -o -name 'entity-credit-grid-phone-large-text.png' -o -name 'entity-credit-grid-tablet.png' -o -name 'person-credit-phone-before.png' -o -name 'person-credit-phone-after.png' -o -name 'person-credit-wide-before.png' -o -name 'person-credit-wide-after.png' \) -exec cp -- {} "$evidence/visual/" \;
+            fi
+          fi
+          python3 - "$evidence" <<'PY'
+          import pathlib, struct, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+            "com.nuvio.app.features.details.EntityCreditRailGridTest": [
+              "phoneLongRailOpensExactLoadedGridSurvivesSavedStateAndBackClosesLocalMode",
+              "tabletGridUsesMultipleColumnsAndQueuedClickCannotOpenAfterConsentRevocation",
+              "replacingOwnerWithSameTypedRailDoesNotRestoreOldSelectionOrQueuedAction"
+            ],
+            "com.nuvio.app.features.details.EntityPublicCataloguePagingHostTest": [
+              "phoneLargeTextExplicitOlderPageRetryAndPreviousKeepExactActions",
+              "missingVerifiedTvBucketIsExplicitAndTypedAndRevokedGridCannotOpen",
+              "compactLandscapeRtlLargeTextKeepsPageActionsAndGridReachable"
+            ],
+            "com.nuvio.app.features.details.PersonCreditPagingControlHostTest": [
+              "onlyVerifiedContinuationCreatesAdaptiveControlAndWindowReset",
+              "actualSingleKindPageCanBrowseProvenUnloadedOtherKindWithoutFalseTitles",
+              "actualViewAllGridRetainsTypedSelectionAndHasExplicitPagingAtLargeText",
+              "actualTabletGridRetainsTypedSelectionAndHasExplicitPagingAtLargeText",
+              "queuedGridActionsCannotReturnAcrossSameSessionFilterOrEqualLookingReplacement"
+            ],
+            "com.nuvio.app.features.details.PersonFilmographyFilterControlTest": [
+              "adaptiveControlHasAccessibleSingleSelectionAtTwoHundredPercentAndResetsForNewOwner",
+              "actualPhonePersonPageFiltersEveryExistingRailAtLargeText",
+              "actualTabletPersonPageFiltersEveryExistingRailAtLargeText",
+              "emptyLoadingOrSingleKindCreatesNoFilterChrome"
+            ],
+            "com.nuvio.app.navigation.CreditRouteConfigurationHostTest": [
+              "actualActivityRecreationRestoresOnlySameProcessCurrentOwnerEpoch"
+            ],
+            "com.nuvio.app.features.details.AddonPersonCreditIdentityTest": [
+              "exactImdbAliasUsesFirstProviderRouteAndRecoversMissingArtwork",
+              "knownArtworkAndExactProviderOrderAreNeverOverwritten",
+              "incompatibleTypesOpaqueIdsAndEpisodeSuffixesNeverExchangeArtwork"
+            ],
+            "com.nuvio.app.features.details.AddonPersonMetadataTest": [
+              "onlyExplicitlyAdvertisedEnabledPersonMetaAndMatchingPrefixCanBeSelected",
+              "exactPersonResponsePreservesCompleteTypedCreditsAndMetadata",
+              "wrongResponseIdentityAndMalformedOrOversizedPayloadFailClosed",
+              "exactlyOneCapturedProviderCanReturnOnlyForStillCurrentOwnerAndLease",
+              "queuedTransportAdmissionRejectsOwnerRetiredAfterLoadScheduling"
+            ],
+            "com.nuvio.app.features.details.CreditPageSelectionTest": [
+              "preferredTitlesWinWithoutPublicRequest",
+              "keylessRouteSkipsPreferredRequest",
+              "failedPreferredRouteUsesAvailablePublicCredits",
+              "metadataOnlyPreferredPageCanRetainHeaderAndRecoverMissingTitles",
+              "emptyPublicResultDoesNotDiscardAvailablePreferredMetadata",
+              "cancelledPreferredRequestNeverStartsFallback",
+              "preferredPersonHeaderKeepsPublicFilmographyAndAttribution",
+              "preferredEntityHeaderKeepsPublicIdAndNonPaginatedRail",
+              "revokedOwnerNeverStartsFallbackOrPublishesLateResult",
+              "absentSourcesRemainAbsent",
+              "completeInstalledAddonFilmographyWinsWithoutPublicRequest",
+              "headerOnlyAddonPreservesVerifiedPublicIdentityAndAttribution",
+              "revokedAddonOwnerNeverStartsPublicRequestOrReturnsCredits",
+              "addonHeaderSurvivesUnavailablePublicResultWithoutInventedTitles",
+              "mixedProviderOrderUsesTypedIdentityAndRetainsProjectedCards",
+              "revokedAddonPermissionDiscardsAddonTitlesAndHeaderBeforeFallbackAdoption",
+              "disabledAddonPermissionNeverStartsAddonRequest",
+              "twoHeaderOnlySourcesPreserveUsefulPublicFactsWithoutInventingFilmography",
+              "movieOnlyAddonDoesNotSuppressMissingSeriesAndPreservesExactAddonRoute",
+              "seriesOnlyAddonDoesNotSuppressVerifiedMoviesAndDoesNotBorrowSeriesAttribution",
+              "missingBucketUnavailableKeepsInstalledPartialAndRetiredOwnerCannotAdoptIt",
+              "exactPublicBridgeRejectsMissingConflictingAndInvalidIdentitiesWithoutLosingOrigin",
+              "supplementPermissionRetirementCannotAdoptMixedPage",
+              "admittedPartialPublishesBeforeSlowSupplementAndRetiredSourceLeavesIndependentBucket",
+              "ownerRevocationDuringPartialPublicationPreventsSupplement",
+              "globalImdbConflictCannotSupplyOtherTypeWhileExactAliasesKeepFirstRoute"
+            ],
+            "com.nuvio.app.features.details.CreditRouteAdmissionTest": [
+              "revokedOriginCannotBecomeReplacementRouteOwnerBeforeFirstComposition",
+              "staleRouteOrOwnerAfterReadingCannotLaunchCreditPage",
+              "currentDisplayedCreditMembershipIsRequiredEvenForExplicitIds",
+              "savedRoutesRecoverOnlyOriginalSameProcessAdmittedEpochWithoutOwnerIdentity"
+            ],
+            "com.nuvio.app.features.details.EntityCreditIdentityFallbackTest": [
+              "verifiedEmptyCompanyAndNetworkUseOneExactOriginQueryOnly",
+              "explicitSuccessAndAllNonemptyOrInvalidResponsesNeverFallBack",
+              "noOriginProofOrPersonOrContradictoryWikiHintNeverFallBack",
+              "ambiguousOriginOrDeniedSecondTransportNeverAdmit",
+              "cancellationDuringFallbackPropagates"
+            ],
+            "com.nuvio.app.features.details.EntityCreditRailSelectionTest": [
+              "onlyLongLoadedRailsExposeLocalGridEvenWhenProviderHasMore",
+              "repeatedProviderRowsDoNotCreateALongRailButExactLoadedRowsArePreserved",
+              "typedRailKeyNeverConflatesSameTitleIdsAcrossMoviesSeriesOrRailKind",
+              "duplicateTypedRailAmbiguousEvenWhenOnlyOneIsLongAndMissingKeyIsRejected",
+              "revocationAndReplacementCannotReplayAnOldCurrentLookingClick",
+              "consentDistinguishesPublicAndCredentialledEntityBrowseSources"
+            ],
+            "com.nuvio.app.features.details.PersonCreditPagingTest": [
+              "mixedFrontierCanAdvanceEachCategoryWithoutReplayingEarlierLoadedPages",
+              "typedSupplementNeverRequestsTheAlreadyInstalledCategoryAndExhaustionIsFinal",
+              "oldOrNonAdvancingPageCannotMoveAFrontierAndBoundedCapacityIsExplicit",
+              "appendKeepsFirstExactTypedRouteAndIndependentPublicOnly",
+              "rollingWindowKeepsInitialInstalledAndPublicCardsAndResetIsExactWithoutRequest",
+              "actualStrictProviderSentinelFeedsPersonContinuationIncludingUnknownYear",
+              "equalLookingReplacementReferencesAndSelectionReturnNeverReAdmitOldAction"
+            ],
+            "com.nuvio.app.features.details.PersonFilmographyProjectionTest": [
+              "allRetainsOriginalIdentityAndOrderWhileTypedViewsPreserveRelativeOrder",
+              "emptyOrOneKindDoesNotOfferFilterAndRetainsAllTitles",
+              "conflictingCreditMembershipIsNeverGuessedAndRemainsInAll",
+              "filteringKeepsOriginalDatesAndProviderPayloadForEveryResult",
+              "aVerifiedContinuationCanExposeEmptyCategoryWithoutInventingMembership"
+            ],
+            "com.nuvio.app.features.details.PublicCreditGroupedQueryTest": [
+              "eachCreditKindCapsDistinctWorksAfterGroupingIndependentHeaderFacts",
+              "groupedReleaseKeysRetainExactDayAndYearOnlyPrecisionWithoutInventingDates",
+              "independentHeaderAndAllValidWorksRemainVisibleWithoutBorrowingOtherSubjects",
+              "conflictingIdsTypesAndGroupedDatesDoNotBecomeInventedFacts"
+            ],
+            "com.nuvio.app.features.details.PublicCreditIdentityGroupedTest": [
+              "crowdedAliasGraphUsesSubjectBudgetAndNeverSendsClickedName",
+              "encodedUnicodeAndLiteralDelimitersRemainOneAlias",
+              "groupedCountsAmbiguityAndMalformedEncodingStillFailClosed",
+              "tvmazeAmbiguityRetainsExactWikiSubjectButNeverAGuessedSecondaryId"
+            ],
+            "com.nuvio.app.features.details.PublicCreditIdentityTest": [
+              "exactProviderPropertiesDoNotUseTitleOrPersonNames",
+              "existingTvmazePersonMapsByExactTvmazeIdBeforeTmdbHint",
+              "tmdbPersonCompanyAndNetworkResolveOnlyMatchingExactIdentity",
+              "knownWikiPersonCanDiscoverTvmazeIdButKnownIdentityNeedsNoRequest",
+              "ambiguousSubjectOrWrongResponseIdentifierCannotSelectPerson",
+              "ambiguousMazeClaimKeepsConfirmedWikiIdentityWithoutGuessing",
+              "cancellationPropagatesWithoutReturningAStaleIdentity",
+              "nameOnlyCompanyUsesExactOriginTitleAndRelationButNeverTransmitsName",
+              "exactOriginTmdbTypeControlsLookupAndCastOrNetworkRelation",
+              "nameOnlyCastCannotResolveSameNameDirectorOrWriter",
+              "originRelationAmbiguityAndTruncationFailClosed",
+              "repeatedAliasesForOneConfirmedWorkDoNotCreateFalseAmbiguity",
+              "clickedOriginUsesExactRouteAndNeverAnotherTitleSharingCredit",
+              "customAddonRouteUsesVerifiedPublicAliasWithoutChangingCardIdentity",
+              "contradictoryOrMalformedAliasCannotOverrideCanonicalOrigin",
+              "legacySerializedCreditSourceRetainsOriginalRouteWithAbsentAlias"
+            ],
+            "com.nuvio.app.features.details.PublicCreditMediaQueryTest": [
+              "onlyMissingTypeIsRequestedAfterExactTypedAmbiguityProof"
+            ],
+            "com.nuvio.app.features.details.PublicCreditPaginationTest": [
+              "sentinelAndCursorUseRawOrderedWorksNotLabelsOrServerRowOrder",
+              "malformedSubjectTypeCursorAndOversizedResponseFailClosed",
+              "conflictingCodesAcrossSentinelAndMissingLabelCannotLeakOrStopCursor",
+              "typedCursorRunsAfterGlobalIdentityProofAndKeepsUnknownDates"
+            ],
+            "com.nuvio.app.features.details.PublicEntityCatalogueWindowTest": [
+              "explicitNextPreviousAndFirstRetainOneWindowPerType",
+              "failureAndCancellationPreserveCurrentWindowAndExactRetryCursor",
+              "initialUnknownIsBrowseableButConfirmedExhaustionIsNot",
+              "boundedHistoryStillOffersExplicitFirstAndExactCurrentItemAdmission"
+            ],
+            "com.nuvio.app.features.details.PublicEntityPagingSelectionTest": [
+              "explicitPublicPagingAdmitsShortAndMissingTypedRailsButNotOrdinaryLocalOrCredentialRails",
+              "repeatedOrWrongTypedProviderPageCannotReplaceCurrentWindowOrAdvance"
+            ],
+            "com.nuvio.app.PosterDetailsNavigationTest": [
+              "homeCatalogSectionPassesItsAddonIdentityIntoPosterDetails",
+              "selected detail artwork keeps the original poster as a fallback",
+              "detailRouteCarriesThePreviewArtworkForTheInitialHandoff",
+              "catalogTmdbIdentityRemainsAvailableForProviderSpecificMetadataLookup",
+              "blankCatalogProviderSourceDoesNotCreateFallbackIdentity",
+              "catalogProviderSourceIsRetainedAsFallbackWithoutReplacingVoicePreference",
+              "availableCardAlternateBecomesInitialArtworkWhenPrimaryUrlIsMissing",
+              "detail route starts with the artwork actually displayed by a catalog card",
+              "inheritedCatalogProviderDoesNotReplaceAnExistingItemSourceUnlessExplicitlyOverridden",
+              "explicitVoiceProviderPinIsNeverOverwrittenByPosterSource",
+              "localLibraryAndServerCatalogsDoNotInventAnAddonProviderPin",
+              "detailRoutesArePassedToMetadataPrefetchCallbackExactlyOnce",
+              "nonDetailRoutesDoNotStartMetadataPrefetch",
+              "catalogCardPrimaryArtworkAndFallbackChainReachTheDetailRouteInOrder",
+              "addonCatalogPosterCarriesCatalogFallbackWithoutSettingVoicePreference"
+            ],
+            "com.nuvio.app.features.details.PersonCreditSourcesHostTest": [
+              "phoneAttributionAppearsOnlyWithVerifiedMazeIdAndLinksExactSource",
+              "wideAttributionAppearsOnlyWithVerifiedMazeIdAndLinksExactSource"
+            ],
+            "com.nuvio.app.features.details.PersonCreditSourcesTest": [
+              "onlyVerifiedPositivePersonIdCreatesFixedAttributionLinks"
+            ],
+            "com.nuvio.app.features.details.PersonFilmographyCreditsTest": [
+              "movieAndSeriesWithSameTmdbNumberBothRemainVisible",
+              "duplicatesWithinExactMediaTypeRetainFirstProviderOrderAndMetadata"
+            ],
+            "com.nuvio.app.features.details.PublicCreditAliasArtworkTest": [
+              "explicitIdentityTakesPrecedenceOverSameNameAndNameOnlyAliasCannotClaimItAgain",
+              "ambiguousAliasesCannotClaimExistingNameOnlyCardsOrMultipleKnownPortraitTargets",
+              "exactKnownWikiIdentityRetainsProviderNameAndRecoversAliasedPortrait",
+              "explicitTvmazePersonIdCanRetainDisplayAliasAndFillPhotoWithoutAppendingDuplicate",
+              "exactKnownCompanyAliasRecoversLogoWithoutDuplicateOrNameGuess"
+            ],
+            "com.nuvio.app.features.details.PublicCreditsClickTest": [
+              "creditCardsDispatchWithoutTmdbIds"
+            ],
+            "com.nuvio.app.features.details.PublicCreditsTest": [
+              "tvMazeRequiresExactPersonAndPublicTitle",
+              "unknownPersonOrNoContributionDoesNotAttachTvmazeAttribution",
+              "ambiguousMazeCastCannotAttachTheFirstPersonId",
+              "navigationSurvivesSerializationAndOfflineFallback",
+              "combinesPartialWikidataWithCastAndCrewCreditsAndPreservesIdentity",
+              "rankedRowsRequireExactMediaAndRealScores",
+              "rejectsWrongSubjectAndPreservesReleasePrecision",
+              "tvmazeCrewAndCastMayIndependentlySupplyKnownShowCredits",
+              "attachesOnlyUniqueTitleScopedIdentities"
+            ],
+            "com.nuvio.app.features.details.MetaDetailsRepositoryTest": [
+              "fillsMissingEpisodesAndPreservesPreferredMetadata",
+              "returnsFirstAvailableResponseWhenNoEpisodesExist",
+              "stopsAtFirstUsableResponse"
+            ],
+            "com.nuvio.app.features.details.MetaDetailsRequestOwnershipTest": [
+              "same active request is coalesced while cached metadata stays visible",
+              "same metadata key cannot authorize a superseded load job",
+              "cleared or changed metadata requests cannot publish"
+            ],
+            "com.nuvio.app.features.details.MetadataOwnerSlotTest": [
+              "directSnapshotAndFlowRejectRevokedOwnerEvenBeforeCleanup",
+              "sameReadyOwnerKeepsUsefulDataAndAbaCannotReuseOldMetadata",
+              "ownerObservationIsLazyAndReactsToReadyAndRevokedOwnersOnce",
+              "delayedRevocationCannotClearReplacementSlot",
+              "bindingRepositoryPeekDoesNotStartAndroidMainObserver",
+              "expectedEpochCaptureNeverSubstitutesReplacementOwnerBeforeExecution",
+              "unconfinedObserverDoesNotReadGateInlineWithPublisher"
+            ],
+            "com.nuvio.app.features.details.PersonPagedCreditClassesTest": [
+              "pagedPersonUsesWholeFilmAndSeriesClassFamiliesWithoutChangingLegacyQuery",
+              "allPagedMediaRetainTypedCursorAndGenericEpisodeExclusion"
+            ]
+          }
+          actual = {}
+          failures = []
+          for path in sorted(root.glob("TEST-*.xml")):
+              suite = ET.parse(path).getroot()
+              name = suite.get("name")
+              assert name is not None and name not in actual, name
+              cases = suite.findall("testcase")
+              keys = {(c.get("classname"), c.get("name")) for c in cases}
+              assert len(keys) == len(cases), name
+              actual[name] = sorted(c.get('name') for c in cases)
+              for case in cases:
+                  assert case.get("classname") == name, case.attrib
+                  if any(case.findall(tag) for tag in ("failure", "error", "skipped")):
+                      failures.append((name, case.get("name")))
+          print("ACTUAL-FOCUSED-INVENTORY", actual)
+          print("ACTUAL-FOCUSED-FAILED-OR-SKIPPED", failures)
+          assert actual == {name: sorted(methods) for name, methods in expected.items()}, (actual, expected)
+          assert sum(map(len, actual.values())) == 162
+          expected_png = {"person-credit-paging-window.png", "person-credit-paging-unloaded-series.png", "person-credit-paging-filtered-grid.png", "person-credit-paging-filtered-grid-tablet.png", "person-filmography-filter-narrow-large-text.png", "person-filmography-filter-phone-screen-movies.png", "person-filmography-filter-phone-screen-series.png", "person-filmography-filter-tablet-screen-movies.png", "person-filmography-filter-tablet-screen-series.png", "entity-public-catalogue-phone-older-terminal.png", "entity-public-catalogue-tablet-tv-terminal.png", "entity-public-catalogue-landscape-rtl-terminal.png", "entity-credit-grid-phone-large-text.png", "entity-credit-grid-tablet.png", "person-credit-phone-before.png", "person-credit-phone-after.png", "person-credit-wide-before.png", "person-credit-wide-after.png"}
+          images = {p.name: p for p in (root / "visual").glob("*.png")}
+          assert set(images) == expected_png, sorted(images)
+          for name, path in images.items():
+              with path.open("rb") as f:
+                  data = f.read(24)
+              assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
+              width, height = struct.unpack(">II", data[16:24])
+              assert width > 0 and height > 0, name
+              print("ACTUAL-NATIVE-CAPTURE", name, width, height)
+          assert not failures, failures
+          print("162 actual focused tests and 18 native component captures produced on the isolated combined graph; research only.")
+          PY
+          test "${status[0]}" = 0
+          test "${status[1]}" = 0
+          test -z "$(git diff --name-only)"
+      - name: Preserve exact diagnostics and checksum every evidence file
+        id: evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/combined-feature-evidence"
+          mkdir -p "$evidence"
+          (
+            cd "$evidence"
+            test -z "$(find . -mindepth 1 -type l -print -quit)"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            test -s SHA256SUMS
+          )
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.evidence.outputs.ready == 'true'
+        with:
+          name: isolated-keyless-v15b-host-and-visual-evidence
+          path: ${{ runner.temp }}/combined-feature-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
