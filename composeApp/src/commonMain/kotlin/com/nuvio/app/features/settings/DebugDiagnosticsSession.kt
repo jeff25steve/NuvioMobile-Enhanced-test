@@ -11,22 +11,33 @@ internal class DebugDiagnosticsSession(
 ) {
     var snapshot: InAppLogDiagnosticSummary? by mutableStateOf(null)
         private set
+    // Opaque identity of the rendered closed row or currently opened dialog.
+    // Rotate synchronously before changing visibility so old queued actions
+    // cannot open, refresh or dismiss a replacement session.
+    var actionToken: Any by mutableStateOf(Any())
+        private set
     private var retired = false
 
-    fun open() {
-        if (!retired && snapshot == null) snapshot = readSnapshot()
+    fun open(expectedToken: Any) {
+        if (!retired && actionToken === expectedToken && snapshot == null) {
+            actionToken = Any()
+            snapshot = readSnapshot()
+        }
     }
 
-    fun refresh() {
-        if (!retired && snapshot != null) snapshot = readSnapshot()
+    fun refresh(expectedToken: Any) {
+        if (!retired && actionToken === expectedToken && snapshot != null) snapshot = readSnapshot()
     }
 
-    fun close() {
-        snapshot = null
+    fun close(expectedToken: Any) {
+        if (!retired && actionToken === expectedToken && snapshot != null) {
+            actionToken = Any()
+            snapshot = null
+        }
     }
 
     fun retire() {
         retired = true
-        close()
+        snapshot = null
     }
 }

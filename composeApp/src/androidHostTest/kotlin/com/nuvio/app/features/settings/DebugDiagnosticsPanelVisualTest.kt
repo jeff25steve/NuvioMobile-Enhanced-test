@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -32,6 +33,7 @@ import com.nuvio.app.core.ui.LocalScreenActive
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -50,6 +52,7 @@ class DebugDiagnosticsPanelVisualTest {
         val active = mutableStateOf(true)
         var reads = 0
         var densityPx = 0f
+        var renderedActions: DebugDiagnosticsActions? = null
         compose.setContent {
             NuvioTheme {
                 val density = LocalDensity.current
@@ -60,10 +63,12 @@ class DebugDiagnosticsPanelVisualTest {
                     densityPx = LocalDensity.current.density
                     Column(Modifier.fillMaxSize()) {
                         SettingsGroup(isTablet = false) {
-                            DebugDiagnosticsEntry(isTablet = false) {
+                            val actions = rememberDebugDiagnosticsActions {
                                 reads++
                                 summary(count.value)
                             }
+                            SideEffect { renderedActions = actions }
+                            DebugDiagnosticsEntry(isTablet = false, actions = actions)
                         }
                     }
                 }
@@ -72,7 +77,8 @@ class DebugDiagnosticsPanelVisualTest {
         compose.runOnIdle { assertEquals(0, reads) }
         compose.onNode(isDialog()).assertDoesNotExist()
         val entry = compose.onNode(hasText("Diagnostics") and hasClickAction()).assertIsDisplayed()
-        val queuedOpen = checkNotNull(entry.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val oldEntryId = entry.fetchSemanticsNode().id
+        val queuedOpen = compose.runOnIdle { checkNotNull(renderedActions)::open }
         entry.performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, reads) }
@@ -87,7 +93,8 @@ class DebugDiagnosticsPanelVisualTest {
         compose.runOnIdle { assertEquals(1, reads) }
         val refresh = compose.onNode(hasText("Refresh") and hasClickAction()).performScrollTo().assertIsDisplayed()
         assertTrue(refresh.fetchSemanticsNode().boundsInRoot.height >= 48f * densityPx)
-        val queuedRefresh = checkNotNull(refresh.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val queuedRefresh = compose.runOnIdle { checkNotNull(renderedActions)::refresh }
+        val queuedClose = compose.runOnIdle { checkNotNull(renderedActions)::close }
         capture("phone-bottom-320-200")
         refresh.performClick()
         compose.runOnIdle { assertEquals(2, reads) }
@@ -95,13 +102,41 @@ class DebugDiagnosticsPanelVisualTest {
         assertReadable("Startup timings", 2f)
         compose.onNode(hasText("Close") and hasClickAction()).performScrollTo().performClick()
         compose.onNode(isDialog()).assertDoesNotExist()
-        compose.runOnIdle { assertEquals(2, reads) }
-        compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
-        compose.runOnIdle { assertEquals(3, reads); active.value = false }
+        assertNotEquals(oldEntryId, compose.onNode(hasText("Diagnostics") and hasClickAction()).fetchSemanticsNode().id)
+        // These are the exact app-owned callbacks bound to the rendered nodes,
+        // not unsupported actions on detached Compose framework nodes.
+        compose.runOnIdle {
+            queuedOpen()
+            queuedRefresh()
+            queuedClose()
+            assertEquals(2, reads)
+        }
         compose.onNode(isDialog()).assertDoesNotExist()
-        compose.runOnIdle { queuedOpen(); queuedRefresh(); assertEquals(3, reads) }
-        compose.runOnIdle { active.value = true }
         compose.onNode(hasText("Diagnostics") and hasClickAction()).performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(3, reads)
+            queuedRefresh()
+            queuedClose()
+            assertEquals(3, reads)
+        }
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.onNode(hasText("Close") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        val beforeCoverEntryId = compose.onNode(hasText("Diagnostics") and hasClickAction()).fetchSemanticsNode().id
+        val beforeCoverOpen = compose.runOnIdle { checkNotNull(renderedActions)::open }
+        compose.runOnIdle { active.value = false }
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.runOnIdle { beforeCoverOpen(); queuedRefresh(); assertEquals(3, reads) }
+        compose.runOnIdle { active.value = true }
+        val afterCoverEntry = compose.onNode(hasText("Diagnostics") and hasClickAction()).assertIsDisplayed()
+        assertNotEquals(beforeCoverEntryId, afterCoverEntry.fetchSemanticsNode().id)
+        compose.runOnIdle { beforeCoverOpen(); assertEquals(3, reads) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+        afterCoverEntry.performClick()
+        compose.runOnIdle { assertEquals(4, reads) }
+        compose.runOnIdle { active.value = false }
+        compose.onNode(isDialog()).assertDoesNotExist()
         compose.runOnIdle { assertEquals(4, reads) }
     }
 

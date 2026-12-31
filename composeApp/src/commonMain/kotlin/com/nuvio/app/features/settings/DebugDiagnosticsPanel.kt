@@ -9,8 +9,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -36,31 +37,62 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** Exact app-owned actions for one rendered closed row or open dialog. */
+internal class DebugDiagnosticsActions(
+    private val session: DebugDiagnosticsSession,
+    private val token: Any,
+    private val active: State<Boolean>,
+) {
+    val enabled: Boolean get() = active.value
+    val snapshot: InAppLogDiagnosticSummary? get() = session.snapshot
+
+    fun open() { if (enabled) session.open(token) }
+    fun refresh() { if (enabled) session.refresh(token) }
+    fun close() { if (enabled) session.close(token) }
+}
+
+@Composable
+internal fun rememberDebugDiagnosticsActions(readSnapshot: () -> InAppLogDiagnosticSummary): DebugDiagnosticsActions {
+    val latestReader = rememberUpdatedState(readSnapshot)
+    val active = LocalScreenActive.current
+    val currentActive = rememberUpdatedState(active)
+    // An observed activity transition retires even an unopened row's actions.
+    val session = remember(active) { DebugDiagnosticsSession { latestReader.value() } }
+    DisposableEffect(session) { onDispose { session.retire() } }
+    val renderedActionToken = session.actionToken
+    return remember(session, renderedActionToken) {
+        DebugDiagnosticsActions(session, renderedActionToken, currentActive)
+    }
+}
+
 /** The only presentation entry point, nested in existing Advanced > Debugging. */
 @Composable
 internal fun DebugDiagnosticsEntry(
     isTablet: Boolean,
     readSnapshot: () -> InAppLogDiagnosticSummary = { InAppLogger.diagnosticSummary() },
 ) {
-    val latestReader = rememberUpdatedState(readSnapshot)
-    val session = remember { DebugDiagnosticsSession { latestReader.value() } }
-    val active = LocalScreenActive.current
-    val currentActive = rememberUpdatedState(active)
-    DisposableEffect(session) { onDispose { session.retire() } }
-    SideEffect { if (!active) session.close() }
-    SettingsNavigationRow(
-        title = stringResource(Res.string.debug_diagnostics_title),
-        description = stringResource(Res.string.debug_diagnostics_description),
-        isTablet = isTablet,
-        enabled = active,
-        onClick = { if (currentActive.value) session.open() },
-    )
-    session.snapshot?.takeIf { active }?.let { snapshot ->
-        DebugDiagnosticsDialog(
-            snapshot = snapshot,
-            onRefresh = { if (currentActive.value) session.refresh() },
-            onDismiss = session::close,
+    DebugDiagnosticsEntry(isTablet, rememberDebugDiagnosticsActions(readSnapshot))
+}
+
+@Composable
+internal fun DebugDiagnosticsEntry(isTablet: Boolean, actions: DebugDiagnosticsActions) {
+    // Retire clickable/dialog nodes along with their admission identity. Reused
+    // semantics nodes can forward to the latest onClick rather than capture it.
+    key(actions) {
+        SettingsNavigationRow(
+            title = stringResource(Res.string.debug_diagnostics_title),
+            description = stringResource(Res.string.debug_diagnostics_description),
+            isTablet = isTablet,
+            enabled = actions.enabled,
+            onClick = actions::open,
         )
+        actions.snapshot?.takeIf { actions.enabled }?.let { snapshot ->
+            DebugDiagnosticsDialog(
+                snapshot = snapshot,
+                onRefresh = actions::refresh,
+                onDismiss = actions::close,
+            )
+        }
     }
 }
 
