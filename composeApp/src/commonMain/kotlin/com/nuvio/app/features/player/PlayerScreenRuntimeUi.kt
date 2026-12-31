@@ -783,19 +783,23 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else null,
             isPortraitPlayback = portraitPlayback,
             onInfoClick = {
-                val selectedQuality = playerQualityState.selectedVariantForDisplay(selectedPlayerQualityId)
-                val selectedQualityLabel = if (playerQualityState.adaptiveAutoSelection && selectedPlayerQualityId == null) {
-                    playbackResolutionLabel(forButton = false)?.let { "Auto $it" } ?: "Auto"
-                } else {
-                    selectedQuality?.qualityName ?: "source"
+                val qualityMode = when {
+                    playerQualityState.adaptiveAutoSelection && selectedPlayerQualityId == null ->
+                        PlaybackDiagnosticQuality.Adaptive
+                    playerQualityState.selectedVariantForDisplay(selectedPlayerQualityId) != null ->
+                        PlaybackDiagnosticQuality.Selected
+                    else -> PlaybackDiagnosticQuality.Source
                 }
-                InAppLogger.info(
-                    "Player/Info",
-                    "open playback info selectedQuality=$selectedQualityLabel " +
-                        "actual=${playbackSnapshot.videoWidth ?: 0}x${playbackSnapshot.videoHeight ?: 0} " +
-                        "mediaInfoChars=${playbackSnapshot.mediaInfoJson.length} " +
-                        "source=${InAppLogger.redactUrl(activePlaybackSourceUrl ?: activeSourceUrl)}",
+                val controller = playerController
+                val facts = playbackDiagnosticFacts(
+                    activeKey = activePlaybackKey,
+                    snapshotKey = playbackSnapshotKey,
+                    snapshot = playbackSnapshot,
+                    engine = controller?.playbackEngine,
+                    remote = controller?.isRemotePlayback == true,
+                    quality = qualityMode,
                 )
+                InAppLogger.info("Player/Info", facts.logMessage())
                 showStreamInfoModal = true
             },
             onRateClick = if (canRate) {
@@ -1165,7 +1169,11 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
     } else {
         Snapshot.withoutReadObservation { scrubbingPositionMs ?: playbackSnapshot.positionMs }
     }
-    val snapshotMediaInfoJson by remember(this) { derivedStateOf { playbackSnapshot.mediaInfoJson } }
+    val snapshotMediaInfoJson = remember(this) {
+        derivedStateOf {
+            if (playbackSnapshotKey == activePlaybackKey) playbackSnapshot.mediaInfoJson else "{}"
+        }
+    }
     PlayerChaptersPanel(
         visible = showChaptersPanel && chapters.isNotEmpty(),
         chapters = chapters,
@@ -1421,7 +1429,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             showSubmitIntroModal = false
         },
         showStreamInfoModal = showStreamInfoModal,
-        mediaInfoJson = snapshotMediaInfoJson,
+        mediaInfoJson = { snapshotMediaInfoJson.value },
         onStreamInfoModalDismissed = { showStreamInfoModal = false },
     )
 
