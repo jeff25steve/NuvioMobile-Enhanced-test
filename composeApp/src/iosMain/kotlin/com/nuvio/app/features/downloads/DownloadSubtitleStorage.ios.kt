@@ -1,5 +1,6 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.features.streams.StreamSubtitle
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
@@ -40,3 +41,5 @@ internal actual class DownloadSubtitleStorage actual constructor(localVideoUri: 
 }
 
 internal actual fun scrubExportedDownloadSubtitleManifest(localVideoUri: String) = Unit
+
+internal actual fun readExportedDownloadSubtitles(localVideoUri: String): List<StreamSubtitle> = emptyList()

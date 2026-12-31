@@ -84,12 +84,34 @@ internal object DownloadSubtitles {
             scrubExportedDownloadSubtitleManifest(localVideoUri)
             return emptyList()
         }
-        val storage = DownloadSubtitleStorage(localVideoUri)
-        return readManifest(storage).tracks.mapNotNull { track ->
+        return localSubtitles(DownloadSubtitleStorage(localVideoUri))
+    }
+
+    /**
+     * Exported sidecars are private app files, not general content-provider
+     * subtitles. Only the exact admitted current completed download can opt in.
+     * Keep the existing file and external-player behavior unchanged.
+     */
+    fun localSubtitlesForPlayback(
+        item: DownloadItem,
+        localUri: String,
+        allowExported: Boolean,
+        currentItem: () -> DownloadItem?,
+    ): List<StreamSubtitle> {
+        if (localUri.startsWith("file:") || !allowExported) return localSubtitles(localUri)
+        if (!localUri.startsWith("content://", ignoreCase = true) ||
+            item.status != DownloadStatus.Completed || item.localFileUri != localUri ||
+            currentItem() !== item
+        ) return emptyList()
+        val subtitles = readExportedDownloadSubtitles(localUri)
+        return if (currentItem() === item) subtitles else emptyList()
+    }
+
+    internal fun localSubtitles(storage: DownloadSubtitleStorage): List<StreamSubtitle> =
+        readManifest(storage).tracks.mapNotNull { track ->
             val uri = storage.localFileUri(track.fileName) ?: return@mapNotNull null
             StreamSubtitle(url = uri, language = track.language, name = track.name)
         }
-    }
 
     private fun writeManifest(storage: DownloadSubtitleStorage, manifest: SubtitleManifest) {
         val encoded = json.encodeToString(manifest)
@@ -153,3 +175,6 @@ internal expect class DownloadSubtitleStorage(localVideoUri: String) {
 
 /** Only Android's existing private content-URI subtitle storage supports this migration. */
 internal expect fun scrubExportedDownloadSubtitleManifest(localVideoUri: String)
+
+/** Android-only lookup of app-private sidecars for an admitted exact exported URI. */
+internal expect fun readExportedDownloadSubtitles(localVideoUri: String): List<StreamSubtitle>

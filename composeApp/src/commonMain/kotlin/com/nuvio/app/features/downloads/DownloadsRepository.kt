@@ -480,6 +480,24 @@ object DownloadsRepository {
         return resolvedUri
     }
 
+    fun localSubtitlesForPlayback(
+        item: DownloadItem,
+        localUri: String,
+        allowExported: Boolean,
+    ): List<StreamSubtitle> {
+        if (!allowExported || !localUri.startsWith("content://", ignoreCase = true)) {
+            return DownloadSubtitles.localSubtitles(localUri)
+        }
+        val owner = ensureLoadedForCurrentProfile()
+        return DownloadSubtitles.localSubtitlesForPlayback(item, localUri, allowExported) {
+            if (loadedProfileOwner != owner || currentProfileOwner() != owner || !isProfileOwnerCurrent(owner)) {
+                null
+            } else {
+                _uiState.value.items.firstOrNull { it.id == item.id && it.fileName == item.fileName }
+            }
+        }
+    }
+
     fun enqueueFromStream(
         contentType: String,
         videoId: String,
