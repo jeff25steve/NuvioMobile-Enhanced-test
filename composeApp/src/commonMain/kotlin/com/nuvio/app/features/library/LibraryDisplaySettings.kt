@@ -312,99 +312,89 @@ internal fun buildLibraryVerticalProjection(
     watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
     isWatched: (LibraryItem) -> Boolean = { false },
     searchQuery: String = "",
-): LibraryVerticalProjection {
-    val availableSections = if (sourceMode.isRemoteTrackingSource) {
-        sections
-    } else {
-        listOf(LibrarySection(LOCAL_LIBRARY_ALL_KEY, "All", sections.flatMap(LibrarySection::items))) + sections
+): LibraryVerticalProjection =
+    LibraryFacetCorpus(sections, sourceMode, selectedSectionKey).project(
+        selectedType, sortOption, providerOrders, selectedGenre, selectedYear,
+        watchedFilter, isWatched, searchQuery,
+    )
+
+private const val MaxRetainedLibraryFacetRows = 20_000
+
+/**
+ * One composition-local source stamp. A source change drops the entire corpus;
+ * oversized sections still use the same fused ephemeral projection, never a
+ * persistent unbounded index. A disabled layout retains no corpus.
+ */
+internal class LibraryFacetCorpusSlot(
+    private val maxRetainedRows: Int = MaxRetainedLibraryFacetRows,
+) {
+    private var source: List<LibrarySection>? = null
+    private var mode: LibrarySourceMode? = null
+    private var sectionKey: String? = null
+    private var corpus: LibraryFacetCorpus? = null
+    var stamp: Any = Any()
+        private set
+
+    fun forSource(
+        sections: List<LibrarySection>,
+        sourceMode: LibrarySourceMode,
+        selectedSectionKey: String?,
+        enabled: Boolean,
+    ): LibraryFacetCorpus? {
+        if (!enabled) {
+            if (source != null) stamp = Any()
+            source = null
+            mode = null
+            sectionKey = null
+            corpus = null
+            return null
+        }
+        if (source !== sections || mode != sourceMode || sectionKey != selectedSectionKey) {
+            stamp = Any()
+            source = sections
+            mode = sourceMode
+            sectionKey = selectedSectionKey
+            val selected = selectedLibrarySection(sections, sourceMode, selectedSectionKey)
+            // Local projections retain the synthetic All rows even when a
+            // particular section is selected, so bound the full local corpus.
+            val rowCount = if (sourceMode.isRemoteTrackingSource && selected != null) {
+                selected.items.size.toLong()
+            } else {
+                sections.sumOf { it.items.size.toLong() }
+            }
+            corpus = if (rowCount <= maxRetainedRows) {
+                LibraryFacetCorpus(sections, sourceMode, selectedSectionKey)
+            } else null
+        }
+        return corpus
     }
-    val selectedSection = if (sourceMode.isRemoteTrackingSource) {
+}
+
+private fun selectedLibrarySection(
+    sections: List<LibrarySection>,
+    sourceMode: LibrarySourceMode,
+    selectedSectionKey: String?,
+): LibrarySection? =
+    if (sourceMode.isRemoteTrackingSource) {
         sections.firstOrNull { it.type == selectedSectionKey } ?: sections.firstOrNull()
     } else {
         sections.firstOrNull { it.type == selectedSectionKey }
     }
-    val baseEntries = if (selectedSection != null) {
-        selectedSection.items.map { item -> LibraryVerticalEntry(item, selectedSection) }
-    } else {
-        sections.flatMap { section ->
-            section.items.map { item -> LibraryVerticalEntry(item, section) }
-        }
-    }
-    val deduplicatedEntries = LinkedHashMap<String, LibraryVerticalEntry>()
-    baseEntries.forEach { entry ->
-        val key = libraryDisplayItemKey(entry.item)
-        if (key !in deduplicatedEntries) {
-            deduplicatedEntries[key] = entry
-        }
-    }
-    val availableTypes = deduplicatedEntries.values
-        .map { entry -> (entry.item.mediaCategory ?: entry.item.type).normalizedLibraryType() }
-        .filter { it.isNotBlank() }
-        .distinct()
-        .sortedWith(compareBy<String> { type -> LibraryTypeOrder.indexOf(type).takeIf { it >= 0 } ?: LibraryTypeOrder.size }.thenBy { it })
-    val effectiveType = selectedType
-        ?.normalizedLibraryType()
-        ?.takeIf { it in availableTypes }
-    val typeFilteredEntries = deduplicatedEntries.values.filter { entry ->
-        effectiveType == null || (entry.item.mediaCategory ?: entry.item.type).normalizedLibraryType() == effectiveType
-    }
-    val effectiveGenre = selectedGenre?.takeIf { genre ->
-        typeFilteredEntries.any { entry -> entry.item.hasLibraryGenre(genre) }
-    }
-    val effectiveYear = selectedYear?.takeIf { year ->
-        typeFilteredEntries.any { entry -> libraryReleaseYear(entry.item)?.toString() == year }
-    }
-    val genreOptions = buildLibraryGenreOptions(typeFilteredEntries, effectiveYear)
-    val displayedGenre = effectiveGenre?.let { selected ->
-        genreOptions.firstOrNull { it.key.equals(selected, ignoreCase = true) }?.key ?: selected
-    }
-    val yearOptions = typeFilteredEntries
-        .filter { entry -> effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre) }
-        .mapNotNull { entry -> libraryReleaseYear(entry.item)?.toString() }
-        .groupingBy { it }
-        .eachCount()
-        .entries
-        .sortedByDescending { it.key }
-        .map { (year, count) -> LibraryFilterOption(key = year, count = count) }
-    val entriesForTypeCounts = deduplicatedEntries.values.filter { entry ->
-        (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
-            (effectiveYear == null || libraryReleaseYear(entry.item)?.toString() == effectiveYear)
-    }
-    val typeCounts = entriesForTypeCounts
-        .groupingBy { entry -> (entry.item.mediaCategory ?: entry.item.type).normalizedLibraryType() }
-        .eachCount()
-    val normalizedSearchQuery = searchQuery.trim()
-    val filteredEntries = typeFilteredEntries.filter { entry ->
-        (normalizedSearchQuery.isEmpty() || entry.item.name.contains(normalizedSearchQuery, ignoreCase = true)) &&
-            (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
-            (effectiveYear == null || libraryReleaseYear(entry.item)?.toString() == effectiveYear) &&
-            when (watchedFilter) {
-                LibraryWatchedFilter.ALL -> true
-                LibraryWatchedFilter.WATCHED -> isWatched(entry.item)
-                LibraryWatchedFilter.UNWATCHED -> !isWatched(entry.item)
-            }
-    }
-    val sortedEntries = sortLibraryItems(
-        items = filteredEntries.map { entry -> entry.item },
-        selected = sortOption,
-        sourceMode = sourceMode,
-        listKey = selectedSection?.type,
-        providerOrder = providerOrders[selectedSection?.type],
-    ).mapNotNull { item -> deduplicatedEntries[libraryDisplayItemKey(item)] }
 
-    return LibraryVerticalProjection(
-        availableSections = availableSections,
-        selectedSectionKey = selectedSection?.type ?: LOCAL_LIBRARY_ALL_KEY.takeUnless { sourceMode.isRemoteTrackingSource },
-        availableTypes = availableTypes,
-        selectedType = effectiveType,
-        entries = sortedEntries,
-        typeCounts = typeCounts,
-        allTypesCount = entriesForTypeCounts.size,
-        availableGenres = genreOptions,
-        selectedGenre = displayedGenre,
-        availableYears = yearOptions,
-        selectedYear = effectiveYear,
-    )
+private class LibraryFacetRow(
+    val entry: LibraryVerticalEntry,
+    val type: String,
+) {
+    private var yearComputed = false
+    private var year: String? = null
+
+    fun releaseYear(): String? {
+        if (!yearComputed) {
+            year = libraryReleaseYear(entry.item)?.toString()
+            yearComputed = true
+        }
+        return year
+    }
 }
 
 private class LibraryGenreFacetCount(
@@ -413,34 +403,140 @@ private class LibraryGenreFacetCount(
     var count: Int = 1,
 )
 
-private fun buildLibraryGenreOptions(
-    entries: List<LibraryVerticalEntry>,
-    selectedYear: String?,
-): List<LibraryFilterOption> {
-    val counts = LinkedHashMap<String, LibraryGenreFacetCount>()
-    entries.forEachIndexed { index, entry ->
-        if (selectedYear != null && libraryReleaseYear(entry.item)?.toString() != selectedYear) {
-            return@forEachIndexed
-        }
-        for (rawGenre in entry.item.genres) {
-            val label = rawGenre.trim()
-            if (label.isBlank()) continue
-            // Match the case-insensitive genre predicate without counting a single
-            // title repeatedly when providers supply duplicate labels or casing.
-            val key = buildString(label.length) {
-                for (character in label) append(character.uppercaseChar().lowercaseChar())
-            }
-            val existing = counts[key]
-            if (existing == null) {
-                counts[key] = LibraryGenreFacetCount(label, index)
-            } else if (existing.lastEntryIndex != index) {
-                existing.lastEntryIndex = index
-                existing.count++
-            }
-        }
+/**
+ * The exact first-row projection is independent of genre/year/type/sort/search.
+ * Reuse it for the same immutable section snapshot, and parse each release year
+ * only when a facet naturally needs that row. No provider or watched state is cached.
+ */
+internal class LibraryFacetCorpus(
+    sections: List<LibrarySection>,
+    private val sourceMode: LibrarySourceMode,
+    selectedSectionKey: String?,
+) {
+    private val availableSections = if (sourceMode.isRemoteTrackingSource) {
+        sections
+    } else {
+        listOf(LibrarySection(LOCAL_LIBRARY_ALL_KEY, "All", sections.flatMap(LibrarySection::items))) + sections
     }
-    return counts.values.sortedBy { it.label.lowercase() }
-        .map { LibraryFilterOption(key = it.label, count = it.count) }
+    private val selectedSection = selectedLibrarySection(sections, sourceMode, selectedSectionKey)
+    private val rows = LinkedHashMap<String, LibraryFacetRow>()
+
+    init {
+        val selected = selectedSection
+        fun addSection(section: LibrarySection) {
+            for (item in section.items) {
+                val normalizedType = item.type.normalizedLibraryType()
+                val key = "$normalizedType:${item.id.trim()}"
+                if (key !in rows) {
+                    rows[key] = LibraryFacetRow(
+                        LibraryVerticalEntry(item, section),
+                        item.mediaCategory?.normalizedLibraryType() ?: normalizedType,
+                    )
+                }
+            }
+        }
+        if (selected != null) addSection(selected) else sections.forEach(::addSection)
+    }
+
+    private val availableTypes = rows.values
+        .map { it.type }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sortedWith(compareBy<String> { type -> LibraryTypeOrder.indexOf(type).takeIf { it >= 0 } ?: LibraryTypeOrder.size }.thenBy { it })
+
+    fun project(
+        selectedType: String?,
+        sortOption: LibrarySortOption,
+        providerOrders: Map<String, Map<String, Int>> = emptyMap(),
+        selectedGenre: String? = null,
+        selectedYear: String? = null,
+        watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
+        isWatched: (LibraryItem) -> Boolean = { false },
+        searchQuery: String = "",
+    ): LibraryVerticalProjection {
+        val effectiveType = selectedType?.normalizedLibraryType()?.takeIf { it in availableTypes }
+        fun matchesType(row: LibraryFacetRow): Boolean = effectiveType == null || row.type == effectiveType
+        val effectiveGenre = selectedGenre?.takeIf { genre ->
+            rows.values.any { row -> matchesType(row) && row.entry.item.hasLibraryGenre(genre) }
+        }
+        val effectiveYear = selectedYear?.takeIf { year ->
+            rows.values.any { row -> matchesType(row) && row.releaseYear() == year }
+        }
+        val genreCounts = LinkedHashMap<String, LibraryGenreFacetCount>()
+        val yearCounts = linkedMapOf<String, Int>()
+        val typeCounts = linkedMapOf<String, Int>()
+        var allTypesCount = 0
+        val filteredItems = ArrayList<LibraryItem>()
+        val normalizedSearchQuery = searchQuery.trim()
+
+        rows.values.forEachIndexed { index, row ->
+            val item = row.entry.item
+            val typeMatches = matchesType(row)
+            val genreMatches = effectiveGenre == null || item.hasLibraryGenre(effectiveGenre)
+            // Rows matching neither cannot contribute to any of the three facets.
+            if (!typeMatches && !genreMatches) return@forEachIndexed
+            val yearMatches = effectiveYear == null || row.releaseYear() == effectiveYear
+            if (typeMatches && yearMatches) {
+                for (rawGenre in item.genres) {
+                    val label = rawGenre.trim()
+                    if (label.isBlank()) continue
+                    // Preserve the original case-insensitive, first-label, once-per-title count.
+                    val key = buildString(label.length) {
+                        for (character in label) append(character.uppercaseChar().lowercaseChar())
+                    }
+                    val existing = genreCounts[key]
+                    if (existing == null) genreCounts[key] = LibraryGenreFacetCount(label, index)
+                    else if (existing.lastEntryIndex != index) {
+                        existing.lastEntryIndex = index
+                        existing.count++
+                    }
+                }
+            }
+            if (typeMatches && genreMatches) {
+                row.releaseYear()?.let { year -> yearCounts[year] = (yearCounts[year] ?: 0) + 1 }
+            }
+            if (genreMatches && yearMatches) {
+                typeCounts[row.type] = (typeCounts[row.type] ?: 0) + 1
+                allTypesCount++
+            }
+            if (typeMatches && genreMatches && yearMatches &&
+                (normalizedSearchQuery.isEmpty() || item.name.contains(normalizedSearchQuery, ignoreCase = true)) &&
+                when (watchedFilter) {
+                    LibraryWatchedFilter.ALL -> true
+                    LibraryWatchedFilter.WATCHED -> isWatched(item)
+                    LibraryWatchedFilter.UNWATCHED -> !isWatched(item)
+                }
+            ) filteredItems += item
+        }
+        val genreOptions = genreCounts.values.sortedBy { it.label.lowercase() }
+            .map { LibraryFilterOption(key = it.label, count = it.count) }
+        val displayedGenre = effectiveGenre?.let { selected ->
+            genreOptions.firstOrNull { it.key.equals(selected, ignoreCase = true) }?.key ?: selected
+        }
+        val yearOptions = yearCounts.entries.sortedByDescending { it.key }
+            .map { (year, count) -> LibraryFilterOption(key = year, count = count) }
+        val sortedEntries = sortLibraryItems(
+            items = filteredItems,
+            selected = sortOption,
+            sourceMode = sourceMode,
+            listKey = selectedSection?.type,
+            providerOrder = providerOrders[selectedSection?.type],
+        ).mapNotNull { item -> rows[libraryDisplayItemKey(item)]?.entry }
+
+        return LibraryVerticalProjection(
+            availableSections = availableSections,
+            selectedSectionKey = selectedSection?.type ?: LOCAL_LIBRARY_ALL_KEY.takeUnless { sourceMode.isRemoteTrackingSource },
+            availableTypes = availableTypes,
+            selectedType = effectiveType,
+            entries = sortedEntries,
+            typeCounts = typeCounts,
+            allTypesCount = allTypesCount,
+            availableGenres = genreOptions,
+            selectedGenre = displayedGenre,
+            availableYears = yearOptions,
+            selectedYear = effectiveYear,
+        )
+    }
 }
 
 /**
