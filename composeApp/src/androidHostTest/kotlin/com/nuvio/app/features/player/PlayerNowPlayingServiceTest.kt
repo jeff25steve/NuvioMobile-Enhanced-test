@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.os.Looper
 import android.os.Parcel
 import com.nuvio.app.core.build.AppFeaturePolicy
 import org.junit.Before
@@ -22,7 +21,6 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -119,65 +117,6 @@ class PlayerNowPlayingServiceTest {
 
 
 
-    @Test
-    fun retiredControllerCannotHideReplacementAndCurrentOwnerStillTearsDown() {
-        val first = player()
-        var replacement: AndroidPlayerNowPlayingController? = null
-        val controller = Robolectric.buildService(PlayerNowPlayingService::class.java).create()
-        try {
-            first.updateMetadata(PlayerNowPlayingInfo("First owner"))
-            flushControllerActions()
-            val oldStart = context.takeCall("start")
-
-            val current = player().also { replacement = it }
-            current.updateMetadata(PlayerNowPlayingInfo("Replacement"))
-            flushControllerActions()
-            first.clear()
-            flushControllerActions()
-            val service = controller.get()
-            service.onStartCommand(oldStart, 0, 1)
-            assertFalse(shadowOf(service).isStoppedBySelf)
-            assertEquals("Replacement", shadowOf(service).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
-
-            current.updateMetadata(PlayerNowPlayingInfo("Replacement updated"))
-            flushControllerActions()
-            first.release()
-            flushControllerActions()
-            service.onStartCommand(oldStart, 0, 2)
-            assertFalse(shadowOf(service).isStoppedBySelf)
-            assertEquals("Replacement updated", shadowOf(service).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
-
-            // Current-owner teardown still stops the service. A delayed request
-            // must promote with its parcel if no live owner exists, then stop.
-            current.release()
-            flushControllerActions()
-            context.takeCall("stop")
-            service.onStartCommand(oldStart, 0, 3)
-            assertEquals("First owner", shadowOf(service).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
-            assertTrue(shadowOf(service).isStoppedBySelf)
-        } finally {
-            first.release()
-            replacement?.release()
-            flushControllerActions()
-            controller.destroy()
-        }
-    }
-
-    private fun player(): AndroidPlayerNowPlayingController =
-        AndroidPlayerNowPlayingController(
-            context,
-            AndroidPlayerNowPlayingController.PlaybackControls(
-                play = {},
-                pause = {},
-                seekTo = {},
-                seekBy = {},
-            ),
-        )
-
-    private fun flushControllerActions() {
-        shadowOf(Looper.getMainLooper()).idle()
-    }
-
     private fun startThenHide(title: String): Intent {
         PlayerNowPlayingService.publish(context, fixtureOwner, notification(title))
         val request = context.takeCall("start")
@@ -192,7 +131,7 @@ class PlayerNowPlayingServiceTest {
             .setContentTitle(title)
             .build()
 
-    private class RecordingServiceContext(base: Context) : ContextWrapper(base) {
+    internal class RecordingServiceContext(base: Context) : ContextWrapper(base) {
         private val calls = LinkedBlockingQueue<Pair<String, Intent>>()
 
         @Volatile
