@@ -1,6 +1,5 @@
 package com.nuvio.app.features.library
 
-import com.nuvio.app.features.cloud.CloudMetadataRepository
 import com.nuvio.app.features.cloud.CloudLibraryViewSettings
 import com.nuvio.app.features.cloud.CloudTitleMeta
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -348,7 +347,6 @@ fun LibraryScreen(
         if (CustomPosterScreen.LIBRARY in libraryPosterScreens) libraryPosterPattern else ""
     }
     val cloudUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
-    val cloudTitleMetas by CloudMetadataRepository.metas.collectAsStateWithLifecycle()
     val cloudPosterMode by CloudLibraryViewSettings.posterMode.collectAsStateWithLifecycle()
     val cloudSettings by remember {
         DebridSettingsRepository.ensureLoaded()
@@ -1487,6 +1485,13 @@ fun LibraryScreen(
                 if (sourceMode == LibraryViewMode.Cloud) {
                     cloudLibraryContent(
                         uiState = cloudUiState,
+                        posterMode = cloudPosterMode,
+                        gridColumns = gridColumns,
+                        onToggleViewMode = {
+                            restoreCloudResultsPosition = false
+                            CloudLibraryViewSettings.toggle()
+                            coroutineScope.launch { activeScrollState.scrollToItem(0) }
+                        },
                         artworkBackgroundActive = cloudBackgroundActive,
                         cloudFiltersGlassEnabled = cloudFiltersGlassEnabled,
                         cloudSearchGlassEnabled = cloudSearchGlassEnabled,

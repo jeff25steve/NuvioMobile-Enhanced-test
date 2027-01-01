@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -174,6 +176,116 @@ internal fun CloudLibraryRow(
                     color = colorScheme.primary,
                     trackColor = colorScheme.surfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** One card per owned filtered item, with the same direct-play/file-picker route as rows. */
+internal fun LazyListScope.cloudOwnedPosterGrid(
+    cloudItems: List<CloudLibraryItem>,
+    columns: Int,
+    onItemSelected: (CloudLibraryItem) -> Unit,
+) {
+    val columnCount = columns.coerceAtLeast(1)
+    items(
+        items = cloudItems.chunked(columnCount),
+        key = { row -> "cloud-owned-poster-row-${row.first().stableKey}" },
+        contentType = { "cloud_owned_poster_row" },
+    ) { row ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            row.forEach { item ->
+                CloudOwnedPosterCard(
+                    item = item,
+                    onClick = { onItemSelected(item) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            repeat(columnCount - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+private fun CloudOwnedPosterCard(
+    item: CloudLibraryItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val playableCount = item.playableFiles.size
+    val colors = MaterialTheme.colorScheme
+    val actionLabel = if (playableCount > 1) {
+        stringResource(Res.string.cloud_library_choose_file_for, item.name)
+    } else {
+        stringResource(Res.string.cloud_library_play_item, item.name)
+    }
+    Surface(
+        modifier = modifier
+            .semantics(mergeDescendants = true) {
+                if (playableCount > 0) contentDescription = actionLabel
+            }
+            .clickable(enabled = playableCount > 0, role = Role.Button, onClick = onClick),
+        color = colors.surfaceContainerLow,
+        contentColor = colors.onSurface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.38f)),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(
+                    Brush.verticalGradient(listOf(colors.surfaceVariant, colors.surfaceContainerLow)),
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp).size(28.dp),
+                )
+                Text(
+                    text = item.name,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = item.providerName + " • " + cloudLibraryTypeLabel(item.type),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = cloudLibrarySubtitle(item),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = cloudLibraryStatusLine(item),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                item.progressFraction?.takeIf { it in 0f..0.999f }?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = colors.primary,
+                        trackColor = colors.surfaceVariant,
+                    )
+                }
             }
         }
     }

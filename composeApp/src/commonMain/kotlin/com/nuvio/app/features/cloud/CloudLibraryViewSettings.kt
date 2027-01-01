@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 object CloudLibraryViewSettings {
     private const val Path = "cloud_library/view_mode.txt"
-    private val _posterMode = MutableStateFlow(true)
+    private val _posterMode = MutableStateFlow(false)
     private var loaded = false
 
     val posterMode: StateFlow<Boolean>
@@ -19,7 +19,7 @@ object CloudLibraryViewSettings {
     private fun ensureLoaded() {
         if (loaded) return
         loaded = true
-        _posterMode.value = runCatching { AppFileCache.read(Path)?.trim() }.getOrNull() != "list"
+        _posterMode.value = cloudPosterModeFromStorage(runCatching { AppFileCache.read(Path) }.getOrNull())
     }
 
     fun toggle() {
@@ -29,3 +29,6 @@ object CloudLibraryViewSettings {
         runCatching { AppFileCache.write(Path, if (next) "poster" else "list") }
     }
 }
+
+// The previous Android screen always showed rows. Only an explicit saved choice enables posters.
+internal fun cloudPosterModeFromStorage(value: String?): Boolean = value?.trim() == "poster"
