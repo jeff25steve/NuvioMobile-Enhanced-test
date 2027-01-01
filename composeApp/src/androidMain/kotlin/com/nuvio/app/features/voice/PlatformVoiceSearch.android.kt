@@ -204,6 +204,13 @@ internal fun mapAndroidVoiceSearchAlternatives(
 internal fun shouldApplyAndroidVoiceSearchBiasingPhrases(apiLevel: Int, phrases: List<String>): Boolean =
     apiLevel >= 33 && sanitizeAndroidVoiceSearchBiasingPhrases(phrases).isNotEmpty()
 
+/** Only a result for the currently requested recognition may bypass a missing ready event. */
+internal fun androidVoiceSearchFinalResultIsCurrent(
+    currentRecognizerSession: Boolean,
+    pendingRecognitionSessionId: Long?,
+    sessionId: Long,
+): Boolean = currentRecognizerSession && pendingRecognitionSessionId == sessionId
+
 private data class AndroidVoiceSearchStartupTiming(
     val sessionId: Long,
     val startedAtMs: Long,
@@ -226,6 +233,10 @@ actual object PlatformVoiceSearch {
     private const val FINAL_RESULT_TIMEOUT_MS = 12_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val modelDownloadGate = AndroidVoiceSearchModelDownloadGate(
+        scheduleTimeout = { task, delay -> mainHandler.postDelayed(task, delay) },
+        removeTimeout = mainHandler::removeCallbacks,
+    )
     private var activityReference: WeakReference<Activity>? = null
     private var recognizer: SpeechRecognizer? = null
     private var waitingForPermissionSession: Long? = null
@@ -598,6 +609,22 @@ actual object PlatformVoiceSearch {
         if (!isCurrentForPlatformWork(target, sessionId)) return
         startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadStartedAtMs =
             SystemClock.elapsedRealtime()
+        val attempt = modelDownloadGate.begin(target, sessionId) {
+            if (isCurrentForPlatformWork(target, sessionId)) {
+                finishStartupTiming(sessionId, "model-preparation-timeout")
+                // End only this app interaction. The service may still download
+                // the offline model; no automatic retry or listening is started.
+                VoiceSearchCoordinator.receivePlatformError(
+                    sessionId,
+                    VoiceSearchPlatformError.Interrupted,
+                )
+                stopCurrentRecognizer(cancelListening = false)
+            }
+        }
+        fun consumeCurrentAttempt(): Boolean =
+            isCurrentForPlatformWork(target, sessionId) &&
+                modelDownloadGate.consume(attempt, target, sessionId)
+
         try {
             if (!isCurrentForPlatformWork(target, sessionId)) return
             target.triggerModelDownload(
@@ -607,7 +634,7 @@ actual object PlatformVoiceSearch {
                     override fun onProgress(completedPercent: Int) = Unit
 
                     override fun onSuccess() {
-                        if (isCurrentForPlatformWork(target, sessionId)) {
+                        if (consumeCurrentAttempt()) {
                             startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadCompletedAtMs =
                                 SystemClock.elapsedRealtime()
                             startListening(target, request, sessionId)
@@ -615,7 +642,7 @@ actual object PlatformVoiceSearch {
                     }
 
                     override fun onScheduled() {
-                        if (isCurrentForPlatformWork(target, sessionId)) {
+                        if (consumeCurrentAttempt()) {
                             startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadScheduledAtMs =
                                 SystemClock.elapsedRealtime()
                             finishStartupTiming(sessionId, "language-download-scheduled")
@@ -628,7 +655,7 @@ actual object PlatformVoiceSearch {
                     }
 
                     override fun onError(error: Int) {
-                        if (!isCurrentForPlatformWork(target, sessionId)) return
+                        if (!consumeCurrentAttempt()) return
                         if (shouldFallbackToRequestOnlyAndroidModelDownload(error)) {
                             // Some services accept model requests but cannot stream download events.
                             requestLanguagePackWithoutProgress(target, sessionId, request)
@@ -643,7 +670,7 @@ actual object PlatformVoiceSearch {
                 },
             )
         } catch (_: Exception) {
-            if (isCurrentForPlatformWork(target, sessionId)) {
+            if (consumeCurrentAttempt()) {
                 VoiceSearchCoordinator.receivePlatformError(
                     sessionId,
                     VoiceSearchPlatformError.LanguageUnavailable,
@@ -679,7 +706,6 @@ actual object PlatformVoiceSearch {
     private fun startListening(target: SpeechRecognizer, request: Intent, sessionId: Long) {
         if (!isCurrentForPlatformWork(target, sessionId)) return
         pendingRecognitionLanguageTag = request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)
-        pendingRecognitionSessionId = sessionId
         startupTiming?.takeIf { it.sessionId == sessionId }?.recognizerStartRequestedAtMs =
             SystemClock.elapsedRealtime()
         clearListeningStartTimeout()
@@ -698,6 +724,7 @@ actual object PlatformVoiceSearch {
 
         try {
             if (!isCurrentForPlatformWork(target, sessionId)) return
+            pendingRecognitionSessionId = sessionId
             target.startListening(request)
         } catch (error: Exception) {
             clearListeningStartTimeout()
@@ -803,7 +830,13 @@ actual object PlatformVoiceSearch {
             }
 
             override fun onResults(results: Bundle?) {
-                if (!isCurrentForPlatformWork(target, sessionId)) return
+                // A service can deliver a final result without ever delivering ready.
+                // Only the exact started recognizer may complete preparation; a support
+                // query/model-download callback has not requested microphone recognition.
+                if (!androidVoiceSearchFinalResultIsCurrent(
+                        isCurrentForPlatformWork(target, sessionId), pendingRecognitionSessionId, sessionId,
+                    )
+                ) return
                 clearListeningStartTimeout()
                 clearFinalResultTimeout()
                 val transcriptQuality = VoiceSearchTranscriptQuality(
@@ -825,7 +858,9 @@ actual object PlatformVoiceSearch {
                 }
                 finishStartupTiming(sessionId, "completed")
                 stopCurrentRecognizer()
-                VoiceSearchCoordinator.receivePlatformTranscriptQuality(sessionId, transcriptQuality)
+                VoiceSearchCoordinator.receivePlatformTranscriptQuality(
+                    sessionId, transcriptQuality, startedBeforeReady = true,
+                )
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -904,7 +939,8 @@ actual object PlatformVoiceSearch {
         finalResultTimeout = null
     }
 
-    private fun stopCurrentRecognizer() {
+    private fun stopCurrentRecognizer(cancelListening: Boolean = true) {
+        modelDownloadGate.clear()
         clearSupportCheckTimeout()
         clearFinalResultTimeout()
         pendingSupportCheckTarget = null
@@ -916,7 +952,7 @@ actual object PlatformVoiceSearch {
         pendingRecognitionSessionId = null
         cachedLanguageAttemptSessionId = null
         try {
-            current?.cancel()
+            if (cancelListening) current?.cancel()
         } catch (_: Exception) {
             // Best-effort stop; a failed cancellation must not skip destroy().
         }

@@ -133,8 +133,12 @@ internal fun voiceSearchAcceptsPlatformListening(phase: VoiceSearchPhase): Boole
     phase == VoiceSearchPhase.RequestingPermission ||
         phase == VoiceSearchPhase.PreparingOnDeviceRecognizer
 
-internal fun voiceSearchAcceptsFinalTranscript(phase: VoiceSearchPhase): Boolean =
-    phase == VoiceSearchPhase.Listening
+internal fun voiceSearchAcceptsFinalTranscript(
+    phase: VoiceSearchPhase,
+    startedBeforeReady: Boolean = false,
+): Boolean =
+    phase == VoiceSearchPhase.Listening ||
+        (startedBeforeReady && phase == VoiceSearchPhase.PreparingOnDeviceRecognizer)
 
 internal fun voiceSearchAcceptsPlatformError(phase: VoiceSearchPhase): Boolean =
     phase == VoiceSearchPhase.RequestingPermission ||
@@ -204,6 +208,26 @@ data class VoiceSearchUiState(
             VoiceSearchPhase.ShowingChoices,
             VoiceSearchPhase.OpeningDetail,
         )
+}
+
+/** Keep every platform error on the existing nonblocking retry/status surface. */
+internal fun voiceSearchPlatformErrorState(error: VoiceSearchPlatformError): VoiceSearchUiState {
+    val message = when (error) {
+        VoiceSearchPlatformError.PermissionDenied -> VoiceSearchStatusMessage.PermissionDenied
+        VoiceSearchPlatformError.OnDeviceUnavailable -> VoiceSearchStatusMessage.OnDeviceUnavailable
+        VoiceSearchPlatformError.LanguageUnavailable -> VoiceSearchStatusMessage.LanguageUnavailable
+        VoiceSearchPlatformError.LanguageDownloadScheduled -> VoiceSearchStatusMessage.LanguageDownloadScheduled
+        VoiceSearchPlatformError.NoSpeech -> VoiceSearchStatusMessage.NoSpeech
+        VoiceSearchPlatformError.RecognizerBusy -> VoiceSearchStatusMessage.RecognizerBusy
+        VoiceSearchPlatformError.Interrupted -> VoiceSearchStatusMessage.Interrupted
+        VoiceSearchPlatformError.Unknown -> VoiceSearchStatusMessage.Unknown
+    }
+    return VoiceSearchUiState(
+        phase = if (error == VoiceSearchPlatformError.OnDeviceUnavailable ||
+            error == VoiceSearchPlatformError.LanguageUnavailable
+        ) VoiceSearchPhase.Unavailable else VoiceSearchPhase.Error,
+        statusMessage = message,
+    )
 }
 
 data class VoiceSearchNavigationTarget(
@@ -503,14 +527,16 @@ object VoiceSearchCoordinator {
     internal fun receivePlatformTranscriptQuality(
         sessionId: Long,
         quality: VoiceSearchTranscriptQuality,
-    ) = receivePlatformTranscriptQualities(sessionId, quality)
+        startedBeforeReady: Boolean = false,
+    ) = receivePlatformTranscriptQualities(sessionId, quality, startedBeforeReady)
 
     private fun receivePlatformTranscriptQualities(
         sessionId: Long,
         quality: VoiceSearchTranscriptQuality,
+        startedBeforeReady: Boolean = false,
     ) {
         if (!isCurrent(sessionId)) return
-        receivePlatformTranscriptHypotheses(sessionId, quality.alternatives)
+        receivePlatformTranscriptHypotheses(sessionId, quality.alternatives, startedBeforeReady)
     }
 
     fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) =
@@ -526,9 +552,10 @@ object VoiceSearchCoordinator {
     private fun receivePlatformTranscriptHypotheses(
         sessionId: Long,
         spokenHypotheses: List<VoiceSearchTranscriptAlternative>,
+        startedBeforeReady: Boolean = false,
     ) {
         if (!isCurrent(sessionId) ||
-            !voiceSearchAcceptsFinalTranscript(_uiState.value.phase)
+            !voiceSearchAcceptsFinalTranscript(_uiState.value.phase, startedBeforeReady)
         ) return
         val hypotheses = rankVoiceSearchTranscriptQuality(spokenHypotheses)
         val transcripts = hypotheses.map { it.text }
@@ -818,23 +845,8 @@ object VoiceSearchCoordinator {
         if (!isCurrent(sessionId) ||
             !voiceSearchAcceptsPlatformError(_uiState.value.phase)
         ) return
-        val message = when (error) {
-            VoiceSearchPlatformError.PermissionDenied -> VoiceSearchStatusMessage.PermissionDenied
-            VoiceSearchPlatformError.OnDeviceUnavailable -> VoiceSearchStatusMessage.OnDeviceUnavailable
-            VoiceSearchPlatformError.LanguageUnavailable -> VoiceSearchStatusMessage.LanguageUnavailable
-            VoiceSearchPlatformError.LanguageDownloadScheduled -> VoiceSearchStatusMessage.LanguageDownloadScheduled
-            VoiceSearchPlatformError.NoSpeech -> VoiceSearchStatusMessage.NoSpeech
-            VoiceSearchPlatformError.RecognizerBusy -> VoiceSearchStatusMessage.RecognizerBusy
-            VoiceSearchPlatformError.Interrupted -> VoiceSearchStatusMessage.Interrupted
-            VoiceSearchPlatformError.Unknown -> VoiceSearchStatusMessage.Unknown
-        }
         _audioLevel.value = 0f
-        _uiState.value = VoiceSearchUiState(
-            phase = if (error == VoiceSearchPlatformError.OnDeviceUnavailable ||
-                error == VoiceSearchPlatformError.LanguageUnavailable
-            ) VoiceSearchPhase.Unavailable else VoiceSearchPhase.Error,
-            statusMessage = message,
-        )
+        _uiState.value = voiceSearchPlatformErrorState(error)
         finishSession(sessionId, preserveUiState = true)
     }
 
