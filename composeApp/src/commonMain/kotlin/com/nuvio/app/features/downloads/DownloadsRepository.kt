@@ -31,6 +31,7 @@ object DownloadsRepository {
     private val _hasUnseenCompleted = MutableStateFlow(false)
     val hasUnseenCompleted: StateFlow<Boolean> = _hasUnseenCompleted.asStateFlow()
 
+    private val payloadProjection = DownloadPayloadProjection(DownloadsCodec::encodeItems, DownloadsCodec::encodeItem)
     private val activeHandles = mutableMapOf<DownloadOperationKey, DownloadsTaskHandle>()
     private val activeOperations = mutableMapOf<DownloadOperationKey, Long>()
     private var nextOperationGeneration = 0L
@@ -96,8 +97,11 @@ object DownloadsRepository {
     private fun updateVoiceSearchMetadataRevision(
         profileIndex: Int,
         items: List<DownloadItem>,
+        metadataMayHaveChanged: Boolean = true,
     ) = synchronized(voiceSearchMetadataLock) {
-        updateVoiceSearchMetadataRevisionLocked(profileIndex, items)
+        if (metadataMayHaveChanged || profileIndex !in voiceSearchMetadataFingerprintByProfile) {
+            updateVoiceSearchMetadataRevisionLocked(profileIndex, items)
+        }
     }
 
     private fun updateVoiceSearchMetadataRevisionLocked(
@@ -183,20 +187,25 @@ object DownloadsRepository {
         activeOperations[key] == generation
 
     private fun cancelDownloadOperation(owner: DownloadProfileOwner, downloadId: String) {
+        payloadProjection.clearForOwner(owner)
         val key = DownloadOperationKey(owner, downloadId)
         activeOperations.remove(key)
+        payloadProjection.clearForOwner(owner)
         activeHandles.remove(key)?.cancel()
     }
 
     private fun finishDownloadOperation(key: DownloadOperationKey, generation: Long) {
         if (!isCurrentOperation(key, generation)) return
+        payloadProjection.clearForOwner(key.owner)
         activeOperations.remove(key)
+        payloadProjection.clearForOwner(key.owner)
         activeHandles.remove(key)
     }
 
     private fun updateOwnedDownload(
         owner: DownloadProfileOwner,
         downloadId: String,
+        projectProgress: (() -> Boolean)? = null,
         transform: (DownloadItem) -> DownloadItem,
     ): Boolean {
         if (!isProfileOwnerCurrent(owner)) return false
@@ -213,15 +222,32 @@ object DownloadsRepository {
             DownloadsCodec.decodeItems(sanitizedPayload)
         }
         var newlyCompleted = false
+        var progressOnly = false
         val updatedItems = updateProfileDownloadItem(sourceItems, downloadId) { current ->
             transform(current).also { updated ->
                 newlyCompleted = newlyCompleted || isCompletedTransition(current.status, updated.status)
+                progressOnly = updateVisibleState && projectProgress != null && isDownloadProgressOnlyChange(current, updated)
             }
         } ?: return false
-        DownloadsStorage.savePayload(
-            profileIndex = owner.profileIndex,
-            payload = DownloadsCodec.encodeItems(updatedItems),
-        )
+        if (updateVisibleState && progressOnly) {
+            payloadProjection.persistReplacement(
+                owner,
+                sourceItems,
+                updatedItems,
+                isCurrent = {
+                    projectProgress?.invoke() == true && loadedProfileOwner == owner && currentProfileOwner() == owner &&
+                        _uiState.value.items === sourceItems && isProfileOwnerCurrent(owner)
+                },
+            ) { payload ->
+                DownloadsStorage.savePayload(owner.profileIndex, payload)
+            }
+        } else {
+            if (updateVisibleState) payloadProjection.clearForOwner(owner)
+            DownloadsStorage.savePayload(
+                profileIndex = owner.profileIndex,
+                payload = DownloadsCodec.encodeItems(updatedItems),
+            )
+        }
         if (newlyCompleted) {
             DownloadsStorage.saveSourceHeaders(
                 owner.profileIndex,
@@ -231,7 +257,7 @@ object DownloadsRepository {
                 ),
             )
         }
-        if (updateVisibleState) publish(updatedItems, newlyCompleted)
+        if (updateVisibleState) publish(updatedItems, newlyCompleted, metadataMayHaveChanged = !progressOnly)
         return true
     }
 
@@ -248,6 +274,7 @@ object DownloadsRepository {
      * Unfinished records for every profile are removed by the platform storage wipe.
      */
     fun clearLocalState() {
+        payloadProjection.clear()
         SmartDownloadsManager.clearLocalState()
         val handles = activeHandles.values.toList()
         activeOperations.clear()
@@ -259,6 +286,7 @@ object DownloadsRepository {
         _hasUnseenCompleted.value = false
         OfflineMetadataRepository.clear()
         _uiState.value = DownloadsUiState()
+        payloadProjection.clear()
         notifyLiveStatusPlatform()
     }
 
@@ -303,10 +331,15 @@ object DownloadsRepository {
                 visibleItems = visibleItems,
             )
 
+            val cleanupOwner = loadedProfileOwner?.takeIf {
+                it.profileIndex == profileIndex && it.userId == expectedIdentity.userId
+            }
+            cleanupOwner?.let(payloadProjection::clearForOwner)
             val handles = plan.operationKeys.mapNotNull { key ->
                 activeOperations.remove(key)
                 activeHandles.remove(key)
             }
+            cleanupOwner?.let(payloadProjection::clearForOwner)
             handles.forEach { handle -> runCatching { handle.cancel() } }
 
             var cleanupSucceeded = prepared || plan.items.none { it.status == DownloadStatus.Downloading }
@@ -343,6 +376,7 @@ object DownloadsRepository {
         val prepared = runCatching { DownloadsPlatformDownloader.prepareForStartup() }.isSuccess
 
         return withContext(Dispatchers.IO) {
+            payloadProjection.clear()
             val handles = activeHandles.values.toList()
             activeOperations.clear()
             activeHandles.clear()
@@ -376,6 +410,7 @@ object DownloadsRepository {
             clearVoiceSearchMetadataRevisionCache()
             _hasUnseenCompleted.value = false
             _uiState.value = DownloadsUiState()
+            payloadProjection.clear()
             notifyLiveStatusPlatform()
             cleanupSucceeded
         }
@@ -837,6 +872,7 @@ object DownloadsRepository {
     }
 
     private fun loadFromDisk(owner: DownloadProfileOwner) {
+        payloadProjection.clear()
         OfflineMetadataRepository.reload()
         _hasUnseenCompleted.value = false
         hasLoaded = true
@@ -852,6 +888,7 @@ object DownloadsRepository {
                 showMetadataFingerprint = 0,
             )
             _uiState.value = DownloadsUiState(isLoaded = true)
+            payloadProjection.clear()
             OfflineMetadataRepository.setDownloads(emptyList())
             notifyLiveStatusPlatform()
             return
@@ -906,6 +943,7 @@ object DownloadsRepository {
             }
 
         _uiState.value = DownloadsUiState(items = normalized, isLoaded = true)
+        payloadProjection.clear()
         notifyLiveStatusPlatform()
         if (shouldPersistNormalized) persist(owner)
         normalized
@@ -936,7 +974,9 @@ object DownloadsRepository {
                         // Pause the originating operation even when another profile is visible.
                         pauseDownloadForNetwork(key, generation)
                     } else {
-                        updateOwnedDownload(owner, item.id) { current ->
+                        updateOwnedDownload(
+                            owner, item.id, projectProgress = { isCurrentOperation(key, generation) },
+                        ) { current ->
                             if (current.status != DownloadStatus.Downloading) current
                             else current.copy(
                                 downloadedBytes = downloadedBytes.coerceAtLeast(0L),
@@ -1039,15 +1079,17 @@ object DownloadsRepository {
         downloadId: String,
         transform: (DownloadItem) -> DownloadItem,
     ) {
-        updateOwnedDownload(owner, downloadId, transform)
+        updateOwnedDownload(owner, downloadId, transform = transform)
     }
 
     /** Forgets a transfer's handle and its progress-save timestamp. */
     private fun dropHandle(downloadId: String): DownloadsTaskHandle? {
         val owner = loadedProfileOwner ?: return null
+        payloadProjection.clearForOwner(owner)
         val key = DownloadOperationKey(owner, downloadId)
         lastProgressPersistAt.remove(downloadId)
         activeOperations.remove(key)
+        payloadProjection.clearForOwner(owner)
         return activeHandles.remove(key)
     }
 
@@ -1068,14 +1110,20 @@ object DownloadsRepository {
         publish(updated, isCompletedTransition(previousStatus, item.status))
     }
 
-    private fun publish(items: List<DownloadItem>, newlyCompleted: Boolean = false) {
+    private fun publish(
+        items: List<DownloadItem>,
+        newlyCompleted: Boolean = false,
+        metadataMayHaveChanged: Boolean = true,
+    ) {
         val owner = loadedProfileOwner ?: currentProfileOwner()
-        updateVoiceSearchMetadataRevision(owner.profileIndex, items)
+        if (metadataMayHaveChanged) payloadProjection.clearForOwner(owner)
+        updateVoiceSearchMetadataRevision(owner.profileIndex, items, metadataMayHaveChanged)
         if (newlyCompleted) _hasUnseenCompleted.value = true
         _uiState.value = DownloadsUiState(
             items = items,
             isLoaded = hasLoaded,
         )
+        if (metadataMayHaveChanged) payloadProjection.clearForOwner(owner)
         OfflineMetadataRepository.setDownloads(items)
         notifyLiveStatusPlatform()
     }
@@ -1092,6 +1140,7 @@ object DownloadsRepository {
 
     private fun persist(owner: DownloadProfileOwner) {
         if (loadedProfileOwner != owner || !isProfileOwnerCurrent(owner)) return
+        payloadProjection.clearForOwner(owner)
         DownloadsStorage.savePayload(
             profileIndex = owner.profileIndex,
             payload = DownloadsCodec.encodeItems(_uiState.value.items),
@@ -1164,6 +1213,8 @@ internal object DownloadsCodec {
     fun decodeItems(payload: String): List<DownloadItem> = decodePayload(payload).items
 
     fun encodeItems(items: Collection<DownloadItem>): String = encodePayload(items)
+
+    fun encodeItem(item: DownloadItem): String = json.encodeToString(item.withSafeFailureMessage())
 
     fun decodePayload(payload: String): StoredDownloadsPayload = runCatching {
         val root = json.parseToJsonElement(payload) as? kotlinx.serialization.json.JsonObject
