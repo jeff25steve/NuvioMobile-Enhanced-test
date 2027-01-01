@@ -13,7 +13,10 @@ import java.util.function.ToIntFunction;
 // Exploratory work counters. No Android clocks or device readiness claims.
 public final class PairedHost {
     private static final ThreadMXBean BEAN = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-    private static final List<String> CASES = List.of(
+    private static final List<String> CASES = Boolean.getBoolean("nuvio.journeys") ? List.of(
+        "mix", "same", "rollback", "local", "few", "oneTitle", "noMapping", "publish", "empty",
+        "home", "picker", "ready", "rebuilt"
+    ) : List.of(
         "mix", "same", "rollback", "save", "restore", "legacy", "continue", "posters",
         "streams", "cached", "calendar", "allChanged", "resume", "ingest"
     );

@@ -27,3 +27,17 @@ Run the new checks from this branch with the normal Android SDK, JDK 27 and proj
 ```
 
 The Cloud checks used JUnitCore with the Android host classpath, cached instrumented Android jars and the existing ASM 9.11.1 jars first on the Java 27 classpath. This avoids changing the app or lowering the Java version for Robolectric.
+
+## Stream selection
+
+`StreamsRepository.publishAddonGroup` and scraper completions keep the row lists of unaffected providers. The picker now reuses the filter result, scores and winner for those lists during loading. It compares list identity as well as the scoring inputs. The picker reassembles rows in the current provider order before a stable sort. The original source index could be stale when an earlier provider finished late. Free-text searches bypass the cache, preserving the global Best Match. Actual autoplay and retries use their existing ranking.
+
+The cache is per request and confined to the existing serial ranking dispatcher. A final update can use the previous cache but retains none of its groups. No new cache is kept for a search or a list above 3,000 rows. This trades transient references for fewer rescans. Retained heap on a phone still needs measurement.
+
+`SmartPickerTest` counts input list visits for 24 providers with 80 rows each, one completed group per update. The earlier implementation read 24,000 elements. The new implementation read 1,920. This excludes sorting and constructing the displayed list, which still run. Differential checks cover every sort mode, ties, duplicate provider IDs, reordering, replacements, selection, text search, debrid, duration and filters. In a separate test the completed and oversized caches are empty.
+
+## Paired experiment
+
+One mix publishes a progress snapshot, selects Continue Watching, resolves 60 titles from 480 rows, then processes 12 provider updates of 40 streams each. Each arm uses the same fixed input, including equal timestamps and low-quality releases. This is a stress case for a busy profile. The two stages are sequential host calls, with no navigation, cache persistence, network, Compose drawing or media engine in the timed region. The behavioral checks above are independent of these counters.
+
+The adapters reproduce the old and new repository call sequences around production Kotlin functions. The provider returns a fixed snapshot and episode remapping adds one to matching episode numbers. This preserves the full-list traversal of a mapping provider while removing external lookups. The picker uses real scoring and warm quality classification. Before measuring, the harness compares ordered results, missing metadata, displayed streams, winners and counts across isolated class loaders. It also checks each timed checksum. See the [paired method](README.md#design-and-limits) for sampling and decision rules.

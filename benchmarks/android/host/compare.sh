@@ -28,6 +28,22 @@ files=(
     watching/domain/{WatchingModels,WatchingPolicies,SeriesContinuity}.kt
     watchprogress/WatchProgress{Rules,Models,Identity}.kt
 )
+workload=Workloads.kt
+mode=()
+if [[ ${2:-} == --journeys ]]; then
+    files=(
+        home/HomeNextUpHistory.kt
+        streams/{SmartStreamQuality,SmartStreamLanguages,SmartStreamRanking,StreamModels}.kt
+        watched/WatchedModels.kt watching/application/WatchingState.kt
+        watching/domain/{WatchingModels,WatchingPolicies,SeriesContinuity}.kt
+        watchprogress/WatchProgress{Rules,Models,Identity,SourceProjection,MetadataProjection,SnapshotProjection}.kt
+    )
+    workload=HomeJourney.kt
+    mode=(-Dnuvio.journeys=true)
+elif [[ -n ${2:-} ]]; then
+    echo "Expected compare.sh BASE [--journeys]" >&2
+    exit 2
+fi
 cp="$main:$HOST_CLASSPATH"
 for arm in A B; do
     mkdir "$tmp/$arm"
@@ -38,15 +54,27 @@ for arm in A B; do
             cp "$src/$file" "$tmp/$arm/"
         fi
     done
-    if ! grep -q 'fun LibraryReleaseCalendarCacheState.withSeriesProgress(' "$tmp/$arm/LibraryReleaseCalendarProgress.kt"; then
+    if [[ $workload == HomeJourney.kt ]]; then
+        cp "$dir/PickerJourney.kt" "$tmp/$arm/"
+        if grep -q 'class SmartPickerCache' "$tmp/$arm/SmartStreamRanking.kt"; then
+            cp "$dir/CurrentPicker.kt" "$tmp/$arm/"
+        else
+            cp "$dir/BeforePicker.kt" "$tmp/$arm/"
+        fi
+        if grep -q 'fun forEpisodeMapping(' "$tmp/$arm/HomeNextUpHistory.kt"; then
+            cp "$dir/CurrentHome.kt" "$tmp/$arm/"
+        else
+            cp "$dir/BeforeHome.kt" "$tmp/$arm/"
+        fi
+    elif ! grep -q 'fun LibraryReleaseCalendarCacheState.withSeriesProgress(' "$tmp/$arm/LibraryReleaseCalendarProgress.kt"; then
         cp "$dir/BeforeCalendar.kt" "$tmp/$arm/"
     fi
     "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
         -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1 -Xmx1500m -cp "$compiler" \
         org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 11 \
         "-Xfriend-paths=$main" "-Xplugin=${plugins[0]}" "-Xplugin=${plugins[1]}" \
-        -classpath "$cp" -d "$tmp/$arm.jar" "$tmp/$arm"/*.kt "$dir/Workloads.kt" >&2
+        -classpath "$cp" -d "$tmp/$arm.jar" "$tmp/$arm"/*.kt "$dir/$workload" >&2
 done
 "$JAVA_HOME/bin/javac" -d "$tmp" "$dir/PairedHost.java"
 "$JAVA_HOME/bin/java" -Xms512m -Xmx1g -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1 -Xbatch \
-    -cp "$tmp:$cp" PairedHost "$tmp/A.jar" "$tmp/B.jar"
+    "${mode[@]}" -cp "$tmp:$cp" PairedHost "$tmp/A.jar" "$tmp/B.jar"
