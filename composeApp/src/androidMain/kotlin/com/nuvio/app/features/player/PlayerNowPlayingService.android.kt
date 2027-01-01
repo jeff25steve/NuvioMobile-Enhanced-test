@@ -13,6 +13,7 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.concurrent.ConflatedTaskDispatcher
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 internal const val NOW_PLAYING_TAG = "NuvioNowPlaying"
 internal const val NOW_PLAYING_CHANNEL_ID = "nuvio_playback"
@@ -29,8 +30,10 @@ class PlayerNowPlayingService : Service() {
             return START_NOT_STICKY
         }
 
-        val startNotification = IntentCompat.getParcelableExtra(intent, EXTRA_START_NOTIFICATION, Notification::class.java)
-            ?: PlayerNowPlayingServiceState.notification
+        // A delayed start must promote promptly, preferably with the live owner.
+        // The parcel remains the fallback after all playback has been retired.
+        val startNotification = PlayerNowPlayingServiceState.notification
+            ?: IntentCompat.getParcelableExtra(intent, EXTRA_START_NOTIFICATION, Notification::class.java)
         if (startNotification == null) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -68,14 +71,14 @@ class PlayerNowPlayingService : Service() {
     }
 
     companion object {
-        internal fun publish(context: Context, notification: Notification) {
+        internal fun publish(context: Context, owner: Any, notification: Notification) {
             if (!AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled) return
-            PlayerNowPlayingServiceController.publish(context.applicationContext, notification)
+            PlayerNowPlayingServiceController.publish(context.applicationContext, owner, notification)
         }
 
-        internal fun hide(context: Context) {
+        internal fun hide(context: Context, owner: Any) {
             if (!AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled) return
-            PlayerNowPlayingServiceController.hide(context.applicationContext)
+            PlayerNowPlayingServiceController.hide(context.applicationContext, owner)
         }
     }
 }
@@ -83,7 +86,7 @@ class PlayerNowPlayingService : Service() {
 private sealed interface PlayerNowPlayingServiceCommand {
     data class Publish(
         val context: Context,
-        val notification: Notification,
+        val publication: OwnerBoundNowPlayingPublication.Entry<Notification>,
     ) : PlayerNowPlayingServiceCommand
 
     data class Hide(val context: Context) : PlayerNowPlayingServiceCommand
@@ -99,20 +102,20 @@ private object PlayerNowPlayingServiceController {
         consume = ::execute,
     )
 
-    fun publish(context: Context, notification: Notification) {
-        PlayerNowPlayingServiceState.notification = notification
-        commands.dispatch(PlayerNowPlayingServiceCommand.Publish(context, notification))
+    fun publish(context: Context, owner: Any, notification: Notification) {
+        val publication = PlayerNowPlayingServiceState.publications.publish(owner, notification)
+        commands.dispatch(PlayerNowPlayingServiceCommand.Publish(context, publication))
     }
 
-    fun hide(context: Context) {
-        PlayerNowPlayingServiceState.notification = null
+    fun hide(context: Context, owner: Any) {
+        if (!PlayerNowPlayingServiceState.publications.clear(owner)) return
         commands.dispatch(PlayerNowPlayingServiceCommand.Hide(context))
     }
 
     fun onServiceDestroyed(context: Context) {
         startRequested.set(false)
-        val notification = PlayerNowPlayingServiceState.notification ?: return
-        commands.dispatch(PlayerNowPlayingServiceCommand.Publish(context, notification))
+        val publication = PlayerNowPlayingServiceState.publications.current() ?: return
+        commands.dispatch(PlayerNowPlayingServiceCommand.Publish(context, publication))
     }
 
     private fun execute(command: PlayerNowPlayingServiceCommand) {
@@ -123,11 +126,12 @@ private object PlayerNowPlayingServiceController {
     }
 
     private fun publishNow(command: PlayerNowPlayingServiceCommand.Publish) {
-        if (PlayerNowPlayingServiceState.notification !== command.notification) return
+        val publication = command.publication
+        if (PlayerNowPlayingServiceState.publications.current() !== publication) return
         if (startRequested.compareAndSet(false, true)) {
             val intent = Intent(command.context, PlayerNowPlayingService::class.java)
                 .setAction(ACTION_START_FOREGROUND)
-                .putExtra(EXTRA_START_NOTIFICATION, command.notification)
+                .putExtra(EXTRA_START_NOTIFICATION, publication.value)
             val started = runCatching {
                 startPlaybackService(command.context, intent)
             }.onFailure { error ->
@@ -138,10 +142,10 @@ private object PlayerNowPlayingServiceController {
                 return
             }
         }
-        if (PlayerNowPlayingServiceState.notification !== command.notification) return
+        if (PlayerNowPlayingServiceState.publications.current() !== publication) return
         runCatching {
             command.context.getSystemService(NotificationManager::class.java)
-                ?.notify(NOW_PLAYING_NOTIFICATION_ID, command.notification)
+                ?.notify(NOW_PLAYING_NOTIFICATION_ID, publication.value)
         }.onFailure { error ->
             Log.w(NOW_PLAYING_TAG, "Unable to publish playback notification", error)
         }
@@ -173,7 +177,27 @@ private object PlayerNowPlayingServiceController {
     }
 }
 
+/** One exact publication; a retired owner cannot clear its replacement. */
+internal class OwnerBoundNowPlayingPublication<T : Any> {
+    class Entry<T : Any>(val owner: Any, val value: T)
+
+    private val latest = AtomicReference<Entry<T>?>(null)
+
+    fun publish(owner: Any, value: T): Entry<T> = Entry(owner, value).also(latest::set)
+
+    fun current(): Entry<T>? = latest.get()
+
+    fun clear(owner: Any): Boolean {
+        while (true) {
+            // An empty state still permits the existing service cleanup path.
+            val publication = latest.get() ?: return true
+            if (publication.owner !== owner) return false
+            if (latest.compareAndSet(publication, null)) return true
+        }
+    }
+}
+
 private object PlayerNowPlayingServiceState {
-    @Volatile
-    var notification: Notification? = null
+    val publications = OwnerBoundNowPlayingPublication<Notification>()
+    val notification: Notification? get() = publications.current()?.value
 }

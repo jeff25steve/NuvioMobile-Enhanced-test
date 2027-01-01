@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Looper
 import android.os.Parcel
 import com.nuvio.app.core.build.AppFeaturePolicy
 import org.junit.Before
@@ -21,6 +22,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -28,6 +30,7 @@ import kotlin.test.assertTrue
 @Config(sdk = [26, 34])
 class PlayerNowPlayingServiceTest {
     private lateinit var context: RecordingServiceContext
+    private val fixtureOwner = Any()
 
     @Before
     fun prepare() {
@@ -36,7 +39,7 @@ class PlayerNowPlayingServiceTest {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(NOW_PLAYING_CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW),
         )
-        PlayerNowPlayingService.hide(context)
+        PlayerNowPlayingService.hide(context, fixtureOwner)
         context.takeCall("stop")
     }
 
@@ -44,11 +47,11 @@ class PlayerNowPlayingServiceTest {
     fun blockedBackgroundStartFallsBackToForegroundStart() {
         context.blockBackgroundStart = true
         try {
-            PlayerNowPlayingService.publish(context, notification("Background"))
+            PlayerNowPlayingService.publish(context, fixtureOwner, notification("Background"))
             context.takeCall("foreground-start")
         } finally {
             context.blockBackgroundStart = false
-            PlayerNowPlayingService.hide(context)
+            PlayerNowPlayingService.hide(context, fixtureOwner)
             context.takeCall("stop")
         }
     }
@@ -97,17 +100,18 @@ class PlayerNowPlayingServiceTest {
 
     @Test
     fun activePlaybackKeepsTheLatestNotificationWhenAnOlderStartArrives() {
-        PlayerNowPlayingService.publish(context, notification("Initial"))
+        PlayerNowPlayingService.publish(context, fixtureOwner, notification("Initial"))
         val request = context.takeCall("start")
-        PlayerNowPlayingService.publish(context, notification("Updated"))
+        PlayerNowPlayingService.publish(context, fixtureOwner, notification("Updated"))
         val controller = Robolectric.buildService(PlayerNowPlayingService::class.java).create()
         try {
             controller.get().onStartCommand(request, 0, 1)
             val manager = context.getSystemService(NotificationManager::class.java)
             val current = assertNotNull(shadowOf(manager).getNotification(NOW_PLAYING_NOTIFICATION_ID))
             assertEquals("Updated", current.extras.getString(Notification.EXTRA_TITLE))
+            assertEquals("Updated", shadowOf(controller.get()).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
         } finally {
-            PlayerNowPlayingService.hide(context)
+            PlayerNowPlayingService.hide(context, fixtureOwner)
             context.takeCall("stop")
             controller.destroy()
         }
@@ -115,10 +119,69 @@ class PlayerNowPlayingServiceTest {
 
 
 
+    @Test
+    fun retiredControllerCannotHideReplacementAndCurrentOwnerStillTearsDown() {
+        val first = player()
+        var replacement: AndroidPlayerNowPlayingController? = null
+        val controller = Robolectric.buildService(PlayerNowPlayingService::class.java).create()
+        try {
+            first.updateMetadata(PlayerNowPlayingInfo("First owner"))
+            flushControllerActions()
+            val oldStart = context.takeCall("start")
+
+            val current = player().also { replacement = it }
+            current.updateMetadata(PlayerNowPlayingInfo("Replacement"))
+            flushControllerActions()
+            first.clear()
+            flushControllerActions()
+            val service = controller.get()
+            service.onStartCommand(oldStart, 0, 1)
+            assertFalse(shadowOf(service).isStoppedBySelf)
+            assertEquals("Replacement", shadowOf(service).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
+
+            current.updateMetadata(PlayerNowPlayingInfo("Replacement updated"))
+            flushControllerActions()
+            first.release()
+            flushControllerActions()
+            service.onStartCommand(oldStart, 0, 2)
+            assertFalse(shadowOf(service).isStoppedBySelf)
+            assertEquals("Replacement updated", shadowOf(service).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
+
+            // Current-owner teardown still stops the service. A delayed request
+            // must promote with its parcel if no live owner exists, then stop.
+            current.release()
+            flushControllerActions()
+            context.takeCall("stop")
+            service.onStartCommand(oldStart, 0, 3)
+            assertEquals("First owner", shadowOf(service).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            first.release()
+            replacement?.release()
+            flushControllerActions()
+            controller.destroy()
+        }
+    }
+
+    private fun player(): AndroidPlayerNowPlayingController =
+        AndroidPlayerNowPlayingController(
+            context,
+            AndroidPlayerNowPlayingController.PlaybackControls(
+                play = {},
+                pause = {},
+                seekTo = {},
+                seekBy = {},
+            ),
+        )
+
+    private fun flushControllerActions() {
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     private fun startThenHide(title: String): Intent {
-        PlayerNowPlayingService.publish(context, notification(title))
+        PlayerNowPlayingService.publish(context, fixtureOwner, notification(title))
         val request = context.takeCall("start")
-        PlayerNowPlayingService.hide(context)
+        PlayerNowPlayingService.hide(context, fixtureOwner)
         context.takeCall("stop")
         return request
     }
