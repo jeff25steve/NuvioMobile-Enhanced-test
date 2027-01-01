@@ -339,6 +339,7 @@ fun LibraryScreen(
         LibraryRepository.ensureLoadedAsync()
     }
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val cloudProfileRevision by ProfileRepository.profileSettingsRevocations.collectAsStateWithLifecycle()
     val libraryPosterPattern by remember {
         CustomPosterUrlRepository.ensureLoaded()
         CustomPosterUrlRepository.pattern
@@ -631,9 +632,23 @@ fun LibraryScreen(
     val projectionYear = libraryYear
     val projectionRanks = providerOrders.ranks
     val usesFacetedProjection = sourceMode.showsLibrarySections && libraryLayoutUsesFacetedControls(displaySettings.layoutMode)
+    // A corpus belongs to exactly one composition/profile/source section. Source identity
+    // is checked even when two immutable section snapshots compare equal by value.
+    val projectionOwner = remember(
+        profileState.activeProfile?.profileIndex,
+        profileState.activeProfile?.id,
+        profileState.activeProfile?.userId,
+        cloudProfileRevision,
+    ) { Any() }
+    val facetCorpusSlot = remember(projectionOwner) { LibraryFacetCorpusSlot() }
+    val facetCorpus = facetCorpusSlot.forSource(
+        displayedModeSections, projectionSource, projectionSectionKey, usesFacetedProjection,
+    )
     // Reuse a complete ordered projection once naturally requested, without
     // sorting extra titles if a selective query is the first view of changed facets.
     val verticalProjectionReuse = remember(
+        projectionOwner,
+        facetCorpusSlot.stamp,
         displayedModeSections,
         projectionSource,
         projectionGenre,
@@ -647,10 +662,11 @@ fun LibraryScreen(
     ) {
         LibraryVerticalProjectionReuse { query, watchedFilter, isWatched ->
             if (usesFacetedProjection) {
-                buildLibraryVerticalProjection(
+                (facetCorpus ?: LibraryFacetCorpus(
                     sections = displayedModeSections,
                     sourceMode = projectionSource,
                     selectedSectionKey = projectionSectionKey,
+                )).project(
                     selectedType = projectionType,
                     sortOption = visibleSortOption,
                     providerOrders = projectionRanks,
@@ -807,7 +823,6 @@ fun LibraryScreen(
     }
 
     val cloudAuthState by AuthRepository.state.collectAsStateWithLifecycle()
-    val cloudProfileRevision by ProfileRepository.profileSettingsRevocations.collectAsStateWithLifecycle()
     ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys,
         profileState.activeProfile?.profileIndex, cloudAuthState, cloudProfileRevision) { screenActive ->
         if (screenActive && sourceMode == LibraryViewMode.Cloud) {
