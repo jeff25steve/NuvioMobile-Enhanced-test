@@ -9,38 +9,60 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.features.player.formatPlaybackTime
 import kotlin.math.roundToInt
 
-private val PreviewWidth = 160.dp
 private val PreviewShape = RoundedCornerShape(10.dp)
-private const val DefaultAspectRatio = 16f / 9f
+private val TimeShape = RoundedCornerShape(6.dp)
+private val TargetTimeSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp)
+
+// The overlay itself is only as tall as the seek bar. Bound the image by the
+// window height instead, so portrait clips cannot cover most of a short player.
+internal fun seekPreviewImageSize(
+    trackWidthPx: Int,
+    windowHeightPx: Int,
+    density: Float,
+    aspectRatio: Float,
+): IntSize {
+    val widthLimit = (trackWidthPx * 0.20f).coerceIn(124f * density, 164f * density)
+        .coerceAtMost(trackWidthPx.toFloat())
+    val heightLimit = if (windowHeightPx > 0) {
+        minOf(108f * density, windowHeightPx * 0.23f)
+    } else {
+        108f * density
+    }
+    val width = minOf(widthLimit, heightLimit * aspectRatio)
+    return IntSize(width.roundToInt(), (width / aspectRatio).roundToInt())
+}
 
 @Composable
 internal fun SeekPreviewOverlay(
@@ -52,15 +74,15 @@ internal fun SeekPreviewOverlay(
     gap: Dp = 8.dp,
 ) {
     if (controller == null || durationMs <= 0L) return
-    val visible = active && !controller.isUnavailable
-
-    LaunchedEffect(controller, visible, positionMs, durationMs) {
-        if (visible) controller.request(positionMs, durationMs)
+    if (active && !controller.isUnavailable) {
+        DisposableEffect(controller) {
+            onDispose { controller.endScrub() }
+        }
+        SideEffect(controller, positionMs, durationMs) {
+            controller.request(positionMs, durationMs)
+        }
     }
-    LaunchedEffect(controller, active) {
-        if (!active) controller.endScrub()
-    }
-    LaunchedEffect(controller) {
+    SideEffect(controller) {
         controller.warmUp(positionMs, durationMs)
     }
 
@@ -68,7 +90,7 @@ internal fun SeekPreviewOverlay(
         modifier = modifier,
         content = {
             AnimatedVisibility(
-                visible = visible,
+                visible = active,
                 enter = fadeIn(tween(120)) + scaleIn(
                     initialScale = 0.9f,
                     transformOrigin = TransformOrigin(0.5f, 1f),
@@ -80,11 +102,11 @@ internal fun SeekPreviewOverlay(
                     animationSpec = tween(160),
                 ),
             ) {
-                SeekPreviewBubble(controller = controller, positionMs = positionMs)
+                SeekPreviewBubble(frame = controller.frame, positionMs = positionMs)
             }
         },
     ) { measurables, constraints ->
-        val placeable = measurables.firstOrNull()?.measure(Constraints())
+        val placeable = measurables.firstOrNull()?.measure(Constraints(maxWidth = constraints.maxWidth))
         val width = constraints.maxWidth
         layout(width, constraints.maxHeight) {
             if (placeable == null) return@layout
@@ -97,50 +119,47 @@ internal fun SeekPreviewOverlay(
 }
 
 @Composable
-private fun SeekPreviewBubble(controller: SeekPreviewController, positionMs: Long) {
-    val frame = controller.frame
-    val aspectRatio = frame?.bitmap
-        ?.let { seekPreviewDisplayAspectRatio(it.width, it.height) }
-        ?: DefaultAspectRatio
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = PreviewWidth, height = PreviewWidth / aspectRatio)
-                .clip(PreviewShape)
-                .background(Color.Black)
-                .border(1.5.dp, Color.White.copy(alpha = 0.9f), PreviewShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (frame != null) {
-                Image(
-                    bitmap = frame.bitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.matchParentSize(),
-                )
-            } else {
-                CircularProgressIndicator(
-                    color = Color.White.copy(alpha = 0.8f),
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+private fun SeekPreviewBubble(frame: SeekPreviewFrame?, positionMs: Long) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Keep the seek target in place even when a stream cannot supply pictures.
+        if (frame != null) {
+            SeekPreviewImage(frame)
+            Spacer(Modifier.height(6.dp))
         }
-        Spacer(Modifier.height(6.dp))
         Text(
             text = formatPlaybackTime(positionMs),
-            style = MaterialTheme.nuvioTypeScale.labelSm.copy(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
+            style = MaterialTheme.nuvioTypeScale.labelSm.copy(fontWeight = FontWeight.SemiBold),
+            autoSize = TargetTimeSize,
+            maxLines = 1,
             color = Color.White,
             modifier = Modifier
-                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.8f), TimeShape)
                 .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun SeekPreviewImage(frame: SeekPreviewFrame) {
+    val window = LocalWindowInfo.current
+    val aspectRatio = seekPreviewDisplayAspectRatio(frame.bitmap.width, frame.bitmap.height)
+    Box(
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val size = seekPreviewImageSize(constraints.maxWidth, window.containerSize.height, density, aspectRatio)
+                val image = measurable.measure(Constraints.fixed(size.width, size.height))
+                layout(image.width, image.height) { image.place(0, 0) }
+            }
+            .clip(PreviewShape)
+            .background(Color.Black)
+            .border(1.5.dp, Color.White.copy(alpha = 0.9f), PreviewShape),
+    ) {
+        Image(
+            bitmap = frame.bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            filterQuality = FilterQuality.Medium,
+            modifier = Modifier.matchParentSize(),
         )
     }
 }

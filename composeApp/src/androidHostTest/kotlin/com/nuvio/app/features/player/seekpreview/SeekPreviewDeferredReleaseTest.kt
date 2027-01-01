@@ -23,6 +23,67 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalCoroutinesApi::class)
 class SeekPreviewDeferredReleaseTest {
     @Test
+    fun draggingBackPrefersThePrecedingSceneOverACloserFutureKeyframe() = runTest {
+        withController { controller, source ->
+            controller.request(60_000L, 120_000L)
+            val previous = TestFrame()
+            source.emit(60_000L, previous, null)
+            controller.request(90_000L, 120_000L)
+            source.emit(90_000L, TestFrame(), null)
+
+            controller.request(89_000L, 120_000L)
+            assertSame(previous, controller.frame?.bitmap)
+            source.emit(90_000L, TestFrame(), null)
+            assertSame(previous, controller.frame?.bitmap)
+            val closer = TestFrame()
+            source.emit(88_000L, closer, null)
+            assertSame(closer, controller.frame?.bitmap)
+
+            controller.request(0L, 120_000L)
+            assertEquals(null, controller.frame)
+        }
+    }
+
+    @Test
+    fun lateFutureKeyframeCannotCancelRefinementAfterRewind() = runTest {
+        withController { controller, source ->
+            controller.request(90_000L, 120_000L)
+            source.emit(60_000L, TestFrame(), null)
+            controller.request(89_000L, 120_000L)
+            source.emit(90_000L, TestFrame(), null)
+
+            advanceTimeBy(160L)
+            runCurrent()
+            assertEquals(listOf(89_000L), source.positions)
+            assertSame(source.result, controller.frame?.bitmap)
+        }
+    }
+
+    @Test
+    fun forwardSmallStepRetainsAnAcceptedPrecisePictureButReversalRejectsIt() = runTest {
+        withController { controller, source ->
+            // Native precision accepts up to at least 50ms after the requested instant.
+            source.resultPresentationOffsetUs = 50_000L
+            controller.request(89_000L, 120_000L)
+            source.emit(60_000L, TestFrame(), null)
+            advanceTimeBy(160L)
+            runCurrent()
+            assertEquals(89_050L, controller.frame?.positionMs)
+            assertSame(source.result, controller.frame?.bitmap)
+
+            controller.request(89_020L, 120_000L)
+            assertSame(source.result, controller.frame?.bitmap)
+            val preceding = TestFrame()
+            source.emit(88_980L, preceding, null)
+            assertSame(source.result, controller.frame?.bitmap)
+
+            controller.request(89_010L, 120_000L)
+            assertSame(preceding, controller.frame?.bitmap)
+            assertEquals(88_980L, controller.frame?.positionMs)
+        }
+    }
+
+    @Test
     fun successfulReleasedDeferredPrecisionRearmsIdleReleaseExactlyOnce() = runTest {
         withController { controller, source ->
             controller.playbackBuffering = true
@@ -130,6 +191,7 @@ class SeekPreviewDeferredReleaseTest {
     private class FakeSources {
         lateinit var emit: (Long, ImageBitmap?, String?) -> Unit
         var result: ImageBitmap = TestFrame()
+        var resultPresentationOffsetUs = 0L
         var opens = 0
         var closes = 0
         val positions = mutableListOf<Long>()
@@ -155,7 +217,7 @@ class SeekPreviewDeferredReleaseTest {
                     requestGeneration: Long,
                 ): SeekPreviewPrecisionFrame {
                     positions += positionMs
-                    return SeekPreviewPrecisionFrame(positionMs * 1_000L, result)
+                    return SeekPreviewPrecisionFrame(positionMs * 1_000L + resultPresentationOffsetUs, result)
                 }
             }
         }

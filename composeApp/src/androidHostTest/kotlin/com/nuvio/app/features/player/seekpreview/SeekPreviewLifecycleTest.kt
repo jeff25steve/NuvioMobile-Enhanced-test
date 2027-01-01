@@ -13,6 +13,37 @@ import kotlin.test.assertTrue
 
 class SeekPreviewLifecycleTest {
     @Test
+    fun imageFitsNarrowTracksAndShortWindowsAtAnyDensity() {
+        for (density in listOf(1f, 1.5f, 2f, 2.75f, 3f, 4f)) {
+            for (width in listOf(0, 60, 112, 320, 720, 1_280)) {
+                for (height in listOf(240, 360, 800)) {
+                    for (ratio in listOf(1f, 4f / 3, 16f / 9, 2.4f)) {
+                        val track = (width * density).toInt()
+                        val window = (height * density).toInt()
+                        val size = seekPreviewImageSize(track, window, density, ratio)
+                        assertTrue(size.width in 0..track)
+                        assertTrue(size.width <= 164 * density + 0.5f)
+                        assertTrue(size.height <= minOf(window * 0.23f, 108 * density) + 0.5f)
+                        assertTrue(kotlin.math.abs(size.height - size.width / ratio) <= 1f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun previewRemainsLegibleAndUsesBoundedRealPixels() {
+        val wide = 16f / 9
+        assertEquals(124, seekPreviewImageSize(320, 640, 1f, wide).width)
+        assertEquals(144, seekPreviewImageSize(720, 360, 1f, wide).width)
+        assertEquals(164, seekPreviewImageSize(1280, 800, 1f, wide).width)
+        assertEquals(108, seekPreviewImageSize(1280, 800, 1f, 1f).height)
+        assertEquals(320, seekPreviewDecodeWidthPx(2f))
+        assertEquals(384, seekPreviewDecodeWidthPx(2.75f))
+        assertEquals(216, seekPreviewTargetShortSidePx(seekPreviewDecodeWidthPx(4f)))
+    }
+
+    @Test
     fun closedFeedSkipsThumbnailDecode() {
         var decodeStarted = false
 

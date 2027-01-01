@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.isIos
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
@@ -34,7 +36,12 @@ import kotlin.math.abs
 import kotlin.time.TimeSource
 import kotlin.time.TimeSource.Monotonic.ValueTimeMark
 
-private const val FrameMaxWidthPx = 320
+private const val DefaultFrameWidthPx = 320
+
+// Both Android grabbers keep their first Presentation until release. Pick one
+// resolution per density tier, independent of slider motion and window resizing.
+internal fun seekPreviewDecodeWidthPx(density: Float): Int =
+    if (density > 2f) 384 else DefaultFrameWidthPx
 
 private const val MaxCachedFrames = 100
 private const val MaxCachedPreviewBytes = 24L * 1024L * 1024L
@@ -91,6 +98,7 @@ internal class SeekPreviewController(
     ) -> SeekPreviewFeed? = ::openSeekPreviewFeed,
     private val precisionFactory: (String, Map<String, String>) -> SeekPreviewPrecisionSource? =
         ::openSeekPreviewPrecisionSource,
+    private val decodeWidthPx: Int = DefaultFrameWidthPx,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
     private val requests = MutableStateFlow<Long?>(null)
@@ -294,6 +302,16 @@ internal class SeekPreviewController(
     }
 
     private fun wantFeed(positionMs: Long) {
+        // After a rewind a later scene can be closer in absolute time and
+        // incorrectly suppress both the preceding keyframe and refinement.
+        val previousTarget = feedWanted
+        // A precise picture may legally be slightly after its requested target.
+        // Forward motion toward that picture should not flash an older frame.
+        if ((previousTarget == null || positionMs < previousTarget) &&
+            (frame?.positionMs ?: 0L) > positionMs
+        ) {
+            frame = null
+        }
         feedWanted = positionMs
         // Keep the closest decoded keyframe visible while a more precise one is requested.
         // Native thumbnails resolve to the keyframe at-or-before the target, so this fallback
@@ -393,6 +411,7 @@ internal class SeekPreviewController(
         val nativeFallbackTargetMs = wanted ?: pendingPrecision?.positionMs
         if (
             nativeFallbackTargetMs != null &&
+            isSeekPreviewKeyframeAtOrBeforeTarget(positionMs, nativeFallbackTargetMs) &&
             isSeekPreviewCacheHitUsable(positionMs, nativeFallbackTargetMs, MaxCachedPreviewDistanceMs)
         ) {
             // A sufficiently close native frame also supersedes deferred precision work after
@@ -524,7 +543,7 @@ internal class SeekPreviewController(
             pendingPrecisionTarget.clearIfCurrent(target)
             return
         }
-        val cachedPrecision = precisionCacheFrame
+        val cachedPrecision = precisionCacheFrame?.takeIf { it.positionMs <= positionMs }
         if (!shouldSeekPreviewPrecisionRun(cachedPrecision?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
             if (cachedPrecision != null &&
                 (displayed == null || isCloser(cachedPrecision.positionMs, positionMs))
@@ -563,7 +582,7 @@ internal class SeekPreviewController(
                 }
                 activeSource.setScrubbingModeEnabled(scrubbing)
                 val result = withContext(decodeDispatcher) {
-                    activeSource.frameAt(positionMs, FrameMaxWidthPx, generation)
+                    activeSource.frameAt(positionMs, decodeWidthPx, generation)
                         .takeIf { it.bitmap.hasPreviewContent() }
                 }
                 if (
@@ -790,7 +809,7 @@ internal class SeekPreviewController(
         val activeSource = synchronized(sourceLock) {
             if (canUseSeekPreviewSource(generation, connectionGeneration, disposed)) source else null
         } ?: throw UnsupportedSeekPreviewSource
-        return activeSource.frameAt(positionMs, FrameMaxWidthPx)
+        return activeSource.frameAt(positionMs, decodeWidthPx)
     }
 
     private fun onFailure(positionMs: Long, elapsedMs: Long, error: Throwable?) {
@@ -858,8 +877,9 @@ internal fun rememberSeekPreviewController(
     url: String?,
     headers: Map<String, String>,
 ): SeekPreviewController? {
-    val controller = remember(url, headers) {
-        url?.let { SeekPreviewController(it, headers) }
+    val decodeWidth = if (isIos) DefaultFrameWidthPx else seekPreviewDecodeWidthPx(LocalDensity.current.density)
+    val controller = remember(url, headers, decodeWidth) {
+        url?.let { SeekPreviewController(it, headers, decodeWidthPx = decodeWidth) }
     }
     DisposableEffect(controller) {
         onDispose { controller?.dispose() }
