@@ -165,6 +165,35 @@ internal fun Collection<WatchProgressEntry>.resolveProgressForVideo(
     return freshestMatch
 }
 
+/**
+ * Offline playback already carries the complete downloaded identity. Unlike the
+ * compatibility lookup above, null episode coordinates are exact values, not
+ * wildcards, and a reused playback id cannot borrow another typed parent's progress.
+ */
+internal fun Collection<WatchProgressEntry>.resolveProgressForDownloadedVideo(
+    videoId: String,
+    parentMetaId: String,
+    parentMetaType: String,
+    seasonNumber: Int?,
+    episodeNumber: Int?,
+): WatchProgressEntry? {
+    if (videoId.isBlank() || parentMetaId.isBlank() || parentMetaType.isBlank()) return null
+    var freshestMatch: WatchProgressEntry? = null
+    for (entry in this) {
+        if (
+            entry.videoId != videoId ||
+            entry.parentMetaId != parentMetaId ||
+            entry.parentMetaType != parentMetaType ||
+            entry.seasonNumber != seasonNumber ||
+            entry.episodeNumber != episodeNumber
+        ) continue
+        if (freshestMatch == null || entry.isFresherThan(freshestMatch)) {
+            freshestMatch = entry
+        }
+    }
+    return freshestMatch
+}
+
 internal data class WatchProgressIdentityReconciliation(
     val entries: List<WatchProgressEntry>,
     val migratedKeys: Map<String, String>,

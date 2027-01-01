@@ -1183,10 +1183,13 @@ internal fun MainAppContent(
                 DownloadsRepository.markLocalFileUnavailable(item)
                 return
             }
-            val resumeEntry = item.videoId
-                .takeIf { it.isNotBlank() }
-                ?.let(WatchProgressRepository::progressForVideo)
-                ?.takeIf { it.isResumable }
+            val resumeEntry = WatchProgressRepository.progressForDownloadedVideo(
+                videoId = item.videoId,
+                parentMetaId = item.parentMetaId,
+                parentMetaType = item.parentMetaType,
+                seasonNumber = item.seasonNumber,
+                episodeNumber = item.episodeNumber,
+            )?.takeIf { it.isResumable }
 
             val playerLaunch = PlayerLaunch(
                 profileId = activePlaybackProfileId,

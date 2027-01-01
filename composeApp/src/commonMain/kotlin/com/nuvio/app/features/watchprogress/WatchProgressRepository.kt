@@ -1325,6 +1325,24 @@ object WatchProgressRepository {
         )
     }
 
+    internal fun progressForDownloadedVideo(
+        videoId: String,
+        parentMetaId: String,
+        parentMetaType: String,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+    ): WatchProgressEntry? {
+        if (videoId.isBlank() || parentMetaId.isBlank() || parentMetaType.isBlank()) return null
+        ensureLoaded()
+        return currentEntries().resolveProgressForDownloadedVideo(
+            videoId = videoId,
+            parentMetaId = parentMetaId,
+            parentMetaType = parentMetaType,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+        )
+    }
+
     fun resumeEntryForSeries(metaId: String): WatchProgressEntry? {
         ensureLoaded()
         return currentEntries().resumeEntryForSeries(metaId)
