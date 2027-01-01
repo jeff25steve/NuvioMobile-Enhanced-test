@@ -1782,24 +1782,57 @@ internal object AutoSyncTimelineRetimer {
         sourceStart: Int,
         sourceEnd: Int,
     ): Int {
-        if (sourceEnd < sourceStart) return 0
+        // A shifted bit outside either logical timeline contributes zero.
+        val start = maxOf(0L, sourceStart.toLong(), -offsetBins.toLong())
+        val end = minOf(
+            sourceEnd.toLong(),
+            target.bins.lastIndex.toLong(),
+            reference.bins.lastIndex.toLong() - offsetBins,
+        )
+        if (end < start) return 0
 
-        val firstWord = sourceStart ushr 6
-        val lastWord = sourceEnd ushr 6
-        var intersection = 0
+        val first = start.toInt()
+        val last = end.toInt()
+        val firstWord = first ushr 6
+        val lastWord = last ushr 6
+        val referenceWords = reference.packed
+        val targetWords = target.packed
 
-        for (wordIndex in firstWord..lastWord) {
-            val alignedReference = packedActivityWindow(
-                packed = reference.packed,
-                startBit = (wordIndex shl 6) + offsetBins,
-            )
-            val firstBit = if (wordIndex == firstWord) sourceStart and 63 else 0
-            val lastBit = if (wordIndex == lastWord) sourceEnd and 63 else 63
-            val mask = activityRangeMask(firstBit, lastBit)
-            intersection +=
-                (target.packed[wordIndex] and alignedReference and mask).countOneBits()
+        val firstAligned = packedActivityWindow(
+            packed = referenceWords,
+            startBit = (firstWord shl 6) + offsetBins,
+        )
+        if (firstWord == lastWord) {
+            return (targetWords[firstWord] and firstAligned and
+                activityRangeMask(first and 63, last and 63)).countOneBits()
         }
 
+        var intersection = (targetWords[firstWord] and firstAligned and
+            activityRangeMask(first and 63, 63)).countOneBits()
+        val lastAligned = packedActivityWindow(
+            packed = referenceWords,
+            startBit = (lastWord shl 6) + offsetBins,
+        )
+        intersection += (targetWords[lastWord] and lastAligned and
+            activityRangeMask(0, last and 63)).countOneBits()
+
+        // Each interior source word lies entirely inside the clipped interval.
+        // Its shifted reference word(s) are therefore guaranteed to exist.
+        val wordOffset = offsetBins shr 6
+        val bitOffset = offsetBins and 63
+        if (bitOffset == 0) {
+            for (word in firstWord + 1 until lastWord) {
+                intersection += (targetWords[word] and
+                    referenceWords[word + wordOffset]).countOneBits()
+            }
+        } else {
+            for (word in firstWord + 1 until lastWord) {
+                val referenceWord = word + wordOffset
+                val aligned = (referenceWords[referenceWord] ushr bitOffset) or
+                    (referenceWords[referenceWord + 1] shl (64 - bitOffset))
+                intersection += (targetWords[word] and aligned).countOneBits()
+            }
+        }
         return intersection
     }
 
