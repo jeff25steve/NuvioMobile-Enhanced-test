@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="streams_copy_media_info">Copy info</string>
+    <string name="streams_media_info_copied">Media info copied</string>
+    <string name="streams_media_info_copy_failed">Could not copy media info</string>
+    <string name="streams_media_info_source_hints">Detected source hints (not verified)</string>
+    <string name="streams_media_info_declared_bytes">Source-declared size: %1$d bytes</string>
+</resources>

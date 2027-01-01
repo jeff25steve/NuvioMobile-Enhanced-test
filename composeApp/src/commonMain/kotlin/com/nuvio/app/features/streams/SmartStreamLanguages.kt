@@ -56,6 +56,11 @@ internal object SmartLanguageReader {
     )
 
     private val multiTokens = setOf("multi", "dual", "multiaudio", "dualaudio")
+    private val recognizedCodes = tokenCodes.values.distinct().sorted()
+
+    /** Return only canonical codes from the existing fixed language vocabulary. */
+    internal fun recognizedCopyCodes(codes: Set<String>): List<String> =
+        recognizedCodes.filter(codes::contains)
 
     fun read(raw: String, text: String, parsedLanguages: List<String>): SmartStreamLanguages {
         val codes = linkedSetOf<String>()

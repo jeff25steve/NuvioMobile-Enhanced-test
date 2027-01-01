@@ -30,11 +30,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Icon
@@ -43,11 +46,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -110,7 +116,11 @@ import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import com.nuvio.app.navigation.LocalNativeNavigationBarHidden
+import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
@@ -222,7 +232,54 @@ fun StreamsScreen(
     val streamLinkCopiedText = stringResource(Res.string.streams_link_copied)
     val downloadedProviderLabel = stringResource(Res.string.provider_downloaded)
     val noDirectStreamLinkText = stringResource(Res.string.streams_no_direct_link)
-    var streamActionsTarget by remember(videoId) { mutableStateOf<StreamItem?>(null) }
+    var streamActionsTarget by remember(videoId) { mutableStateOf<StreamItem?>(null, referentialEqualityPolicy()) }
+    val screenActive = LocalScreenActive.current
+    val currentScreenActive by rememberUpdatedState(screenActive)
+    val technicalRequestToken = remember(type, videoId, seasonNumber, episodeNumber, manualSelection) {
+        StreamsRepository.requestToken(type, videoId, seasonNumber, episodeNumber, manualSelection)
+    }
+    // A route may be retained while account/profile state changes. Never
+    // recapture replacement ownership for an already displayed source row.
+    val technicalRouteIdentity = remember(technicalRequestToken, parentMetaId, parentMetaType) {
+        listOf(technicalRequestToken, parentMetaId, parentMetaType)
+    }
+    val technicalRouteOwner = remember(technicalRouteIdentity) { captureMetadataAccessOwner() }
+    val technicalLifetime = rememberStreamTechnicalCopyLifetime(technicalRouteIdentity)
+    var technicalCopySelection by remember(technicalLifetime, technicalRouteOwner?.key) {
+        mutableStateOf<StreamTechnicalCopySelection?>(null)
+    }
+    val openStreamActions: (StreamItem) -> Unit = { stream ->
+        streamActionsTarget = stream
+        technicalCopySelection = captureStreamTechnicalCopySelection(
+            stream, technicalRouteOwner, technicalLifetime, technicalRequestToken, StreamsRepository.uiState.value,
+            screenActive = currentScreenActive,
+        )
+    }
+    val selectedTechnicalCopy = technicalCopySelection
+    val canCopyMediaInfo = selectedTechnicalCopy?.isCurrent(uiState, streamActionsTarget, screenActive) == true
+    LaunchedEffect(selectedTechnicalCopy, canCopyMediaInfo) {
+        if (selectedTechnicalCopy != null && !canCopyMediaInfo && technicalCopySelection === selectedTechnicalCopy) {
+            technicalCopySelection = null
+        }
+    }
+    LaunchedEffect(selectedTechnicalCopy) {
+        if (selectedTechnicalCopy == null) return@LaunchedEffect
+        metadataOwnershipChanges().collect {
+            if (technicalCopySelection === selectedTechnicalCopy &&
+                !selectedTechnicalCopy.isCurrent(StreamsRepository.uiState.value, streamActionsTarget, currentScreenActive)
+            ) technicalCopySelection = null
+        }
+    }
+    val technicalCopyText = if (canCopyMediaInfo && selectedTechnicalCopy != null) {
+        selectedTechnicalCopy.info.clipboardText(
+            heading = stringResource(Res.string.streams_media_info_source_hints),
+            declaredSize = selectedTechnicalCopy.info.declaredBytes?.let {
+                stringResource(Res.string.streams_media_info_declared_bytes, it)
+            },
+        )
+    } else null
+    val mediaInfoCopiedText = stringResource(Res.string.streams_media_info_copied)
+    val mediaInfoCopyFailedText = stringResource(Res.string.streams_media_info_copy_failed)
     var streamSearchQuery by rememberSaveable(videoId) { mutableStateOf("") }
     val downloadScope = rememberCoroutineScope()
     var preferredFilterApplied by remember(videoId) { mutableStateOf(false) }
@@ -376,7 +433,7 @@ fun StreamsScreen(
                 resumePositionMs = effectiveResumePositionMs,
                 resumeProgressFraction = effectiveResumeProgressFraction,
                 onStreamSelected = onStreamSelected,
-                onStreamLongPress = { stream -> streamActionsTarget = stream },
+                onStreamLongPress = openStreamActions,
                 onRefresh = reloadStreams,
                 backgroundMode = streamDisplaySettings.backgroundMode,
             )
@@ -401,7 +458,7 @@ fun StreamsScreen(
                 resumePositionMs = effectiveResumePositionMs,
                 resumeProgressFraction = effectiveResumeProgressFraction,
                 onStreamSelected = onStreamSelected,
-                onStreamLongPress = { stream -> streamActionsTarget = stream },
+                onStreamLongPress = openStreamActions,
                 onRefresh = reloadStreams,
             )
         }
@@ -429,7 +486,27 @@ fun StreamsScreen(
         StreamActionsSheet(
             stream = streamActionsTarget,
             externalPlayerEnabled = playerSettings.externalPlayerEnabled,
-            onDismiss = { streamActionsTarget = null },
+            onDismiss = {
+                streamActionsTarget = null
+                technicalCopySelection = null
+            },
+            onCopyMediaInfo = if (technicalCopyText != null && selectedTechnicalCopy != null) {
+                {
+                    if (technicalCopySelection !== selectedTechnicalCopy ||
+                        !selectedTechnicalCopy.isCurrent(
+                            StreamsRepository.uiState.value, streamActionsTarget, currentScreenActive,
+                        )
+                    ) {
+                        false
+                    } else {
+                        val copied = runCatching {
+                            clipboardManager.setText(AnnotatedString(technicalCopyText))
+                        }.isSuccess
+                        NuvioToastController.show(if (copied) mediaInfoCopiedText else mediaInfoCopyFailedText)
+                        copied
+                    }
+                }
+            } else null,
             onCopyLink = { stream ->
                 val directUrl = stream.playableDirectUrl ?: stream.externalOpenUrl
                 if (!directUrl.isNullOrBlank()) {
@@ -1253,6 +1330,7 @@ private fun StreamActionsSheet(
     externalPlayerEnabled: Boolean,
     onDismiss: () -> Unit,
     onCopyLink: (StreamItem) -> Unit,
+    onCopyMediaInfo: (() -> Boolean)?,
     onDownload: (StreamItem) -> Unit,
     onOpen: (StreamItem, openExternally: Boolean) -> Unit,
 ) {
@@ -1272,6 +1350,7 @@ private fun StreamActionsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = nuvioSafeBottomPadding(16.dp)),
         ) {
             Column(
@@ -1331,6 +1410,15 @@ private fun StreamActionsSheet(
                     }
                 },
             )
+            StreamTechnicalCopyAction(onCopyMediaInfo?.let { copy ->
+                {
+                    if (copy()) {
+                        coroutineScope.launch {
+                            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+                        }
+                    }
+                }
+            })
             NuvioBottomSheetActionRow(
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 title = stringResource(
@@ -1361,6 +1449,26 @@ private fun StreamActionsSheet(
             }
         }
     }
+}
+
+@Composable
+internal fun rememberStreamTechnicalCopyLifetime(routeIdentity: Any): StreamTechnicalCopyLifetime {
+    val lifetime = remember(routeIdentity) { StreamTechnicalCopyLifetime() }
+    DisposableEffect(lifetime) {
+        onDispose { lifetime.revoke() }
+    }
+    return lifetime
+}
+
+/** Existing contextual sheet row; absent when no current recognized facts remain. */
+@Composable
+internal fun StreamTechnicalCopyAction(onCopy: (() -> Unit)?) {
+    if (onCopy == null) return
+    NuvioBottomSheetActionRow(
+        icon = Icons.Rounded.Info,
+        title = stringResource(Res.string.streams_copy_media_info),
+        onClick = onCopy,
+    )
 }
 
 private fun Long.toPlaybackClock(): String {
