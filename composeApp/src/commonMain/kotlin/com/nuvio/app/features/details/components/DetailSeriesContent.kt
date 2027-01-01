@@ -109,7 +109,6 @@ import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
@@ -119,8 +118,7 @@ import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
 import com.nuvio.app.features.downloads.DownloadItem
-import com.nuvio.app.features.downloads.EpisodeDownloadIndex
-import com.nuvio.app.features.downloads.episodeDownloadIndexKey
+import com.nuvio.app.features.downloads.rememberEpisodeDownloadLookupFromState
 import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.DownloadProgressSpinner
@@ -1493,22 +1491,11 @@ private fun EpisodeCodeBadge(
 /** Looks up an episode's download for the exact typed title, updating as downloads change. */
 @Composable
 internal fun rememberEpisodeDownloadLookup(metaId: String, metaType: String): (MetaVideo) -> DownloadItem? {
-    val downloadsUiState by remember {
+    val source = remember {
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val downloadIndexKey = remember(downloadsUiState.items, metaId, metaType) {
-        episodeDownloadIndexKey(downloadsUiState.items, metaId, metaType)
     }
-    val index = remember(downloadIndexKey, metaId, metaType) {
-        EpisodeDownloadIndex.build(downloadsUiState.items, metaId, metaType)
-    }
-    return remember(index, downloadsUiState.items) {
-        { video ->
-            val matchId = index.find(video.season, video.episode, video.id)?.id
-            downloadsUiState.items.firstOrNull { it.id == matchId }
-        }
-    }
+    return rememberEpisodeDownloadLookupFromState(source, metaId, metaType)
 }
 
 @Composable
