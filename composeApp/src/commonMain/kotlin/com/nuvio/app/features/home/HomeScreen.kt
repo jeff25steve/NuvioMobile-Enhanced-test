@@ -442,37 +442,13 @@ fun HomeScreen(
         }
     }
 
-    var nextUpItemsBySeries by remember(activeProfileId, effectiveWatchProgressSource) {
-        mutableStateOf<Map<String, Pair<Long, ContinueWatchingItem>>>(emptyMap())
-    }
-    var processedNextUpContentIds by remember(activeProfileId, effectiveWatchProgressSource) {
-        mutableStateOf<Set<String>>(emptySet())
-    }
-
-    LaunchedEffect(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) {
-        nextUpItemsBySeries = emptyMap()
-        processedNextUpContentIds = emptySet()
-    }
-
-    var cachedSnapshots by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) {
-        mutableStateOf(
-            ContinueWatchingEnrichmentCache.getSnapshots(
-                profileId = activeProfileId,
-                source = effectiveWatchProgressSource,
-            ),
-        )
-    }
-    var cachedProjectionGeneration by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) {
-        mutableStateOf(0)
-    }
-    ScreenActivityEffect(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) { active ->
-        if (!active) return@ScreenActivityEffect
-        cachedSnapshots = ContinueWatchingEnrichmentCache.getSnapshots(
-            profileId = activeProfileId,
-            source = effectiveWatchProgressSource,
-        )
-        cachedProjectionGeneration += 1
-    }
+    val projection = rememberHomeNextUpProjection(
+        activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion,
+    )
+    val nextUpSession = projection.session
+    val nextUpItemsBySeries = nextUpSession.items
+    val processedNextUpContentIds = nextUpSession.processedIds
+    val cachedSnapshots = projection.snapshots
     val cachedNextUpReleases = remember(cachedSnapshots.first) {
         cachedSnapshots.first.map(::CachedNextUpRelease)
     }
@@ -491,7 +467,7 @@ fun HomeScreen(
     }
     val cachedNextUpItems = remember(
         cachedNextUpReleases,
-        cachedProjectionGeneration,
+        projection,
         continueWatchingPreferences.dismissedNextUpKeys,
         activeNextUpSeedContentIds,
         currentNextUpSeedByContentId,
@@ -727,9 +703,8 @@ fun HomeScreen(
         HomeCatalogSettingsRepository.syncCollections(collections)
     }
 
-    val preparedProjectionGeneration = cachedProjectionGeneration
     ScreenActivityEffect(
-        preparedProjectionGeneration,
+        nextUpSession,
         completedSeriesCandidates,
         metaProviderKey,
         metaProviderReadinessKey,
@@ -748,7 +723,7 @@ fun HomeScreen(
         effectiveWatchProgressSource,
         cwCacheGeneration,
     ) { active ->
-        if (!active || preparedProjectionGeneration != cachedProjectionGeneration) return@ScreenActivityEffect
+        if (!active) return@ScreenActivityEffect
         if (
             !isHomeNextUpSeedSourceLoaded(
                 providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
@@ -761,8 +736,8 @@ fun HomeScreen(
         }
 
         if (completedSeriesCandidates.isEmpty()) {
-            nextUpItemsBySeries = emptyMap()
-            processedNextUpContentIds = emptySet()
+            nextUpSession.items = emptyMap()
+            nextUpSession.processedIds = emptySet()
             saveContinueWatchingSnapshots(
                 profileId = activeProfileId,
                 source = effectiveWatchProgressSource,
@@ -804,8 +779,8 @@ fun HomeScreen(
                     conclusivelyProcessedContentIds = cachedResolvedNextUpItems.keys,
                 )
                 withContext(Dispatchers.Main) {
-                    nextUpItemsBySeries = cachedResults
-                    processedNextUpContentIds = cachedResolvedNextUpItems.keys
+                    nextUpSession.items = cachedResults
+                    nextUpSession.processedIds = cachedResolvedNextUpItems.keys
                 }
                 saveContinueWatchingSnapshots(
                     profileId = activeProfileId,
@@ -883,8 +858,8 @@ fun HomeScreen(
                             conclusivelyProcessedContentIds = conclusiveContentIds,
                         )
                         withContext(Dispatchers.Main) {
-                            nextUpItemsBySeries = progressiveResults
-                            processedNextUpContentIds = conclusiveContentIds
+                            nextUpSession.items = progressiveResults
+                            nextUpSession.processedIds = conclusiveContentIds
                         }
                         saveContinueWatchingSnapshots(
                             profileId = activeProfileId,
@@ -910,8 +885,8 @@ fun HomeScreen(
                 conclusivelyProcessedContentIds = conclusiveContentIds,
             )
             withContext(Dispatchers.Main) {
-                nextUpItemsBySeries = results
-                processedNextUpContentIds = conclusiveContentIds
+                nextUpSession.items = results
+                nextUpSession.processedIds = conclusiveContentIds
             }
 
             saveContinueWatchingSnapshots(
@@ -937,8 +912,8 @@ fun HomeScreen(
                     conclusivelyProcessedContentIds = deferredConclusiveContentIds,
                 )
                 withContext(Dispatchers.Main) {
-                    nextUpItemsBySeries = deferredResults
-                    processedNextUpContentIds = deferredConclusiveContentIds
+                    nextUpSession.items = deferredResults
+                    nextUpSession.processedIds = deferredConclusiveContentIds
                 }
                 saveContinueWatchingSnapshots(
                     profileId = activeProfileId,
