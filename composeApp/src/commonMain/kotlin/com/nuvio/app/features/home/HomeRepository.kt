@@ -122,12 +122,13 @@ object HomeRepository {
     }
 
     fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
+        val snapshotWriteOwner = HomeSnapshotStore.captureWriteOwner()
         lastRefreshAddonSignature = buildAddonCatalogRefreshSignature(addons)
         val generation = refreshPreparationGeneration.incrementAndGet()
         refreshPreparationJob?.cancel()
         refreshPreparationJob = scope.launch(Dispatchers.Main) {
             try {
-                refreshInternal(addons, force, generation)
+                refreshInternal(addons, force, generation, snapshotWriteOwner)
             } finally {
                 if (generation == refreshPreparationGeneration.value) {
                     refreshPreparationJob = null
@@ -140,6 +141,7 @@ object HomeRepository {
         addons: List<ManagedAddon>,
         force: Boolean,
         generation: Long,
+        snapshotWriteOwner: HomeSnapshotWriteOwner?,
     ) {
         if (generation != refreshPreparationGeneration.value) return
         val activeAddons = addons.enabledAddons()
@@ -256,7 +258,9 @@ object HomeRepository {
                 requestKey = requestKey,
                 owner = loadedSections,
             )
-            if (!cachedSections.commit(loadedSections, publish = ::scheduleSnapshotSave)) return@launch
+            if (!cachedSections.commit(loadedSections) {
+                    scheduleSnapshotSave(snapshotWriteOwner, loadedSections, generation)
+                }) return@launch
             ensureCollectionHeroFallback(
                 addons = activeAddons,
                 forceRefresh = force,
@@ -329,8 +333,14 @@ object HomeRepository {
         cachedSections.commit(empty, restored) { _uiState.value = state }
     }
 
-    private fun scheduleSnapshotSave() {
-        val profileKey = HomeSnapshotStore.currentProfileKey() ?: return
+    private fun scheduleSnapshotSave(
+        snapshotWriteOwner: HomeSnapshotWriteOwner?,
+        owner: HomeSectionBuffer,
+        generation: Long,
+    ) {
+        // Missing or retired admission affects persistence only; the online
+        // feed continues through its existing publication/fallback path.
+        if (snapshotWriteOwner == null) return
         val entries = lastPublishedEntries
         if (entries.isEmpty()) return
         val heroItems = _uiState.value.heroItems
@@ -338,10 +348,15 @@ object HomeRepository {
         snapshotSaveJob = scope.launch {
             delay(HOME_SNAPSHOT_SAVE_DELAY_MS)
             HomeSnapshotStore.save(
-                profileKey = profileKey,
+                owner = snapshotWriteOwner,
                 savedAtMillis = Clock.System.now().toEpochMilliseconds(),
                 sections = entries,
                 heroItems = heroItems,
+                isCurrent = {
+                    generation == refreshPreparationGeneration.value &&
+                        cachedSections.current === owner &&
+                        HomeSnapshotStore.isWriteOwnerCurrent(snapshotWriteOwner)
+                },
             )
         }
     }
