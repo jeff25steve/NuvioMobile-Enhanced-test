@@ -1,9 +1,13 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.isIos
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.player.PlayerDiskCacheOwner
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.capturePlayerDiskCacheOwner
+import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
@@ -32,8 +36,19 @@ data class StreamLaunch(
 internal class StreamLaunchWithDiskCacheOwner(
     val launch: StreamLaunch,
     val diskCacheOwner: PlayerDiskCacheOwner?,
+    val metadataOwner: MetadataAccessOwner? = null,
 ) {
     override fun toString(): String = "StreamLaunchWithDiskCacheOwner"
+}
+
+/** A queued route action owns both its original metadata lease and exact live launch entry. */
+internal class StreamRouteLaunchAuthority(
+    private val owner: MetadataAccessOwner,
+    private val entryCurrent: () -> Boolean,
+) {
+    private val active = atomic(true)
+    fun isCurrent(): Boolean = owner.readIfCurrent { active.value && entryCurrent() } == true
+    fun retire() { active.value = false }
 }
 
 object StreamLaunchStore {
@@ -50,12 +65,17 @@ object StreamLaunchStore {
         } else null,
     )
 
-    internal fun putWithDiskCacheOwner(launch: StreamLaunch, owner: PlayerDiskCacheOwner?): Long = synchronized(lock) {
-        val launchId = nextLaunchId++
-        launches[launchId] = StreamLaunchWithDiskCacheOwner(
-            launch, owner?.takeIf { it.profileId == launch.profileId },
-        )
-        launchId
+    internal fun putWithDiskCacheOwner(launch: StreamLaunch, owner: PlayerDiskCacheOwner?): Long {
+        val metadataOwner = captureMetadataAccessOwner()?.takeIf { captured ->
+            captured.readIfCurrent { ProfileRepository.activeProfileId == launch.profileId } == true
+        }
+        return synchronized(lock) {
+            val launchId = nextLaunchId++
+            launches[launchId] = StreamLaunchWithDiskCacheOwner(
+                launch, owner?.takeIf { it.profileId == launch.profileId }, metadataOwner,
+            )
+            launchId
+        }
     }
 
     fun get(launchId: Long): StreamLaunch? = synchronized(lock) { launches[launchId]?.launch }

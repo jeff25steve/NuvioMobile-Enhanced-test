@@ -17,7 +17,10 @@ data class AddonManifest(
     val catalogs: List<AddonCatalog> = emptyList(),
     val behaviorHints: AddonBehaviorHints = AddonBehaviorHints(),
     val transportUrl: String,
-)
+) {
+    /** Stable for this installed manifest snapshot; carries no URL or credential bytes. */
+    internal val streamSearchToken = Any()
+}
 
 data class AddonResource(
     val name: String,
@@ -99,6 +102,27 @@ data class ManagedAddon(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
 ) {
+    internal var streamSearchPresentationToken = Any()
+        private set
+
+    /**
+     * Called on a fresh repository row before publication. Harmless refresh/status copies
+     * retain the exact searchable instance; a changed display name or source URL does not.
+     * The issued token contains no user label or URL and never mutates after publication.
+     */
+    internal fun withStableStreamSearchIdentityFrom(previous: ManagedAddon): ManagedAddon {
+        if (this === previous) return this
+        val current = if (manifest == previous.manifest && manifest !== previous.manifest) {
+            copy(manifest = previous.manifest)
+        } else this
+        fun label(row: ManagedAddon): String? =
+            row.userSetName?.takeIf { it.isNotBlank() && it != row.manifest?.name } ?: row.manifest?.name
+        if (current.manifestUrl == previous.manifestUrl && label(current) == label(previous)) {
+            current.streamSearchPresentationToken = previous.streamSearchPresentationToken
+        }
+        return current
+    }
+
     val isActive: Boolean
         get() = enabled && manifest != null
 

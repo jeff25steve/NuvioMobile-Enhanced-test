@@ -15,6 +15,7 @@ internal class ServerStreamSource(
     val addonId: String,
     val addonName: String,
     val preferred: Boolean,
+    val sourceRevision: Int = 0,
     private val loader: suspend () -> List<StreamItem>,
 ) {
     fun loadingGroup(): AddonStreamGroup =
@@ -59,16 +60,18 @@ internal object ServerStreams {
         debridSettings: DebridSettings? = null,
     ): List<ServerStreamSource> {
         val templates = debridSettings?.takeIf { it.formatServerResults }
+        ServerRepository.ensureLoaded()
+        val snapshot = ServerRepository.uiState.value
         ServerItemRef.parse(videoId)?.let { ref ->
-            val connection = ServerRepository.connection(ref.connectionId) ?: return emptyList()
-            return listOf(source(connection, preferred = true) { candidates(ref, templates) })
+            val connection = snapshot.connections.firstOrNull { it.id == ref.connectionId } ?: return emptyList()
+            return listOf(source(connection, preferred = true, sourceRevision = snapshot.revision) { candidates(ref, templates) })
         }
-        val connections = ServerRepository.enabledConnections().ifEmpty { return emptyList() }
+        val connections = snapshot.enabledConnections.ifEmpty { return emptyList() }
         val request = ServerMatcher.shared.request(type, videoId, season, episode) ?: return emptyList()
         return connections
             .filter { ServerMatcher.shared.supports(it, request.kind) }
             .map { connection ->
-                source(connection, preferred = connection.useCatalogMetadata) {
+                source(connection, preferred = connection.useCatalogMetadata, sourceRevision = snapshot.revision) {
                     ServerMatcher.shared.match(connection, request, forceRefresh).flatMap { candidates(it, templates) }
                 }
             }
@@ -77,12 +80,14 @@ internal object ServerStreams {
     private fun source(
         connection: ServerConnection,
         preferred: Boolean,
+        sourceRevision: Int,
         loader: suspend () -> List<StreamItem>,
     ): ServerStreamSource =
         ServerStreamSource(
             addonId = groupId(connection.id),
             addonName = ServerRepository.sourceLabel(connection),
             preferred = preferred,
+            sourceRevision = sourceRevision,
             loader = loader,
         )
 

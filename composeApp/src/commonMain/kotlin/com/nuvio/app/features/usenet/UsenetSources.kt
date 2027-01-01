@@ -4,6 +4,7 @@ import com.nuvio.app.core.build.AppVersionConfig
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * How Nuvio names itself to indexers and NZB servers. Built from the installed version, so it
@@ -113,6 +114,9 @@ data class UsenetSourceConfiguration(
      */
     val addonsAbove: List<String>? = null,
 ) {
+    @Transient
+    internal val streamSearchToken: Any = Any()
+
     val ready: Boolean get() = enabled && providers.any { it.enabled } && indexers.any { it.enabled }
 
     /** Has a provider and an indexer, so it can be switched on. */

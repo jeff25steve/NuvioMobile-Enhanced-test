@@ -17,6 +17,7 @@ internal data class InstalledStreamAddonTarget(
     val manifest: AddonManifest,
     /** Installed addon's URL, used to place the built-in Usenet source among add-ons. */
     val manifestUrl: String = "",
+    val presentationToken: Any? = null,
 )
 
 internal fun ManagedAddon.streamAddonInstanceId(manifestId: String): String =
@@ -26,6 +27,7 @@ internal data class PluginProviderGroup(
     val addonId: String,
     val addonName: String,
     val scrapers: List<PluginScraper>,
+    val presentationToken: Any? = null,
 )
 
 internal sealed interface StreamLoadCompletion {
@@ -53,13 +55,14 @@ internal fun List<PluginScraper>.toPluginProviderGroups(
         }
     }
 
-    val repoNameByUrl = repositories.associate { it.manifestUrl to it.name }
+    val repoByUrl = repositories.associateBy { it.manifestUrl }
     return groupBy { it.repositoryUrl }
         .map { (repositoryUrl, scrapers) ->
             PluginProviderGroup(
                 addonId = "plugin-repo:${repositoryUrl.lowercase()}",
-                addonName = repoNameByUrl[repositoryUrl].orEmpty().ifBlank { repositoryUrl.fallbackRepositoryLabel() },
+                addonName = repoByUrl[repositoryUrl]?.name.orEmpty().ifBlank { repositoryUrl.fallbackRepositoryLabel() },
                 scrapers = scrapers.sortedBy { it.name.lowercase() },
+                presentationToken = repoByUrl[repositoryUrl]?.streamSearchPresentationToken,
             )
         }
         .sortedBy { it.addonName.lowercase() }

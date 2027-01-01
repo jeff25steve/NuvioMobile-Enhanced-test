@@ -27,7 +27,9 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaLookupOutcome
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.streams.isLocalDownload
+import com.nuvio.app.features.streams.StreamRouteLaunchAuthority
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerLaunch
@@ -56,6 +58,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.navigation.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.getString
@@ -96,6 +99,22 @@ internal fun StreamDestination(
         return
     }
     val launch = ownedLaunch.launch
+    val launchMetadataOwner = ownedLaunch.metadataOwner
+    if (launchMetadataOwner == null || !launchMetadataOwner.isCurrent()) {
+        LaunchedEffect(route.launchId) { onBack() }
+        return
+    }
+    val routeAuthority = remember(route.launchId, ownedLaunch) {
+        StreamRouteLaunchAuthority(launchMetadataOwner) {
+            StreamLaunchStore.getWithDiskCacheOwner(route.launchId) === ownedLaunch
+        }
+    }
+    DisposableEffect(routeAuthority) { onDispose { routeAuthority.retire() } }
+    fun launchCurrent(): Boolean = routeAuthority.isCurrent()
+    LaunchedEffect(route.launchId) {
+        if (launchCurrent()) metadataOwnershipChanges().first { !launchCurrent() }
+        onBack()
+    }
     val pauseDescription = launch.pauseDescription
     val streamRouteScope = rememberCoroutineScope()
     var autoPlayNavigationStarted by remember(route.launchId) { mutableStateOf(false) }
@@ -140,6 +159,10 @@ internal fun StreamDestination(
         }
 
         hasResolvedVideoId = false
+        if (!launchCurrent()) {
+            hasResolvedVideoId = true
+            return@LaunchedEffect
+        }
         val metaType = launch.parentMetaType ?: launch.type
         val metaId = launch.parentMetaId ?: return@LaunchedEffect
         val resolvedVideoId = runCatching {
@@ -153,8 +176,10 @@ internal fun StreamDestination(
             ?.id
             ?.takeIf { it.isNotBlank() }
 
-        effectiveVideoId = resolvedVideoId ?: launch.videoId
-        hasResolvedVideoId = true
+        if (launchCurrent()) {
+            effectiveVideoId = resolvedVideoId ?: launch.videoId
+            hasResolvedVideoId = true
+        }
     }
 
     val playerSettings by remember {
@@ -211,6 +236,7 @@ internal fun StreamDestination(
         resolvedResumeProgressFraction: Float?,
         replaceStreamRoute: Boolean,
     ) {
+        if (!launchCurrent()) return
         val infoHash = stream.p2pInfoHash ?: return
         val sentinelUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
         if (playerSettings.streamReuseLastLinkEnabled) {
@@ -296,6 +322,7 @@ internal fun StreamDestination(
         forceInternal: Boolean,
         isAutoPlay: Boolean,
     ) {
+        if (!launchCurrent()) return
         if (stream.p2pInfoHash == null) {
             if (isAutoPlay) StreamsRepository.skipAutoPlayStream(stream)
             return
@@ -329,6 +356,7 @@ internal fun StreamDestination(
         if (!hasResolvedVideoId) return@LaunchedEffect
         if (reuseHandled) return@LaunchedEffect
         reuseHandled = true
+        if (!launchCurrent()) return@LaunchedEffect
         if (launch.manualSelection) return@LaunchedEffect
         if (CloudStreamSource.isFocused(effectiveVideoId, launch.parentMetaId)) return@LaunchedEffect
         if (!playerSettings.streamReuseLastLinkEnabled) return@LaunchedEffect
@@ -358,12 +386,13 @@ internal fun StreamDestination(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    NuvioToastController.show(UsenetPlayback.failureMessage(error))
+                    if (launchCurrent()) NuvioToastController.show(UsenetPlayback.failureMessage(error))
                     null
                 } finally {
                     preparingServerStream = false
                     usenetFallbackMessage = null
                 }
+                if (!launchCurrent()) return@launch
                 val sourceUrl = prepared?.playableDirectUrl
                 if (prepared == null || sourceUrl.isNullOrBlank()) {
                     StreamLinkCacheRepository.remove(cacheKey)
@@ -409,7 +438,9 @@ internal fun StreamDestination(
                     sourceAutoSelected = true,
                 )
                 if (playerSettings.externalPlayerEnabled) {
+                    if (!launchCurrent()) return@launch
                     openExternalPlayback(playerLaunch)
+                    if (!launchCurrent()) return@launch
                     StreamsRepository.cancelLoading()
                     StreamsRepository.setOverlayVisible(false)
                     return@launch
@@ -506,7 +537,9 @@ internal fun StreamDestination(
                 sourceAutoSelected = true,
             )
             if (playerSettings.externalPlayerEnabled && cached.clearKeys.isNullOrBlank()) {
+                if (!launchCurrent()) return@LaunchedEffect
                 openExternalPlayback(playerLaunch)
+                if (!launchCurrent()) return@LaunchedEffect
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
                 reuseNavigated = true
@@ -523,12 +556,15 @@ internal fun StreamDestination(
     }
 
     val streamsUiState by StreamsRepository.uiState.collectAsStateWithLifecycle()
+    val streamRequestAttempt by StreamsRepository.requestAttempt.collectAsStateWithLifecycle()
     val expectedStreamsRequestToken = StreamsRepository.requestToken(
         type = launch.type,
         videoId = effectiveVideoId,
         season = launch.seasonNumber,
         episode = launch.episodeNumber,
         manualSelection = launch.manualSelection,
+        parentMetaId = launch.parentMetaId ?: effectiveVideoId,
+        parentMetaType = launch.parentMetaType ?: launch.type,
     )
     val showLoadingScreen = autoPlayNavigationStarted || resolvingDebridStream || resolvingYouTubeStream || preparingServerStream || streamsUiState.shouldShowAutoPlayLoading(
         expectedRequestToken = expectedStreamsRequestToken,
@@ -574,18 +610,25 @@ internal fun StreamDestination(
     LaunchedEffect(
         streamsUiState.autoPlayStream,
         streamsUiState.requestToken,
+        streamRequestAttempt,
         expectedStreamsRequestToken,
         reuseHandled,
         launch.manualSelection,
     ) {
         if (!reuseHandled) return@LaunchedEffect
+        if (!launchCurrent()) return@LaunchedEffect
         if (launch.manualSelection) return@LaunchedEffect
         if (reuseNavigated) return@LaunchedEffect
         if (autoPlayHandled) return@LaunchedEffect
         if (streamsUiState.requestToken != expectedStreamsRequestToken) return@LaunchedEffect
-        val selectedStream = streamsUiState.autoPlayStream ?: return@LaunchedEffect
+        val attempt = StreamsRepository.captureAutoPlayRequest(expectedStreamsRequestToken, streamRequestAttempt)
+            ?: return@LaunchedEffect
+        fun currentAutoPlayRequest(): Boolean = launchCurrent() && StreamsRepository.isCurrentRequest(attempt)
+        if (!currentAutoPlayRequest()) return@LaunchedEffect
+        val selectedStream = attempt.stream
         val stream = if (CloudStreamSource.isCloudStream(selectedStream) && selectedStream.directPlaybackUrl == null) {
             CloudStreamSource.resolve(selectedStream) ?: run {
+                if (!currentAutoPlayRequest()) return@LaunchedEffect
                 NuvioToastController.show(getString(Res.string.cloud_library_play_failed))
                 StreamsRepository.skipAutoPlayStream(selectedStream)
                 return@LaunchedEffect
@@ -595,6 +638,7 @@ internal fun StreamDestination(
             runCatching { UsenetPlayback.prepare(selectedStream, launch.seasonNumber, launch.episodeNumber) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrElse { error ->
+                    if (!currentAutoPlayRequest()) return@LaunchedEffect
                     if (!StreamsRepository.skipAutoPlayStream(selectedStream)) {
                         NuvioToastController.show(UsenetPlayback.failureMessage(error))
                     }
@@ -605,6 +649,7 @@ internal fun StreamDestination(
             runCatching { ServerPlayback.prepare(selectedStream) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrElse { error ->
+                    if (!currentAutoPlayRequest()) return@LaunchedEffect
                     if (!StreamsRepository.skipAutoPlayStream(selectedStream)) {
                         NuvioToastController.show(error.serverPlaybackMessage())
                     }
@@ -621,6 +666,7 @@ internal fun StreamDestination(
             ) {
                 is DirectDebridPlayableResult.Success -> resolved.stream
                 else -> {
+                    if (!currentAutoPlayRequest()) return@LaunchedEffect
                     val hasNextCandidate = StreamsRepository.skipAutoPlayStream(selectedStream)
                     if (!hasNextCandidate) {
                         resolved.toastMessage()?.let { NuvioToastController.show(it) }
@@ -629,10 +675,12 @@ internal fun StreamDestination(
                         StreamsRepository.reload(
                             type = launch.type,
                             videoId = effectiveVideoId,
-                            parentMetaId = launch.parentMetaId,
+                            parentMetaId = launch.parentMetaId ?: effectiveVideoId,
                             season = launch.seasonNumber,
                             episode = launch.episodeNumber,
                             manualSelection = launch.manualSelection,
+                            parentMetaType = launch.parentMetaType ?: launch.type,
+                            streamSearchLaunchId = route.launchId,
                         )
                     }
                     return@LaunchedEffect
@@ -641,6 +689,7 @@ internal fun StreamDestination(
         } else {
             selectedStream
         }
+        if (!currentAutoPlayRequest()) return@LaunchedEffect
         val sourceUrl = stream.playableDirectUrl
         if (sourceUrl == null && stream.needsLocalDebridResolve && stream.p2pInfoHash != null) {
             autoPlayHandled = true
@@ -728,7 +777,9 @@ internal fun StreamDestination(
             sourceAutoSelected = true,
         )
         if (playerSettings.externalPlayerEnabled && stream.serverTarget == null && stream.behaviorHints.clearKeys.isNullOrBlank()) {
+            if (!currentAutoPlayRequest()) return@LaunchedEffect
             openExternalPlayback(playerLaunch)
+            if (!currentAutoPlayRequest()) return@LaunchedEffect
             StreamsRepository.consumeAutoPlay()
             StreamsRepository.cancelLoading()
             return@LaunchedEffect
@@ -770,6 +821,7 @@ internal fun StreamDestination(
         forceInternal: Boolean,
         saveForReuse: Boolean = true,
     ) {
+        if (!launchCurrent()) return
         if (CloudStreamSource.isCloudStream(stream) && stream.directPlaybackUrl == null) {
             if (preparingServerStream) return
             streamRouteScope.launch {
@@ -779,6 +831,7 @@ internal fun StreamDestination(
                 } finally {
                     preparingServerStream = false
                 }
+                if (!launchCurrent()) return@launch
                 if (resolved == null) {
                     NuvioToastController.show(getString(Res.string.cloud_library_play_failed))
                     return@launch
@@ -806,9 +859,9 @@ internal fun StreamDestination(
                         launch.seasonNumber,
                         launch.episodeNumber,
                     ) { message ->
-                        usenetFallbackMessage = message
+                        if (launchCurrent()) usenetFallbackMessage = message
                     }.also {
-                        if (saveForReuse && playerSettings.streamReuseLastLinkEnabled) {
+                        if (launchCurrent() && saveForReuse && playerSettings.streamReuseLastLinkEnabled) {
                             val cacheKey = StreamLinkCacheRepository.contentKey(
                                 type = launch.type,
                                 videoId = effectiveVideoId,
@@ -827,7 +880,7 @@ internal fun StreamDestination(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    NuvioToastController.show(UsenetPlayback.failureMessage(error))
+                    if (launchCurrent()) NuvioToastController.show(UsenetPlayback.failureMessage(error))
                     return@launch
                 } finally {
                     preparingServerStream = false
@@ -853,7 +906,7 @@ internal fun StreamDestination(
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrElse { error ->
                         preparingServerStream = false
-                        NuvioToastController.show(error.serverPlaybackMessage())
+                        if (launchCurrent()) NuvioToastController.show(error.serverPlaybackMessage())
                         return@launch
                     }
                 val serverResumeMs = serverResumePositionMs(prepared)
@@ -878,6 +931,7 @@ internal fun StreamDestination(
                     episode = launch.episodeNumber,
                 )
                 resolvingDebridStream = false
+                if (!launchCurrent()) return@launch
                 when (resolved) {
                     is DirectDebridPlayableResult.Success -> openSelectedStream(
                         stream = resolved.stream,
@@ -892,10 +946,12 @@ internal fun StreamDestination(
                             StreamsRepository.reload(
                                 type = launch.type,
                                 videoId = effectiveVideoId,
-                                parentMetaId = launch.parentMetaId,
+                                parentMetaId = launch.parentMetaId ?: effectiveVideoId,
                                 season = launch.seasonNumber,
                                 episode = launch.episodeNumber,
                                 manualSelection = launch.manualSelection,
+                                parentMetaType = launch.parentMetaType ?: launch.type,
+                                streamSearchLaunchId = route.launchId,
                             )
                         }
                     }
@@ -920,6 +976,7 @@ internal fun StreamDestination(
                 resolvingYouTubeStream = true
                 val resolved = YouTubeStreamResolver.Default.resolve(stream)
                 resolvingYouTubeStream = false
+                if (!launchCurrent()) return@launch
                 if (resolved == null) {
                     NuvioToastController.show(getString(Res.string.youtube_resolution_failed))
                     return@launch
@@ -1013,8 +1070,9 @@ internal fun StreamDestination(
         // External players cannot be handed ClearKey keys.
         if (!forceInternal && stream.behaviorHints.clearKeys.isNullOrBlank() && (forceExternal || playerSettings.externalPlayerEnabled)) {
             streamRouteScope.launch {
+                if (!launchCurrent()) return@launch
                 openExternalPlayback(playerLaunch)
-                StreamsRepository.cancelLoading()
+                if (launchCurrent()) StreamsRepository.cancelLoading()
             }
             return
         }
@@ -1060,6 +1118,7 @@ internal fun StreamDestination(
             LocalSharedStream provides sharedStream,
         ) {
             StreamsScreen(
+                streamSearchLaunchId = route.launchId,
                 showLoadingScreen = showLoadingScreen,
                 type = launch.type,
                 videoId = effectiveVideoId,
@@ -1080,7 +1139,7 @@ internal fun StreamDestination(
                 manualSelection = launch.manualSelection,
                 startFromBeginning = launch.startFromBeginning,
                 onStreamSelected = { stream, resolvedResumePositionMs, resolvedResumeProgressFraction ->
-                    openSelectedStream(
+                    if (launchCurrent()) openSelectedStream(
                         stream = stream,
                         resolvedResumePositionMs = resolvedResumePositionMs,
                         resolvedResumeProgressFraction = resolvedResumeProgressFraction,
@@ -1090,7 +1149,7 @@ internal fun StreamDestination(
                     )
                 },
                 onStreamActionOpen = { stream, openExternally, resolvedResumePositionMs, resolvedResumeProgressFraction ->
-                    openSelectedStream(
+                    if (launchCurrent()) openSelectedStream(
                         stream = stream,
                         resolvedResumePositionMs = resolvedResumePositionMs,
                         resolvedResumeProgressFraction = resolvedResumeProgressFraction,
@@ -1104,7 +1163,8 @@ internal fun StreamDestination(
         }
         pendingP2pStreamOpen?.let { pending ->
             P2pConsentDialog(
-                onEnableP2p = {
+                onEnableP2p = enable@{
+                    if (!launchCurrent() || pendingP2pStreamOpen !== pending) return@enable
                     P2pSettingsRepository.setP2pEnabled(true)
                     pendingP2pStreamOpen = null
                     openP2pStream(
@@ -1114,7 +1174,8 @@ internal fun StreamDestination(
                         replaceStreamRoute = pending.isAutoPlay,
                     )
                 },
-                onDismiss = {
+                onDismiss = dismiss@{
+                    if (!launchCurrent() || pendingP2pStreamOpen !== pending) return@dismiss
                     if (pending.isAutoPlay) {
                         StreamsRepository.skipAutoPlayStream(pending.stream)
                         StreamsRepository.consumeAutoPlay()

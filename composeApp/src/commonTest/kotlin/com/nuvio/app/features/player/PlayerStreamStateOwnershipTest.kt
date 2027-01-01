@@ -58,4 +58,20 @@ class PlayerStreamStateOwnershipTest {
             state.value,
         )
     }
+    @Test
+    fun exactRequestTokenStillRejectsRevokedOwnerBeforeAndDuringMutation() {
+        val original = StreamsUiState(requestToken = "player:2", isAnyLoading = true)
+        val state = MutableStateFlow(original)
+        var currentOwner = false
+        state.updateForPlayerStreamRequest("player:2", { currentOwner }) {
+            error("Revoked owner must not transform the visible state")
+        }
+        assertEquals(original, state.value)
+        currentOwner = true
+        state.updateForPlayerStreamRequest("player:2", { currentOwner }) {
+            currentOwner = false
+            it.copy(selectedFilter = "late")
+        }
+        assertEquals(original, state.value)
+    }
 }

@@ -14,14 +14,16 @@ import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.displayTitle
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.plugins.PluginRepository
-import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.usenet.BuiltInUsenetOrder
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import com.nuvio.app.features.player.SourceSearchOwnership
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -41,7 +43,11 @@ object StreamsRepository {
     val uiState: StateFlow<StreamsUiState> = _uiState.asStateFlow()
 
     private var activeJob: Job? = null
-    private var activeRequestKey: String? = null
+    private var activeRequestKey: LocalStreamRequestKey? = null
+    private var activeRequestAuthority: StreamSearchAuthority? = null
+    private val activeLoadToken = MutableStateFlow<Any?>(null)
+    internal val requestAttempt: StateFlow<Any?> = activeLoadToken.asStateFlow()
+    private val loadOwnership = SourceSearchOwnership()
 
     init {
         scope.launch {
@@ -60,8 +66,11 @@ object StreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         manualSelection: Boolean = false,
-    ): String =
-        "$type::$videoId::$season::$episode::$manualSelection"
+        parentMetaId: String? = null,
+        parentMetaType: String? = type,
+    ): String = streamSearchRequestToken(
+        streamSearchMediaKey(type, videoId, season, episode, parentMetaId, parentMetaType), manualSelection,
+    )
 
     fun load(
         type: String,
@@ -72,8 +81,9 @@ object StreamsRepository {
         manualSelection: Boolean = false,
         downloadedProviderLabel: String = "Downloaded",
         runtimeMinutes: Int? = null,
+        parentMetaType: String? = type,
+        streamSearchLaunchId: Long? = null,
     ) {
-        PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
             videoId = videoId,
@@ -84,6 +94,8 @@ object StreamsRepository {
             downloadedProviderLabel = downloadedProviderLabel,
             forceRefresh = false,
             runtimeMinutes = runtimeMinutes,
+            parentMetaType = parentMetaType,
+            streamSearchLaunchId = streamSearchLaunchId,
         )
     }
 
@@ -96,8 +108,9 @@ object StreamsRepository {
         manualSelection: Boolean = false,
         downloadedProviderLabel: String = "Downloaded",
         runtimeMinutes: Int? = null,
+        parentMetaType: String? = type,
+        streamSearchLaunchId: Long? = null,
     ) {
-        PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
             videoId = videoId,
@@ -108,6 +121,8 @@ object StreamsRepository {
             downloadedProviderLabel = downloadedProviderLabel,
             forceRefresh = true,
             runtimeMinutes = runtimeMinutes,
+            parentMetaType = parentMetaType,
+            streamSearchLaunchId = streamSearchLaunchId,
         )
     }
 
@@ -121,7 +136,24 @@ object StreamsRepository {
         downloadedProviderLabel: String,
         forceRefresh: Boolean,
         runtimeMinutes: Int?,
+        parentMetaType: String?,
+        streamSearchLaunchId: Long?,
     ) {
+        val mediaKey = streamSearchMediaKey(type, videoId, season, episode, parentMetaId, parentMetaType)
+        val launchEntry = streamSearchLaunchId?.let(StreamLaunchStore::getWithDiskCacheOwner)
+        val launchMatches = streamSearchLaunchId == null || launchEntry?.launch?.let { launch ->
+            val launched = streamSearchMediaKey(
+                launch.type, launch.videoId, launch.seasonNumber, launch.episodeNumber,
+                launch.parentMetaId ?: launch.videoId, launch.parentMetaType ?: launch.type,
+            )
+            launched.copy(videoId = mediaKey.videoId) == mediaKey
+        } == true
+        val launchOwner = launchEntry?.metadataOwner
+        if (!launchMatches) return
+        val ownedSearch = if (streamSearchLaunchId == null) captureOwnedStreamSearch()
+            else captureOwnedStreamSearchForOwner(launchOwner)
+        ownedSearch ?: return
+        if (!ownedSearch.authority.isCurrent()) return
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value
@@ -134,21 +166,59 @@ object StreamsRepository {
             season = season,
             episode = episode,
             manualSelection = manualSelection,
+            parentMetaId = parentMetaId,
+            parentMetaType = parentMetaType,
         )
-        val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
-        val currentState = _uiState.value
-        if (
-            !forceRefresh &&
-            activeRequestKey == requestKey &&
-            (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
-        ) {
-            log.d { "Skipping stream reload for unchanged request type=$type id=$videoId" }
+        ServerRepository.ensureLoaded()
+        if (UsenetRepository.isSupported) UsenetRepository.ensureLoaded()
+        if (!ownedSearch.authority.isCurrent()) return
+        val requestKey = LocalStreamRequestKey(
+            ownedSearch.authority.key, mediaKey, pluginUiState.groupStreamsByRepository, manualSelection,
+            configuration = currentLocalStreamConfiguration(type, pluginUiState),
+        )
+        val expectedSourceVersion = checkNotNull(requestKey.configuration)
+        fun configurationCurrent(): Boolean = isCurrentLocalStreamConfiguration(type, expectedSourceVersion)
+        if (!configurationCurrent()) return
+        val loadToken = Any()
+        val admission = loadOwnership.runIfCurrent(ownedSearch.authority, ::configurationCurrent) {
+                val currentState = _uiState.value
+                if (!forceRefresh && activeRequestKey == requestKey &&
+                    (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
+                ) return@runIfCurrent null
+                val retiredJob = activeJob
+                activeRequestKey = requestKey
+                activeRequestAuthority = ownedSearch.authority
+                activeLoadToken.value = loadToken
+                activeJob = null
+                _uiState.value = StreamsUiState(requestToken = requestToken)
+                PluginRepository.setLocalPluginSearchPaused(false)
+                retiredJob to Unit
+        } ?: return
+        admission.first?.cancel()
+        fun retireCurrentRequest() {
+            val retired = loadOwnership.withLock {
+                if (!activeLoadToken.compareAndSet(loadToken, null)) return@withLock null
+                val job = activeJob
+                activeJob = null
+                activeRequestKey = null
+                activeRequestAuthority = null
+                _uiState.value = StreamsUiState(requestToken = requestToken, autoPlayDecided = true,
+                    emptyStateReason = StreamsEmptyStateReason.StreamFetchFailed)
+                job
+            }
+            retired?.cancel()
+        }
+        fun publish(next: StreamsUiState): Boolean {
+            val published = loadOwnership.runIfCurrent(ownedSearch.authority, ::configurationCurrent) {
+                if (activeLoadToken.value !== loadToken) false else { _uiState.value = next; true }
+            } == true
+            if (!published) retireCurrentRequest()
+            return published
+        }
+        if (!ownedSearch.authority.isCurrent() || !configurationCurrent()) {
+            retireCurrentRequest()
             return
         }
-
-        activeRequestKey = requestKey
-        activeJob?.cancel()
-        _uiState.value = StreamsUiState(requestToken = requestToken)
 
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value
@@ -194,18 +264,19 @@ object StreamsRepository {
         } else null
 
         if (isDirectAutoPlayFlow) {
-            _uiState.value = StreamsUiState(
+            if (!publish(StreamsUiState(
                 requestToken = requestToken,
                 isDirectAutoPlayFlow = true,
                 autoPlayDecided = true,
                 showDirectAutoPlayOverlay = true,
-            )
+            ))) return
         }
 
+        if (!ownedSearch.authority.isCurrent() || !configurationCurrent()) { retireCurrentRequest(); return }
         val downloadedGroup = findDownloadedStreamGroup(type, videoId, parentMetaId, season, episode, downloadedProviderLabel)
-
+        if (!ownedSearch.authority.isCurrent() || !configurationCurrent()) { retireCurrentRequest(); return }
         val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
-        if (embeddedStreams.isNotEmpty()) {
+        if (embeddedStreams.isNotEmpty() && ownedSearch.authority.isCurrent()) {
             log.d { "Using ${embeddedStreams.size} embedded streams for type=$type id=$videoId" }
             InAppLogger.info("Streams/StreamsRepository", "Using embedded streams count=${embeddedStreams.size} type=$type id=$videoId")
             val group = AddonStreamGroup(
@@ -219,22 +290,24 @@ object StreamsRepository {
                 rules = streamBadgeRules,
             ).firstOrNull() ?: group
             val finalGroups = listOfNotNull(downloadedGroup, presentedGroup)
-            _uiState.value = StreamsUiState(
+            publish(StreamsUiState(
                 requestToken = requestToken,
                 groups = finalGroups,
                 autoPlayDecided = true,
                 activeAddonIds = finalGroups.map { it.addonId }.toSet(),
                 isAnyLoading = false,
-            )
+            ))
             return
         }
+
+        if (!ownedSearch.authority.isCurrent() || !configurationCurrent()) { retireCurrentRequest(); return }
 
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
         val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
         val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
         val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
-            PluginRepository.getEnabledScrapersForType(type)
+            pluginUiState.scrapers.filter { pluginUiState.pluginsEnabled && it.enabled && it.supportsType(type) }
         } else {
             emptyList()
         }
@@ -249,7 +322,8 @@ object StreamsRepository {
         }
 
         fun showOnlyDownloadedOrEmpty(reason: StreamsEmptyStateReason, logMessage: String) {
-            _uiState.value = if (downloadedGroup != null) {
+            if (!ownedSearch.authority.isCurrent() || !configurationCurrent()) { retireCurrentRequest(); return }
+            publish(if (downloadedGroup != null) {
                 StreamsUiState(
                     requestToken = requestToken,
                     groups = listOf(downloadedGroup),
@@ -265,7 +339,7 @@ object StreamsRepository {
                     emptyStateReason = reason,
                     autoPlayDecided = true,
                 )
-            }
+            })
         }
 
         if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
@@ -286,6 +360,7 @@ object StreamsRepository {
                     addonId = addon.streamAddonInstanceId(manifest.id),
                     manifest = manifest,
                     manifestUrl = addon.manifestUrl,
+                    presentationToken = addon.streamSearchPresentationToken,
                 )
             }
 
@@ -314,6 +389,11 @@ object StreamsRepository {
             serverSources = serverSources,
             pluginProviderGroups = pluginProviderGroups,
             usenetSource = usenetSource,
+            parentMetaId = parentMetaId,
+            parentMetaType = parentMetaType,
+            sourceVersion = expectedSourceVersion,
+            configurationChanges = streamSourceConfigurationChanges(),
+            isConfigurationCurrent = ::configurationCurrent,
         )
         val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(
             addonNames = streamAddons.map { it.addonName },
@@ -339,7 +419,7 @@ object StreamsRepository {
         } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()))
         val initialGroups = listOfNotNull(downloadedGroup) + placeholderGroups
         val isInitiallyLoading = initialGroups.any { it.isLoading }
-        _uiState.value = StreamsUiState(
+        if (!publish(StreamsUiState(
             requestToken = requestToken,
             groups = initialGroups,
             activeAddonIds = initialGroups.map { it.addonId }.toSet() + listOfNotNull(usenetSource?.addonId),
@@ -348,9 +428,22 @@ object StreamsRepository {
             isDirectAutoPlayFlow = isDirectAutoPlayFlow,
             autoPlayDecided = true,
             showDirectAutoPlayOverlay = isDirectAutoPlayFlow,
-        )
+        ))) return
 
-        activeJob = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            fun isActiveSearch(): Boolean =
+                activeLoadToken.value === loadToken && ownedSearch.authority.isCurrent() && configurationCurrent()
+            if (!isActiveSearch()) {
+                retireCurrentRequest()
+                return@launch
+            }
+            fun updateOwnedState(transform: (StreamsUiState) -> StreamsUiState) {
+                loadOwnership.runIfCurrent(ownedSearch.authority, ::configurationCurrent) {
+                    if (activeLoadToken.value === loadToken) _uiState.update { current ->
+                        if (!configurationCurrent()) current else transform(current).takeIf { configurationCurrent() } ?: current
+                    }
+                }
+            }
             val pluginRemainingByAddonId = pluginProviderGroups
                 .associate { it.addonId to it.scrapers.size }
                 .toMutableMap()
@@ -418,9 +511,9 @@ object StreamsRepository {
                 )
 
             fun settleAutoPlay(evaluation: StreamAutoPlayEvaluation) {
-                if (autoSelectTriggered) return
+                if (!isActiveSearch() || autoSelectTriggered) return
                 autoSelectTriggered = true
-                _uiState.update { current ->
+                updateOwnedState { current ->
                     if (evaluation.stream == null) {
                         current.copy(
                             autoPlayStream = null,
@@ -441,7 +534,7 @@ object StreamsRepository {
                 collectorPreview: SmartAutoPlayPreview? = null,
                 insertion: ScraperInsertion? = null,
             ) {
-                if (!isDirectAutoPlayFlow || autoSelectTriggered) return
+                if (!isActiveSearch() || !isDirectAutoPlayFlow || autoSelectTriggered) return
 
                 if (persistedBingeGroup != null && !timeoutElapsed) {
                     val groups = _uiState.value.groups
@@ -483,7 +576,7 @@ object StreamsRepository {
                         ranking = evaluated
                         candidate = evaluated.ranked.firstOrNull()?.info
                     }
-                    _uiState.update { current ->
+                    updateOwnedState { current ->
                         current.copy(
                             smartAutoPlaySearch = SmartAutoPlaySearch(
                                 loadedSources = loaded,
@@ -531,7 +624,7 @@ object StreamsRepository {
             }
 
             fun publishAddonGroup(group: AddonStreamGroup) {
-                _uiState.update { current ->
+                updateOwnedState { current ->
                     val updated = groupOrder.order(
                         groups = current.groups.map { currentGroup ->
                             if (currentGroup.addonId == group.addonId) group else currentGroup
@@ -606,10 +699,11 @@ object StreamsRepository {
             }
 
             StreamSearchSessions.search(
-                profileId = ProfileRepository.activeProfileId,
+                owner = ownedSearch,
                 targets = searchTargets,
                 forceRefresh = forceRefresh,
             ).collect { completion ->
+                if (!isActiveSearch()) return@collect
                 when (completion) {
                     is StreamLoadCompletion.Addon -> {
                         val result = completion.group
@@ -624,7 +718,7 @@ object StreamsRepository {
                             pluginFirstErrorByAddonId[completion.addonId] = completion.error
                         }
 
-                        _uiState.update { current ->
+                        updateOwnedState { current ->
                             val updated = groupOrder.order(
                                 groups = current.groups.map { group ->
                                     if (group.addonId != completion.addonId) {
@@ -663,10 +757,18 @@ object StreamsRepository {
                 }
             }
 
+            if (!isActiveSearch()) {
+                // No replacement owner's state was published by this retired attempt.
+                retireCurrentRequest()
+                timeoutJob?.cancel()
+                return@launch
+            }
+
             // A search dropped before it finished leaves its remaining sources without a result.
-            _uiState.update { it.withoutPendingGroups() }
+            updateOwnedState { it.withoutPendingGroups() }
 
             launch {
+                if (!isActiveSearch()) return@launch
                 DirectDebridStreamPreparer.prepare(
                     streams = _uiState.value.groups
                         .filter { it.addonId in installedAddonIds }
@@ -676,7 +778,7 @@ object StreamsRepository {
                     playerSettings = playerSettings,
                     installedAddonNames = installedAddonNames,
                 ) { original, prepared ->
-                    _uiState.update { current ->
+                    updateOwnedState { current ->
                         current.copy(
                             groups = DirectDebridStreamPreparer.replacePreparedStream(
                                 groups = current.groups,
@@ -699,14 +801,41 @@ object StreamsRepository {
             )
             timeoutJob?.cancel()
         }
+        val installed = loadOwnership.runIfCurrent(ownedSearch.authority, ::configurationCurrent) {
+            if (activeLoadToken.value !== loadToken) false else { activeJob = job; true }
+        } == true
+        if (installed) job.start() else { job.cancel(); retireCurrentRequest() }
+    }
+
+    /** Capture once, before automatic preparation. Same-title force refresh gets a new identity. */
+    internal fun captureAutoPlayRequest(requestToken: String, expectedAttempt: Any?): StreamSearchAttempt? =
+        loadOwnership.withLock {
+            val token = activeLoadToken.value ?: return@withLock null
+            val state = _uiState.value
+            if (token !== expectedAttempt || state.requestToken != requestToken) return@withLock null
+            val key = activeRequestKey ?: return@withLock null
+            val authority = activeRequestAuthority ?: return@withLock null
+            val stream = state.autoPlayStream ?: return@withLock null
+            StreamSearchAttempt(token, key, authority, requestToken, stream)
+        }?.takeIf(::isCurrentRequest)
+
+    /** Never recapture a replacement attempt after a suspending resolver returns. */
+    internal fun isCurrentRequest(attempt: StreamSearchAttempt): Boolean {
+        val configuration = attempt.key.configuration ?: return false
+        return loadOwnership.runIfCurrent(attempt.authority, {
+            isCurrentLocalStreamConfiguration(attempt.key.media.requestType, configuration)
+        }) {
+            attempt.matches(activeLoadToken.value, activeRequestKey, activeRequestAuthority, _uiState.value)
+        } == true
     }
 
     fun selectFilter(addonId: String?) {
         _uiState.update { it.copy(selectedFilter = addonId) }
     }
 
-    fun consumeAutoPlay() {
+    fun consumeAutoPlay() = loadOwnership.withLock {
         activeRequestKey = null
+        activeRequestAuthority = null
         _uiState.update {
             it.copy(
                 autoPlayStream = null,
@@ -739,35 +868,42 @@ object StreamsRepository {
     }
 
     fun cancelLoading() {
-        PluginRepository.setLocalPluginSearchPaused(true)
-        activeJob?.cancel()
-        activeJob = null
-        _uiState.update { current ->
-            if (!current.isAnyLoading && current.groups.none { it.isLoading }) {
-                current
-            } else {
-                val updatedGroups = current.groups.map { group ->
-                    if (group.isLoading) group.copy(isLoading = false) else group
+        val retired = loadOwnership.withLock {
+            PluginRepository.setLocalPluginSearchPaused(true)
+            activeLoadToken.value = null
+            val job = activeJob
+            activeJob = null
+            _uiState.update { current ->
+                if (!current.isAnyLoading && current.groups.none { it.isLoading }) current
+                else {
+                    val updatedGroups = current.groups.map { group ->
+                        if (group.isLoading) group.copy(isLoading = false) else group
+                    }
+                    current.copy(
+                        groups = updatedGroups,
+                        isAnyLoading = false,
+                        emptyStateReason = if (updatedGroups.isEmpty()) current.emptyStateReason
+                            else updatedGroups.toEmptyStateReason(anyLoading = false),
+                    )
                 }
-                current.copy(
-                    groups = updatedGroups,
-                    isAnyLoading = false,
-                    emptyStateReason = if (updatedGroups.isEmpty()) {
-                        current.emptyStateReason
-                    } else {
-                        updatedGroups.toEmptyStateReason(anyLoading = false)
-                    },
-                )
             }
+            job
         }
+        retired?.cancel()
     }
 
     fun clear() {
-        PluginRepository.setLocalPluginSearchPaused(true)
-        activeJob?.cancel()
-        activeJob = null
-        activeRequestKey = null
-        _uiState.value = StreamsUiState()
+        val retired = loadOwnership.withLock {
+            PluginRepository.setLocalPluginSearchPaused(true)
+            activeLoadToken.value = null
+            val job = activeJob
+            activeJob = null
+            activeRequestKey = null
+            activeRequestAuthority = null
+            _uiState.value = StreamsUiState()
+            job
+        }
+        retired?.cancel()
     }
 
     fun setOverlayVisible(visible: Boolean, message: String? = null) {
