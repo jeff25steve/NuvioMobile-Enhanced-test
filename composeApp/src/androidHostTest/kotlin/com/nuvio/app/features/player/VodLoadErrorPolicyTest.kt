@@ -2,11 +2,17 @@ package com.nuvio.app.features.player
 
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.ParserException
+import androidx.media3.common.PlaybackException
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.Loader
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -162,6 +168,129 @@ class VodLoadErrorPolicyTest {
             1,
         )
         assertEquals(0L, policy.getRetryDelayMsFor(error))
+    }
+
+
+    @Test
+    fun unrepresentableRetryAfterSecondsRemainBeyondBudgetAndCannotUseEventFallback() {
+        for (status in listOf(413, 429, 503)) {
+            for (value in listOf("9223372036854775808", "9".repeat(256), "0".repeat(64) + "31")) {
+                assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(
+                    status, 1,
+                    responseHeaders = mapOf("Retry-After" to listOf("1")),
+                    exceptionHeaders = mapOf("Retry-After" to listOf(value)),
+                )), "HTTP $status oversized decimal must not retry early")
+            }
+        }
+        assertEquals(20_000L, policy.getRetryDelayMsFor(loadInfo(
+            429, 1, exceptionHeaders = mapOf("Retry-After" to listOf("0".repeat(64) + "20")),
+        )))
+        // A nondecimal suffix is malformed, not proof of an overbudget server delay.
+        assertEquals(10_000L, policy.getRetryDelayMsFor(loadInfo(
+            503, 1, responseHeaders = mapOf("Retry-After" to listOf("10")),
+            exceptionHeaders = mapOf("Retry-After" to listOf("9".repeat(256) + "x")),
+        )))
+    }
+
+    @Test
+    fun cyclicCauseGraphCannotHangRetryOrFallThroughToUnboundedDefaultTraversal() {
+        // Counted getters model a real cyclic cause graph while keeping the RED
+        // run finite even if the old code ignores thread interruption.
+        val first = CountedCauseIOException()
+        val second = CountedCauseIOException()
+        first.next = second
+        second.next = first
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(errorInfo(first)))
+        assertTrue(first.reads <= 2 && second.reads <= 2, "Duplicate cause traversal")
+    }
+
+    @Test
+    fun excessiveCauseDepthDoesNotReachDefaultTraversalButOrdinaryNestedHttpStillWorks() {
+        var deepest = IOException("synthetic root")
+        repeat(127) { deepest = IOException("synthetic wrapper", deepest) }
+        assertEquals(0L, policy.getRetryDelayMsFor(errorInfo(deepest)))
+        deepest = IOException("synthetic wrapper", deepest)
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(errorInfo(deepest)))
+
+        val nestedHttp = IOException("synthetic wrapper", loadInfo(503, 1).exception)
+        assertEquals(1_000L, policy.getRetryDelayMsFor(errorInfo(nestedHttp)))
+        val nestedOrdinary = IOException("synthetic wrapper", IOException("synthetic root"))
+        assertEquals(0L, policy.getRetryDelayMsFor(errorInfo(nestedOrdinary)))
+        val nestedPermanent = IOException("synthetic wrapper", FileNotFoundException("synthetic missing"))
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(errorInfo(nestedPermanent)))
+    }
+
+
+    @Test
+    fun changingCauseGetterIsObservedOnceBeforeDefaultRetryDecision() {
+        val changing = object : IOException("synthetic changing cause") {
+            var reads = 0
+            override val cause: Throwable?
+                get() {
+                    reads++
+                    check(reads <= 256) { "A second traversal followed a changed cycle" }
+                    return if (reads == 1) null else this
+                }
+        }
+        assertEquals(0L, policy.getRetryDelayMsFor(errorInfo(changing)))
+        assertEquals(1, changing.reads)
+    }
+
+    @Test
+    fun observedDefaultFallbackMatchesPinnedMedia3ForStableOrdinaryAndPermanentCauses() {
+        val default = DefaultLoadErrorHandlingPolicy()
+        val spec = DataSpec(Uri.parse("https://cdn.example/video.m3u8"))
+        val causes = listOf(
+            IOException("ordinary"),
+            FileNotFoundException("synthetic missing"),
+            ParserException.createForMalformedContainer("synthetic malformed", null),
+            HttpDataSource.CleartextNotPermittedException(IOException("synthetic cleartext"), spec),
+            Loader.UnexpectedLoaderException(IllegalStateException("synthetic loader failure")),
+            DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE),
+            DataSourceException(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED),
+            loadInfo(416, 1).exception,
+            loadInfo(300, 1).exception,
+            ParserException.createForMalformedContainer("synthetic range wrapper", loadInfo(416, 1).exception),
+        )
+        for (cause in causes) {
+            for (error in listOf(cause, IOException("synthetic wrapper", cause))) {
+                for (errorCount in listOf(0, 1, 2, 6, Int.MAX_VALUE)) {
+                    val info = errorInfo(error, errorCount)
+                    assertEquals(
+                        default.getRetryDelayMsFor(info),
+                        policy.getRetryDelayMsFor(info),
+                        "Default fallback drift for ${cause.javaClass.simpleName}, count=$errorCount",
+                    )
+                }
+            }
+        }
+
+        // Preserve the existing custom transient HTTP decision even when a
+        // normally permanent outer class wraps a retryable HTTP cause.
+        val transient = ParserException.createForMalformedContainer("synthetic wrapper", loadInfo(503, 1).exception)
+        assertEquals(1_000L, policy.getRetryDelayMsFor(errorInfo(transient)))
+    }
+
+    private class CountedCauseIOException : IOException("synthetic cyclic cause") {
+        lateinit var next: Throwable
+        var reads = 0
+            private set
+        override val cause: Throwable?
+            get() {
+                reads++
+                check(reads <= 256) { "Retry policy did not bound cyclic cause traversal" }
+                return next
+            }
+    }
+
+    private fun errorInfo(error: IOException, errorCount: Int = 1): LoadErrorHandlingPolicy.LoadErrorInfo {
+        val uri = Uri.parse("https://cdn.example/video.m3u8")
+        return LoadErrorHandlingPolicy.LoadErrorInfo(
+            LoadEventInfo(1L, DataSpec(uri), uri, emptyMap(), 1L, 1L, 0L),
+            MediaLoadData(0, 0, null, 0, null, 0L, 0L),
+            error,
+            errorCount,
+        )
     }
 
     private fun loadInfo(
