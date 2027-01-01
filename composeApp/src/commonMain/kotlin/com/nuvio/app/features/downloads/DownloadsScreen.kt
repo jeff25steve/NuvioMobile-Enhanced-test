@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import com.nuvio.app.core.ui.nuvio
@@ -28,6 +29,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.Menu
+import com.nuvio.app.core.ui.MenuItem
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioSectionLabel
@@ -51,6 +58,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_delete_confirm_message
+import nuvio.composeapp.generated.resources.collections_editor_tmdb_sort
 import nuvio.composeapp.generated.resources.compose_settings_page_root
 import nuvio.composeapp.generated.resources.compose_settings_root_downloads_title
 import nuvio.composeapp.generated.resources.downloads_delete_message
@@ -71,6 +79,9 @@ import nuvio.composeapp.generated.resources.downloads_titles
 import nuvio.composeapp.generated.resources.downloads_watched_count
 import nuvio.composeapp.generated.resources.episodes_season
 import nuvio.composeapp.generated.resources.episodes_specials
+import nuvio.composeapp.generated.resources.library_sort_added_desc
+import nuvio.composeapp.generated.resources.settings_debrid_sort_largest
+import nuvio.composeapp.generated.resources.settings_debrid_sort_smallest
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -106,6 +117,12 @@ fun DownloadsScreen(
     var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
     var actionsItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var storageOrderName by rememberSaveable { mutableStateOf(DownloadStorageOrder.Original.name) }
+    val storageOrder = DownloadStorageOrder.entries.firstOrNull { it.name == storageOrderName }
+        ?: DownloadStorageOrder.Original
+    val downloadedEntries = remember(uiState.items, storageOrder, selectedShowId) {
+        if (selectedShowId == null) uiState.items.downloadedEntries(storageOrder) else emptyList()
+    }
     val speeds = rememberDownloadSpeeds(uiState.items)
     val watchStatusOf: (DownloadItem) -> DownloadWatchStatus = remember(watchProgressState, watchedState) {
         { item -> item.watchStatus(watchProgressState) }
@@ -163,6 +180,9 @@ fun DownloadsScreen(
         if (showId == null) {
             downloadsRootContent(
                 uiState = uiState,
+                entries = downloadedEntries,
+                storageOrder = storageOrder,
+                onStorageOrderSelected = { storageOrderName = it.name },
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -212,6 +232,9 @@ fun DownloadsScreen(
 
 private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
+    entries: List<DownloadedEntry>,
+    storageOrder: DownloadStorageOrder,
+    onStorageOrderSelected: (DownloadStorageOrder) -> Unit,
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
     onPlay: (DownloadItem) -> Unit,
@@ -242,7 +265,6 @@ private fun LazyListScope.downloadsRootContent(
     }
 
     val activeItems = items.filter { it.status != DownloadStatus.Completed }
-    val entries = items.downloadedEntries()
 
     item(key = "summary", contentType = "downloads_summary") {
         val titleCount = items.distinctBy { it.parentMetaId }.size
@@ -281,7 +303,7 @@ private fun LazyListScope.downloadsRootContent(
 
     if (entries.isNotEmpty()) {
         item(key = "downloaded_header", contentType = "downloads_section_header") {
-            SectionHeader(title = stringResource(Res.string.downloads_section_downloaded))
+            DownloadedSectionHeader(entries.size, storageOrder, onStorageOrderSelected)
         }
         items(
             items = entries,
@@ -303,7 +325,7 @@ private fun LazyListScope.downloadsRootContent(
                 is DownloadedEntry.Show -> DownloadedShowRow(
                     cover = entry.episodes.first(),
                     episodeCount = entry.episodes.size,
-                    sizeBytes = entry.episodes.sumOf { it.sizeOnDiskBytes },
+                    sizeBytes = entry.knownStorageBytes(),
                     downloadingCount = entry.downloadingCount,
                     onOpen = { onOpenShow(entry.episodes.first()) },
                 )
@@ -411,19 +433,86 @@ private fun SummaryText(parts: List<String>) {
 }
 
 @Composable
+internal fun DownloadedSectionHeader(
+    entryCount: Int,
+    order: DownloadStorageOrder,
+    onOrderSelected: (DownloadStorageOrder) -> Unit,
+) {
+    val trailing: (@Composable () -> Unit)? = if (entryCount > 1) {
+        {
+            var expanded by remember { mutableStateOf(false) }
+            val sortLabel = stringResource(Res.string.collections_editor_tmdb_sort)
+            val orderLabel = downloadStorageOrderLabel(order)
+            Box {
+                IconButton(
+                    onClick = { expanded = true },
+                    modifier = Modifier.size(48.dp).testTag("downloads_storage_sort").semantics {
+                        stateDescription = orderLabel
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = sortLabel,
+                        tint = MaterialTheme.nuvio.colors.textSecondary,
+                    )
+                }
+                Menu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    modifier = Modifier.testTag("downloads_storage_sort_menu"),
+                ) {
+                    DownloadStorageOrder.entries.forEach { choice ->
+                        val isSelected = choice == order
+                        MenuItem(
+                            text = downloadStorageOrderLabel(choice),
+                            selected = isSelected,
+                            modifier = Modifier
+                                .testTag("downloads_storage_sort_${choice.name.lowercase()}")
+                                .semantics { selected = isSelected },
+                            onClick = {
+                                expanded = false
+                                onOrderSelected(choice)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    } else null
+    SectionHeader(
+        title = stringResource(Res.string.downloads_section_downloaded),
+        modifier = Modifier.testTag("downloads_storage_sort_header"),
+        trailing = trailing,
+    )
+}
+
+@Composable
+private fun downloadStorageOrderLabel(order: DownloadStorageOrder): String =
+    stringResource(
+        when (order) {
+            DownloadStorageOrder.Original -> Res.string.library_sort_added_desc
+            DownloadStorageOrder.Largest -> Res.string.settings_debrid_sort_largest
+            DownloadStorageOrder.Smallest -> Res.string.settings_debrid_sort_smallest
+        },
+    )
+
+@Composable
 private fun SectionHeader(
     title: String,
     detail: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = if (trailing == null) 12.dp else 0.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
+            modifier = if (trailing != null) Modifier.weight(1f) else Modifier,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.nuvio.colors.textPrimary,
         )
@@ -434,6 +523,7 @@ private fun SectionHeader(
                 color = MaterialTheme.nuvio.colors.textSecondary,
             )
         }
+        trailing?.invoke()
     }
 }
 
@@ -504,44 +594,6 @@ private fun DeleteDownloadDialog(
         onConfirm = onConfirm,
         onDismiss = onDismiss,
     )
-}
-
-private sealed interface DownloadedEntry {
-    val key: String
-    val addedAtEpochMs: Long
-
-    data class Movie(val item: DownloadItem) : DownloadedEntry {
-        override val key: String get() = item.id
-        override val addedAtEpochMs: Long get() = item.createdAtEpochMs
-    }
-
-    data class Show(
-        val episodes: List<DownloadItem>,
-        val downloadingCount: Int,
-    ) : DownloadedEntry {
-        override val key: String get() = "show:${episodes.first().parentMetaId}"
-        override val addedAtEpochMs: Long get() = episodes.maxOf { it.createdAtEpochMs }
-    }
-}
-
-private fun List<DownloadItem>.downloadedEntries(): List<DownloadedEntry> {
-    val completed = filter { it.status == DownloadStatus.Completed }
-    val downloadingByShow = filter { it.isEpisode && it.status != DownloadStatus.Completed }
-        .groupingBy { it.parentMetaId }
-        .eachCount()
-    val movies = completed
-        .filterNot { it.isEpisode }
-        .map { DownloadedEntry.Movie(it) }
-    val shows = completed
-        .filter { it.isEpisode }
-        .groupBy { it.parentMetaId }
-        .map { (showId, episodes) ->
-            DownloadedEntry.Show(
-                episodes = episodes.sortedForSeriesDownloads(),
-                downloadingCount = downloadingByShow[showId] ?: 0,
-            )
-        }
-    return (movies + shows).sortedByDescending { it.addedAtEpochMs }
 }
 
 private fun DownloadItem.toggleTransfer() {

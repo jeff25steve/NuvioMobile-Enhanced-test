@@ -47,6 +47,7 @@ import nuvio.composeapp.generated.resources.downloads_status_downloading
 import nuvio.composeapp.generated.resources.downloads_status_failed
 import nuvio.composeapp.generated.resources.downloads_status_paused
 import nuvio.composeapp.generated.resources.episodes_cd_watched
+import nuvio.composeapp.generated.resources.generic_unknown
 import nuvio.composeapp.generated.resources.home_continue_watching_watched
 import nuvio.composeapp.generated.resources.media_movie
 import nuvio.composeapp.generated.resources.media_series
@@ -94,6 +95,7 @@ internal fun DownloadedMovieRow(
     onPlay: () -> Unit,
     onOpenActions: () -> Unit,
 ) {
+    val sizeBytes = item.knownStorageBytes()
     DownloadRow(
         artwork = {
             DownloadPoster(item = item)
@@ -101,7 +103,7 @@ internal fun DownloadedMovieRow(
         title = item.title,
         subtitle = listOf(
             stringResource(Res.string.media_movie),
-            formatBytes(item.sizeOnDiskBytes),
+            if (sizeBytes != null) formatBytes(sizeBytes) else stringResource(Res.string.generic_unknown),
         ).joinToString(DownloadTextSeparator),
         onClick = onPlay,
         onLongClick = onOpenActions,
@@ -118,7 +120,7 @@ internal fun DownloadedMovieRow(
 internal fun DownloadedShowRow(
     cover: DownloadItem,
     episodeCount: Int,
-    sizeBytes: Long,
+    sizeBytes: Long?,
     downloadingCount: Int,
     onOpen: () -> Unit,
 ) {
@@ -131,7 +133,7 @@ internal fun DownloadedShowRow(
         subtitle = listOf(
             stringResource(Res.string.media_series),
             pluralStringResource(Res.plurals.downloads_episodes, episodeCount, episodeCount),
-            formatBytes(sizeBytes),
+            if (sizeBytes != null) formatBytes(sizeBytes) else stringResource(Res.string.generic_unknown),
         ).joinToString(DownloadTextSeparator),
         onClick = onOpen,
         onLongClick = null,
