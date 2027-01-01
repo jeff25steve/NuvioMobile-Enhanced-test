@@ -1,5 +1,7 @@
 # Application work comparison
 
+[Home, stream selection and playback experiments](JOURNEYS.md) cover the next production changes.
+
 This local experiment compares Android host implementations from `21f34a6a9` and `26087bd77`. Its primary question is whether eliminating repeated work saves CPU and allocation across a fixed mix. It cannot establish app-wide latency or energy savings. The [paired Android journey](../README.md) remains the physical-device check for launch and first scroll.
 
 ## Current Android build
