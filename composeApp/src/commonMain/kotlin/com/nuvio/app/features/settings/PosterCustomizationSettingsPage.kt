@@ -59,6 +59,8 @@ import kotlin.math.roundToInt
 import com.nuvio.app.core.ui.Slider
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.CardDepthStyleUiState
+import com.nuvio.app.core.poster.CustomPosterPatternWarning
+import com.nuvio.app.core.poster.CustomPosterUrlResolver
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.ui.DefaultCardDepthEdgeCoverage
 import com.nuvio.app.core.ui.DefaultCardDepthEdgeStrength
@@ -132,6 +134,8 @@ import nuvio.composeapp.generated.resources.settings_custom_poster_description
 import nuvio.composeapp.generated.resources.settings_custom_poster_placeholder
 import nuvio.composeapp.generated.resources.settings_custom_poster_active
 import nuvio.composeapp.generated.resources.settings_custom_poster_save
+import nuvio.composeapp.generated.resources.settings_custom_poster_warning_dynamic_authority
+import nuvio.composeapp.generated.resources.settings_custom_poster_warning_unknown_placeholder
 import nuvio.composeapp.generated.resources.settings_custom_poster_clear
 import nuvio.composeapp.generated.resources.settings_custom_poster_apply_to
 import nuvio.composeapp.generated.resources.settings_custom_poster_screen_home
@@ -141,6 +145,59 @@ import nuvio.composeapp.generated.resources.settings_custom_poster_screen_librar
 import nuvio.composeapp.generated.resources.settings_custom_poster_screen_search
 import nuvio.composeapp.generated.resources.settings_custom_poster_screen_details
 import org.jetbrains.compose.resources.stringResource
+
+/** The warning is local advisory text; exact existing edit and save behavior is retained. */
+@Composable
+internal fun CustomPosterPatternEditor(
+    editingPattern: String,
+    currentPattern: String,
+    onPatternChange: (String) -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val warning = remember(editingPattern) {
+        CustomPosterUrlResolver.patternWarning(editingPattern)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = editingPattern,
+            onValueChange = onPatternChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text(
+                    text = stringResource(Res.string.settings_custom_poster_placeholder),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            textStyle = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            ),
+            singleLine = false,
+            maxLines = 4,
+        )
+        warning?.let {
+            Text(
+                text = stringResource(
+                    when (it) {
+                        CustomPosterPatternWarning.UnknownPlaceholder ->
+                            Res.string.settings_custom_poster_warning_unknown_placeholder
+                        CustomPosterPatternWarning.DynamicAuthority ->
+                            Res.string.settings_custom_poster_warning_dynamic_authority
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { onSave(editingPattern) },
+                enabled = editingPattern.trim() != currentPattern,
+            ) {
+                Text(text = stringResource(Res.string.settings_custom_poster_save))
+            }
+        }
+    }
+}
 
 internal fun LazyListScope.posterCustomizationSettingsContent(
     isTablet: Boolean,
@@ -209,34 +266,12 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
-                        value = editingPattern,
-                        onValueChange = { editingPattern = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = {
-                            Text(
-                                text = stringResource(Res.string.settings_custom_poster_placeholder),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        ),
-                        singleLine = false,
-                        maxLines = 4,
+                    CustomPosterPatternEditor(
+                        editingPattern = editingPattern,
+                        currentPattern = currentPattern,
+                        onPatternChange = { editingPattern = it },
+                        onSave = CustomPosterUrlRepository::setPattern,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            onClick = {
-                                CustomPosterUrlRepository.setPattern(editingPattern)
-                            },
-                            enabled = editingPattern.trim() != currentPattern,
-                        ) {
-                            Text(text = stringResource(Res.string.settings_custom_poster_save))
-                        }
-                    }
                     if (isActive) {
                         Text(
                             text = "✓ ${stringResource(Res.string.settings_custom_poster_active)}",

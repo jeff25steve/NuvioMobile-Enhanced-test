@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_custom_poster_warning_unknown_placeholder">Unknown placeholder. Check the placeholder names before saving.</string>
+    <string name="settings_custom_poster_warning_dynamic_authority">A placeholder in the server address can change where requests and keys are sent. Prefer placeholders in the path or query.</string>
+</resources>
