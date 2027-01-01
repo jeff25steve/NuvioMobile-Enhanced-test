@@ -195,6 +195,7 @@ jobs:
               python3 scripts/tests/test-android-macrobenchmark-sampled-metrics.py
               python3 scripts/tests/test-android-macrobenchmark-domain-ranges.py
               bash scripts/tests/test-android-macrobenchmark-result-collection.sh
+              python3 -B -m unittest discover -s benchmarks/android
               for contract in scripts/tests/test-*-lazy-content-type*.sh; do
                 bash "$contract"
               done

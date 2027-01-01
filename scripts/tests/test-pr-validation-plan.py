@@ -332,6 +332,38 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertTrue(plan["run_benchmark_contracts"])
         self.assertTrue(plan["run_profile_variants"])
 
+    def test_paired_analysis_is_host_only_but_instrumentation_keeps_profile_builds(self):
+        def lanes(*paths):
+            plan = planner.classify_paths(list(paths), base_ref="main-build-testing")
+            return {key for key in planner.LANE_KEYS if plan[key]}
+
+        analysis = "benchmarks/android/decision.py"
+        self.assertEqual(lanes(analysis), {"run_benchmark_contracts"})
+        self.assertEqual(lanes(analysis, "baselineProfile/src/main/java/PairedHomeBenchmark.java"),
+                         {"run_profile_variants", "run_benchmark_contracts"})
+        self.assertEqual(lanes(analysis, "benchmarks/android/unclassified.py"), set(planner.LANE_KEYS))
+        workflow = (ROOT / ".github/workflows/android-startup-benchmark-contract.yml").read_text()
+        self.assertIn("python3 -B -m unittest discover -s benchmarks/android", workflow)
+
+    def test_paired_evidence_snapshot_is_exact_main_only_analysis_input(self):
+        path = "benchmarks/android/test_evidence_snapshot.py"
+        java = "baselineProfile/src/main/java/com/nuvio/android/baselineprofile/PairedHomeBenchmark.java"
+        app = "composeApp/src/commonMain/kotlin/com/nuvio/app/Home.kt"
+
+        def lanes(*paths, base="main-build-testing"):
+            plan = planner.classify_paths(list(paths), base_ref=base)
+            return {key for key in planner.LANE_KEYS if plan[key]}
+
+        self.assertEqual(lanes(path), {"run_benchmark_contracts"})
+        for base in ("", "enhanced"):
+            with self.subTest(base=base):
+                self.assertEqual(lanes(path, base=base), set(planner.LANE_KEYS))
+        self.assertEqual(lanes(path + ".new"), set(planner.LANE_KEYS))
+        self.assertEqual(lanes(path, "benchmarks/android/test_new.py"), set(planner.LANE_KEYS))
+        self.assertEqual(lanes(path, java), {"run_profile_variants", "run_benchmark_contracts"})
+        self.assertEqual(lanes(path, java, app), lanes(java, app) | {"run_benchmark_contracts"})
+        self.assertTrue({"run_full_debug", "run_host_regression", "run_profile_variants"} <= lanes(path, java, app))
+
     def test_macrobenchmark_contract_tests_and_validator_do_not_build_apks(self):
         plan = planner.classify_paths([
             "scripts/tests/test-android-macrobenchmark-domain-ranges.py",

@@ -311,6 +311,51 @@ class PlayerScreenRuntimeStateTest {
     }
 
     @Test
+    fun routeLossRetiresAutomaticPreparationGenerationWithoutCancellingManualSelection() = runTest {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply { scope = backgroundScope }
+        val preparation = Job()
+        runtime.nextEpisodeAutoPlayJob = preparation
+        runtime.nextEpisodeAutoPlayGeneration = Any()
+        runtime.nextEpisodeAutoPlayAutomatic = true
+        runtime.nextEpisodeAutoPlayPreparing = true
+        runtime.nextEpisodeAutoPlaySearching = true
+
+        runtime.onCurrentAudioRoutePlaybackIntentChanged(false)
+        assertTrue(runtime.audioRoutePaused)
+        assertTrue(preparation.isCancelled)
+        assertNull(runtime.nextEpisodeAutoPlayGeneration)
+        assertFalse(runtime.nextEpisodeAutoPlayPreparing)
+        assertFalse(runtime.nextEpisodeAutoPlaySearching)
+
+        val manual = Job()
+        runtime.nextEpisodeAutoPlayJob = manual
+        runtime.onCurrentAudioRoutePlaybackIntentChanged(false)
+        assertTrue(manual.isActive)
+        manual.cancel()
+    }
+
+    @Test
+    fun manualNextEpisodeRetiresAutomaticBackendPreparationBeforeSelectingAgain() = runTest {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply { scope = backgroundScope }
+        val preparation = Job()
+        runtime.nextEpisodeAutoPlayJob = preparation
+        runtime.nextEpisodeAutoPlayGeneration = Any()
+        runtime.nextEpisodeAutoPlayAutomatic = true
+        runtime.nextEpisodeAutoPlayPreparing = true
+        runtime.nextEpisodeAutoPlaySearching = true
+
+        // No next target is available; this still must retire the old preparation
+        // before any new explicit request could be dispatched.
+        runtime.playNextEpisode(automatic = false)
+
+        assertTrue(preparation.isCancelled)
+        assertNull(runtime.nextEpisodeAutoPlayJob)
+        assertNull(runtime.nextEpisodeAutoPlayGeneration)
+        assertFalse(runtime.nextEpisodeAutoPlayPreparing)
+        assertFalse(runtime.nextEpisodeAutoPlaySearching)
+    }
+
+    @Test
     fun manualSourceSelectionCancelsPendingAutomaticFallback() {
         val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
             autoSelectedSourceUrl = activeSourceUrl

@@ -416,6 +416,33 @@ object DownloadsRepository {
         }
     }
 
+    /** Exact typed episode lookup for automatic playback; the ordinary user picker is unchanged. */
+    internal fun findPlayableDownloadForExactEpisode(
+        parentMetaId: String,
+        parentMetaType: String,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+        videoId: String?,
+    ): DownloadItem? {
+        val owner = ensureLoadedForCurrentProfile()
+        val candidate = findExactPlayableEpisodeDownload(
+            items = _uiState.value.items,
+            parentMetaId = parentMetaId,
+            parentMetaType = parentMetaType,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            videoId = videoId,
+            identity = { item -> ExactDownloadEpisodeIdentity(
+                item.parentMetaId, item.parentMetaType, item.seasonNumber, item.episodeNumber, item.videoId,
+            ) },
+            isPlayable = { it.hasPlayableLocalFile() },
+        ) ?: return null
+        return candidate.takeIf {
+            loadedProfileOwner == owner && currentProfileOwner() == owner &&
+                isCurrentExactDownloadSelection(candidate, _uiState.value.items)
+        }
+    }
+
     fun findPlayableDownload(
         parentMetaId: String,
         seasonNumber: Int? = null,
