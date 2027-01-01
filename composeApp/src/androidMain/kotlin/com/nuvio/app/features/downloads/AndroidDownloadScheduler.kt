@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -75,6 +76,10 @@ internal class KeyedMutex<K : Any> {
         }
     }
 }
+
+/** Retire the existing writer before its caller releases the per-file lock. */
+internal suspend fun retireDownloadSubtitlePreparation(subtitles: Job) =
+    withContext(NonCancellable) { subtitles.cancelAndJoin() }
 
 internal object AndroidDownloadSchedulerLifecycleLock {
     private val monitor = Any()
@@ -504,7 +509,10 @@ internal class AndroidDownloadScheduler private constructor(
                 false
             }
         } finally {
-            subtitlePreparation?.cancel()
+            // The subtitle child may be finishing synchronous storage I/O.
+            // Keep the per-file lock until it can no longer recreate sidecars
+            // after remove() obtains that same lock for cleanup.
+            subtitlePreparation?.let { retireDownloadSubtitlePreparation(it) }
             if (network != null) withContext(NonCancellable + Dispatchers.IO) { client.connectionPool.evictAll() }
         }
     }
