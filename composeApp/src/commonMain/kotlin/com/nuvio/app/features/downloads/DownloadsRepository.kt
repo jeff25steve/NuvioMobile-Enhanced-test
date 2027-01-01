@@ -28,6 +28,8 @@ object DownloadsRepository {
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
 
+    private val structuralProjection = DownloadStructuralProjection()
+
     private val _hasUnseenCompleted = MutableStateFlow(false)
     val hasUnseenCompleted: StateFlow<Boolean> = _hasUnseenCompleted.asStateFlow()
 
@@ -213,9 +215,13 @@ object DownloadsRepository {
             DownloadsCodec.decodeItems(sanitizedPayload)
         }
         var newlyCompleted = false
+        var completedMayHaveChanged = false
+        var activeMayHaveChanged = false
         val updatedItems = updateProfileDownloadItem(sourceItems, downloadId) { current ->
             transform(current).also { updated ->
                 newlyCompleted = newlyCompleted || isCompletedTransition(current.status, updated.status)
+                completedMayHaveChanged = couldChangeDownloadPlaybackAvailability(current, updated)
+                activeMayHaveChanged = current.isActive != updated.isActive
             }
         } ?: return false
         DownloadsStorage.savePayload(
@@ -231,7 +237,13 @@ object DownloadsRepository {
                 ),
             )
         }
-        if (updateVisibleState) publish(updatedItems, newlyCompleted)
+        if (updateVisibleState) publish(
+            updatedItems, newlyCompleted,
+            completedMayHaveChanged = completedMayHaveChanged,
+            activeMayHaveChanged = activeMayHaveChanged,
+            expectedPreviousItems = sourceItems,
+            expectedOwner = owner,
+        )
         return true
     }
 
@@ -248,6 +260,7 @@ object DownloadsRepository {
      * Unfinished records for every profile are removed by the platform storage wipe.
      */
     fun clearLocalState() {
+        structuralProjection.update(emptyList(), forceOwnerReset = true)
         SmartDownloadsManager.clearLocalState()
         val handles = activeHandles.values.toList()
         activeOperations.clear()
@@ -258,7 +271,7 @@ object DownloadsRepository {
         clearVoiceSearchMetadataRevisionCache()
         _hasUnseenCompleted.value = false
         OfflineMetadataRepository.clear()
-        _uiState.value = DownloadsUiState()
+        _uiState.value = structuralUiState(emptyList(), isLoaded = false, forceOwnerReset = true)
         notifyLiveStatusPlatform()
     }
 
@@ -303,6 +316,9 @@ object DownloadsRepository {
                 visibleItems = visibleItems,
             )
 
+            if (loadedProfileOwner?.profileIndex == profileIndex &&
+                loadedProfileOwner?.userId == expectedIdentity.userId
+            ) structuralProjection.update(emptyList(), forceOwnerReset = true)
             val handles = plan.operationKeys.mapNotNull { key ->
                 activeOperations.remove(key)
                 activeHandles.remove(key)
@@ -343,6 +359,7 @@ object DownloadsRepository {
         val prepared = runCatching { DownloadsPlatformDownloader.prepareForStartup() }.isSuccess
 
         return withContext(Dispatchers.IO) {
+            structuralProjection.update(emptyList(), forceOwnerReset = true)
             val handles = activeHandles.values.toList()
             activeOperations.clear()
             activeHandles.clear()
@@ -375,7 +392,7 @@ object DownloadsRepository {
             loadedProfileOwner = null
             clearVoiceSearchMetadataRevisionCache()
             _hasUnseenCompleted.value = false
-            _uiState.value = DownloadsUiState()
+            _uiState.value = structuralUiState(emptyList(), isLoaded = false, forceOwnerReset = true)
             notifyLiveStatusPlatform()
             cleanupSucceeded
         }
@@ -837,6 +854,7 @@ object DownloadsRepository {
     }
 
     private fun loadFromDisk(owner: DownloadProfileOwner) {
+        structuralProjection.update(emptyList(), forceOwnerReset = true)
         OfflineMetadataRepository.reload()
         _hasUnseenCompleted.value = false
         hasLoaded = true
@@ -851,7 +869,7 @@ object DownloadsRepository {
                 items = emptyList(),
                 showMetadataFingerprint = 0,
             )
-            _uiState.value = DownloadsUiState(isLoaded = true)
+            _uiState.value = structuralUiState(emptyList(), isLoaded = true, forceOwnerReset = true)
             OfflineMetadataRepository.setDownloads(emptyList())
             notifyLiveStatusPlatform()
             return
@@ -905,7 +923,7 @@ object DownloadsRepository {
                 localUriNormalized
             }
 
-        _uiState.value = DownloadsUiState(items = normalized, isLoaded = true)
+        _uiState.value = structuralUiState(normalized, isLoaded = true, forceOwnerReset = true)
         notifyLiveStatusPlatform()
         if (shouldPersistNormalized) persist(owner)
         normalized
@@ -1068,13 +1086,47 @@ object DownloadsRepository {
         publish(updated, isCompletedTransition(previousStatus, item.status))
     }
 
-    private fun publish(items: List<DownloadItem>, newlyCompleted: Boolean = false) {
+    private fun structuralUiState(
+        items: List<DownloadItem>,
+        isLoaded: Boolean,
+        forceOwnerReset: Boolean = false,
+        completedMayHaveChanged: Boolean = true,
+        activeMayHaveChanged: Boolean = true,
+        expectedPlaybackRevision: Long? = null,
+        expectedHasActive: Boolean? = null,
+    ): DownloadsUiState {
+        val summary = structuralProjection.update(
+            items, forceOwnerReset, completedMayHaveChanged, activeMayHaveChanged,
+            expectedPlaybackRevision, expectedHasActive,
+        )
+        return DownloadsUiState(
+            items = items,
+            isLoaded = isLoaded,
+            playbackAvailabilityRevision = summary.playbackAvailabilityRevision,
+            hasActiveDownloads = summary.hasActiveDownloads,
+        )
+    }
+
+    private fun publish(
+        items: List<DownloadItem>,
+        newlyCompleted: Boolean = false,
+        completedMayHaveChanged: Boolean = true,
+        activeMayHaveChanged: Boolean = true,
+        expectedPreviousItems: List<DownloadItem>? = null,
+        expectedOwner: DownloadProfileOwner? = null,
+    ) {
         val owner = loadedProfileOwner ?: currentProfileOwner()
         updateVoiceSearchMetadataRevision(owner.profileIndex, items)
         if (newlyCompleted) _hasUnseenCompleted.value = true
-        _uiState.value = DownloadsUiState(
-            items = items,
-            isLoaded = hasLoaded,
+        val previous = _uiState.value
+        val exactPrevious = expectedOwner == owner && loadedProfileOwner == owner &&
+            expectedPreviousItems === previous.items
+        _uiState.value = structuralUiState(
+            items, isLoaded = hasLoaded,
+            completedMayHaveChanged = completedMayHaveChanged || !exactPrevious,
+            activeMayHaveChanged = activeMayHaveChanged || !exactPrevious,
+            expectedPlaybackRevision = previous.playbackAvailabilityRevision.takeIf { exactPrevious },
+            expectedHasActive = previous.hasActiveDownloads.takeIf { exactPrevious },
         )
         OfflineMetadataRepository.setDownloads(items)
         notifyLiveStatusPlatform()

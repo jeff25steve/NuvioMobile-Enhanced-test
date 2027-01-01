@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.gradientMask
 import com.nuvio.app.core.ui.nuvio
@@ -36,15 +37,15 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun LibraryDownloadsButton(onClick: () -> Unit) {
-    val downloads by remember {
+    val hasActiveDownloads by remember {
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
-    }.collectAsStateWithLifecycle()
+    }.collectMappedAsState { it.hasActiveDownloads }
     val hasUnseenCompleted by DownloadsRepository.hasUnseenCompleted.collectAsStateWithLifecycle()
 
     IconButton(onClick = onClick) {
         when {
-            downloads.items.any { it.isActive } -> FlowingDownloadIcon()
+            hasActiveDownloads -> FlowingDownloadIcon()
             hasUnseenCompleted -> DownloadIcon(
                 modifier = Modifier.gradientMask(MaterialTheme.themePalette.accentBrush()),
                 tint = Color.White,
