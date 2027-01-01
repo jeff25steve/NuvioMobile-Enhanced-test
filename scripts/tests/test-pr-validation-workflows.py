@@ -114,8 +114,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
             "python3 scripts/ci/prepare-host-runtime-properties.py",
             "./gradlew :androidApp:buildRust -Pnuvio.android.distribution=full",
             "--build-cache --no-configuration-cache",
-            "arm64-v8a armeabi-v7a x86 x86_64",
-            'sha256sum "$lib"',
+            "bash scripts/ci/verify-four-abi-rust-output.sh androidApp/build/cargo/jniLibs",
         ):
             self.assertIn(marker, prime)
         for forbidden in ("assembleFull", "assemblePlaystore", "secrets.", "upload-artifact", "api.nuvio.tv"):
@@ -163,35 +162,99 @@ class PrValidationWorkflowTests(unittest.TestCase):
         build = full.split("      - name: Build Full debug APK\n", 1)[1].split("\n      - name: Upload Full debug APK", 1)[0]
         prime_receipt = prime.split(marker, 1)[1].rstrip()
         full_receipt = build.split(marker, 1)[1].split('\n          apk="', 1)[0].rstrip()
-        self.assertEqual(prime_receipt, full_receipt)
+        call = "          bash scripts/ci/verify-four-abi-rust-output.sh androidApp/build/cargo/jniLibs"
+        self.assertEqual(prime_receipt, call)
+        self.assertEqual(full_receipt, call)
         self.assertLess(prime.index("./gradlew :androidApp:buildRust"), prime.index(marker))
         self.assertLess(build.index("./gradlew :androidApp:assembleFullDebug"), build.index(marker))
         self.assertLess(build.index(marker), build.index("apksigner"))
-        script = "set -euo pipefail\n" + textwrap.dedent(prime_receipt)
+        script = ROOT / "scripts/ci/verify-four-abi-rust-output.sh"
         abis = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        relative = pathlib.Path("androidApp/build/cargo/jniLibs")
         with tempfile.TemporaryDirectory() as directory:
-            root = pathlib.Path(directory)
-            paths = [root / "androidApp/build/cargo/jniLibs" / abi / "libaiostreams_native.so" for abi in abis]
-            for abi, path in zip(abis, paths):
-                path.parent.mkdir(parents=True)
-                path.write_bytes(abi.encode())
-            def run():
-                return subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True)
-            result = run()
+            base = pathlib.Path(directory)
+            def fixture():
+                root = pathlib.Path(tempfile.mkdtemp(dir=base))
+                paths = [root / relative / abi / "libaiostreams_native.so" for abi in abis]
+                for abi, path in zip(abis, paths):
+                    path.parent.mkdir(parents=True)
+                    path.write_bytes(abi.encode())
+                return root, paths
+
+            def run(root, argument=relative):
+                return subprocess.run(["bash", str(script), str(argument)], cwd=root, capture_output=True, text=True)
+
+            def reject(root, argument=relative):
+                result = run(root, argument)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "", "invalid inventory must not publish a partial receipt")
+                self.assertEqual(result.stderr, "Invalid four-ABI Rust JNI output inventory.\n")
+
+            root, paths = fixture()
+            result = run(root)
             self.assertEqual(result.returncode, 0, result.stderr)
             expected = ["NUVIO_RAW_RUST_JNI_SHA256_V1"] + [
                 f"{hashlib.sha256(abi.encode()).hexdigest()}  {path.relative_to(root)}"
                 for abi, path in zip(abis, paths)
             ]
             self.assertEqual(result.stdout.splitlines(), expected)
+
+            for mutation in ("missing", "empty", "wrong-type", "extra-lib", "nested", "hidden-root", "extra-abi", "hidden-abi", "newline-entry"):
+                with self.subTest(mutation=mutation):
+                    root, paths = fixture()
+                    if mutation == "missing":
+                        paths[0].unlink()
+                    elif mutation == "empty":
+                        paths[0].write_bytes(b"")
+                    elif mutation == "wrong-type":
+                        paths[0].unlink()
+                        paths[0].mkdir()
+                    elif mutation == "extra-lib":
+                        (paths[0].parent / "libextra.so").write_bytes(b"unexpected")
+                    elif mutation == "nested":
+                        (paths[0].parent / "nested").mkdir()
+                    elif mutation == "hidden-root":
+                        (root / relative / ".unexpected").write_bytes(b"unexpected")
+                    elif mutation == "extra-abi":
+                        (root / relative / "riscv64").mkdir()
+                    elif mutation == "hidden-abi":
+                        (paths[0].parent / ".unexpected").write_bytes(b"unexpected")
+                    else:
+                        (paths[0].parent / "\n").write_bytes(b"unexpected")
+                    reject(root)
+
+            root, paths = fixture()
+            reject(root, relative.parent / "not-jniLibs")
             paths[0].unlink()
-            self.assertNotEqual(run().returncode, 0)
             paths[0].symlink_to(paths[1])
-            self.assertNotEqual(run().returncode, 0)
+            reject(root)
+
+            root, paths = fixture()
             paths[0].unlink()
             paths[0].parent.rmdir()
             paths[0].parent.symlink_to(paths[1].parent, target_is_directory=True)
-            self.assertNotEqual(run().returncode, 0)
+            reject(root)
+
+            root, paths = fixture()
+            outside = base / "outside-sentinel"
+            outside.write_text("untouched")
+            (paths[0].parent / "nested-link").symlink_to(outside)
+            reject(root)
+            self.assertEqual(outside.read_text(), "untouched")
+
+            for ancestor in ("jniLibs", "cargo", "build"):
+                with self.subTest(symlink=ancestor):
+                    root, paths = fixture()
+                    selected = {
+                        "jniLibs": root / relative,
+                        "cargo": root / relative.parent,
+                        "build": root / relative.parent.parent,
+                    }[ancestor]
+                    moved = selected.with_name(selected.name + "-real")
+                    selected.rename(moved)
+                    selected.symlink_to(moved, target_is_directory=True)
+                    reject(root)
+                    self.assertTrue(moved.is_dir())
 
     def test_native_rust_output_validation_precedes_cacheable_task_success(self):
         app = read("androidApp/build.gradle.kts")

@@ -292,13 +292,7 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace --build-cache --no-configuration-cache --info
           # Public raw Gradle JNI outputs; compare separately from stripped APK entries.
-          echo 'NUVIO_RAW_RUST_JNI_SHA256_V1'
-          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            lib="androidApp/build/cargo/jniLibs/$abi/libaiostreams_native.so"
-            [[ -f "$lib" && ! -L "$lib" && -s "$lib" ]]
-            [[ "$(realpath -e "$lib")" == "$PWD/$lib" ]]
-            sha256sum "$lib"
-          done
+          bash scripts/ci/verify-four-abi-rust-output.sh androidApp/build/cargo/jniLibs
 
       # Build only the distributions requested by the shared plan. Keep each
       # distribution in its own Gradle invocation: composeApp enforces one
@@ -315,13 +309,7 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
           # Public raw Gradle JNI outputs; compare separately from stripped APK entries.
-          echo 'NUVIO_RAW_RUST_JNI_SHA256_V1'
-          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            lib="androidApp/build/cargo/jniLibs/$abi/libaiostreams_native.so"
-            [[ -f "$lib" && ! -L "$lib" && -s "$lib" ]]
-            [[ "$(realpath -e "$lib")" == "$PWD/$lib" ]]
-            sha256sum "$lib"
-          done
+          bash scripts/ci/verify-four-abi-rust-output.sh androidApp/build/cargo/jniLibs
           apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
           [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
