@@ -452,27 +452,43 @@ internal fun MetaDetails.withWikiDetails(
     fun companies(items: List<MetaCompany>, kind: String, enabled: Boolean): List<MetaCompany> {
         if (!enabled) return items
         fun labelKey(name: String) = artworkKey(kind, name).second
-        val verified = groups[kind].orEmpty()
-            .groupBy { it.label("entityLabel")?.let(::labelKey) }
+        val rows = groups[kind].orEmpty()
+        val verified = rows.groupBy { it.label("entityLabel")?.let(::labelKey) }
             .mapNotNull { (label, records) ->
                 if (label == null) return@mapNotNull null
-                val id = records.map { it.wikiEntityId("entity") }.distinct().singleOrNull() ?: return@mapNotNull null
-                val name = records.firstNotNullOfOrNull { it.label("entityLabel") } ?: return@mapNotNull null
-                label to MetaCompany(name, wikiId = id)
+                val ids = records.map { it.wikiEntityId("entity")?.takeIf(castWikiIdentity::matches) }
+                if (ids.any { it == null }) {
+                    // A malformed same-label row cannot make another row's
+                    // name-only artwork authoritative. Exact existing Wiki
+                    // IDs retain their separately verified artwork path.
+                    val key = kind to label
+                    if (existingArtworkIds[key].orEmpty().singleOrNull()?.takeIf(castWikiIdentity::matches) == null)
+                        pictures.remove(key)
+                    return@mapNotNull null
+                }
+                label to ids.filterNotNull().distinct()
             }.toMap()
         val existingNames = items.groupingBy { labelKey(it.name) }.eachCount()
         val usedIds = items.mapNotNullTo(mutableSetOf()) { it.wikiId }
         val result = items.map { company ->
             if (company.wikiId != null || existingNames[labelKey(company.name)] != 1) company else {
-                val id = verified[labelKey(company.name)]?.wikiId
+                val id = verified[labelKey(company.name)]?.singleOrNull()
                 if (id != null && usedIds.add(id)) company.copy(wikiId = id) else company
             }
         }.toMutableList()
         // The existing provider remains first and is never truncated. Add only
         // verified distinct entities up to the existing public 12-item cap.
-        for ((key, company) in verified) {
+        // Distinct exact public IDs may share one display label. Preserve
+        // their original response order, but never infer which existing
+        // provider namesake they belong to. Name-keyed artwork remains
+        // unavailable when two admitted entities share that label.
+        for (row in rows) {
             if (result.size >= 12) break
-            if (key !in existingNames && company.wikiId?.let(usedIds::add) == true) result.add(company)
+            val name = row.label("entityLabel") ?: continue
+            val key = labelKey(name)
+            if (key in existingNames || key !in verified) continue
+            val id = row.wikiEntityId("entity")?.takeIf(castWikiIdentity::matches) ?: continue
+            if (usedIds.add(id)) result.add(MetaCompany(name, wikiId = id))
         }
         return result
     }
