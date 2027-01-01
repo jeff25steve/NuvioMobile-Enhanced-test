@@ -33,6 +33,14 @@ internal data class LocalTitleCandidate(
     /** Token boundaries are immutable for this candidate; compute them once at index build. */
     val normalizedSearchTitleVariantWords: List<List<String>> =
         normalizedSearchTitleVariants.map(LocalTitleMatcher::orderedWords)
+    // Only explicit numeric suffixes incur a normalized alternate key; the
+    // ordinary candidate has the shared empty list and no generated alias.
+    val explicitSequelVariants: List<ExplicitVoiceSequelVariant> = run {
+        val primary = explicitCatalogueSequelVariant(title)
+        if (alternateTitles.isEmpty()) listOfNotNull(primary)
+        else (listOfNotNull(primary) + alternateTitles.asSequence().take(8)
+            .mapNotNull(::explicitCatalogueSequelVariant).toList()).distinctBy { it.normalizedTitle }
+    }
     val identity: String
         get() = "$normalizedMediaType:${preferredMetaProviderKey ?: "local"}:$id"
 }
@@ -167,6 +175,7 @@ internal object LocalTitleMatcher {
         val spokenYear: Int?,
         val yearlessTitle: String?,
         val yearlessWords: List<String>,
+        val explicitSequel: ExplicitVoiceSequelKey? = null,
     ) {
         // Compile once per recognizer hypothesis, never per catalogue entry or alias.
         val alignment = TitleAlignment.compile(normalized)
@@ -177,7 +186,11 @@ internal object LocalTitleMatcher {
         val distinctiveYearlessWordCount = yearlessWords.count { it !in FUNCTION_WORDS && it.length >= 4 }
     }
 
-    internal fun prepareQuery(normalized: String, confidence: Float? = null): PreparedQuery {
+    internal fun prepareQuery(
+        normalized: String,
+        confidence: Float? = null,
+        explicitSequel: ExplicitVoiceSequelKey? = null,
+    ): PreparedQuery {
         val words = orderedWords(normalized)
         val spokenYear = trailingVoiceSearchYear(normalized)
         val yearlessTitle = spokenYear?.let { normalized.substringBeforeLast(' ').trim() }
@@ -188,6 +201,7 @@ internal object LocalTitleMatcher {
             spokenYear = spokenYear,
             yearlessTitle = yearlessTitle,
             yearlessWords = yearlessTitle?.let(::orderedWords).orEmpty(),
+            explicitSequel = explicitSequel,
         )
     }
     fun match(
@@ -257,12 +271,12 @@ internal object LocalTitleMatcher {
             val normalized = normalizeForSearch(spokenTitle)
             val confidence = transcriptConfidenceScores.getOrNull(index)
                 ?.takeIf { it in 0f..1f }
-            normalized to confidence
+            Triple(normalized, confidence, explicitSpokenSequelKey(spokenTitle, normalized))
         }.asSequence()
             .filter { (normalized, _) -> normalized.length >= 3 }
             .distinctBy { it.first }
             .take(5)
-            .map { (normalized, confidence) -> prepareQuery(normalized, confidence) }
+            .map { (normalized, confidence, explicitSequel) -> prepareQuery(normalized, confidence, explicitSequel) }
             .toList()
         if (queries.isEmpty() || (!includeMovies && !includeTvShows)) {
             return LocalTitleMatch.NoMatch
@@ -270,6 +284,17 @@ internal object LocalTitleMatcher {
 
         var strongestKnownEvidence = 0
         val queryFloors = IntArray(queries.size)
+        val sequelSuggestions = mutableListOf<ScoredLocalTitleCandidate>()
+        val hasExplicitSequelQueries = queries.any { it.explicitSequel != null }
+        val candidateTieOrder = compareByDescending<LocalTitleCandidate> { localTitleMetadataCompleteness(it) }
+            .thenByDescending { it.releaseYear ?: Int.MIN_VALUE }
+            .thenByDescending { formatVoiceSearchImdbRating(it.imdbRating)?.toDoubleOrNull() ?: -1.0 }
+        fun sequelFallback(): LocalTitleMatch =
+            if (sequelSuggestions.isEmpty()) LocalTitleMatch.NoMatch
+            else LocalTitleMatch.Ambiguous(sequelSuggestions.sortedWith(
+                compareByDescending<ScoredLocalTitleCandidate> { it.score }
+                    .thenComparator { first, second -> candidateTieOrder.compare(first.candidate, second.candidate) },
+            ))
         val evidence = candidates.asSequence()
             .filter { candidate ->
                 checkCancellation()
@@ -283,10 +308,29 @@ internal object LocalTitleMatcher {
             .mapNotNull { candidate ->
                 var bestTitleScore = Int.MIN_VALUE
                 var bestConfidence: Float? = null
+                var sequelSuggestion = Int.MIN_VALUE
                 candidate.normalizedSearchTitleVariants.forEachIndexed { variantIndex, normalized ->
                     checkCancellation()
                     val titleWords = candidate.normalizedSearchTitleVariantWords[variantIndex]
-                    queries.forEachIndexed { index, query ->
+                    val explicitVariant = if (hasExplicitSequelQueries) {
+                        candidate.explicitSequelVariants.firstOrNull { it.normalizedTitle == normalized }
+                    } else null
+                    queries.forEachIndexed queryLoop@ { index, query ->
+                        val spokenSequel = query.explicitSequel
+                        val catalogueSequel = explicitVariant?.key
+                        if (spokenSequel != null && catalogueSequel != null &&
+                            spokenSequel.normalizedBase == catalogueSequel.normalizedBase
+                        ) {
+                            // A one-character fuzzy match must not silently open
+                            // a different explicitly named sequel.
+                            if (spokenSequel.number != catalogueSequel.number) return@queryLoop
+                            if (query.normalized != normalized) {
+                                sequelSuggestion = maxOf(sequelSuggestion,
+                                    applyTranscriptConfidence(930, query.confidence))
+                            }
+                            // Preserve genuine existing normal evidence for the
+                            // same number; the new equivalence is fallback only.
+                        }
                         val titleScore = scorePreparedTitleWithBaseFloor(
                             query = query,
                             normalizedCandidateTitle = normalized,
@@ -313,13 +357,16 @@ internal object LocalTitleMatcher {
                         }
                     }
                 }
+                if (sequelSuggestion != Int.MIN_VALUE) {
+                    sequelSuggestions += ScoredLocalTitleCandidate(candidate, sequelSuggestion)
+                }
                 if (bestTitleScore == Int.MIN_VALUE || bestTitleScore < strongestKnownEvidence - 34) null
                 else Triple(candidate, bestTitleScore, bestConfidence)
             }
             .toList()
 
         val strongestTitleEvidence = evidence.maxOfOrNull { it.second }
-            ?: return LocalTitleMatch.NoMatch
+            ?: return sequelFallback()
         val scored = evidence.map { (candidate, titleScore, confidence) ->
             // Confidence may separate near-identical title candidates, but is ignored when the
             // underlying title evidence differs by 35 points or more.
@@ -334,16 +381,12 @@ internal object LocalTitleMatcher {
         // cannot open the chooser, and their metadata tie-breaks cannot change its order.
         val nearMatches = rankLocalVoiceScoreWindow(
             scored,
-            compareByDescending<LocalTitleCandidate> { localTitleMetadataCompleteness(it) }
-                .thenByDescending { it.releaseYear ?: Int.MIN_VALUE }
-                .thenByDescending {
-                    formatVoiceSearchImdbRating(it.imdbRating)?.toDoubleOrNull() ?: -1.0
-                },
+            candidateTieOrder,
         )
 
         // Candidate identity was deduplicated before scoring. Keep distinct catalog entries
         // with the same normalized title so genuine ties can be surfaced as ambiguous.
-        val best = nearMatches.firstOrNull() ?: return LocalTitleMatch.NoMatch
+        val best = nearMatches.firstOrNull() ?: return sequelFallback()
         if (nearMatches.size > 1) {
             // Multiple releases of the same canonical title are not a genuine title ambiguity
             // when the catalogue supplies distinct release years. The stable ranking above
