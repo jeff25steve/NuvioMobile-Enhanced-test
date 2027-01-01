@@ -21,6 +21,10 @@
     <string name="smart_streams_remember_description">下次記住此排序與你的篩選</string>
     <string name="smart_streams_section_resolution">解析度</string>
     <string name="smart_streams_section_hdr">HDR</string>
+    <string name="smart_streams_section_dynamic_range">動態範圍</string>
+    <string name="smart_streams_hdr_declared_sdr">標示為 SDR</string>
+    <string name="smart_streams_hdr_unlabelled">未標示</string>
+    <string name="smart_streams_dynamic_range_evidence">僅依來源標示。標示為 SDR 須有供應商明確提供的中繼資料。</string>
     <string name="smart_streams_section_video">視訊</string>
     <string name="smart_streams_section_audio">音訊</string>
     <string name="smart_streams_section_source">來源</string>

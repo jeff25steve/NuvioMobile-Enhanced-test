@@ -16,6 +16,8 @@ internal class SmartLabels(
     val sizeAny: String,
     val instantOnly: String,
     val showingLowQuality: String,
+    private val hdrDeclaredSdr: String = SmartHdrFilter.DECLARED_SDR.label,
+    private val hdrUnlabelled: String = SmartHdrFilter.UNLABELLED.label,
 ) {
     fun limit(value: SmartResolutionLimit): String = when (value) {
         SmartResolutionLimit.AUTO -> limitAuto
@@ -31,6 +33,12 @@ internal class SmartLabels(
     fun codec(value: SmartCodec): String = if (value == SmartCodec.OTHER) codecOther else value.label
 
     fun audio(value: SmartAudio): String = if (value == SmartAudio.STEREO) audioStereo else value.label
+
+    fun hdr(value: SmartHdrFilter): String = when (value) {
+        SmartHdrFilter.DECLARED_SDR -> hdrDeclaredSdr
+        SmartHdrFilter.UNLABELLED -> hdrUnlabelled
+        else -> value.label
+    }
 
     fun underSize(gb: Int): String = underSizeTemplate.fill(gb)
 
@@ -49,6 +57,8 @@ internal fun rememberSmartLabels(): SmartLabels = SmartLabels(
     bestQuality = stringResource(Res.string.smart_streams_mobile_best_quality),
     codecOther = stringResource(Res.string.smart_streams_codec_other),
     audioStereo = stringResource(Res.string.smart_streams_audio_stereo),
+    hdrDeclaredSdr = stringResource(Res.string.smart_streams_hdr_declared_sdr),
+    hdrUnlabelled = stringResource(Res.string.smart_streams_hdr_unlabelled),
     underSizeTemplate = stringResource(Res.string.smart_streams_chip_under_size),
     sizeUnderTemplate = stringResource(Res.string.smart_streams_size_under),
     sizeAny = stringResource(Res.string.smart_streams_size_any),

@@ -65,6 +65,8 @@ internal data class SmartStreamInfo(
     val instant: SmartInstant,
     val isLowQuality: Boolean,
     val languages: SmartStreamLanguages = SmartStreamLanguages(emptySet(), multiAudio = false),
+    // A provider label, not a decoded-output measurement. Null HDR alone cannot prove SDR.
+    val hasDeclaredSdr: Boolean = false,
 ) {
     fun summary(instantLabel: String?): String = listOfNotNull(
         resolution?.label,
@@ -148,6 +150,7 @@ internal object SmartStreamQuality {
         val candidateSources: List<String?>,
         val badgeNames: List<String>,
         val parsedLanguages: List<String>,
+        val parsedHdr: List<String>,
         val videoSize: Long?,
         val cacheState: StreamDebridCacheState?,
         val fallbackInstant: SmartInstant,
@@ -157,6 +160,8 @@ internal object SmartStreamQuality {
         candidateSources = StreamBadgeMatcher.candidateSources(stream),
         badgeNames = stream.badges.map { it.name },
         parsedLanguages = stream.clientResolve?.stream?.raw?.parsed?.languages.orEmpty().toList(),
+        // Joining entries would conflate listOf("SDR", "unknown") with listOf("SDR unknown").
+        parsedHdr = stream.clientResolve?.stream?.raw?.parsed?.hdr.orEmpty().toList(),
         videoSize = stream.behaviorHints.videoSize,
         cacheState = stream.debridCacheStatus?.state,
         fallbackInstant = fallbackInstant(stream),
@@ -172,10 +177,12 @@ internal object SmartStreamQuality {
         }.joinToString(" ").lowercase()
         val text = raw.replace(separators, " ")
         val parsed = stream.clientResolve?.stream?.raw?.parsed
+        val parsedHdr = parsed?.hdr.orEmpty()
+        val hdr = readHdr(text, parsedHdr)
 
         return SmartStreamInfo(
             resolution = readResolution(text, parsed?.resolution),
-            hdr = readHdr(text, parsed?.hdr.orEmpty()),
+            hdr = hdr,
             codec = readCodec(text, parsed?.codec),
             audio = readAudio(text),
             source = readSource(text, parsed?.quality),
@@ -183,6 +190,11 @@ internal object SmartStreamQuality {
             instant = readInstant(stream, raw),
             isLowQuality = lowQuality.containsMatchIn(text) && !webdl.containsMatchIn(text) && !bluray.containsMatchIn(text),
             languages = SmartLanguageReader.read(raw, text, parsed?.languages.orEmpty()),
+            // Only exact, bounded structured evidence may establish a declared SDR label.
+            // Positive HDR evidence wins over conflicting SDR text from any existing source.
+            hasDeclaredSdr = hdr == null && parsedHdr.any {
+                it.length <= 16 && it.trim().equals("SDR", ignoreCase = true)
+            },
         )
     }
 

@@ -21,6 +21,10 @@
     <string name="smart_streams_remember_description">Remember this sort and your filters next time</string>
     <string name="smart_streams_section_resolution">RESOLUTION</string>
     <string name="smart_streams_section_hdr">HDR</string>
+    <string name="smart_streams_section_dynamic_range">DYNAMIC RANGE</string>
+    <string name="smart_streams_hdr_declared_sdr">Declared SDR</string>
+    <string name="smart_streams_hdr_unlabelled">Unlabelled</string>
+    <string name="smart_streams_dynamic_range_evidence">Source labels only. Declared SDR requires explicit provider metadata.</string>
     <string name="smart_streams_section_video">VIDEO</string>
     <string name="smart_streams_section_audio">AUDIO</string>
     <string name="smart_streams_section_source">SOURCE</string>

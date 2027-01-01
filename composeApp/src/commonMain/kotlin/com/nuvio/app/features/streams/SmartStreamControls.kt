@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,10 +20,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.stopScroll
@@ -44,6 +47,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +57,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -365,7 +373,7 @@ private fun activeFilterChips(filters: SmartStreamFilters, labels: SmartLabels):
         add(SmartFilterChip(value.label) { updateFilters { it.copy(resolutions = it.resolutions - value) } })
     }
     SmartHdrFilter.entries.filter { it in filters.hdr }.forEach { value ->
-        add(SmartFilterChip(value.label) { updateFilters { it.copy(hdr = it.hdr - value) } })
+        add(SmartFilterChip(labels.hdr(value)) { updateFilters { it.copy(hdr = it.hdr - value) } })
     }
     SmartCodec.entries.filter { it in filters.codecs }.forEach { value ->
         add(SmartFilterChip(labels.codec(value)) { updateFilters { it.copy(codecs = it.codecs - value) } })
@@ -385,12 +393,21 @@ private fun activeFilterChips(filters: SmartStreamFilters, labels: SmartLabels):
     }
 }
 
+/**
+ * Android modal windows establish their own density. Retain a larger inherited
+ * accessibility scale only on the same display density; otherwise keep the
+ * actual modal implementation (including platform nonlinear font scaling).
+ */
+internal fun smartSheetContentDensity(inherited: Density, modal: Density): Density =
+    if (inherited.density == modal.density && inherited.fontScale > modal.fontScale) inherited else modal
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SmartSheet(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
+    val inheritedDensity = LocalDensity.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val close: () -> Unit = {
@@ -402,15 +419,18 @@ private fun SmartSheet(
         if (closing) scrollState.stopScroll()
     }
     NuvioModalBottomSheet(onDismissRequest = close, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState, enabled = !closing)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            content(close)
+        val contentDensity = smartSheetContentDensity(inheritedDensity, LocalDensity.current)
+        CompositionLocalProvider(LocalDensity provides contentDensity) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState, enabled = !closing)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                content(close)
+            }
         }
     }
 }
@@ -548,40 +568,108 @@ private fun <T> ChipSection(
     options: List<T>,
     selected: Set<T>,
     label: (T) -> String,
+    description: String? = null,
+    preferWideLabels: Boolean = false,
     onToggle: (T) -> Unit,
 ) {
     val colors = MaterialTheme.nuvio.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(title)
+        if (description != null) {
+            Text(description, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+        }
+        if (preferWideLabels) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // In a narrow sheet the longer source-evidence labels should
+                // have their own row at large text, rather than compete for
+                // the remaining width of a compact FlowRow.
+                val expanded = LocalDensity.current.fontScale >= 1.3f && maxWidth < 480.dp
+                ChipSectionChoices(options, selected, label, onToggle, expanded)
+            }
+        } else {
+            ChipSectionChoices(options, selected, label, onToggle, expanded = false)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChipSectionChoices(
+    options: List<T>,
+    selected: Set<T>,
+    label: (T) -> String,
+    onToggle: (T) -> Unit,
+    expanded: Boolean,
+) {
+    val choices: @Composable () -> Unit = {
+        options.forEach { option ->
+            SmartFilterChoiceChip(
+                text = label(option),
+                isSelected = option in selected,
+                onToggle = { onToggle(option) },
+                expanded = expanded,
+            )
+        }
+    }
+    if (expanded) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) { choices() }
+    } else {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) { choices() }
+    }
+}
+
+@Composable
+private fun SmartFilterChoiceChip(
+    text: String,
+    isSelected: Boolean,
+    onToggle: () -> Unit,
+    expanded: Boolean,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    val shape = if (expanded) RoundedCornerShape(18.dp) else CircleShape
+    val width = if (expanded) Modifier.fillMaxWidth() else Modifier
+    // Keep an independent measured 48dp touch target while the visual
+    // capsule can expand vertically with its complete text.
+    Box(
+        modifier = width
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(shape)
+            .toggleable(
+                value = isSelected,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            )
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = width
+                .heightIn(min = 36.dp)
+                .clip(shape)
+                .background(if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.surfaceCard)
+                .border(
+                    1.dp,
+                    if (isSelected) colors.accent.copy(alpha = 0.6f) else colors.borderDefault,
+                    shape,
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            options.forEach { option ->
-                val isSelected = option in selected
-                Box(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.surfaceCard)
-                        .border(
-                            1.dp,
-                            if (isSelected) colors.accent.copy(alpha = 0.6f) else colors.borderDefault,
-                            CircleShape,
-                        )
-                        .clickable { onToggle(option) }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label(option),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = if (isSelected) colors.textPrimary else colors.textSecondary,
-                    )
-                }
-            }
+            Text(
+                text = text,
+                modifier = width,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (isSelected) colors.textPrimary else colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -716,10 +804,12 @@ private fun SmartFilterSections(filters: SmartStreamFilters, labels: SmartLabels
         onToggle = { value -> updateFilters { it.copy(resolutions = it.resolutions.toggle(value)) } },
     )
     ChipSection(
-        title = stringResource(Res.string.smart_streams_section_hdr),
+        title = stringResource(Res.string.smart_streams_section_dynamic_range),
         options = SmartHdrFilter.entries,
         selected = filters.hdr,
-        label = { it.label },
+        label = labels::hdr,
+        description = stringResource(Res.string.smart_streams_dynamic_range_evidence),
+        preferWideLabels = true,
         onToggle = { value -> updateFilters { it.copy(hdr = it.hdr.toggle(value)) } },
     )
     ChipSection(
