@@ -19,13 +19,24 @@ class PlayerMovieRecommendationTest {
     fun playbackTicksReuseTheSameOrderedCandidatesUntilAnInputChanges() {
         val runtime = PlayerScreenRuntime(testPlayerScreenArgs())
         val source = List(14) { MetaPreview(id = "tt$it", type = "movie", name = "Movie $it") }
-        runtime.playerMoreLikeThis = source
-        val first = runtime.movieRecommendationCandidates
-        assertEquals(source.take(10), first)
-        repeat(16) {
-            runtime.playbackSnapshot = PlayerPlaybackSnapshot(positionMs = it * 250L, durationMs = 7200000L)
-            assertSame(first, runtime.movieRecommendationCandidates)
+        var reads = 0
+        runtime.playerMoreLikeThis = object : AbstractList<MetaPreview>() {
+            override val size get() = source.size
+            override fun get(index: Int): MetaPreview {
+                reads++
+                return source[index]
+            }
         }
+        val expected = source.take(10)
+        val first = runtime.movieRecommendationCandidates
+        for (tick in 0..28_800) {
+            runtime.playbackSnapshot = PlayerPlaybackSnapshot(
+                positionMs = tick * 250L, durationMs = 7_200_000L, isEnded = tick == 28_800,
+            )
+            assertEquals(expected, runtime.movieRecommendationCandidates)
+        }
+        assertEquals(10, reads)
+        assertSame(first, runtime.movieRecommendationCandidates)
         runtime.watchedUiState = WatchedUiState(watchedKeys = setOf(watchedItemKey("film", "tt0")))
         assertEquals(source.drop(1).take(10), runtime.movieRecommendationCandidates)
         runtime.args = runtime.args.copy(parentMetaId = "tt1")
