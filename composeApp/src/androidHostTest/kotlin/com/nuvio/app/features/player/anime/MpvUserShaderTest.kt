@@ -165,6 +165,24 @@ class MpvUserShaderTest {
     }
 
     @Test
+    fun exactProductionPlanLimitsQualityTargetMemoryWithoutChangingOutput() {
+        val chain = restore + darken + thin + upscale + finalSharpen
+        val hd = AnimeShaderEffect.planFor(chain, 1920, 1080, 2400, 1080)
+        val hdLayout = planMpvRenderTargets(hd)
+        assertEquals(23, hd.passes.size)
+        assertEquals(MpvTextureSize(2560, 1440), hd.outputSize)
+        assertEquals(7, hdLayout.slots.size)
+        assertTrue(hdLayout.passSlots.all { it != null })
+
+        val uhd = AnimeShaderEffect.planFor(chain, 3840, 2160, 2400, 1080)
+        val uhdLayout = planMpvRenderTargets(uhd)
+        assertEquals(18, uhd.passes.size)
+        assertEquals(MpvTextureSize(3840, 2160), uhd.outputSize)
+        assertEquals(5, uhdLayout.slots.size)
+        assertNull(uhdLayout.passSlots.last())
+    }
+
+    @Test
     fun fitsPortraitVideoToTheDisplay() {
         assertEquals(
             MpvTextureSize(1080, 1920),
