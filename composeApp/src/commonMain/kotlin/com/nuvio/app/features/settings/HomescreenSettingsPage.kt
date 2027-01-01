@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -381,9 +386,10 @@ internal fun LazyListScope.homescreenSettingsContent(
 }
 
 @Composable
-private fun HeroStyleOptions(
+internal fun HeroStyleOptions(
     isTablet: Boolean,
     selectedStyle: HomeHeroStyle,
+    onStyleSelected: (HomeHeroStyle) -> Unit = HomeCatalogSettingsRepository::setHeroStyle,
 ) {
     SettingsGroup(isTablet = isTablet) {
         Column(
@@ -404,28 +410,48 @@ private fun HeroStyleOptions(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HeroStyleOption(
-                    modifier = Modifier.weight(1f),
-                    style = HomeHeroStyle.FULL_BLEED,
-                    selectedStyle = selectedStyle,
-                    title = stringResource(Res.string.settings_homescreen_hero_style_full_bleed),
-                    description = stringResource(
-                        Res.string.settings_homescreen_hero_style_full_bleed_description,
-                    ),
-                )
-                HeroStyleOption(
-                    modifier = Modifier.weight(1f),
-                    style = HomeHeroStyle.CARD,
-                    selectedStyle = selectedStyle,
-                    title = stringResource(Res.string.settings_homescreen_hero_style_card),
-                    description = stringResource(
-                        Res.string.settings_homescreen_hero_style_card_description,
-                    ),
-                )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val largeText = LocalDensity.current.fontScale >= 1.3f
+                val stacked = largeText && maxWidth < 480.dp
+                val fullBleed: @Composable (Modifier) -> Unit = { modifier ->
+                    HeroStyleOption(
+                        modifier = modifier,
+                        style = HomeHeroStyle.FULL_BLEED,
+                        selectedStyle = selectedStyle,
+                        title = stringResource(Res.string.settings_homescreen_hero_style_full_bleed),
+                        description = stringResource(Res.string.settings_homescreen_hero_style_full_bleed_description),
+                        largeText = largeText,
+                        onStyleSelected = onStyleSelected,
+                    )
+                }
+                val card: @Composable (Modifier) -> Unit = { modifier ->
+                    HeroStyleOption(
+                        modifier = modifier,
+                        style = HomeHeroStyle.CARD,
+                        selectedStyle = selectedStyle,
+                        title = stringResource(Res.string.settings_homescreen_hero_style_card),
+                        description = stringResource(Res.string.settings_homescreen_hero_style_card_description),
+                        largeText = largeText,
+                        onStyleSelected = onStyleSelected,
+                    )
+                }
+                if (stacked) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        fullBleed(Modifier.fillMaxWidth())
+                        card(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        fullBleed(Modifier.weight(1f))
+                        card(Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -439,6 +465,8 @@ private fun HeroStyleOption(
     selectedStyle: HomeHeroStyle,
     title: String,
     description: String,
+    largeText: Boolean,
+    onStyleSelected: (HomeHeroStyle) -> Unit,
 ) {
     val selected = selectedStyle == style
     val containerColor = if (selected) {
@@ -450,7 +478,11 @@ private fun HeroStyleOption(
     Surface(
         modifier = modifier
             .heightIn(min = if (selected) 92.dp else 88.dp)
-            .clickable { HomeCatalogSettingsRepository.setHeroStyle(style) },
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = { onStyleSelected(style) },
+            ),
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
     ) {
@@ -463,14 +495,14 @@ private fun HeroStyleOption(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                maxLines = if (largeText) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
+                maxLines = if (largeText) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
