@@ -1,6 +1,8 @@
 package com.nuvio.app.features.details
 
 import com.nuvio.app.features.tmdb.TmdbEntityKind
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -285,6 +287,19 @@ internal fun parseCreditIdentity(
     return source.copy(wikiId = subject, mazeId = maze ?: source.mazeId)
 }
 
+/** Only a structurally valid empty SPARQL SELECT can establish absence of a mapping. */
+private fun verifiedEmptyExplicitMapping(body: String, request: PublicCreditIdentityRequest): Boolean {
+    if (request.expectedLookup == null || request.expectedSubject != null || request.localClickedName != null) return false
+    val root = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return false
+    // An ASK result (or a mixed ASK/SELECT envelope) is not evidence of an empty SELECT.
+    if (root.containsKey("boolean")) return false
+    val variables = (root["head"] as? JsonObject)?.get("vars") as? JsonArray ?: return false
+    val names = variables.map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull ?: return false }
+    if (names.size != 3 || names.toSet() != setOf("subject", "lookup", "maze")) return false
+    val rows = (root["results"] as? JsonObject)?.get("bindings") as? JsonArray ?: return false
+    return rows.isEmpty()
+}
+
 internal suspend fun resolveCreditIdentity(
     source: CreditSource,
     kind: CreditKind,
@@ -296,5 +311,16 @@ internal suspend fun resolveCreditIdentity(
     val request = creditIdentityRequest(source, kind, tmdbId, clickedName, language) ?: return source
     val body = load(request.query) ?: return source
     // Parsing has no suspension; network cancellation is deliberately not swallowed.
-    return runCatching { parseCreditIdentity(body, source, kind, request) }.getOrDefault(source)
+    val resolved = runCatching { parseCreditIdentity(body, source, kind, request) }.getOrDefault(source)
+    if (resolved != source || kind == CreditKind.PERSON || source.wikiId != null ||
+        tmdbId == null || tmdbId <= 0 || !verifiedEmptyExplicitMapping(body, request)
+    ) return resolved
+
+    // A genuinely absent external-company/network mapping is not a contradictory identity.
+    // Reuse the exact origin relationship + locally unique label proof, never a global name search.
+    val origin = creditIdentityFromTitle(source, kind, clickedName, language) ?: return source
+    currentCoroutineContext().ensureActive()
+    val originBody = load(origin.query) ?: return source
+    currentCoroutineContext().ensureActive()
+    return runCatching { parseCreditIdentity(originBody, source, kind, origin) }.getOrDefault(source)
 }
