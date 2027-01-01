@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,6 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.*
 import nuvio.composeapp.generated.resources.*
@@ -36,15 +43,63 @@ internal fun SubtitleAppearanceSettings(
 ) {
     var showFonts by remember { mutableStateOf(false) }
     var colorTarget by remember { mutableStateOf<String?>(null) }
+    // A temporary viewing condition, never a subtitle preference.
+    var brightPreview by remember { mutableStateOf(false) }
+    val darkScene = stringResource(Res.string.subtitle_preview_dark_scene)
+    val brightScene = stringResource(Res.string.subtitle_preview_bright_scene)
+    val previewLabelColor = if (brightPreview) Color(0xFF182A35) else Color.White.copy(alpha = 0.7f)
+    val previewActionColor = if (brightPreview) Color(0xFF182A35) else Color.White
+    val backdrop = remember(brightPreview) {
+        Brush.linearGradient(
+            if (brightPreview) listOf(Color(0xFFEBE8DD), Color(0xFFBFC6C8), Color(0xFFF4F0E7))
+            else listOf(Color(0xFF182A35), Color(0xFF53646B), Color(0xFF1C2934)),
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(
-            Modifier.fillMaxWidth().background(
-                Brush.linearGradient(listOf(Color(0xFF182A35), Color(0xFF53646B), Color(0xFF1C2934))),
+            Modifier.fillMaxWidth().testTag("subtitle-appearance-preview").background(
+                backdrop,
                 RoundedCornerShape(16.dp),
             ).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(Res.string.subtitle_preview), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+            val currentScene = if (brightPreview) brightScene else darkScene
+            val previewAction = if (brightPreview) darkScene else brightScene
+            if (LocalDensity.current.fontScale >= 1.3f) {
+                // At accessibility text sizes the real labels get the full
+                // measured width, rather than an intrinsic FlowRow slot.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(Res.string.subtitle_preview),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = previewLabelColor,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    TextButton(
+                        onClick = { brightPreview = !brightPreview },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .semantics { stateDescription = currentScene },
+                        colors = ButtonDefaults.textButtonColors(contentColor = previewActionColor),
+                    ) {
+                        Text(previewAction, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                    }
+                }
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(Res.string.subtitle_preview), color = previewLabelColor, style = MaterialTheme.typography.labelMedium)
+                    TextButton(
+                        onClick = { brightPreview = !brightPreview },
+                        modifier = Modifier.semantics { stateDescription = currentScene },
+                        colors = ButtonDefaults.textButtonColors(contentColor = previewActionColor),
+                    ) {
+                        Text(previewAction)
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth().heightIn(min = 88.dp), contentAlignment = Alignment.Center) {
                 StyledSubtitleText(stringResource(Res.string.subtitle_preview_text), style)
             }
