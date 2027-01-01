@@ -5,7 +5,6 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
-import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -63,7 +62,7 @@ internal object AiostreamsAss {
 internal class AiostreamsAssEngine(
     context: Context,
     private val tunneling: Boolean,
-) : Player.Listener, VideoFrameMetadataListener, ComponentCallbacks2 {
+) : Player.Listener, ComponentCallbacks2 {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val fontsDir = File(this.context.cacheDir, "attached-fonts")
@@ -85,17 +84,13 @@ internal class AiostreamsAssEngine(
     private var readBack: String? = Extractors.ANY_TRACK
 
     @Volatile
-    private var delayUs = 0L
-
-    @Volatile
-    private var lastFrameAtNs = 0L
-
-    @Volatile
     private var shown = false
 
     private var fontSource: DataSource.Factory? = null
     private var fonts: AttachedFonts? = null
     private var player: ExoPlayer? = null
+    private var frameOwner: Any? = null
+    private var frameMetadataListener: VideoFrameMetadataListener? = null
     private var stage: PlayerView? = null
     private var embeddedKey: String? = null
     private var externalKey: String? = null
@@ -113,9 +108,12 @@ internal class AiostreamsAssEngine(
     private val clock = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             val player = player ?: return
+            val owner = frameOwner ?: return
             if (!tunneling || !player.isPlaying) return
-            if (System.nanoTime() - lastFrameAtNs > FRAMES_STOPPED_NS) {
-                ass.render(player.currentPosition * 1000 - delayUs, frameTimeNanos)
+            if (ass.needsFrameFallback(owner, System.nanoTime(), FRAMES_STOPPED_NS)) {
+                assPresentationUsFromPositionMs(player.currentPosition)?.let {
+                    ass.renderFallback(owner, it, frameTimeNanos, System.nanoTime(), FRAMES_STOPPED_NS)
+                }
             }
             Choreographer.getInstance().postFrameCallback(this)
         }
@@ -129,6 +127,7 @@ internal class AiostreamsAssEngine(
 
     fun reset(fontSource: DataSource.Factory) {
         externalGeneration.invalidate()
+        frameOwner?.let(ass::retireFrameOwner)
         this.fontSource = fontSource
         closeFonts()
         readBack = Extractors.ANY_TRACK
@@ -187,7 +186,13 @@ internal class AiostreamsAssEngine(
         if (released) return
         this.player?.let(::unbind)
         this.player = player
-        player.setVideoFrameMetadataListener(this)
+        val owner = ass.beginFrameOwner()
+        frameOwner = owner
+        val metadataListener = VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, _, _ ->
+            ass.render(owner, presentationTimeUs, releaseTimeNs, metadataArrivalNs = System.nanoTime())
+        }
+        frameMetadataListener = metadataListener
+        player.setVideoFrameMetadataListener(metadataListener)
         player.addListener(this)
         onVideoSizeChanged(player.videoSize)
         onTracksChanged(player.currentTracks)
@@ -196,8 +201,11 @@ internal class AiostreamsAssEngine(
 
     fun unbind(player: ExoPlayer) {
         if (this.player !== player) return
+        frameOwner?.let(ass::retireFrameOwner)
+        frameOwner = null
         Choreographer.getInstance().removeFrameCallback(clock)
-        player.clearVideoFrameMetadataListener(this)
+        frameMetadataListener?.let(player::clearVideoFrameMetadataListener)
+        frameMetadataListener = null
         player.removeListener(this)
         this.player = null
     }
@@ -225,10 +233,7 @@ internal class AiostreamsAssEngine(
     }
 
     fun setSubtitleDelayMs(delayMs: Int) {
-        val next = delayMs * 1000L
-        if (next == delayUs) return
-        delayUs = next
-        ass.invalidate()
+        ass.setSubtitleDelayUs(delayMs * 1000L)
     }
 
     suspend fun showExternal(
@@ -277,16 +282,6 @@ internal class AiostreamsAssEngine(
         context.unregisterComponentCallbacks(this)
         closeFonts()
         ass.release()
-    }
-
-    override fun onVideoFrameAboutToBeRendered(
-        presentationTimeUs: Long,
-        releaseTimeNs: Long,
-        format: Format,
-        mediaFormat: MediaFormat?,
-    ) {
-        lastFrameAtNs = System.nanoTime()
-        ass.render(presentationTimeUs - delayUs, releaseTimeNs)
     }
 
     override fun onRenderedFirstFrame() {

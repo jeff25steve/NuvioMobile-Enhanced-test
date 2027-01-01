@@ -6,10 +6,11 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.util.Log
 import android.view.Surface
 import android.view.SurfaceHolder
-import android.util.Log
 import android.view.SurfaceView
+import androidx.media3.common.C
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -85,11 +86,7 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
     @Volatile
     private var file = 0
 
-    @Volatile
-    private var timeUs = 0L
-
-    @Volatile
-    private var atNanos = 0L
+    private val frameTimeline = AssFrameTimeline()
 
     // Touched on the worker only.
     private var native = 0L
@@ -109,6 +106,7 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
     private var height = 0
     private var layout = AssLayout()
     private var drawn = 0L
+    private var previousBlendNs = 0L
 
     init {
         worker.post {
@@ -135,7 +133,8 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
             override fun line(track: String, startMs: Long, durationMs: Long, line: ByteArray) = queue(opened) {
                 val lines = recent.getOrPut(track) { ArrayDeque() }
                 lines += Line(startMs, durationMs, line)
-                while (lines.isNotEmpty() && lines.first().endMs < timeUs / 1000 - KEPT_MS) lines.removeFirst()
+                val keepAfterMs = frameTimeline.scriptTimeUsOrZero() / 1000 - KEPT_MS
+                while (lines.isNotEmpty() && lines.first().endMs < keepAfterMs) lines.removeFirst()
                 if (track == shown) tracks[track]?.let { nativeAddLine(it, line, startMs, durationMs) }
                 if (overrideFonts(line, wanted.getOrPut(track) { HashSet() }) && track == shown) giveFonts()
             }
@@ -144,6 +143,7 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
 
     /** Lets go of the last file's tracks and fonts, before the next file's reader queues its own. */
     fun reset() {
+        frameTimeline.resetSource()
         file++
         queue {
             freeTracks()
@@ -200,19 +200,40 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
     /** Megabytes of drawn subtitles libass keeps, 0 for its own limit. */
     fun setCacheLimit(mb: Int) = queue { nativeSetCacheLimit(native, mb) }
 
-    /** Draws what shows at `timeUs` of the script, for the frame the screen shows at `atNanos`. */
-    fun render(timeUs: Long, atNanos: Long) {
-        this.timeUs = timeUs
-        this.atNanos = atNanos
+    fun beginFrameOwner(): Any = frameTimeline.beginOwner()
+
+    fun retireFrameOwner(owner: Any) {
+        if (frameTimeline.retireOwner(owner)) invalidate()
+    }
+
+    fun needsFrameFallback(owner: Any, nowNs: Long, timeoutNs: Long): Boolean =
+        frameTimeline.needsFallback(owner, nowNs, timeoutNs)
+
+    fun setSubtitleDelayUs(delayUs: Long) {
+        if (frameTimeline.setDelayUs(delayUs)) invalidate()
+    }
+
+    /** Keep raw presentation time so a delay change can redraw even without a new video frame. */
+    fun render(
+        owner: Any,
+        presentationTimeUs: Long,
+        atNanos: Long,
+        metadataArrivalNs: Long = C.TIME_UNSET,
+    ) {
+        if (frameTimeline.publish(owner, presentationTimeUs, atNanos, metadataArrivalNs)) scheduleDraw()
+    }
+
+    fun renderFallback(owner: Any, presentationTimeUs: Long, atNanos: Long, nowNs: Long, timeoutNs: Long) {
+        if (frameTimeline.publishFallback(owner, presentationTimeUs, atNanos, nowNs, timeoutNs)) scheduleDraw()
+    }
+
+    private fun scheduleDraw() {
         frames.incrementAndGet()
         if (scheduled.compareAndSet(false, true)) worker.post(draw)
     }
 
     /** Draws the last moment again, as something other than time changed. */
-    fun invalidate() {
-        atNanos = 0
-        redraw()
-    }
+    fun invalidate() = redraw()
 
     fun setLayout(layout: AssLayout) = worker.post {
         this.layout = layout
@@ -254,11 +275,14 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
         done.await(2, TimeUnit.SECONDS)
     }
 
-    fun release() = worker.post {
-        freeTracks()
-        nativeRelease(native)
-        native = 0L
-        thread.quitSafely()
+    fun release(): Boolean {
+        frameTimeline.resetSource()
+        return worker.post {
+            freeTracks()
+            nativeRelease(native)
+            native = 0L
+            thread.quitSafely()
+        }
     }
 
     private fun queue(opened: Int, change: () -> Unit) = queue { if (opened == file) change() }
@@ -309,21 +333,39 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
     private fun draw(force: Boolean) {
         apply()
         if (native == 0L || surface == null) return
-        val track = shown?.let(tracks::get) ?: 0L
+        val frame = frameTimeline.snapshot()
+        val track = if (frame.hasFrame) shown?.let(tracks::get) ?: 0L else 0L
+        if (!frameTimeline.admitsPublication(frame.revision)) return
         val start = System.nanoTime()
-        val changed = nativeRender(native, track, timeUs / 1000, force || track != drawn)
-        drawn = track
+        val changed = nativeRender(native, track, frame.scriptTimeUs / 1000, force || track != drawn)
         if (!changed) return
         val rendered = System.nanoTime()
-        if (!nativeDraw(native)) return
-        val now = System.nanoTime()
-        renders.add(rendered - start)
-        blends.add(now - rendered)
-        // Posted a refresh ahead of the video frame, so both show together.
-        val wait = atNanos - now - REFRESH_NANOS
+        // Explicit redraws are immediate: keep the current raw frame but not its old deadline.
+        val atNanos = if (force) 0L else frame.releaseTimeNs
+        val wait = assFrameWaitNs(atNanos, rendered, previousBlendNs)
         if (wait > 0) SystemClock.sleep(wait / 1_000_000)
-        else if (atNanos != 0L && wait < -REFRESH_NANOS) late.incrementAndGet()
-        nativePost(native)
+        // Do not acquire or hold a native window lock across deadline wait or stale revision.
+        if (!frameTimeline.admitsPublication(frame.revision)) return
+        val blendStart = System.nanoTime()
+        if (!nativeDraw(native)) return
+
+        // nativeDraw acquired the window buffer. Every path must unlockAndPost exactly once.
+        // If ownership/delay retired during blend, post a cleared buffer, never the stale images.
+        var admitted = false
+        var blended = blendStart
+        try {
+            blended = System.nanoTime()
+            admitted = frameTimeline.admitsPublication(frame.revision)
+        } finally {
+            nativePost(native, discard = !admitted)
+            drawn = if (admitted) track else 0L
+        }
+        previousBlendNs = (blended - blendStart).coerceAtLeast(0L)
+        if (admitted) {
+            renders.add(rendered - start)
+            blends.add(previousBlendNs)
+            if (assFrameIsLate(atNanos, blended)) late.incrementAndGet()
+        }
     }
 
     // mpv's configure_ass(): its own options reach ASS only as far as the override allows.
@@ -364,7 +406,6 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
 
         /** A 1080p picture: subtitles drawn larger only cost more to blend. */
         const val MAX_PIXELS = 1920 * 1080
-        const val REFRESH_NANOS = 8_000_000L
 
         /** Lines a track keeps from before the playhead, for one it shows later; signs can stay up a while. */
         const val KEPT_MS = 30_000L
@@ -421,7 +462,7 @@ internal class AssSurface(context: Context, font: () -> File) : SurfaceHolder.Ca
         external fun nativeDraw(handle: Long): Boolean
 
         @JvmStatic
-        external fun nativePost(handle: Long)
+        external fun nativePost(handle: Long, discard: Boolean)
 
         @JvmStatic
         external fun nativeRelease(handle: Long)
