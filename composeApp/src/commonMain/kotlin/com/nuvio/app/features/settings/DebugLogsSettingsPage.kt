@@ -16,25 +16,37 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.logging.InAppLogLevel
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.ScreenActivityEffect
+import kotlinx.atomicfu.atomic
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs_description
@@ -44,6 +56,11 @@ import nuvio.composeapp.generated.resources.settings_advanced_debugging_empty
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_filter_all
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_filter_category
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_filter_level
+import nuvio.composeapp.generated.resources.settings_advanced_debugging_find_visible
+import nuvio.composeapp.generated.resources.settings_advanced_debugging_close_find
+import nuvio.composeapp.generated.resources.settings_advanced_debugging_find_label
+import nuvio.composeapp.generated.resources.settings_advanced_debugging_no_keyword_matches
+import nuvio.composeapp.generated.resources.settings_advanced_debugging_showing_keyword_matches
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_log_viewer_description
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_no_filter_matches
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_showing_logs
@@ -51,7 +68,6 @@ import nuvio.composeapp.generated.resources.settings_advanced_section_debugging
 import org.jetbrains.compose.resources.stringResource
 
 private const val ALL_FILTER_VALUE = "__all__"
-private const val MAX_DISPLAYED_LOG_LINES = 500
 
 internal fun LazyListScope.debugLogsSettingsContent(
     isTablet: Boolean,
@@ -74,6 +90,19 @@ private fun DebugLogsSection(
     val logEntries by InAppLogger.entries.collectAsState()
     var selectedCategory by rememberSaveable { mutableStateOf(ALL_FILTER_VALUE) }
     var selectedLevel by rememberSaveable { mutableStateOf(ALL_FILTER_VALUE) }
+    // A user may paste a private fragment into this field: never save the text.
+    var keywordOpen by remember { mutableStateOf(false) }
+    var keyword by remember { mutableStateOf("") }
+    val screenActive = LocalScreenActive.current
+    val currentScreenActive by rememberUpdatedState(screenActive)
+    val copyLifetime = remember { atomic(true) }
+    DisposableEffect(copyLifetime) { onDispose { copyLifetime.value = false } }
+    ScreenActivityEffect(Unit) { active ->
+        if (!active) {
+            keyword = ""
+            keywordOpen = false
+        }
+    }
 
     val categoryOptions = buildList {
         add(ALL_FILTER_VALUE)
@@ -86,15 +115,21 @@ private fun DebugLogsSection(
         add(ALL_FILTER_VALUE)
         addAll(InAppLogLevel.values().map { it.label })
     }
+    val renderedCategory = selectedCategory
+    val renderedLevel = selectedLevel
+    val renderedKeyword = keyword.trim()
+    val keywordActive = renderedKeyword.isNotEmpty()
     val filteredEntries = logEntries.filter { entry ->
-        (selectedCategory == ALL_FILTER_VALUE || entry.category == selectedCategory) &&
-            (selectedLevel == ALL_FILTER_VALUE || entry.level.label == selectedLevel)
+        (renderedCategory == ALL_FILTER_VALUE || entry.category == renderedCategory) &&
+            (renderedLevel == ALL_FILTER_VALUE || entry.level.label == renderedLevel)
     }
-    val displayedEntries = filteredEntries.takeLast(MAX_DISPLAYED_LOG_LINES)
+    val displayedEntries = visibleDebugLogMatches(filteredEntries, renderedKeyword)
     val logText = displayedEntries.joinToString(separator = "\n") { it.line }
     val viewerText = when {
         logEntries.isEmpty() -> stringResource(Res.string.settings_advanced_debugging_empty)
         filteredEntries.isEmpty() -> stringResource(Res.string.settings_advanced_debugging_no_filter_matches)
+        keywordActive && displayedEntries.isEmpty() ->
+            stringResource(Res.string.settings_advanced_debugging_no_keyword_matches)
         else -> logText
     }
 
@@ -110,6 +145,14 @@ private fun DebugLogsSection(
                 levelOptions = levelOptions,
                 selectedLevel = selectedLevel,
                 onLevelSelected = { selectedLevel = it },
+                hasVisibleWindow = filteredEntries.isNotEmpty(),
+                keywordOpen = keywordOpen,
+                keyword = keyword,
+                onKeywordOpenChange = { open ->
+                    keywordOpen = open
+                    if (!open) keyword = ""
+                },
+                onKeywordChange = { keyword = it },
                 isTablet = isTablet,
             )
             SettingsGroupDivider(isTablet = isTablet)
@@ -124,7 +167,15 @@ private fun DebugLogsSection(
                 searchAnchorKey = "debug-copy-logs",
                 highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                 onClick = {
-                    clipboardManager.setText(AnnotatedString(logText))
+                    // A queued action must not copy a previous, broader query or
+                    // lines already cleared/evicted from the in-memory buffer.
+                    if (copyLifetime.value && currentScreenActive &&
+                        selectedCategory == renderedCategory && selectedLevel == renderedLevel &&
+                        keyword.trim() == renderedKeyword &&
+                        debugLogCopyEntriesStillRetained(displayedEntries, InAppLogger.entries.value)
+                    ) {
+                        clipboardManager.setText(AnnotatedString(logText))
+                    }
                 },
             )
             SettingsGroupDivider(isTablet = isTablet)
@@ -145,9 +196,11 @@ private fun DebugLogsSection(
                 Box(modifier = anchorModifier.fillMaxWidth()) {
                     DebugLogTextPanel(
                         text = viewerText,
-                        isEmpty = logEntries.isEmpty() || filteredEntries.isEmpty(),
+                        isEmpty = displayedEntries.isEmpty(),
                         displayedCount = displayedEntries.size,
                         filteredCount = filteredEntries.size,
+                        keywordActive = keywordActive,
+                        visibleWindowCount = minOf(filteredEntries.size, DEBUG_LOG_VISIBLE_LIMIT),
                         retainedCount = logEntries.size,
                         retainedLimit = InAppLogger.maxRetainedEntries,
                         isTablet = isTablet,
@@ -166,6 +219,11 @@ private fun DebugLogFilterPanel(
     levelOptions: List<String>,
     selectedLevel: String,
     onLevelSelected: (String) -> Unit,
+    hasVisibleWindow: Boolean,
+    keywordOpen: Boolean,
+    keyword: String,
+    onKeywordOpenChange: (Boolean) -> Unit,
+    onKeywordChange: (String) -> Unit,
     isTablet: Boolean,
 ) {
     Column(
@@ -186,6 +244,46 @@ private fun DebugLogFilterPanel(
             options = levelOptions,
             selectedOption = selectedLevel,
             onSelected = onLevelSelected,
+        )
+        DebugLogKeywordControls(
+            hasVisibleWindow = hasVisibleWindow,
+            expanded = keywordOpen,
+            keyword = keyword,
+            onExpandedChange = onKeywordOpenChange,
+            onKeywordChange = onKeywordChange,
+        )
+    }
+}
+
+/** Contextual only: the existing filter panel opens a local single-line keyword field. */
+@Composable
+internal fun DebugLogKeywordControls(
+    hasVisibleWindow: Boolean,
+    expanded: Boolean,
+    keyword: String,
+    onExpandedChange: (Boolean) -> Unit,
+    onKeywordChange: (String) -> Unit,
+) {
+    if (!hasVisibleWindow && !expanded) return
+    val focusManager = LocalFocusManager.current
+    TextButton(onClick = {
+        if (expanded) focusManager.clearFocus()
+        onExpandedChange(!expanded)
+    }) {
+        Text(stringResource(
+            if (expanded) Res.string.settings_advanced_debugging_close_find
+            else Res.string.settings_advanced_debugging_find_visible,
+        ))
+    }
+    if (expanded) {
+        OutlinedTextField(
+            value = keyword,
+            onValueChange = { onKeywordChange(boundedDebugLogKeyword(it)) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(Res.string.settings_advanced_debugging_find_label)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         )
     }
 }
@@ -254,6 +352,8 @@ private fun DebugLogTextPanel(
     isEmpty: Boolean,
     displayedCount: Int,
     filteredCount: Int,
+    keywordActive: Boolean,
+    visibleWindowCount: Int,
     retainedCount: Int,
     retainedLimit: Int,
     isTablet: Boolean,
@@ -290,13 +390,23 @@ private fun DebugLogTextPanel(
     }
     Spacer(modifier = Modifier.height(if (isTablet) 2.dp else 8.dp))
     Text(
-        text = stringResource(
-            Res.string.settings_advanced_debugging_showing_logs,
-            displayedCount,
-            filteredCount,
-            retainedCount,
-            retainedLimit,
-        ),
+        text = if (keywordActive) {
+            stringResource(
+                Res.string.settings_advanced_debugging_showing_keyword_matches,
+                displayedCount,
+                visibleWindowCount,
+                retainedCount,
+                retainedLimit,
+            )
+        } else {
+            stringResource(
+                Res.string.settings_advanced_debugging_showing_logs,
+                displayedCount,
+                filteredCount,
+                retainedCount,
+                retainedLimit,
+            )
+        },
         modifier = Modifier.padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = 0.dp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

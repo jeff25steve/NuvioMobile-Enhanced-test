@@ -1,0 +1,109 @@
+package com.nuvio.app.features.settings
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.NuvioTheme
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "en-rUS-w320dp-h844dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DebugLogKeywordControlsTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun searchIsContextualBoundedAndCloseClearsTransientTextAtLargeFont() {
+        val hasWindow = mutableStateOf(false)
+        val expanded = mutableStateOf(false)
+        val query = mutableStateOf("")
+        val openLabel = "Find in visible logs"
+        val closeLabel = "Close text search"
+        var densityPx = 0f
+
+        compose.setContent {
+            NuvioTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                    densityPx = LocalDensity.current.density
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    ) {
+                        DebugLogKeywordControls(
+                            hasVisibleWindow = hasWindow.value,
+                            expanded = expanded.value,
+                            keyword = query.value,
+                            onExpandedChange = { open ->
+                                expanded.value = open
+                                if (!open) query.value = ""
+                            },
+                            onKeywordChange = { query.value = it },
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(openLabel).assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle { hasWindow.value = true }
+
+        val open = compose.onNode(hasText(openLabel) and hasClickAction())
+            .performScrollTo().assertIsDisplayed()
+        assertTrue(open.fetchSemanticsNode().boundsInRoot.height >= 48f * densityPx)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(openLabel, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(2f, layouts.single().layoutInput.density.fontScale)
+        assertTrue(layouts.none { it.hasVisualOverflow })
+        open.performClick()
+        val field = compose.onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed()
+        field.performTextReplacement("401")
+        compose.runOnIdle { assertEquals("401", query.value) }
+
+        val bitmap = field.captureToImage().asAndroidBitmap()
+        val project = if (File("composeApp").isDirectory) File("composeApp") else File(".")
+        val dir = File(project, "build/test-results/testAndroidHostTest/visual-evidence")
+        check(dir.isDirectory || dir.mkdirs())
+        File(dir, "debug-log-keyword-field-320-200.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        field.performTextReplacement("a".repeat(500))
+        compose.runOnIdle { assertEquals(128, query.value.length) }
+        compose.onNode(hasText(closeLabel) and hasClickAction()).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("", query.value) }
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText(openLabel).assertIsDisplayed()
+    }
+}

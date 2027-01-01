@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_advanced_debugging_find_visible">Find in visible logs</string>
+    <string name="settings_advanced_debugging_close_find">Close text search</string>
+    <string name="settings_advanced_debugging_find_label">Text to find</string>
+    <string name="settings_advanced_debugging_no_keyword_matches">No visible logs match the text.</string>
+    <string name="settings_advanced_debugging_showing_keyword_matches">Found %1$d of %2$d visible logs · %3$d/%4$d retained</string>
+</resources>
