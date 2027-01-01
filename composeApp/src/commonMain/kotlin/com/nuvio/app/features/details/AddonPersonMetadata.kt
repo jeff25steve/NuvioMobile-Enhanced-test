@@ -27,12 +27,18 @@ private const val PERSON_META_TIMEOUT_MS = 10_000L // Same budget as installed a
 private val creditId = Regex("[A-Za-z0-9][A-Za-z0-9:_.-]{0,255}")
 private val isoDay = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private val releaseYear = Regex("[0-9]{4}")
+private val personCreditImdbId = Regex("tt[0-9]{7,10}")
+
+/** Only the two exact public IMDb spellings are aliases. Keep opaque and episode IDs intact. */
+private fun String.personCreditIdentity(): String =
+    removePrefix("imdb:").takeIf(personCreditImdbId::matches) ?: this
 
 /** Person identity is independent of credit acquisition; the provider's order is not a popularity score. */
 internal data class AddonPersonMetadataResult(
     val person: PersonDetail,
     val providerKey: String,
     val orderedCredits: List<MetaPreview>,
+    val isCurrent: () -> Boolean = { true },
 ) {
     override fun toString(): String = "AddonPersonMetadataResult"
 }
@@ -92,7 +98,7 @@ internal suspend fun loadAddonPersonMetadata(
     val result = withContext(Dispatchers.Default) { parseAddonPersonMetadata(payload, personId, key) }
         ?: return@withTimeoutOrNull null
     if (!current()) return@withTimeoutOrNull null
-    result
+    result.copy(isCurrent = ::current)
 }
 
 private fun JsonObject.personText(name: String, max: Int = 512): String? =
@@ -134,9 +140,8 @@ internal fun parseAddonPersonMetadata(
     }
     if (credits.size > PERSON_META_MAX_CREDITS) return null
     val ordered = mutableListOf<MetaPreview>()
-    val movies = mutableListOf<MetaPreview>()
-    val series = mutableListOf<MetaPreview>()
     val seen = mutableSetOf<Pair<String, String>>()
+    val identityPositions = mutableMapOf<Pair<String, String>, Int>()
     for (element in credits) {
         val row = element as? JsonObject ?: continue
         val type = row.personText("type")?.takeIf { it == "movie" || it == "series" } ?: continue
@@ -155,8 +160,21 @@ internal fun parseAddonPersonMetadata(
             preferredMetaProviderKey = providerKey,
             catalogMetaProviderKey = providerKey,
         )
-        ordered += item
-        if (type == "movie") movies += item else series += item
+        val identity = type to id.personCreditIdentity()
+        val previous = identityPositions[identity]
+        if (previous == null) {
+            identityPositions[identity] = ordered.size
+            ordered += item
+        } else {
+            // Different exact IMDb spellings from the same admitted provider
+            // are the same typed title. Keep its first route, order and facts,
+            // filling only missing artwork already supplied by the duplicate.
+            val original = ordered[previous]
+            ordered[previous] = original.copy(
+                poster = original.poster ?: item.poster,
+                banner = original.banner ?: item.banner,
+            )
+        }
     }
     val person = PersonDetail(
         tmdbId = personId,
@@ -167,8 +185,8 @@ internal fun parseAddonPersonMetadata(
         placeOfBirth = meta.personText("birthPlace"),
         profilePhoto = meta.personArtwork("poster"),
         knownFor = null,
-        movieCredits = movies,
-        tvCredits = series,
+        movieCredits = ordered.filter { it.type == "movie" },
+        tvCredits = ordered.filter { it.type == "series" },
     )
     return AddonPersonMetadataResult(person, providerKey, ordered)
 }

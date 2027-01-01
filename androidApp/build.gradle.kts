@@ -1,3 +1,5 @@
+import com.nuvio.build.resetRustAndroidJniOutput
+import com.nuvio.build.validateRustAndroidJniOutputs
 import com.nuvio.build.GenerateAppVersionBackend
 import com.nuvio.build.resolveAppVersion
 import java.util.Properties
@@ -254,10 +256,8 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
             "Selected NDK directory ${selectedNdk.name} does not match configured NDK version ${selectedNdkVersion}."
         }
         val selectedNdkPath = selectedNdk.absolutePath
-        val out = jniLibs.get().asFile.apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val out = jniLibs.get().asFile
+        resetRustAndroidJniOutput(out)
         exec.exec {
             workingDir = workspace.get().asFile
             environment("ANDROID_NDK_HOME", selectedNdkPath)
@@ -270,6 +270,8 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
                     listOf("-o", out.path, "build", "--release", "-p", crate.get(), "--locked"),
             )
         }
+        // Validate the generated native payload before this cacheable task succeeds.
+        validateRustAndroidJniOutputs(out, abis.get())
     }
 }
 

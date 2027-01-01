@@ -126,6 +126,10 @@ class AddonPersonMetadataTest {
         assertEquals(selected.voiceSearchProviderKey(), good.providerKey)
         assertEquals(1, captures)
         assertEquals(1, loads)
+        assertTrue(good.isCurrent())
+        installed = false
+        kotlin.test.assertFalse(good.isCurrent())
+        installed = true
         assertNull(run { _, _, _ -> active = false; body })
         active = true
         assertNull(run { _, _, _ -> installed = false; body })
