@@ -1026,26 +1026,21 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             .getOrNull()
     }
 
-    LaunchedEffect(
-        playbackSnapshot.positionMs,
-        playbackSnapshot.durationMs,
-        playbackSnapshot.isEnded,
-        playerMeta?.moreLikeThis,
-        playerMoreLikeThis,
-        watchedUiState.watchedKeys,
-        movieRecommendationDismissedStage,
-        playerSettingsUiState.movieRecommendationsEnabled,
+    val stage = if (isMoviePlayback && playerSettingsUiState.movieRecommendationsEnabled &&
+        movieRecommendationCandidates.isNotEmpty()
     ) {
-        if (!isMoviePlayback || !playerSettingsUiState.movieRecommendationsEnabled || movieRecommendationCandidates.isEmpty()) {
-            showMovieRecommendationCard = false
-            movieRecommendationStage = 0
-            return@LaunchedEffect
-        }
-        val stage = PlayerNextEpisodeRules.movieRecommendationStage(
+        PlayerNextEpisodeRules.movieRecommendationStage(
             positionMs = playbackSnapshot.positionMs,
             durationMs = playbackSnapshot.durationMs,
             isEnded = playbackSnapshot.isEnded,
         )
+    } else null
+    LaunchedEffect(stage, movieRecommendationDismissedStage) {
+        if (stage == null) {
+            showMovieRecommendationCard = false
+            movieRecommendationStage = 0
+            return@LaunchedEffect
+        }
         if (stage == 0 && movieRecommendationDismissedStage != 0) {
             movieRecommendationDismissedStage = 0
         }

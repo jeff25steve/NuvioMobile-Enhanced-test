@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.features.home.MetaPreview
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -26,6 +27,7 @@ import com.nuvio.app.features.usenet.UsenetFallbackSession
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.watched.WatchedUiState
+import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressUiState
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +67,8 @@ private fun <T> subtitleCueScopedState(
         if (resetWhen(previous, value)) thisRef.resetSubtitleAutoSyncCues()
     }
 }
+
+private const val MOVIE_RECOMMENDATION_LIMIT = 10
 
 internal class PlayerScreenRuntime(
     args: PlayerScreenArgs,
@@ -121,7 +125,7 @@ internal class PlayerScreenRuntime(
     var p2pSettingsUiState by mutableStateOf(P2pSettingsUiState())
     var p2pStreamingState by mutableStateOf<P2pStreamingState>(P2pStreamingState.Idle)
     var metaScreenSettingsUiState: MetaScreenSettingsUiState = MetaScreenSettingsUiState()
-    var watchedUiState: WatchedUiState = WatchedUiState()
+    var watchedUiState by mutableStateOf(WatchedUiState())
     var watchProgressUiState: WatchProgressUiState = WatchProgressUiState()
     var liveTvUiState: LiveTvUiState = LiveTvUiState()
     var sourceStreamsState by mutableStateOf(StreamsUiState())
@@ -336,6 +340,17 @@ internal class PlayerScreenRuntime(
     var playerMetaVideos by mutableStateOf<List<MetaVideo>>(emptyList())
     var playerMeta by mutableStateOf<MetaDetails?>(null)
     var playerMoreLikeThis by mutableStateOf<List<MetaPreview>?>(null)
+
+    // The overlay and its visibility effect share this projection. Playback ticks
+    // change the stage but never the membership or order of this list.
+    val movieRecommendationCandidates by derivedStateOf {
+        val watchedKeys = watchedUiState.watchedKeys
+        val currentId = parentMetaId
+        (playerMoreLikeThis ?: playerMeta?.moreLikeThis).orEmpty().asSequence()
+            .filterNot { it.id == currentId || WatchingState.isPosterWatched(watchedKeys, it) }
+            .take(MOVIE_RECOMMENDATION_LIMIT)
+            .toList()
+    }
     val isAnimePlayback: Boolean
         get() {
             val genres = playerMeta?.genres.orEmpty()
