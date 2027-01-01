@@ -63,6 +63,15 @@ class EpisodeNavigatorOrderingTest {
         assertEquals(listOf(episodes.first()), listOf(episodes.first()).filteredAndSortedForNavigator("", EpisodeSortOrder.UnwatchedFirst, watched))
     }
 
+    @Test
+    fun shortestFirstKeepsTiesStableAndUnknownRuntimesLast() {
+        val episodes = listOf(null, 45, 0, 22, -1, 22, 60).mapIndexed { index, minutes ->
+            MetaVideo(id = "$index", title = if (index == 6) "Bonus" else "Story", runtime = minutes)
+        }
+        val ordered = episodes.filteredAndSortedForNavigator("story", EpisodeSortOrder.ShortestFirst) { error("unused") }
+        assertEquals(listOf("3", "5", "1", "0", "2", "4"), ordered.map { it.id })
+    }
+
     private fun reference(
         episodes: List<MetaVideo>,
         query: String,
@@ -79,6 +88,7 @@ class EpisodeNavigatorOrderingTest {
             EpisodeSortOrder.FirstToLast -> filtered
             EpisodeSortOrder.LastToFirst -> filtered.asReversed()
             EpisodeSortOrder.HighestRated -> filtered.sortedByDescending { it.imdbRating ?: it.tmdbRating ?: it.rating ?: -1.0 }
+            EpisodeSortOrder.ShortestFirst -> filtered.sortedBy { it.runtime?.takeIf { minutes -> minutes > 0 } ?: Int.MAX_VALUE }
             EpisodeSortOrder.NewestAired -> filtered.sortedByDescending { it.released.orEmpty() }
             EpisodeSortOrder.UnwatchedFirst -> filtered.sortedBy(watched)
         }

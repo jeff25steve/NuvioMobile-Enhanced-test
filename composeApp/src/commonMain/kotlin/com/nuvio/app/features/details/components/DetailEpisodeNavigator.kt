@@ -110,6 +110,7 @@ internal enum class EpisodeSortOrder {
     HighestRated,
     NewestAired,
     UnwatchedFirst,
+    ShortestFirst,
 }
 
 @Stable
@@ -170,6 +171,9 @@ internal fun List<MetaVideo>.filteredAndSortedForNavigator(
         EpisodeSortOrder.HighestRated -> filtered.sortedByDescending { it.imdbRating ?: it.tmdbRating ?: it.rating ?: -1.0 }
         EpisodeSortOrder.NewestAired -> filtered.sortedByDescending { it.released.orEmpty() }
         EpisodeSortOrder.UnwatchedFirst -> filtered.stableUnwatchedFirst(isWatched)
+        EpisodeSortOrder.ShortestFirst -> filtered.sortedBy { episode ->
+            episode.runtime?.takeIf { it > 0 } ?: Int.MAX_VALUE
+        }
     }
 }
 
@@ -217,6 +221,7 @@ internal fun EpisodeSortOrder.labelRes() = when (this) {
     EpisodeSortOrder.HighestRated -> Res.string.episode_navigator_sort_highest_rated
     EpisodeSortOrder.NewestAired -> Res.string.episode_navigator_sort_newest_aired
     EpisodeSortOrder.UnwatchedFirst -> Res.string.episode_navigator_sort_unwatched_first
+    EpisodeSortOrder.ShortestFirst -> Res.string.episode_navigator_sort_shortest_first
 }
 
 internal suspend fun EpisodeNavigatorState.flashHighlight(key: String) {
@@ -739,7 +744,11 @@ internal fun EpisodeSortSheet(
         },
         sheetState = sheetState,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = nuvioSafeBottomPadding(16.dp))) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = nuvioSafeBottomPadding(16.dp)),
+        ) {
             Text(
                 text = stringResource(Res.string.episode_navigator_sort_title),
                 style = MaterialTheme.typography.titleLarge,
