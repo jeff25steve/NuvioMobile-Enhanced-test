@@ -89,6 +89,7 @@ class LibraryDisplaySettingsTest {
             LibrarySortOption.RELEASED_ASC to listOf("zulu", "bravo", "alpha"),
             LibrarySortOption.TITLE_ASC to listOf("alpha", "bravo", "zulu"),
             LibrarySortOption.TITLE_DESC to listOf("zulu", "bravo", "alpha"),
+            LibrarySortOption.RATING_DESC to listOf("bravo", "alpha", "zulu"),
         )
         assertEquals(LibrarySortOption.entries.toSet(), expected.keys)
         for ((option, ids) in expected) {
@@ -326,6 +327,18 @@ class LibraryDisplaySettingsTest {
                 """{"layout_mode":"unknown","sort_option":"unknown","list_density":"unknown","grid_density":"unknown"}""",
             ),
         )
+    }
+
+    @Test
+    fun ratingsUseNumericOrderWithInvalidAndMissingScoresLast() {
+        val items = listOf("NaN", "8.5", null, "10", "0", " 8.5 ", "11", "7.9", "N/A")
+            .mapIndexed { index, score -> item(index.toString()).copy(imdbRating = score) }
+        for (source in LibrarySourceMode.entries) {
+            assertEquals(
+                listOf("3", "1", "5", "7", "0", "2", "4", "6", "8"),
+                sortLibraryItems(items, LibrarySortOption.RATING_DESC, source).map { it.id },
+            )
+        }
     }
 
     private fun item(

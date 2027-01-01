@@ -768,6 +768,7 @@ internal fun LiquidGlassLibraryPreview(
         }
         when (savedSortOption) {
             LibrarySortOption.ADDED_ASC -> filtered.reversed()
+            LibrarySortOption.RATING_DESC -> filtered.sortedByDescending { it.imdbRating?.toDoubleOrNull() }
             LibrarySortOption.TITLE_ASC -> filtered.sortedBy { it.name.lowercase() }
             LibrarySortOption.TITLE_DESC -> filtered.sortedByDescending { it.name.lowercase() }
             LibrarySortOption.RELEASED_ASC -> filtered.sortedBy { it.releaseInfo.orEmpty().take(4) }
