@@ -43,14 +43,20 @@ internal data class HomeHeroState(
 )
 
 internal data class HomeHeroMeta(
-    val details: MetaDetails? = null,
+    val details: HomeHeroFacts? = null,
     val ratings: List<MetaExternalRating> = emptyList(),
     val detailsFromOffline: Boolean = false,
-)
+) {
+    constructor(
+        details: MetaDetails,
+        ratings: List<MetaExternalRating> = emptyList(),
+        detailsFromOffline: Boolean = false,
+    ) : this(details.toHomeHeroFacts(), ratings, detailsFromOffline)
+}
 
 internal fun needsHomeHeroDetailsFetch(
     cachedMeta: HomeHeroMeta?,
-    repositoryCachedDetails: MetaDetails? = null,
+    repositoryCachedDetails: HomeHeroFacts? = null,
 ): Boolean = (cachedMeta?.details == null || cachedMeta?.detailsFromOffline == true) &&
     repositoryCachedDetails == null
 
@@ -90,11 +96,12 @@ internal object HomeHeroMetaRepository {
         // Other app surfaces may already have populated the shared details cache.
         // Reuse it instead of issuing a second provider lookup for a Home card.
         val repositoryCachedDetails = cachedMeta?.takeUnless(HomeHeroMeta::detailsFromOffline)?.details
-            ?: MetaDetailsRepository.peekForHomeHero(item.type, item.id, metadataRevision)
+            ?: MetaDetailsRepository.peekForHomeHero(item.type, item.id, metadataRevision)?.toHomeHeroFacts()
         // Basic downloaded metadata is useful immediately, but it does not prove
         // provider hydration finished. Never suppress the real lookup on that basis.
         if (repositoryCachedDetails == null && cachedMeta?.details == null) {
             val offline = MetaDetailsRepository.peekOfflineForHomeHero(item.type, item.id, metadataRevision)
+                ?.toHomeHeroFacts()
             if (offline != null) MetaDetailsRepository.withCurrentMetadataOwner(metadataRevision) {
                 cache.update(metadataRevision, key) { current ->
                     if (current.details != null) current
@@ -129,9 +136,10 @@ internal object HomeHeroMetaRepository {
         }
     }
 
-    private suspend fun fetchDetails(item: MetaPreview, metadataRevision: Long): MetaDetails? =
+    private suspend fun fetchDetails(item: MetaPreview, metadataRevision: Long): HomeHeroFacts? =
         try {
             MetaDetailsRepository.fetchForHomeHero(type = item.type, id = item.id, expectedRevision = metadataRevision)
+                ?.toHomeHeroFacts()
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             null
@@ -140,13 +148,13 @@ internal object HomeHeroMetaRepository {
     private suspend fun fetchRatings(
         item: MetaPreview,
         settings: MdbListSettings,
-        details: suspend () -> MetaDetails?,
+        details: suspend () -> HomeHeroFacts?,
     ): List<MetaExternalRating> {
         val preview = MetaDetails(id = item.id, type = item.type, name = item.name)
         val meta = if (MdbListMetadataService.shouldFetchForMeta(preview, item.id, settings)) {
             preview
         } else {
-            details() ?: return emptyList()
+            details()?.ratingLookupMeta() ?: return emptyList()
         }
         return try {
             withTimeoutOrNull(RATINGS_TIMEOUT_MS) {
