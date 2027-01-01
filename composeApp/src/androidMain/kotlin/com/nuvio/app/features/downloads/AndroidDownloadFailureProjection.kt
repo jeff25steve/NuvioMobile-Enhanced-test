@@ -14,6 +14,8 @@ internal fun projectAndroidDownloadFailure(error: Exception): String = when (err
     is DownloadHttpException -> safeDownloadHttpFailure(error.statusCode) ?: DownloadFailureKind.Generic.message
     is InvalidDownloadRangeException -> DownloadFailureKind.InvalidRange.message
     is DownloadResumeKeyPersistenceException -> DownloadFailureKind.Storage.message
+    is UnsupportedDownloadResponseException -> DownloadFailureKind.UnsupportedFormat.message
+    is EmptyDownloadResponseException -> DownloadFailureKind.EmptyResponse.message
     is SocketTimeoutException -> DownloadFailureKind.Timeout.message
     is SSLException -> DownloadFailureKind.SecureConnection.message
     is UnknownHostException, is ConnectException, is NoRouteToHostException, is SocketException ->

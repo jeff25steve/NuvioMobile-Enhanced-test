@@ -88,3 +88,24 @@ with tempfile.TemporaryDirectory() as directory:
     assert validate(path) == 3, "older AndroidX output without optional hardware metadata must remain accepted"
 
 print("PASS: device identity and present hardware metadata are validated without requiring optional fields from older AndroidX output.")
+
+# The collector and paired runner must operate on the exact object checked.
+read_report = runpy.run_path("scripts/validate-android-macrobenchmark-json.py")["read_report"]
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "report.json"
+    path.write_text(json.dumps(valid))
+    assert read_report(path) == valid
+    paired = copy.deepcopy(valid)
+    paired["benchmarks"] = paired["benchmarks"][:1]
+    paired["benchmarks"][0]["name"] = "coldHomeAndScroll"
+    path.write_text(json.dumps(paired))
+    assert read_report(path, {"coldHomeAndScroll"}) == paired
+    rejected("one case used as three-arm qualification", paired)
+    del paired["benchmarks"][0]["metrics"]["artJitSumMs"]
+    path.write_text(json.dumps(paired))
+    try:
+        read_report(path, {"coldHomeAndScroll"})
+    except ValueError as error:
+        assert "artJitSumMs" in str(error)
+    else:
+        raise AssertionError("paired evidence missing an ART metric was accepted")
