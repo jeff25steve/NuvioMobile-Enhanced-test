@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.rounded.Add
 import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.downloads.DownloadsQueueDialog
@@ -61,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
@@ -130,6 +132,7 @@ import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.isLocalBackgroundImageUri
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
@@ -397,6 +400,8 @@ fun LibraryScreen(
         ?: LibraryViewMode.Saved
     var showReleaseCalendar by rememberSaveable { mutableStateOf(false) }
     var showLibraryActionsMenu by remember { mutableStateOf(false) }
+    var libraryPickMenuBatch by remember { mutableStateOf<LibraryPickBatch?>(null) }
+    var libraryPickDialogBatch by remember { mutableStateOf<LibraryPickBatch?>(null) }
     var showDisplayOptionsSheet by rememberSaveable { mutableStateOf(false) }
     val releaseCalendarCacheState by LibraryReleaseCalendarCache.state.collectAsStateWithLifecycle()
     val calendarLibraryItems = uiState.items
@@ -950,6 +955,57 @@ fun LibraryScreen(
         emptyList()
     }
 
+    // The optional picker scans only the current UI projection when Saved's existing
+    // overflow is opened. No new pinned chrome, persisted state, or provider work.
+    val libraryPickProjectionKey = listOf(
+        sourceMode, displaySettings, savedSearchQuery, libraryGenre, libraryYear,
+        libraryWatchedFilter, visibleSortOption, isLibraryScreenActive, onPosterClick != null,
+        if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) librarySectionsDisplay else verticalProjection.entries,
+    )
+    val currentLibraryPickProjectionKey by rememberUpdatedState(libraryPickProjectionKey)
+    val currentLibraryPickPosterClick by rememberUpdatedState(onPosterClick)
+    ScreenActivityEffect(Unit) { active ->
+        if (!active) {
+            libraryPickMenuBatch = null
+            libraryPickDialogBatch = null
+            return@ScreenActivityEffect
+        }
+        metadataOwnershipChanges().collect {
+            libraryPickMenuBatch = null
+            libraryPickDialogBatch = null
+        }
+    }
+    LaunchedEffect(
+        showLibraryActionsMenu, libraryPickProjectionKey, uiState, watchedUiState,
+        watchProgressUiState, fullyWatchedSeriesKeys,
+    ) {
+        libraryPickMenuBatch = null
+        if (!showLibraryActionsMenu || sourceMode != LibraryViewMode.Saved ||
+            !isLibraryScreenActive || onPosterClick == null || uiState.sourceMode != LibrarySourceMode.LOCAL
+        ) return@LaunchedEffect
+        val visibleItems = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
+            librarySectionsDisplay.flatMap { section ->
+                section.previewEntries.filterNot(LibraryDisplayEntry::exiting).map(LibraryDisplayEntry::item)
+            }
+        } else {
+            // The immutable projection is already built; do not copy all rows.
+            val entries = verticalProjection.entries
+            object : AbstractList<LibraryItem>() {
+                override val size: Int get() = entries.size
+                override fun get(index: Int): LibraryItem = entries[index].item
+            }
+        }
+        val input = captureLibraryPickInput(uiState, visibleItems) {
+            currentLibraryPickProjectionKey == libraryPickProjectionKey
+        } ?: return@LaunchedEffect
+        libraryPickMenuBatch = prepareLibraryPickBatch(input)
+    }
+    LaunchedEffect(
+        libraryPickProjectionKey, uiState, watchedUiState, watchProgressUiState, fullyWatchedSeriesKeys,
+    ) {
+        if (libraryPickDialogBatch?.isCurrent() == false) libraryPickDialogBatch = null
+    }
+
     val cloudBackgroundImageUri by remember {
         ThemeSettingsRepository.ensureLoaded()
         ThemeSettingsRepository.customLibraryCloudBackgroundImageUri
@@ -1078,6 +1134,13 @@ fun LibraryScreen(
     LaunchedEffect(sourceMode) {
         showLibraryActionsMenu = false
     }
+    libraryPickDialogBatch?.takeIf(LibraryPickBatch::isCurrent)?.let { batch ->
+        LibraryPickDialog(
+            batch = batch,
+            onOpen = { item -> if (batch.isCurrent()) currentLibraryPickPosterClick?.invoke(item) },
+            onDismiss = { libraryPickDialogBatch = null },
+        )
+    }
     val sourceSwitchTrailingActions: @Composable RowScope.() -> Unit = {
         if (sourceMode == LibraryViewMode.Saved) {
             LibrarySavedSearchToggle(
@@ -1173,6 +1236,17 @@ fun LibraryScreen(
                                     showLibraryActionsMenu = false
                                     onCreate()
                                 },
+                            )
+                        }
+                        libraryPickMenuBatch?.takeIf(LibraryPickBatch::isCurrent)?.let { batch ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.library_pick_heading)) },
+                                leadingIcon = { Icon(Icons.Default.Shuffle, contentDescription = null) },
+                                onClick = {
+                                    if (batch.isCurrent()) libraryPickDialogBatch = batch
+                                    showLibraryActionsMenu = false
+                                },
+                                modifier = Modifier.testTag("library_pick_action"),
                             )
                         }
                     }
