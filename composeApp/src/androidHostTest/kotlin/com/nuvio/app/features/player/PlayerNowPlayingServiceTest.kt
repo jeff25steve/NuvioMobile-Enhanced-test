@@ -28,6 +28,7 @@ import kotlin.test.assertTrue
 @Config(sdk = [26, 34])
 class PlayerNowPlayingServiceTest {
     private lateinit var context: RecordingServiceContext
+    private val fixtureOwner = Any()
 
     @Before
     fun prepare() {
@@ -36,7 +37,7 @@ class PlayerNowPlayingServiceTest {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(NOW_PLAYING_CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW),
         )
-        PlayerNowPlayingService.hide(context)
+        PlayerNowPlayingService.hide(context, fixtureOwner)
         context.takeCall("stop")
     }
 
@@ -44,11 +45,11 @@ class PlayerNowPlayingServiceTest {
     fun blockedBackgroundStartFallsBackToForegroundStart() {
         context.blockBackgroundStart = true
         try {
-            PlayerNowPlayingService.publish(context, notification("Background"))
+            PlayerNowPlayingService.publish(context, fixtureOwner, notification("Background"))
             context.takeCall("foreground-start")
         } finally {
             context.blockBackgroundStart = false
-            PlayerNowPlayingService.hide(context)
+            PlayerNowPlayingService.hide(context, fixtureOwner)
             context.takeCall("stop")
         }
     }
@@ -97,17 +98,18 @@ class PlayerNowPlayingServiceTest {
 
     @Test
     fun activePlaybackKeepsTheLatestNotificationWhenAnOlderStartArrives() {
-        PlayerNowPlayingService.publish(context, notification("Initial"))
+        PlayerNowPlayingService.publish(context, fixtureOwner, notification("Initial"))
         val request = context.takeCall("start")
-        PlayerNowPlayingService.publish(context, notification("Updated"))
+        PlayerNowPlayingService.publish(context, fixtureOwner, notification("Updated"))
         val controller = Robolectric.buildService(PlayerNowPlayingService::class.java).create()
         try {
             controller.get().onStartCommand(request, 0, 1)
             val manager = context.getSystemService(NotificationManager::class.java)
             val current = assertNotNull(shadowOf(manager).getNotification(NOW_PLAYING_NOTIFICATION_ID))
             assertEquals("Updated", current.extras.getString(Notification.EXTRA_TITLE))
+            assertEquals("Updated", shadowOf(controller.get()).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE))
         } finally {
-            PlayerNowPlayingService.hide(context)
+            PlayerNowPlayingService.hide(context, fixtureOwner)
             context.takeCall("stop")
             controller.destroy()
         }
@@ -116,9 +118,9 @@ class PlayerNowPlayingServiceTest {
 
 
     private fun startThenHide(title: String): Intent {
-        PlayerNowPlayingService.publish(context, notification(title))
+        PlayerNowPlayingService.publish(context, fixtureOwner, notification(title))
         val request = context.takeCall("start")
-        PlayerNowPlayingService.hide(context)
+        PlayerNowPlayingService.hide(context, fixtureOwner)
         context.takeCall("stop")
         return request
     }
@@ -129,7 +131,7 @@ class PlayerNowPlayingServiceTest {
             .setContentTitle(title)
             .build()
 
-    private class RecordingServiceContext(base: Context) : ContextWrapper(base) {
+    internal class RecordingServiceContext(base: Context) : ContextWrapper(base) {
         private val calls = LinkedBlockingQueue<Pair<String, Intent>>()
 
         @Volatile

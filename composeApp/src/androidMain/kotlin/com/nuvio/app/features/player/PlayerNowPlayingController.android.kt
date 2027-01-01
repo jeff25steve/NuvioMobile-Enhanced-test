@@ -57,6 +57,7 @@ internal class AndroidPlayerNowPlayingController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val artworkWork = LatestArtworkWork()
     private val artworkGeneration = AtomicInteger(0)
+    private val publicationOwner = Any()
     private val mediaSession = MediaSession(appContext, NOW_PLAYING_TAG).apply {
         setFlags(
             MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
@@ -198,7 +199,7 @@ internal class AndroidPlayerNowPlayingController(
                 .build(),
         )
         mediaSession.isActive = false
-        PlayerNowPlayingService.hide(appContext)
+        PlayerNowPlayingService.hide(appContext, publicationOwner)
     }
 
     private fun publishMetadata() {
@@ -293,7 +294,7 @@ internal class AndroidPlayerNowPlayingController(
             snapshot = snapshot,
             artwork = artworkNotificationIcon?.takeIf { !it.isRecycled },
         )
-        PlayerNowPlayingService.publish(appContext, notification)
+        PlayerNowPlayingService.publish(appContext, publicationOwner, notification)
     }
 
     private fun loadArtwork(urlString: String?) {
