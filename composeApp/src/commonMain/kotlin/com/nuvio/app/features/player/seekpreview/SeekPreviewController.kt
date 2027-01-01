@@ -294,6 +294,16 @@ internal class SeekPreviewController(
     }
 
     private fun wantFeed(positionMs: Long) {
+        // After a rewind a later scene can be closer in absolute time and
+        // incorrectly suppress both the preceding keyframe and refinement.
+        val previousTarget = feedWanted
+        // A precise picture may legally be slightly after its requested target.
+        // Forward motion toward that picture should not flash an older frame.
+        if ((previousTarget == null || positionMs < previousTarget) &&
+            (frame?.positionMs ?: 0L) > positionMs
+        ) {
+            frame = null
+        }
         feedWanted = positionMs
         // Keep the closest decoded keyframe visible while a more precise one is requested.
         // Native thumbnails resolve to the keyframe at-or-before the target, so this fallback
@@ -393,6 +403,7 @@ internal class SeekPreviewController(
         val nativeFallbackTargetMs = wanted ?: pendingPrecision?.positionMs
         if (
             nativeFallbackTargetMs != null &&
+            isSeekPreviewKeyframeAtOrBeforeTarget(positionMs, nativeFallbackTargetMs) &&
             isSeekPreviewCacheHitUsable(positionMs, nativeFallbackTargetMs, MaxCachedPreviewDistanceMs)
         ) {
             // A sufficiently close native frame also supersedes deferred precision work after
@@ -524,7 +535,7 @@ internal class SeekPreviewController(
             pendingPrecisionTarget.clearIfCurrent(target)
             return
         }
-        val cachedPrecision = precisionCacheFrame
+        val cachedPrecision = precisionCacheFrame?.takeIf { it.positionMs <= positionMs }
         if (!shouldSeekPreviewPrecisionRun(cachedPrecision?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
             if (cachedPrecision != null &&
                 (displayed == null || isCloser(cachedPrecision.positionMs, positionMs))
