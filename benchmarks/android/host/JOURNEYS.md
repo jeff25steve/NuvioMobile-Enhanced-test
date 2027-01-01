@@ -41,3 +41,45 @@ The cache is per request and confined to the existing serial ranking dispatcher.
 One mix publishes a progress snapshot, selects Continue Watching, resolves 60 titles from 480 rows, then processes 12 provider updates of 40 streams each. Each arm uses the same fixed input, including equal timestamps and low-quality releases. This is a stress case for a busy profile. The two stages are sequential host calls, with no navigation, cache persistence, network, Compose drawing or media engine in the timed region. The behavioral checks above are independent of these counters.
 
 The adapters reproduce the old and new repository call sequences around production Kotlin functions. The provider returns a fixed snapshot and episode remapping adds one to matching episode numbers. This preserves the full-list traversal of a mapping provider while removing external lookups. The picker uses real scoring and warm quality classification. Before measuring, the harness compares ordered results, missing metadata, displayed streams, winners and counts across isolated class loaders. It also checks each timed checksum. See the [paired method](README.md#design-and-limits) for sampling and decision rules.
+
+### Results
+
+Paired median changes on the JDK host, 24 pairs per case. The combined workload includes the Home and picker stages. Each conclusion evaluates both thread CPU time and allocated bytes. A smaller value means less work.
+
+| Reference | Case | CPU | Allocated bytes | Joint result |
+| --- | --- | ---: | ---: | --- |
+| [Original](journeys/21f34a6a9.csv) | Combined | −75.4% | −45.2% | Improvement |
+| Original | Home | −76.3% | −25.9% | Improvement |
+| Original | Picker | −73.7% | −51.9% | Improvement |
+| [Previous optimization](journeys/e5a6e3f28.csv) | Combined | −75.9% | −45.1% | Improvement |
+| Previous optimization | Home | −73.1% | −25.1% | Inconclusive |
+| Previous optimization | Picker | −74.8% | −51.9% | Improvement |
+| Previous optimization | Local history | −6.5% | −2.4% | Inconclusive |
+| Previous optimization | All providers already ready | −6.5% | −2.5% | Inconclusive |
+| Previous optimization | All lists rebuilt on every update | +4.6% | +0.3% | Inconclusive |
+
+Allocation per mix fell from 2,171,080 bytes originally and 2,164,832 previously to 1,189,016. Recreating every stream list adds 4,440 bytes over the prior picker. That scenario defeats the identity check. The small-history, one-title, no-mapping, publication-only and empty cases all remained inconclusive. The separate Home result against the previous optimization failed the joint rule despite its large median change. The raw files include every case.
+
+**An experiment that failed.** In the first reverse runs the unchanged candidate appeared to regress by 71.6% and 64.6% on CPU with identical allocation. Only the unchanged control loader skipped most workloads. The runner now exercises the third loader once after each timed pair, including during warm-up, and verifies its checksum. It pays an extra execution per pair on the host. Android CI sampling and thresholds are unchanged. Replaying historical CSVs does not retroactively fix their controls.
+
+With equal work, same-code CPU medians were −3.1% and +8.2% in the forward runs and −2.2% and −4.8% after reversing loader roles. All four controls were inconclusive with identical allocation. In fresh JVMs with the candidate loaded first, replacing it with the [original](journeys/21f34a6a9-reversed.csv) or [previous version](journeys/e5a6e3f28-reversed.csv) registered a regression. The within-run rollback controls agreed. The order seed and fixture are shared. Treat the results as evidence of work eliminated in this fixture. They cannot establish a percentage improvement in app latency, jank, battery life or physical Android memory use.
+
+### Reproduce and resume
+
+The production checkpoint is `5e2a49ffc` on `perf/android-work-reduction`. The branch also contains the harness and raw results. The full `:composeApp:compileAndroidMain` task passed, followed by 311 focused JUnit tests against the fresh Android classes. The host emitted a non-fatal Android Log stub warning. The paired harness compiled each revision's selected Kotlin files against common supporting Android classes from `e5a6e3f28`. It reused the same candidate JAR across the two comparisons. To run locally, see [classpath setup](README.md#reproduce). Set `APP_CLASSES` to a saved Android main classes directory to pin supporting classes. Otherwise the script uses the current build.
+
+```sh
+dir=benchmarks/android/host
+for file in "$dir"/journeys/*.csv; do
+    python3 -B "$dir/replay.py" "$file" --journeys
+done
+python3 -B -m unittest discover -s benchmarks/android -p 'test_*.py'
+
+# Fresh comparisons after classpath setup. Use trusted revisions and an idle host.
+for base in 21f34a6a9 e5a6e3f28; do
+    "$dir/compare.sh" "$base" --journeys > "$work/$base.csv"
+    "$dir/compare.sh" "$base" --journeys --reverse > "$work/$base-reversed.csv"
+done
+```
+
+**Next validation on Android.** No attached device or KVM was available in Cloud. Use the existing [paired Android protocol](../README.md) on the same physical phone with fixed local fixtures, first comparing the branch with `e5a6e3f28`. Keep the launch and first-scroll checks. Add traces for the first usable Continue Watching tile, time to a selectable stream while providers finish, late provider reorder, playback threshold crossings and retained heap after leaving the picker. Include one provider, many providers, changing lists, profile switches and local-only history. Check frame overruns, first frame of playback and network request counts separately before making a user-visible speed claim.

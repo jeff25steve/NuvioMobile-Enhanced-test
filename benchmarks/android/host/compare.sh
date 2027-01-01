@@ -28,6 +28,13 @@ files=(
     watching/domain/{WatchingModels,WatchingPolicies,SeriesContinuity}.kt
     watchprogress/WatchProgress{Rules,Models,Identity}.kt
 )
+arms=("$tmp/A.jar" "$tmp/B.jar")
+if [[ ${3:-} == --reverse && ${2:-} == --journeys && $# == 3 ]]; then
+    arms=("$tmp/B.jar" "$tmp/A.jar")
+elif (( $# > 2 )); then
+    echo "Expected compare.sh BASE [--journeys [--reverse]]" >&2
+    exit 2
+fi
 workload=Workloads.kt
 mode=()
 if [[ ${2:-} == --journeys ]]; then
@@ -41,7 +48,7 @@ if [[ ${2:-} == --journeys ]]; then
     workload=HomeJourney.kt
     mode=(-Dnuvio.journeys=true)
 elif [[ -n ${2:-} ]]; then
-    echo "Expected compare.sh BASE [--journeys]" >&2
+    echo "Expected compare.sh BASE [--journeys [--reverse]]" >&2
     exit 2
 fi
 cp="$main:$HOST_CLASSPATH"
@@ -77,4 +84,4 @@ for arm in A B; do
 done
 "$JAVA_HOME/bin/javac" -d "$tmp" "$dir/PairedHost.java"
 "$JAVA_HOME/bin/java" -Xms512m -Xmx1g -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1 -Xbatch \
-    "${mode[@]}" -cp "$tmp:$cp" PairedHost "$tmp/A.jar" "$tmp/B.jar"
+    "${mode[@]}" -cp "$tmp:$cp" PairedHost "${arms[@]}"

@@ -4,7 +4,11 @@
 
 This local experiment compares Android host implementations from `21f34a6a9` and `26087bd77`. Its primary question is whether eliminating repeated work saves CPU and allocation across a fixed mix. It cannot establish app-wide latency or energy savings. The [paired Android journey](../README.md) remains the physical-device check for launch and first scroll.
 
-## Current Android build
+## Replication after the journey changes
+
+The [equal-work replication](integrated-equal.csv) at the second production checkpoint `5e2a49ffc` repeated the original workload against `21f34a6a9`. It showed −61.6% paired thread CPU and −69.7% allocated bytes. The unchanged-code comparison remained inconclusive (−4.9%, identical allocation), and rollback registered a regression (+166.7% CPU and +230.0% allocation). The host now exercises the third class loader after each pair. The [journey report](JOURNEYS.md) describes the failed control that led to this change. The historical results below predate that correction.
+
+## First Android build
 
 The full production source task `:composeApp:compileAndroidMain` passed with JDK 27, Kotlin 2.5.0 and AGP 9.5.3. The four pinned ExoPlayer publication files passed the repository verifier. The cached Sherpa 2.0.4 AAR matched the SHA-256 from the build file, so the redundant download task was excluded locally. All 210 focused JUnit tests passed against these fresh classes, plus 39 existing paired-runner tests and two stream UI source checks. The host test run emitted an Android Log stub warning. These checks do not exercise Android rendering.
 
@@ -42,6 +46,7 @@ The combined workload went from 9,240,768 to 2,800,560 allocated bytes. The cale
 Replay any file with Python 3.11+ from the repository root.
 
 ```sh
+python3 -B benchmarks/android/host/replay.py benchmarks/android/host/integrated-equal.csv
 python3 -B benchmarks/android/host/replay.py benchmarks/android/host/integrated.csv
 python3 -B benchmarks/android/host/replay.py benchmarks/android/host/paired.csv
 python3 -B benchmarks/android/host/replay.py benchmarks/android/host/exploration.csv

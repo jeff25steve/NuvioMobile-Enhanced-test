@@ -13,7 +13,8 @@ import java.util.function.ToIntFunction;
 // Exploratory work counters. No Android clocks or device readiness claims.
 public final class PairedHost {
     private static final ThreadMXBean BEAN = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-    private static final List<String> CASES = Boolean.getBoolean("nuvio.journeys") ? List.of(
+    private static final boolean JOURNEYS = Boolean.getBoolean("nuvio.journeys");
+    private static final List<String> CASES = JOURNEYS ? List.of(
         "mix", "same", "rollback", "local", "few", "oneTitle", "noMapping", "publish", "empty",
         "home", "picker", "ready", "rebuilt"
     ) : List.of(
@@ -82,6 +83,12 @@ public final class PairedHost {
                 var x = ab ? first : second;
                 var y = ab ? second : first;
                 if (x.checksum != y.checksum) throw new AssertionError(name + " " + x + " vs " + y);
+                // Keep all three isolated loaders equally exercised. A control
+                // receiving only "same" can remain colder than identical code.
+                var third = name.equals("same") ? b : control;
+                if (measure(third, work).checksum != x.checksum) {
+                    throw new AssertionError("Control mismatch in " + name);
+                }
                 if (pair > 0) System.out.printf("%s,%d,%s,%d,%d,%d,%d,%d%n",
                     name, pair, ab ? "AB" : "BA", x.cpu, y.cpu, x.bytes, y.bytes, x.checksum);
             }
