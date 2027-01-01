@@ -1,3 +1,5 @@
+import com.nuvio.build.validateRustAndroidJniOutputs
+import java.nio.file.Files
 import java.util.Properties
 import javax.inject.Inject
 
@@ -262,8 +264,9 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
         }
         val selectedNdkPath = selectedNdk.absolutePath
         val out = jniLibs.get().asFile.apply {
-            deleteRecursively()
-            mkdirs()
+            check(!Files.isSymbolicLink(toPath())) { "Unexpected symlink at Rust JNI output." }
+            check(deleteRecursively()) { "Could not clear previous Rust JNI output." }
+            check(mkdirs() || isDirectory) { "Could not create Rust JNI output directory." }
         }
         exec.exec {
             workingDir = workspace.get().asFile
@@ -277,6 +280,8 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
                     listOf("-o", out.path, "build", "--release", "-p", crate.get(), "--locked"),
             )
         }
+        // Validate the generated native payload before this cacheable task succeeds.
+        validateRustAndroidJniOutputs(out, abis.get())
     }
 }
 

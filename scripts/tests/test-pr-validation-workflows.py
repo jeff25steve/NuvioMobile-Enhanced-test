@@ -7,6 +7,7 @@ import platform
 import re
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
@@ -29,7 +30,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn(":androidApp:assemblePlaystoreDebug", workflow)
         self.assertIn("run_profile_variants", workflow)
         self.assertIn("cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}", workflow)
-        self.assertIn("cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}", workflow)
+        self.assertIn("cache-encryption-key: ${{ !(github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime') && secrets.GRADLE_ENCRYPTION_KEY || '' }}", workflow)
 
     def test_full_build_waits_for_pinned_sdk_and_tools_before_gradle_use(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
@@ -62,7 +63,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
         called = read(".github/workflows/android-startup-profile-benchmark.yml")
         store = read(".github/workflows/pr-playstore-debug-build.yml")
         self.assertIn("default: playstore", full)
-        self.assertIn("options: [debug, playstore, full, both]", full)
+        self.assertIn("options: [debug, playstore, full, both, native-prime]", full)
         manual = full.split("  on-demand-benchmark:", 1)[1].split("\n  plan:", 1)[0]
         self.assertIn("github.event_name == 'workflow_dispatch'", manual)
         self.assertIn("(inputs.benchmark_scope || 'playstore') != 'debug'", manual)
@@ -89,6 +90,79 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("needs: store-manual-host", store)
         self.assertIn("if: needs.store-manual-host.result != 'success'", store)
         self.assertIn("Reject failed manual host regression", store)
+
+    def test_native_cache_prime_remains_manual_main_only_and_not_an_apk_gate(self):
+        full = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertNotIn("\n  push:", full)
+        manual = full.split("  on-demand-benchmark:", 1)[1].split("\n  plan:", 1)[0]
+        self.assertIn("inputs.benchmark_scope != 'native-prime'", manual)
+        host = full.split("\n  android-host-regression:", 1)[1].split("\n  full-debug-build:", 1)[0]
+        self.assertIn("needs.plan.outputs.mode != 'native-cache-prime'", host)
+        job = full.split("\n  full-debug-build:", 1)[1]
+        self.assertIn("Prime four-ABI Rust cache (not APK validation)", job)
+        self.assertIn("'Build fullDebug APK'", job)
+        self.assertIn("cache-write-only: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' }}", job)
+        self.assertIn("cache-cleanup: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' && 'never' || 'on-success' }}", job)
+        self.assertIn("github.ref != 'refs/heads/main-build-testing'", job)
+        prime = job.split("      - name: Prime the public four-ABI Rust build cache", 1)[1].split("\n      # Build only", 1)[0]
+        for marker in (
+            "github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test'",
+            '[[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == jeff25steve/NuvioMobile-Enhanced-test ]]',
+            'git rev-parse HEAD',
+            'git ls-remote --exit-code origin refs/heads/main-build-testing',
+            "python3 scripts/ci/prepare-host-runtime-properties.py",
+            "./gradlew :androidApp:buildRust -Pnuvio.android.distribution=full",
+            "--build-cache --no-configuration-cache",
+            "arm64-v8a armeabi-v7a x86 x86_64",
+            'sha256sum "$lib"',
+        ):
+            self.assertIn(marker, prime)
+        for forbidden in ("assembleFull", "assemblePlaystore", "secrets.", "upload-artifact", "api.nuvio.tv"):
+            self.assertNotIn(forbidden, prime)
+        for marker in (
+            "Prepare runtime properties", "Build Full debug APK", "Upload Full debug APK",
+            "Build Play Store debug APK on the shared runner", "Upload Play Store debug APK",
+            "Build Full Macrobenchmark instrumentation APK", "Build Full profile-capture APK pair",
+            "Build Play Store Macrobenchmark instrumentation APK", "Build Play Store profile-capture APK pair",
+            "Summarize Kotlin compiler phase costs", "Verify packaged diagnostics environments",
+            "Verify both Macrobenchmark instrumentation APK variants", "Upload Macrobenchmark instrumentation APKs",
+            "Generate APK provenance manifest", "Verify generated APK provenance against built files",
+            "Upload APK provenance manifest",
+        ):
+            step = job.split(f"      - name: {marker}\n", 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn("needs.plan.outputs.mode != 'native-cache-prime'", step.splitlines()[0], marker)
+
+    def test_native_cache_prime_plan_no_required_lanes_and_rejects_nonmain(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        classifier = workflow.split("      - name: Classify this PR's validation requirements", 1)[1].split("\n  # The startup contract", 1)[0]
+        script = textwrap.dedent(classifier.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory, "outputs")
+            for ref, event, repository in (("refs/heads/another", "workflow_dispatch", "jeff25steve/NuvioMobile-Enhanced-test"), ("refs/heads/main-build-testing", "pull_request", "jeff25steve/NuvioMobile-Enhanced-test"), ("refs/heads/main-build-testing", "workflow_dispatch", "other/repo")):
+                env = dict(os.environ, NATIVE_CACHE_PRIME="true", EVENT_NAME=event, GITHUB_REF=ref, GITHUB_REPOSITORY=repository, GITHUB_OUTPUT=str(output))
+                result = subprocess.run(["bash", "-c", script], env=env, capture_output=True)
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(output.exists())
+            env = dict(os.environ, NATIVE_CACHE_PRIME="true", EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main-build-testing", GITHUB_REPOSITORY="jeff25steve/NuvioMobile-Enhanced-test", GITHUB_OUTPUT=str(output))
+            result = subprocess.run(["bash", "-c", script], env=env, capture_output=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            expected = {
+                f"{lane}=false" for lane in (
+                    "run_full_debug", "run_playstore_debug", "run_host_regression",
+                    "run_benchmark_contracts", "run_profile_variants", "run_media3_source_tests",
+                )
+            } | {"mode=native-cache-prime"}
+            self.assertEqual(expected, set(output.read_text().splitlines()))
+
+    def test_native_rust_output_validation_precedes_cacheable_task_success(self):
+        app = read("androidApp/build.gradle.kts")
+        task = app.split("@CacheableTask\nabstract class CargoNdkBuild", 1)[1].split("\nval native =", 1)[0]
+        self.assertIn("@get:Input\n    abstract val abis: ListProperty<String>", task)
+        self.assertIn("validateRustAndroidJniOutputs(out, abis.get())", task)
+        self.assertLess(task.index("exec.exec {"), task.index("validateRustAndroidJniOutputs(out, abis.get())"))
+        self.assertIn('listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")', app)
+        self.assertIn('listOf("arm64-v8a")', app)
+        self.assertIn("val buildsArm64BenchmarkApks = requestedTaskNames.any", app)
 
     def test_manual_benchmark_reuses_only_explicit_same_run_verified_host_aar(self):
         host = read(".github/workflows/android-host-regression.yml")
