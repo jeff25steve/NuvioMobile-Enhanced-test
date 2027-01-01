@@ -121,6 +121,7 @@ internal fun PlayerScreenModalHosts(
     onStreamInfoModalDismissed: () -> Unit,
     supportsAssStyleCustomization: Boolean = false,
     supportsLetterboxTextSubtitles: Boolean = false,
+    playbackBufferReserve: PlaybackBufferReserve? = null,
 ) {
     if (pendingP2pSwitch != null) {
         P2pConsentDialog(
@@ -295,6 +296,7 @@ internal fun PlayerScreenModalHosts(
         selectedQualityVariant = selectedQualityVariant,
         selectedQualityIsAuto = selectedQualityIsAuto,
         onDismiss = onStreamInfoModalDismissed,
+        bufferReserve = playbackBufferReserve,
     )
 }
 

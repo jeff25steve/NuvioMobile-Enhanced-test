@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_playback_buffer_estimate_title">Buffer reserve</string>
+    <string name="player_playback_buffer_reported_ahead">Reported buffered ahead</string>
+    <string name="player_playback_buffer_speed_reserve">At %1$s (estimated)</string>
+    <string name="player_playback_buffer_seconds">%1$s s</string>
+    <string name="player_playback_buffer_under_tenth">&lt;0.1 s</string>
+</resources>

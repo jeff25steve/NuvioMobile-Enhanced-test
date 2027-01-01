@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.watching.application.WatchingState
+import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 import com.nuvio.app.features.home.MetaPreview
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
@@ -1166,6 +1167,33 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         Snapshot.withoutReadObservation { scrubbingPositionMs ?: playbackSnapshot.positionMs }
     }
     val snapshotMediaInfoJson by remember(this) { derivedStateOf { playbackSnapshot.mediaInfoJson } }
+    // Observe the changing position/buffer only while the existing info modal is visible.
+    // MPV's unavailable cache timestamp currently collapses to zero-ahead; do not
+    // present that as a reported reserve until the producer can distinguish it.
+    val snapshotBufferReserve by remember(this) {
+        derivedStateOf {
+            if (!showStreamInfoModal) null
+            else {
+                val snapshot = playbackSnapshot
+                playbackBufferReserve(
+                    positionMs = snapshot.positionMs,
+                    bufferedPositionMs = snapshot.bufferedPositionMs,
+                    durationMs = snapshot.durationMs,
+                    playbackSpeed = snapshot.playbackSpeed,
+                    sourceCurrent = playbackSnapshotKey == activePlaybackKey &&
+                        playerController?.playbackEngine == AndroidPlaybackEngine.ExoPlayer &&
+                        playbackEngineOverride != AndroidPlaybackEngine.Libmpv &&
+                        playerControllerSourceUrl != null &&
+                        playerControllerSourceUrl == (if (activeTorrentInfoHash != null) p2pResolvedSourceUrl else activePlaybackSourceUrl) &&
+                        !isShortPlaceholderDuration(snapshot.durationMs),
+                    isLive = isLiveTvPlayback || parentMetaType.equals("live", ignoreCase = true),
+                    isOpening = snapshot.isOpening,
+                    isEnded = snapshot.isEnded,
+                    isCasting = snapshot.castDeviceName != null,
+                )
+            }
+        }
+    }
     PlayerChaptersPanel(
         visible = showChaptersPanel && chapters.isNotEmpty(),
         chapters = chapters,
@@ -1423,6 +1451,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         showStreamInfoModal = showStreamInfoModal,
         mediaInfoJson = snapshotMediaInfoJson,
         onStreamInfoModalDismissed = { showStreamInfoModal = false },
+        playbackBufferReserve = snapshotBufferReserve,
     )
 
     if (showUserRatingSheet) {
