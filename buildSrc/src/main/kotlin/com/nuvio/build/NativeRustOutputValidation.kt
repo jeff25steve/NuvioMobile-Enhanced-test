@@ -1,10 +1,64 @@
 package com.nuvio.build
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitOption
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
+
+/**
+ * Reset only the configured generated build/cargo/jniLibs subtree.
+ *
+ * Reject static symlinks in the generated path and remove nested symlink entries
+ * without following their targets. The configured Gradle build directory is trusted;
+ * this is not protection against a hostile concurrent filesystem replacement.
+ */
+fun resetRustAndroidJniOutput(outputDir: File) {
+    val output = outputDir.toPath().toAbsolutePath().normalize()
+    val cargo = output.parent ?: error("Missing Rust JNI output parent.")
+    val build = cargo.parent ?: error("Missing Rust JNI build directory.")
+    check(output.fileName?.toString() == "jniLibs" && cargo.fileName?.toString() == "cargo") {
+        "Unexpected Rust JNI output directory."
+    }
+    for (path in listOf(build, cargo, output)) {
+        check(!Files.isSymbolicLink(path)) { "Unexpected symlink in generated Rust JNI output path." }
+        check(!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+            "Unexpected non-directory in generated Rust JNI output path."
+        }
+    }
+    if (Files.exists(output, LinkOption.NOFOLLOW_LINKS)) {
+        // The native output has only ABI directories and their libraries. Bound
+        // stale cleanup and never follow a directory symlink.
+        var entries = 0
+        fun admitEntry() = check(++entries <= 1024) { "Rust JNI stale output exceeds cleanup bound." }
+        Files.walkFileTree(output, emptySet<FileVisitOption>(), 8, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                admitEntry()
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                admitEntry()
+                check(!attrs.isDirectory) { "Rust JNI stale output exceeds cleanup depth." }
+                Files.delete(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                if (exc != null) throw exc
+                Files.delete(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
+    }
+    Files.createDirectories(output)
+    check(Files.isDirectory(output, LinkOption.NOFOLLOW_LINKS)) { "Could not create Rust JNI output directory." }
+}
 
 /**
  * Validate only the generated Android Rust JNI payload, before Gradle can cache it.

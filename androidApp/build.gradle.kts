@@ -1,5 +1,5 @@
+import com.nuvio.build.resetRustAndroidJniOutput
 import com.nuvio.build.validateRustAndroidJniOutputs
-import java.nio.file.Files
 import java.util.Properties
 import javax.inject.Inject
 
@@ -263,11 +263,8 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
             "Selected NDK directory ${selectedNdk.name} does not match configured NDK version ${selectedNdkVersion}."
         }
         val selectedNdkPath = selectedNdk.absolutePath
-        val out = jniLibs.get().asFile.apply {
-            check(!Files.isSymbolicLink(toPath())) { "Unexpected symlink at Rust JNI output." }
-            check(deleteRecursively()) { "Could not clear previous Rust JNI output." }
-            check(mkdirs() || isDirectory) { "Could not create Rust JNI output directory." }
-        }
+        val out = jniLibs.get().asFile
+        resetRustAndroidJniOutput(out)
         exec.exec {
             workingDir = workspace.get().asFile
             environment("ANDROID_NDK_HOME", selectedNdkPath)

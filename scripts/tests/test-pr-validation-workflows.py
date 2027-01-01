@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Static contracts for Nuvio's PR validation Actions workflows."""
 
+import hashlib
 import os
 import pathlib
 import platform
@@ -154,10 +155,51 @@ class PrValidationWorkflowTests(unittest.TestCase):
             } | {"mode=native-cache-prime"}
             self.assertEqual(expected, set(output.read_text().splitlines()))
 
+    def test_native_raw_receipt_is_same_fixed_public_payload_in_prime_and_full(self):
+        full = read(".github/workflows/pr-full-debug-build.yml")
+        marker = "          # Public raw Gradle JNI outputs; compare separately from stripped APK entries.\n"
+        self.assertEqual(full.count(marker), 2)
+        prime = full.split("      - name: Prime the public four-ABI Rust build cache", 1)[1].split("\n      # Build only", 1)[0]
+        build = full.split("      - name: Build Full debug APK\n", 1)[1].split("\n      - name: Upload Full debug APK", 1)[0]
+        prime_receipt = prime.split(marker, 1)[1].rstrip()
+        full_receipt = build.split(marker, 1)[1].split('\n          apk="', 1)[0].rstrip()
+        self.assertEqual(prime_receipt, full_receipt)
+        self.assertLess(prime.index("./gradlew :androidApp:buildRust"), prime.index(marker))
+        self.assertLess(build.index("./gradlew :androidApp:assembleFullDebug"), build.index(marker))
+        self.assertLess(build.index(marker), build.index("apksigner"))
+        script = "set -euo pipefail\n" + textwrap.dedent(prime_receipt)
+        abis = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            paths = [root / "androidApp/build/cargo/jniLibs" / abi / "libaiostreams_native.so" for abi in abis]
+            for abi, path in zip(abis, paths):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(abi.encode())
+            def run():
+                return subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True)
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            expected = ["NUVIO_RAW_RUST_JNI_SHA256_V1"] + [
+                f"{hashlib.sha256(abi.encode()).hexdigest()}  {path.relative_to(root)}"
+                for abi, path in zip(abis, paths)
+            ]
+            self.assertEqual(result.stdout.splitlines(), expected)
+            paths[0].unlink()
+            self.assertNotEqual(run().returncode, 0)
+            paths[0].symlink_to(paths[1])
+            self.assertNotEqual(run().returncode, 0)
+            paths[0].unlink()
+            paths[0].parent.rmdir()
+            paths[0].parent.symlink_to(paths[1].parent, target_is_directory=True)
+            self.assertNotEqual(run().returncode, 0)
+
     def test_native_rust_output_validation_precedes_cacheable_task_success(self):
         app = read("androidApp/build.gradle.kts")
         task = app.split("@CacheableTask\nabstract class CargoNdkBuild", 1)[1].split("\nval native =", 1)[0]
         self.assertIn("@get:Input\n    abstract val abis: ListProperty<String>", task)
+        self.assertIn("resetRustAndroidJniOutput(out)", task)
+        self.assertNotIn("deleteRecursively()", task)
+        self.assertLess(task.index("resetRustAndroidJniOutput(out)"), task.index("exec.exec {"))
         self.assertIn("validateRustAndroidJniOutputs(out, abis.get())", task)
         self.assertLess(task.index("exec.exec {"), task.index("validateRustAndroidJniOutputs(out, abis.get())"))
         self.assertIn('listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")', app)
