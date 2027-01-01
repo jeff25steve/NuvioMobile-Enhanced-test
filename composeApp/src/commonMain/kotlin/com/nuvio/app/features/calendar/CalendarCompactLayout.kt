@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvio
@@ -49,6 +51,8 @@ internal fun CalendarCompactLayout(
     val tokens = MaterialTheme.nuvio
     val horizontal = tokens.spacing.screenHorizontal
     val bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom)
+    val agendaListState = rememberLazyListState()
+    val agendaReturn = rememberCalendarAgendaReturn(state, viewMode, agendaListState, CalendarAgendaLayout.Compact)
     CalendarPage(
         state = state,
         header = {
@@ -62,6 +66,7 @@ internal fun CalendarCompactLayout(
                 onDaySelected = onDaySelected,
                 onBack = onBack,
                 modifier = Modifier.padding(horizontal = horizontal),
+                onAgendaToday = agendaReturn,
             )
         },
     ) {
@@ -96,6 +101,7 @@ internal fun CalendarCompactLayout(
         } else {
             CompactAgenda(
                 state = state,
+                listState = agendaListState,
                 bottomPadding = bottom,
                 onEntryClick = onEntryClick,
                 modifier = Modifier.weight(1f),
@@ -115,6 +121,7 @@ private fun CompactToolbar(
     onDaySelected: (Long) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onAgendaToday: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.nuvio.colors
     val nativeBar = LocalUseNativeNavigation.current && !LocalNativeNavigationBarHidden.current
@@ -150,6 +157,7 @@ private fun CompactToolbar(
                 modifier = Modifier.weight(1f),
             )
         }
+        onAgendaToday?.let { CalendarAgendaTodayAction(it) }
         ViewModeButton(viewMode, onViewModeChange)
     }
 }
@@ -157,11 +165,11 @@ private fun CompactToolbar(
 @Composable
 private fun CompactAgenda(
     state: CalendarUiState,
+    listState: LazyListState,
     bottomPadding: Dp,
     onEntryClick: (CalendarEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
     val tokens = MaterialTheme.nuvio
 
     LaunchedEffect(state.days.isNotEmpty()) {
@@ -170,7 +178,7 @@ private fun CompactAgenda(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag("calendar_agenda_list"),
         contentPadding = PaddingValues(
             start = tokens.spacing.screenHorizontal,
             top = ContentTop,
