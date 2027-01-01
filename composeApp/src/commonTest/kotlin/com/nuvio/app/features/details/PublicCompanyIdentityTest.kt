@@ -14,8 +14,11 @@ class PublicCompanyIdentityTest {
         val existing = MetaCompany("Studio One", logo="https://existing.example/logo",wikiId="Q10")
         val raw = body(row("studio","Studio One","Q10"),row("studio","Studio Two","Q20"),row("studio","Alias One","Q10"),
             row("studio","Ambiguous","Q30"),row("studio","Ambiguous","Q31"))
-        val result = movie.copy(productionCompanies=listOf(existing)).withWikiDetails(raw,movie.id,settings)
-        assertEquals(listOf(existing,MetaCompany("Studio Two",wikiId="Q20")),result.productionCompanies)
+        val pictures = mutableMapOf<Pair<String,String>,String>()
+        val result = movie.copy(productionCompanies=listOf(existing)).withWikiDetails(raw,movie.id,settings,pictures)
+        assertEquals(listOf(existing,MetaCompany("Studio Two",wikiId="Q20"),
+            MetaCompany("Ambiguous",wikiId="Q30"),MetaCompany("Ambiguous",wikiId="Q31")),result.productionCompanies)
+        assertFalse(("studio" to "ambiguous") in pictures)
     }
 
     @Test fun networkUnionFillsIdentityAndKeepsProviderOrderButNotConflicts() {
@@ -37,6 +40,30 @@ class PublicCompanyIdentityTest {
             body(row("studio","Studio","Q10")),movie.id,settings,pictures)
         assertEquals(listOf(a,b),result.productionCompanies)
         assertTrue(pictures.isEmpty())
+    }
+
+    @Test fun distinctPublicOnlyNamesakesRetainResponseOrderAndNeverBorrowArtwork() {
+        val raw = body(row("studio","Same","Q10"),row("studio","Other","Q20"),row("studio"," SAME ","Q30"),
+            row("studio","Same","Q10"),row("network","Same","Q40"),row("network","same","Q50"))
+        val pictures = mutableMapOf<Pair<String,String>,String>()
+        val result = movie.withWikiDetails(raw,movie.id,settings,pictures)
+        assertEquals(listOf("Q10","Q20","Q30"),result.productionCompanies.map { it.wikiId })
+        assertEquals(listOf("Q40","Q50"),result.networks.map { it.wikiId })
+        assertFalse(("studio" to "same") in pictures)
+        assertFalse(("network" to "same") in pictures)
+        assertEquals("Logo Q20.jpg",pictures["studio" to "other"])
+    }
+
+    @Test fun malformedIdentityCannotEnterOrMakeAnAmbiguousPublicLabelUnique() {
+        val raw = body(row("studio","Invalid","Q0"),row("studio","Mix","Q10"),row("studio","mix","Q00012"),
+            row("studio","Too Long","Q1234567890123"),row("studio","Valid","Q30"))
+        val result = movie.withWikiDetails(raw,movie.id,settings)
+        assertEquals(listOf("Q30"),result.productionCompanies.map { it.wikiId })
+        val existing = MetaCompany("Mix",tmdbId=101)
+        val pictures = mutableMapOf<Pair<String,String>,String>()
+        val withExisting = movie.copy(productionCompanies=listOf(existing)).withWikiDetails(raw,movie.id,settings,pictures)
+        assertEquals(existing,withExisting.productionCompanies.first())
+        assertFalse(("studio" to "mix") in pictures)
     }
 
     @Test fun unionIsBoundedWithoutTruncatingExistingProviderItemsOrIgnoringOptOut() {
