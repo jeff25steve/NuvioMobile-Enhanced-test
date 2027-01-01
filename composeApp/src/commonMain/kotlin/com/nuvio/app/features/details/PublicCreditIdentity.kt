@@ -121,14 +121,30 @@ private fun creditIdentityFromTitle(
     }
     val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
     val maze = if (kind == CreditKind.PERSON) "OPTIONAL { ?subject wdt:P11449 ?maze. }" else ""
+    val mazeBinding = if (kind == CreditKind.PERSON)
+        """BIND(IF(BOUND(?maze), ENCODE_FOR_URI(STR(?maze)), "!") AS ?encodedMaze)""" else ""
+    val mazeProjection = if (kind == CreditKind.PERSON) """
+        (GROUP_CONCAT(DISTINCT ?encodedMaze; separator="|") AS ?mazeIds)
+        (COUNT(DISTINCT ?encodedMaze) AS ?mazeCount)
+    """.trimIndent() else ""
+
     // Name-only clicks come from the cast row. A same-name director or writer is not evidence
     // of this actor's identity; explicit provider identities can still bridge crew credits.
     val relation = if (kind == CreditKind.PERSON) "wdt:P161" else kind.relation
     // The title-candidate subquery exposes ambiguity before any relationship filtering.
-    // The final cap is a fail-closed sentinel, not a sampled identity match.
+    // Group every subject's localized aliases before the sentinel. Large casts
+    // must not exhaust the row budget merely by having multiple valid names.
+    // Encode each alias independently so punctuation cannot change membership;
+    // the clicked name remains local and is never part of the provider request.
+    // A raw ! is never emitted by ENCODE_FOR_URI (it becomes %21). Use that
+    // private absence marker to keep optional aggregate inputs fully bound;
+    // counts and the decoder reject a mixed absent/present group.
     return PublicCreditIdentityRequest(
         query = """
-            SELECT DISTINCT ?title ?lookup ?subject ?label ?maze WHERE {
+            SELECT ?title ?lookup ?subject
+                (GROUP_CONCAT(DISTINCT ?encodedLabel; separator="|") AS ?labels)
+                (COUNT(DISTINCT ?encodedLabel) AS ?labelCount)
+                $mazeProjection WHERE {
               { SELECT DISTINCT ?title ?lookup WHERE {
                 VALUES ?lookup { "$identifier" }
                 ?title wdt:$property ?lookup.
@@ -139,7 +155,9 @@ private fun creditIdentityFromTitle(
                 FILTER(LANGMATCHES(LANG(?label), "$lang") || LANGMATCHES(LANG(?label), "en") || LANG(?label) = "mul")
                 $maze
               }
-            } LIMIT 251
+              BIND(IF(BOUND(?label), ENCODE_FOR_URI(STR(?label)), "!") AS ?encodedLabel)
+              $mazeBinding
+            } GROUP BY ?title ?lookup ?subject LIMIT 251
         """.trimIndent(),
         expectedLookup = identifier,
         localClickedName = name,
@@ -158,6 +176,63 @@ private fun String.creditIdentitySubject(): String? {
     return removePrefix(prefix).takeIf(publicCreditQid::matches)
 }
 
+private const val MAX_GROUPED_CREDIT_VALUES = 512
+private const val MAX_GROUPED_CREDIT_PACKED_CHARS = 128 * 1024
+private const val MAX_GROUPED_CREDIT_VALUE_CHARS = 8_192
+
+private fun Char.uriHexDigit(): Int = when (this) {
+    in '0'..'9' -> this - '0'
+    in 'A'..'F' -> this - 'A' + 10
+    in 'a'..'f' -> this - 'a' + 10
+    else -> -1
+}
+
+/** Decode the exact ENCODE_FOR_URI contract, including strict UTF-8. Never treat '+' as space. */
+private fun String.decodeCreditGroupValue(): String? {
+    if (length > MAX_GROUPED_CREDIT_VALUE_CHARS) return null
+    val bytes = ByteArray(length)
+    var input = 0
+    var output = 0
+    while (input < length) {
+        val c = this[input++]
+        bytes[output++] = when {
+            c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "-._~" -> c.code.toByte()
+            c == '%' -> {
+                if (input + 2 > length) return null
+                val high = this[input++].uriHexDigit()
+                val low = this[input++].uriHexDigit()
+                if (high < 0 || low < 0) return null
+                ((high shl 4) or low).toByte()
+            }
+            else -> return null
+        }
+    }
+    return runCatching { bytes.decodeToString(0, output, throwOnInvalidSequence = true) }
+        .getOrNull()?.takeIf { it.length <= 2048 }
+}
+
+/** Reject truncated/duplicated values when the provider's grouped count disagrees. */
+private fun JsonObject.creditGroupValues(valuesKey: String, countKey: String): List<String>? {
+    val count = creditIdentityBinding(countKey)?.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
+        ?.toIntOrNull()?.takeIf { it in 1..MAX_GROUPED_CREDIT_VALUES } ?: return null
+    val packed = creditIdentityBinding(valuesKey) ?: return null
+    if (packed.length > MAX_GROUPED_CREDIT_PACKED_CHARS) return null
+    val raw = packed.split('|', limit = count + 1)
+    if (raw.size != count) return null
+    // A raw ! marks an absent optional value only; encoded %21 is a real label.
+    if (raw == listOf("!")) return emptyList()
+    if ("!" in raw) return null
+    val decoded = raw.map { it.decodeCreditGroupValue() ?: return null }
+    return decoded.takeIf { it.toSet().size == count }
+}
+
+private data class GroupedCreditIdentityRow(
+    val record: JsonObject,
+    val subject: String?,
+    val labels: List<String>,
+    val mazeIds: List<String>,
+)
+
 internal fun parseCreditIdentity(
     body: String,
     source: CreditSource,
@@ -172,13 +247,27 @@ internal fun parseCreditIdentity(
     if (request.expectedLookup != null &&
         records.any { it.creditIdentityBinding("lookup") != request.expectedLookup }) return source
 
+    var groupedRows: List<GroupedCreditIdentityRow>? = null
     val matched = if (request.localClickedName != null) {
         if (records.size >= 251) return source
         val titles = records.map { it.creditIdentityBinding("title")?.creditIdentitySubject() ?: return source }
         if (titles.distinct().singleOrNull() == null) return source
-        records.filter { row ->
-            row.creditIdentityBinding("label")?.trim()?.equals(request.localClickedName, ignoreCase = true) == true
+        val parsed = records.map { row ->
+            if (row.containsKey("label") || row.containsKey("maze")) return source
+            val subject = row.creditIdentityBinding("subject")?.creditIdentitySubject()
+            val labels = row.creditGroupValues("labels", "labelCount") ?: return source
+            val mazeIds = if (kind == CreditKind.PERSON || row.containsKey("mazeIds") || row.containsKey("mazeCount")) {
+                row.creditGroupValues("mazeIds", "mazeCount") ?: return source
+            } else emptyList()
+            if (subject == null && (row.containsKey("subject") || labels.isNotEmpty() || mazeIds.isNotEmpty())) return source
+            if (kind != CreditKind.PERSON && mazeIds.isNotEmpty()) return source
+            GroupedCreditIdentityRow(row, subject, labels, mazeIds)
         }
+        // The grouped query returns exactly one row per subject of the unique title.
+        if (parsed.map { it.subject }.distinct().size != parsed.size) return source
+        groupedRows = parsed
+        parsed.filter { group -> group.labels.any { it.trim().equals(request.localClickedName, ignoreCase = true) } }
+            .map { it.record }
     } else records
     val subjects = matched.map { it.creditIdentityBinding("subject")?.creditIdentitySubject() ?: return source }
     val subject = subjects.distinct().singleOrNull() ?: return source
@@ -186,8 +275,9 @@ internal fun parseCreditIdentity(
 
     val maze = if (kind == CreditKind.PERSON && source.mazeId?.let { it > 0 } != true) {
         // For a local name match, inspect every returned alias row for this same subject.
-        val values = records.filter { it.creditIdentityBinding("subject")?.creditIdentitySubject() == subject }
-            .mapNotNull { it.creditIdentityBinding("maze") }.distinct()
+        val values = groupedRows?.filter { it.subject == subject }?.flatMap { it.mazeIds }?.distinct()
+            ?: records.filter { it.creditIdentityBinding("subject")?.creditIdentitySubject() == subject }
+                .mapNotNull { it.creditIdentityBinding("maze") }.distinct()
         // Multiple or malformed claims are not a usable secondary identity.
         values.singleOrNull()?.toIntOrNull()?.takeIf { it > 0 }
     } else null
