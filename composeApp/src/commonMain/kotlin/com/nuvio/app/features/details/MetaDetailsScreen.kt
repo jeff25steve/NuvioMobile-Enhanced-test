@@ -1964,12 +1964,15 @@ fun MetaDetailsScreen(
                                 onDismissRequest = {
                                     BatchDownloadCoordinator.closePlan()
                                 },
-                                onConfirm = {
-                                    val message = when (BatchDownloadCoordinator.queuePlan()) {
+                                onConfirm = { expected ->
+                                    val message = when (BatchDownloadCoordinator.queuePlan(expected)) {
                                         BatchQueueResult.Queued -> Res.string.downloads_enqueue_queued_multiple
                                         BatchQueueResult.NothingToQueue -> Res.string.season_download_no_source_found
+                                        BatchQueueResult.PlanChanged -> null // New preview remains open for confirmation.
                                     }
-                                    detailsScope.launch { NuvioToastController.show(getString(message)) }
+                                    if (message != null) {
+                                        detailsScope.launch { NuvioToastController.show(getString(message)) }
+                                    }
                                 },
                             )
                         }

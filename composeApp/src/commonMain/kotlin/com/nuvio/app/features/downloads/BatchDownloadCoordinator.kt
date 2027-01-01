@@ -97,6 +97,7 @@ internal fun updateBatchSeasonPlan(
 enum class BatchQueueResult {
     Queued,
     NothingToQueue,
+    PlanChanged,
 }
 
 fun batchEpisodeKey(season: Int, episode: Int?): String = "${season}_${episode ?: 0}"
@@ -465,20 +466,16 @@ object BatchDownloadCoordinator {
         _activePlan.update { it?.copy(step = BatchDialogStep.EpisodeSelection) }
     }
 
-    /** Closes the dialog and queues every planned episode that has a source. */
-    fun queuePlan(): BatchQueueResult {
-        val plan = _activePlan.value ?: return BatchQueueResult.NothingToQueue
-        val itemsToQueue = plan.seasonsToSource
-            .flatMap { season ->
-                plan.seasonPlans[season]?.episodes.orEmpty().mapNotNull { item ->
-                    val key = item.episode.batchKey(season)
-                    if (!plan.isSingleTitle && key !in plan.selectedEpisodeKeys) return@mapNotNull null
-                    item.streamCandidate?.let { stream -> BatchQueueItem(season, item.episode, stream) }
-                }
-            }
-            .sortedWith(compareBy({ it.episode.season ?: 0 }, { it.episode.episode ?: 0 }))
-
-        closePlan()
+    /** Atomically claims the rendered plan and queues its exact selected sources. */
+    fun queuePlan(expected: BatchDownloadPlan? = _activePlan.value): BatchQueueResult {
+        val plan = expected ?: return BatchQueueResult.NothingToQueue
+        val itemsToQueue = buildBatchQueuePreflight(plan).items
+        val claimedJob = planJob
+        // Source planning can update StateFlow from Dispatchers.Default.
+        // Never re-read and queue a plan different from the one confirmed.
+        if (!_activePlan.claimBatchQueuePlan(plan)) return BatchQueueResult.PlanChanged
+        claimedJob?.cancel()
+        if (planJob === claimedJob) planJob = null
         if (itemsToQueue.isEmpty()) return BatchQueueResult.NothingToQueue
 
         BatchDownloadQueuer.queue(plan.meta, itemsToQueue)

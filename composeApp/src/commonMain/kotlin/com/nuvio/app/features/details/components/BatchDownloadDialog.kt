@@ -55,6 +55,7 @@ import com.nuvio.app.features.downloads.BatchDownloadCoordinator
 import com.nuvio.app.features.downloads.BatchDownloadPlan
 import com.nuvio.app.features.downloads.batchEpisodeKey
 import com.nuvio.app.features.downloads.batchKey
+import com.nuvio.app.features.downloads.buildBatchQueuePreflight
 import com.nuvio.app.features.downloads.localizedEpisodeLabel
 import com.nuvio.app.features.downloads.isBatchEpisodeUnavailable
 import com.nuvio.app.features.downloads.isBatchEpisodeDownloaded
@@ -70,7 +71,7 @@ fun BatchDownloadDialog(
     plan: BatchDownloadPlan,
     isEpisodeWatched: (MetaVideo) -> Boolean = { false },
     onDismissRequest: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (BatchDownloadPlan) -> Unit,
 ) {
     var overrideTargetItem by remember { mutableStateOf<PlannedEpisodeItem?>(null) }
 
@@ -304,7 +305,7 @@ private fun SourceSelectionDialog(
     plan: BatchDownloadPlan,
     seasonIndex: Int,
     onDismissRequest: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (BatchDownloadPlan) -> Unit,
     onOverrideClicked: (PlannedEpisodeItem) -> Unit,
 ) {
     val totalSeasons = plan.seasonsToSource.size
@@ -376,6 +377,11 @@ private fun SourceSelectionDialog(
         }
 
         val isLastSeason = seasonIndex >= totalSeasons - 1
+        val isFinalStep = isLastSeason || plan.isSingleTitle
+        if (isFinalStep) {
+            val preflight = remember(plan) { buildBatchQueuePreflight(plan) }
+            BatchQueuePreflightSummary(preflight)
+        }
 
         DialogButtons {
             DialogButton(
@@ -407,7 +413,7 @@ private fun SourceSelectionDialog(
             } else {
                 DialogButton(
                     text = stringResource(Res.string.downloads_action_queue),
-                    onClick = onConfirm,
+                    onClick = { onConfirm(plan) },
                     style = DialogButtonStyle.Primary,
                     enabled = !isPlanning && plan.seasonPlans.values.any { it.readyToDownloadCount > 0 },
                     loading = isPlanning,
