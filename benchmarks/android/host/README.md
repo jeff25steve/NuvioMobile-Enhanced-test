@@ -2,7 +2,15 @@
 
 This local experiment compares Android host implementations from `21f34a6a9` and `26087bd77`. Its primary question is whether eliminating repeated work saves CPU and allocation across a fixed mix. It cannot establish app-wide latency or energy savings. The [paired Android journey](../README.md) remains the physical-device check for launch and first scroll.
 
-## Results
+## Current Android build
+
+The full production source task `:composeApp:compileAndroidMain` passed with JDK 27, Kotlin 2.5.0 and AGP 9.5.3. The four pinned ExoPlayer publication files passed the repository verifier. The cached Sherpa 2.0.4 AAR matched the SHA-256 from the build file, so the redundant download task was excluded locally. All 210 focused JUnit tests passed against these fresh classes, plus 39 existing paired-runner tests and two stream UI source checks. The host test run emitted an Android Log stub warning. These checks do not exercise Android rendering.
+
+[Integrated replication](integrated.csv) recompiles both arms against the newly built Android production classes. It measured **65.7% lower paired thread CPU time and 69.7% fewer allocated bytes** for the mix. Reversing the change raised CPU 167.2% and allocations 230.0%, triggering a regression. The unchanged-code comparison remained inconclusive (+5.9% CPU, identical allocations). Save, restore, poster checks, stream classification and the late audio query cleared both counters. The individual calendar and Continue Watching rows stayed inconclusive, as did old-format restore, cached lookup, every-calendar-reply-changed and frame ingestion. Compare the earlier run below to see how individual CPU decisions vary.
+
+A separate size check ran AGP's D8 9.5.29 with min API 24 on the selected production classes from the earlier paired run, excluding fixtures and adapter. The unshrunk DEX grew by 4,864 bytes (555,616 to 560,480). Final R8 output, installed size and retained heap remain unmeasured.
+
+## Earlier comparison
 
 Paired median changes on the second run, from [paired.csv](paired.csv). Negative means lower cost. The decision applies to both counters together for each row.
 
@@ -25,13 +33,14 @@ Paired median changes on the second run, from [paired.csv](paired.csv). Negative
 
 The combined workload went from 9,240,768 to 2,800,560 allocated bytes. The calendar contributes 4,846,112 of the 6,440,208 bytes saved. The mix intentionally gives calendar refresh substantial weight. Users who never open it will see a different distribution. The history fixture encoded to 145,249 UTF-8 bytes versus 338,270 previously. Old data retains its old cost until the next regular save. No migration or additional write was introduced.
 
-[The exploratory run](exploration.csv) measured −58.7% CPU and −69.7% allocation on the mix before the negative-position correction, calendar publication retry and expanded checks. It also rejected the rollback and left the same-code control inconclusive. The two runs share a workload and order seed. Keep them separate. CPU was noisy on the shared two-core host with concurrent builds. In particular, do not claim the large stream or restore CPU estimates as confirmed. An inconclusive control leaves possible harm unresolved.
+[The exploratory run](exploration.csv) measured −58.7% CPU and −69.7% allocation on the mix before the negative-position correction, calendar publication retry and expanded checks. It also rejected the rollback and left the same-code control inconclusive. All three runs share a workload and order seed. Keep them separate. CPU was noisy on the shared two-core host with concurrent builds. In particular, do not claim the large stream or restore CPU estimates as confirmed. An inconclusive control leaves possible harm unresolved.
 
 ## Reproduce
 
-Replay either file with Python 3.11+ from the repository root.
+Replay any file with Python 3.11+ from the repository root.
 
 ```sh
+python3 -B benchmarks/android/host/replay.py benchmarks/android/host/integrated.csv
 python3 -B benchmarks/android/host/replay.py benchmarks/android/host/paired.csv
 python3 -B benchmarks/android/host/replay.py benchmarks/android/host/exploration.csv
 ```
@@ -57,7 +66,7 @@ benchmarks/android/host/compare.sh 21f34a6a9 > "$work/results.csv"
 python3 -B benchmarks/android/host/replay.py "$work/results.csv"
 ```
 
-The recorded run used pre-existing Android host dependencies and compiled app classes from the Cloud cache (older checkout `d6b2c71f8`, overridden with `APP_CLASSES`). The script explicitly recompiles the selected Kotlin sources of both revisions with the same compiler, plugins, and supporting classes. It reads the candidate from disk. Review the file list when expanding coverage. The legacy calendar adapter reproduces its former inline callback under a current generation and cache key. The measured calendar scope includes the merge and destination check, excluding the flow write, scheduling, persistence and remote fetch. The host runner never contacts a provider.
+All runs used cached Android host dependencies. The first two runs used compiled app classes from the Cloud cache (older checkout `d6b2c71f8`, overridden with `APP_CLASSES`). The script explicitly recompiles the selected Kotlin sources of both revisions with the same compiler, plugins, and supporting classes. It reads the candidate from disk. Review the file list when expanding coverage. The legacy calendar adapter reproduces its former inline callback under a current generation and cache key. The measured calendar scope includes the merge and destination check, excluding the flow write, scheduling, persistence and remote fetch. The host runner never contacts a provider.
 
 ## Design and limits
 
