@@ -43,19 +43,21 @@ internal class AttachedFonts(
 
     private fun load() {
         try {
-            val content = if (length != null) position until position + length else content() ?: return
+            val content = if (length != null) span(position, length) else content() ?: return
+            if (content.length == 0L) return
             // No connection stays open meanwhile, which the server would fill.
-            while (!mayLoad(content.last + 1 - content.first)) {
+            while (!mayLoad(content.length)) {
                 if (closed) return
                 Thread.sleep(WAIT_MS)
             }
             dir.mkdirs()
             val fonts = read(content) { input ->
                 val fonts = mutableListOf<FontFile>()
-                while (input.at <= content.last) {
-                    val id = input.id()
-                    val size = input.size()
-                    if (id == ATTACHED_FILE) file(input, input.at + size, fonts.size)?.let(fonts::add) else input.skip(size)
+                while (input.at < content.end) {
+                    val id = input.id(content.end)
+                    val size = input.size(content.end)
+                    val end = input.payloadEnd(size, content.end)
+                    if (id == ATTACHED_FILE) file(input, end, fonts.size)?.let(fonts::add) else input.skip(size, content.end)
                 }
                 fonts
             }
@@ -67,18 +69,29 @@ internal class AttachedFonts(
         }
     }
 
-    /** The Attachments element's content, from its header. */
-    private fun content(): LongRange? = read(position until position + HEADER_BYTES) { input ->
-        if (input.id() != ATTACHMENTS) return@read null
-        val size = input.size()
-        input.at until input.at + size
+    private data class Span(val start: Long, val end: Long) {
+        val length: Long get() = end - start
     }
 
-    private fun <T> read(range: LongRange, block: (Input) -> T): T {
+    private fun span(start: Long, size: Long): Span {
+        if (start < 0L || size < 0L || size > Long.MAX_VALUE - start) {
+            throw IOException("Invalid attachment range")
+        }
+        return Span(start, start + size)
+    }
+
+    /** The Attachments element's content, from its header. */
+    private fun content(): Span? = read(span(position, HEADER_BYTES)) { input ->
+        if (input.id(input.end) != ATTACHMENTS) return@read null
+        val size = input.size(input.end)
+        span(input.at, size)
+    }
+
+    private fun <T> read(range: Span, block: (Input) -> T): T {
         val data = source.createDataSource()
         try {
-            data.open(DataSpec.Builder().setUri(uri).setPosition(range.first).setLength(range.last + 1 - range.first).build())
-            return block(Input(data, range.first))
+            data.open(DataSpec.Builder().setUri(uri).setPosition(range.start).setLength(range.length).build())
+            return block(Input(data, range.start, range.end))
         } finally {
             runCatching { data.close() }
         }
@@ -90,13 +103,24 @@ internal class AttachedFonts(
         var mime: String? = null
         var bytes: ByteArray? = null
         while (input.at < end) {
-            val id = input.id()
-            val size = input.size()
+            val id = input.id(end)
+            val size = input.size(end)
+            input.payloadEnd(size, end)
             when (id) {
-                FILE_NAME -> name = input.text(size)
-                FILE_MIME_TYPE -> mime = input.text(size)
-                FILE_DATA -> bytes = input.bytes(size)
-                else -> input.skip(size)
+                FILE_NAME -> name = input.text(size, end)
+                FILE_MIME_TYPE -> mime = input.text(size, end)
+                FILE_DATA -> {
+                    val runtime = Runtime.getRuntime()
+                    val limit = attachedFontAllocationLimit(runtime.maxMemory(), runtime.totalMemory(), runtime.freeMemory())
+                    if (size > limit && name != null && mime != null && !isFont(name, mime)) {
+                        // Only skip data the allocation policy already refuses, with both type hints known.
+                        input.skip(size, end)
+                        bytes = null
+                    } else {
+                        bytes = input.bytes(size, end, limit)
+                    }
+                }
+                else -> input.skip(size, end)
             }
         }
         val font = bytes?.takeIf { name != null && isFont(name, mime) } ?: return null
@@ -106,20 +130,34 @@ internal class AttachedFonts(
     }
 
     /** EBML read in order off the connection, until closed. */
-    private inner class Input(private val data: DataSource, var at: Long) {
+    private inner class Input(private val data: DataSource, var at: Long, val end: Long) {
         private val buffer = ByteArray(64 * 1024)
         private var filled = 0
         private var next = 0
 
-        fun id(): Long = vint(keepMarker = true)
+        fun id(limit: Long): Long = vint(keepMarker = true, limit = limit)
 
-        fun size(): Long = vint(keepMarker = false).also { if (it == UNKNOWN_SIZE) throw IOException("an attachment of unknown size") }
+        fun size(limit: Long): Long = vint(keepMarker = false, limit = limit).also {
+            if (it == UNKNOWN_SIZE) throw IOException("an attachment of unknown size")
+        }
 
-        fun text(size: Long) = String(bytes(size), Charsets.UTF_8).trimEnd('\u0000')
+        fun payloadEnd(size: Long, limit: Long): Long {
+            if (limit > end || at > limit || size < 0L || size > limit - at) {
+                throw IOException("Attachment exceeds enclosing element")
+            }
+            return at + size
+        }
 
-        fun bytes(size: Long): ByteArray {
-            if (size > Int.MAX_VALUE) throw IOException("an attachment too large to hold")
-            val out = ByteArray(size.toInt())
+        fun text(size: Long, limit: Long) = String(bytes(size, limit, MAX_ATTACHMENT_TEXT_BYTES), Charsets.UTF_8).trimEnd('\u0000')
+
+        fun bytes(size: Long, limit: Long, allocationLimit: Long): ByteArray {
+            payloadEnd(size, limit)
+            if (size > allocationLimit || size > Int.MAX_VALUE) throw IOException("Attachment exceeds safe allocation budget")
+            val out = try {
+                ByteArray(size.toInt())
+            } catch (_: OutOfMemoryError) {
+                throw IOException("Unable to allocate attachment bytes")
+            }
             var copied = 0
             while (copied < out.size) {
                 if (next == filled) fill()
@@ -132,7 +170,8 @@ internal class AttachedFonts(
             return out
         }
 
-        fun skip(size: Long) {
+        fun skip(size: Long, limit: Long) {
+            payloadEnd(size, limit)
             var left = size
             while (left > 0) {
                 if (next == filled) fill()
@@ -143,26 +182,30 @@ internal class AttachedFonts(
             }
         }
 
-        private fun byte(): Int {
+        private fun byte(limit: Long): Int {
+            if (limit > end || at >= limit) throw EOFException()
             if (next == filled) fill()
             at++
             return buffer[next++].toInt() and 0xFF
         }
 
-        private fun vint(keepMarker: Boolean): Long {
-            val first = byte()
+        private fun vint(keepMarker: Boolean, limit: Long): Long {
+            val first = byte(limit)
             val length = Integer.numberOfLeadingZeros(first) - 23
             if (length !in 1..8) throw IOException("not a Matroska number")
             var value = (if (keepMarker) first else first and (0xFF shr length)).toLong()
-            repeat(length - 1) { value = (value shl 8) or byte().toLong() }
+            repeat(length - 1) { value = (value shl 8) or byte(limit).toLong() }
             if (!keepMarker && value == (1L shl (7 * length)) - 1) return UNKNOWN_SIZE
             return value
         }
 
         private fun fill() {
             if (closed) throw InterruptedIOException()
-            val n = data.read(buffer, 0, buffer.size)
+            val request = minOf(buffer.size.toLong(), end - at).toInt()
+            if (request <= 0) throw EOFException()
+            val n = data.read(buffer, 0, request)
             if (n == C.RESULT_END_OF_INPUT) throw EOFException()
+            if (n !in 1..request) throw IOException("Invalid attachment source byte count")
             filled = n
             next = 0
         }
@@ -171,6 +214,7 @@ internal class AttachedFonts(
     companion object {
         private const val TAG = "attached-fonts"
         private const val WAIT_MS = 250L
+        private const val MAX_ATTACHMENT_TEXT_BYTES = 64L * 1024
         private val UNSAFE = Regex("[^A-Za-z0-9._-]")
 
         /** An element's id and size. */
@@ -186,4 +230,11 @@ internal class AttachedFonts(
             mime?.let { "font" in it || "truetype" in it || "opentype" in it } == true ||
                 name.substringAfterLast('.').lowercase() in setOf("ttf", "otf", "ttc", "woff", "woff2")
     }
+}
+
+/** Conservative JVM allocation ceiling; actual available memory may still change concurrently. */
+internal fun attachedFontAllocationLimit(maxHeapBytes: Long, totalHeapBytes: Long, freeHeapBytes: Long): Long {
+    val usedBytes = (totalHeapBytes - freeHeapBytes).coerceAtLeast(0L)
+    val reserveBytes = maxOf(16L * 1024 * 1024, maxHeapBytes / 8)
+    return minOf(256L * 1024 * 1024, (maxHeapBytes - usedBytes - reserveBytes).coerceAtLeast(0L))
 }
