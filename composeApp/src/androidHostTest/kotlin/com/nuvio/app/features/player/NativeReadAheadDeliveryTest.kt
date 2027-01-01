@@ -218,4 +218,83 @@ class NativeReadAheadDeliveryTest {
         }
         assertEquals(0L, budget.reservedBytes)
     }
+
+    @Test(timeout = 15000)
+    fun invalidNonProgressReadEndsProducerWithoutSpinningOrReturningEof() {
+        for (invalid in listOf(0, -2)) {
+            val input = ByteArrayDataSource(data)
+            val calls = AtomicInteger()
+            val upstream = object : DataSource by input {
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    // Finite guard keeps the old hot-loop RED deterministic.
+                    if (calls.incrementAndGet() > 128) throw IOException("fixture read guard")
+                    return invalid
+                }
+            }
+            val budget = NativeReadAheadMemoryBudget(4096, { false })
+            val allocations = AtomicInteger()
+            val source = NativeReadAheadDataSource(upstream, budget, File(".")) { _, _ ->
+                allocations.incrementAndGet()
+                throw AssertionError("an invalid read must not allocate a native block")
+            }
+            try {
+                source.open(spec)
+                val output = ByteArray(17) { 0x55 }
+                val failure = assertFailsWith<IOException> { source.read(output, 0, output.size) }
+                assertEquals("Invalid read-ahead upstream byte count", failure.message)
+                assertEquals(1, calls.get(), "invalid read must not be repeated")
+                assertEquals(0, allocations.get())
+                assertContentEquals(ByteArray(17) { 0x55 }, output)
+            } finally {
+                source.close()
+            }
+            assertEquals(0L, budget.reservedBytes)
+        }
+    }
+
+    @Test(timeout = 15000)
+    fun oversizedUpstreamCountDrainsOnlyValidPrefixThenFailsWithoutPublishingScratchTail() {
+        val input = ByteArrayDataSource(data)
+        val calls = AtomicInteger()
+        val upstream = object : DataSource by input {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                when (calls.incrementAndGet()) {
+                    1 -> input.read(buffer, offset, minOf(length, 13))
+                    2 -> {
+                        buffer[offset] = 0x7f
+                        // Deliberately write only one byte while claiming more than
+                        // the requested length. Nothing from this read is admissible.
+                        length + 1
+                    }
+                    else -> throw IOException("fixture read guard")
+                }
+        }
+        val budget = NativeReadAheadMemoryBudget(4096, { false })
+        val allocated = AtomicInteger()
+        val released = AtomicInteger()
+        val source = NativeReadAheadDataSource(upstream, budget, File(".")) { _, size ->
+            allocated.incrementAndGet()
+            NativeBlock(ByteBuffer.allocate(size)) { released.incrementAndGet() }
+        }
+        try {
+            source.open(spec)
+            val valid = ByteArray(13)
+            var cursor = 0
+            while (cursor < valid.size) {
+                val count = source.read(valid, cursor, valid.size - cursor)
+                assertTrue(count > 0)
+                cursor += count
+            }
+            assertContentEquals(data.copyOf(13), valid)
+            val unchanged = ByteArray(17) { 0x55 }
+            val failure = assertFailsWith<IOException> { source.read(unchanged, 0, unchanged.size) }
+            assertEquals("Invalid read-ahead upstream byte count", failure.message)
+            assertContentEquals(ByteArray(17) { 0x55 }, unchanged)
+            assertEquals(2, calls.get())
+        } finally {
+            source.close()
+        }
+        assertEquals(0L, budget.reservedBytes)
+        assertEquals(allocated.get(), released.get())
+    }
 }
