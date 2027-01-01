@@ -1,6 +1,7 @@
 package com.nuvio.app.features.autosync
 
 import com.nuvio.app.features.player.SubtitleSyncCue
+import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -10,6 +11,10 @@ import kotlin.math.max
  */
 internal object AutoSyncSubtitleCueParser {
     private const val CANCELLATION_CHECK_INTERVAL = 64
+    // Parsed timestamps are nonnegative; distinct from ordinary malformed input, which can use a legacy estimated end.
+    private const val TIMESTAMP_OVERFLOW = Long.MIN_VALUE
+    private const val DOUBLE_TIMESTAMP_GUARD_MS = 4_096.0
+    private const val MAX_EXACT_DOUBLE_INTEGER = 9_007_199_254_740_992L
     private val ttmlDetectRegex = Regex("""<tt[\s>]""", RegexOption.IGNORE_CASE)
     private val ttmlParagraphRegex = Regex("""(?is)<p\b([^>]*)>(.*?)</p>""")
     private val ttmlRootRegex = Regex("""(?is)<tt\b([^>]*)>""")
@@ -553,11 +558,10 @@ internal object AutoSyncSubtitleCueParser {
         if (partCount <= layout.startIndex || partCount <= layout.textIndex) return null
         val start = parseTimestampMsRange(text, partStarts[layout.startIndex], partEnds[layout.startIndex])
             ?: return null
-        val end = if (layout.endIndex < partCount) {
-            parseTimestampMsRange(text, partStarts[layout.endIndex], partEnds[layout.endIndex]) ?: (start + 3000L)
-        } else {
-            start + 3000L
-        }
+        val parsedEnd = if (layout.endIndex < partCount) {
+            parseTimestampMsRangeOrOverflow(text, partStarts[layout.endIndex], partEnds[layout.endIndex])
+        } else null
+        val end = parsedEnd ?: estimatedEnd(start) ?: return null
         if (end <= start) return null
 
         fun field(idx: Int): String =
@@ -589,8 +593,10 @@ internal object AutoSyncSubtitleCueParser {
                     ?: return@mapNotNull null
                 val endRaw = findAttr(attrs, ttmlEndAttrRegex)
                 val start = parseTtmlTimestamp(startRaw, frameRate) ?: return@mapNotNull null
-                val end = endRaw?.let { parseTtmlTimestamp(it, frameRate) } ?: (start + 3000L)
-                if (end - start <= 0) return@mapNotNull null
+                if (start < 0L) return@mapNotNull null
+                val end = endRaw?.let { parseTtmlTimestamp(it, frameRate) }
+                    ?: estimatedEnd(start) ?: return@mapNotNull null
+                if (end <= start) return@mapNotNull null
                 val rawBody = match.groupValues[2]
                 val withBreaks = if (rawBody.indexOf('<') >= 0) {
                     ttmlBrRegex.replace(rawBody, "\n")
@@ -645,35 +651,118 @@ internal object AutoSyncSubtitleCueParser {
         if (cleaned.isBlank()) return null
 
         parseClockTimeWithFrames(cleaned, frameRate)?.let { return it }
-        parseTimestampMsRange(cleaned, 0, cleaned.length)?.let { return it }
+        parseTimestampMsRangeOrOverflow(cleaned, 0, cleaned.length)?.let { return it }
 
         val match = ttmlOffsetTimeRegex.matchEntire(cleaned) ?: return null
-        val value = match.groupValues[1].toDoubleOrNull() ?: return null
+        val rawValue = match.groupValues[1]
+        val value = rawValue.toDoubleOrNull() ?: return null
         val multiplier = when (match.groupValues[2].lowercase()) {
-            "h" -> 3_600_000.0
-            "m" -> 60_000.0
-            "s" -> 1_000.0
-            "ms" -> 1.0
+            "h" -> 3_600_000L
+            "m" -> 60_000L
+            "s" -> 1_000L
+            "ms" -> 1L
             else -> return null
         }
-        return max(0L, (value * multiplier).toLong())
+        val scaled = value * multiplier
+        // Keep ordinary floating-point rounding. Decimal conversion and multiplication
+        // can round a truly out-of-range value below 2^63, so use the exact decimal
+        // path within a conservative 4096 ms band (both Double roundings together
+        // are below this bound at 2^63).
+        return if (scaled.isFinite() && scaled < Long.MAX_VALUE.toDouble() - DOUBLE_TIMESTAMP_GUARD_MS) {
+            max(0L, scaled.toLong())
+        } else {
+            exactTtmlOffsetAtLimit(rawValue, multiplier)
+        }
     }
+
+    private fun exactTtmlOffsetAtLimit(raw: String, multiplier: Long): Long {
+        val dot = raw.indexOf('.')
+        val integer = (if (dot < 0) raw else raw.substring(0, dot)).toLongOrNull()
+            ?: return TIMESTAMP_OVERFLOW
+        if (integer > Long.MAX_VALUE / multiplier) return TIMESTAMP_OVERFLOW
+        val whole = integer * multiplier
+
+        // Decimal multiplication from the least significant digit gives the
+        // exact integral carry without overflow or a floating-point boundary guess.
+        var fraction = 0L
+        if (dot >= 0) {
+            for (index in raw.lastIndex downTo dot + 1) {
+                fraction = ((raw[index] - '0') * multiplier + fraction) / 10L
+            }
+        }
+        return if (whole > Long.MAX_VALUE - fraction) TIMESTAMP_OVERFLOW else whole + fraction
+    }
+
+    private fun estimatedEnd(start: Long): Long? =
+        if (start <= Long.MAX_VALUE - 3_000L) start + 3_000L else null
 
     private fun parseClockTimeWithFrames(raw: String, frameRate: Double): Long? {
         if (!frameRate.isFinite() || frameRate <= 0.0) return null
         val parts = raw.split(':')
         if (parts.size != 4) return null
 
-        val hours = parts[0].toLongOrNull() ?: return null
-        val minutes = parts[1].toLongOrNull() ?: return null
-        val seconds = parts[2].toLongOrNull() ?: return null
+        val hours = parts[0].toLongOrNull()
+        val minutes = parts[1].toLongOrNull()
+        val seconds = parts[2].toLongOrNull()
         val frames = parts[3].toDoubleOrNull() ?: return null
+        if (hours == null || minutes == null || seconds == null) {
+            // Validate every component before distinguishing a syntactically
+            // valid overflowing clock from an ordinary malformed end.
+            if ((hours == null && !isSignedClockInteger(parts[0])) ||
+                (minutes == null && !isSignedClockInteger(parts[1])) ||
+                (seconds == null && !isSignedClockInteger(parts[2]))
+            ) return null
+            return TIMESTAMP_OVERFLOW
+        }
         val frameMs = frames * 1_000.0 / frameRate
-        return max(
-            0L,
-            (hours * 3_600_000.0 + minutes * 60_000.0 + seconds * 1_000.0 + frameMs).toLong(),
-        )
+        // The frame contribution itself is a Double calculation. At saturation
+        // its precision cannot prove the true timestamp; fail closed there.
+        if (!frameMs.isFinite() ||
+            frameMs <= Long.MIN_VALUE.toDouble() + DOUBLE_TIMESTAMP_GUARD_MS ||
+            frameMs >= Long.MAX_VALUE.toDouble() - DOUBLE_TIMESTAMP_GUARD_MS
+        ) return TIMESTAMP_OVERFLOW
+
+        val hourMs = clockPartMs(hours, 3_600_000L) ?: return TIMESTAMP_OVERFLOW
+        val minuteMs = clockPartMs(minutes, 60_000L) ?: return TIMESTAMP_OVERFLOW
+        val secondMs = clockPartMs(seconds, 1_000L) ?: return TIMESTAMP_OVERFLOW
+        val hourMinuteMs = addClockParts(hourMs, minuteMs) ?: return TIMESTAMP_OVERFLOW
+        val base = addClockParts(hourMinuteMs, secondMs) ?: return TIMESTAMP_OVERFLOW
+        // A nonnegative final timestamp truncates toward floor, even when
+        // the frame contribution is negative and fractional. Negative totals
+        // retain the established clamp to zero.
+        val frameWhole = floor(frameMs).toLong()
+        val integral = addClockParts(base, frameWhole) ?: return TIMESTAMP_OVERFLOW
+
+        val scaled = hours * 3_600_000.0 + minutes * 60_000.0 + seconds * 1_000.0 + frameMs
+        // The checked integer path prevents large signed components from
+        // cancelling into a falsely precise Double timestamp. Ordinary
+        // frame clocks retain exactly their previous floating-point rounding.
+        return if (
+            isExactClockInteger(hourMs) && isExactClockInteger(minuteMs) &&
+            isExactClockInteger(hourMinuteMs) && isExactClockInteger(secondMs) &&
+            isExactClockInteger(base) && isExactClockInteger(frameWhole) && isExactClockInteger(integral)
+        ) max(0L, scaled.toLong()) else max(0L, integral)
     }
+
+    private fun isSignedClockInteger(raw: String): Boolean {
+        val start = if (raw.startsWith('+') || raw.startsWith('-')) 1 else 0
+        if (start == raw.length) return false
+        for (index in start until raw.length) {
+            if (raw[index] !in '0'..'9') return false
+        }
+        return true
+    }
+
+    private fun isExactClockInteger(value: Long): Boolean =
+        value >= -MAX_EXACT_DOUBLE_INTEGER && value <= MAX_EXACT_DOUBLE_INTEGER
+
+    private fun clockPartMs(value: Long, unit: Long): Long? =
+        if (value > Long.MAX_VALUE / unit || value < Long.MIN_VALUE / unit) null else value * unit
+
+    private fun addClockParts(first: Long, second: Long): Long? =
+        if ((second > 0L && first > Long.MAX_VALUE - second) ||
+            (second < 0L && first < Long.MIN_VALUE - second)
+        ) null else first + second
 
     private fun isWebVttMetadataBlockHeaderRange(text: String, start: Int, end: Int): Boolean {
         val len = end - start
@@ -721,7 +810,10 @@ internal object AutoSyncSubtitleCueParser {
     /**
      * Exact zero-allocation equivalent of `Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})([.,](\d+))?""")`.
      */
-    internal fun parseTimestampMsRange(text: CharSequence, rawStart: Int, rawEnd: Int): Long? {
+    internal fun parseTimestampMsRange(text: CharSequence, rawStart: Int, rawEnd: Int): Long? =
+        parseTimestampMsRangeOrOverflow(text, rawStart, rawEnd)?.takeUnless { it == TIMESTAMP_OVERFLOW }
+
+    private fun parseTimestampMsRangeOrOverflow(text: CharSequence, rawStart: Int, rawEnd: Int): Long? {
         var i = rawStart
         var end = rawEnd
         while (i < end && text[i].isWhitespace()) i++
@@ -730,11 +822,15 @@ internal object AutoSyncSubtitleCueParser {
 
         // First numeric segment
         var p1 = 0L
+        var p1Overflow = false
         var d1 = 0
         while (i < end) {
             val d = text[i] - '0'
             if (d !in 0..9) break
-            p1 = p1 * 10L + d
+            if (!p1Overflow) {
+                if (p1 > (Long.MAX_VALUE - d) / 10L) p1Overflow = true
+                else p1 = p1 * 10L + d
+            }
             d1++
             i++
         }
@@ -747,6 +843,7 @@ internal object AutoSyncSubtitleCueParser {
         while (i < end) {
             val d = text[i] - '0'
             if (d !in 0..9) break
+            if (d2 == 2) return null
             p2 = p2 * 10L + d
             d2++
             i++
@@ -764,6 +861,7 @@ internal object AutoSyncSubtitleCueParser {
             while (i < end) {
                 val d = text[i] - '0'
                 if (d !in 0..9) break
+                if (d3 == 2) return null
                 p3 = p3 * 10L + d
                 d3++
                 i++
@@ -800,7 +898,12 @@ internal object AutoSyncSubtitleCueParser {
         }
 
         if (i != end) return null
-        return ((hours * 3600L) + (minutes * 60L) + seconds) * 1000L + millis
+        // Overflow is distinct from malformed input only when the entire
+        // clock grammar matched (legacy estimated end behavior stays intact).
+        if (p1Overflow) return TIMESTAMP_OVERFLOW
+        val remainder = (minutes * 60L + seconds) * 1_000L + millis
+        if (hours > (Long.MAX_VALUE - remainder) / 3_600_000L) return TIMESTAMP_OVERFLOW
+        return hours * 3_600_000L + remainder
     }
 
     private fun checkCancellation(
