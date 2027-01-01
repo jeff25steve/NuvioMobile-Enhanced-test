@@ -100,12 +100,15 @@ internal object PlayerChapterReader {
         private var window = ByteArray(0)
 
         fun read(position: Long, length: Int): ByteArray? {
-            if (length <= 0 || position < 0L || !isActive()) return null
-            if (position >= windowStart && position + length <= windowStart + window.size) {
+            if (length <= 0 || !isActive()) return null
+            val requestedEnd = checkedEnd(position, length.toLong()) ?: return null
+            val windowEnd = checkedEnd(windowStart, window.size.toLong()) ?: return null
+            if (position >= windowStart && requestedEnd <= windowEnd) {
                 val offset = (position - windowStart).toInt()
                 return window.copyOfRange(offset, offset + length)
             }
-            val fetched = fetch(position, maxOf(length, WINDOW_SIZE)) ?: return null
+            val fetchLength = minOf(maxOf(length, WINDOW_SIZE).toLong(), Long.MAX_VALUE - position).toInt()
+            val fetched = fetch(position, fetchLength) ?: return null
             window = fetched
             windowStart = position
             if (fetched.size < length) return null
@@ -149,7 +152,13 @@ internal object PlayerChapterReader {
         }
     }
 
-    private class ElementHeader(val id: Long, val bodyStart: Long, val size: Long)
+    /** A declared child extent must fit its parent without wrapping a signed position. */
+    private fun checkedEnd(start: Long, length: Long, limit: Long = Long.MAX_VALUE): Long? =
+        if (start < 0L || length < 0L || start > limit || length > limit - start) null else start + length
+
+    private class ElementHeader(val id: Long, val bodyStart: Long, val size: Long) {
+        fun endWithin(limit: Long = Long.MAX_VALUE): Long? = checkedEnd(bodyStart, size, limit)
+    }
 
     private fun ebmlIdLength(first: Int): Int = when {
         first >= 0x80 -> 1
@@ -174,39 +183,44 @@ internal object PlayerChapterReader {
         return if (unknown) -1L else value
     }
 
-    private fun ChapterByteReader.readElementHeader(position: Long): ElementHeader? {
-        val header = read(position, 12) ?: return null
+    private fun ChapterByteReader.readElementHeader(position: Long, limit: Long = Long.MAX_VALUE): ElementHeader? {
+        if (position < 0L || position >= limit) return null
+        val headerLength = minOf(12L, limit - position).toInt()
+        if (headerLength < 2) return null
+        val header = read(position, headerLength) ?: return null
         val idLength = ebmlIdLength(header[0].toInt() and 0xFF)
-        if (idLength == 0) return null
+        if (idLength == 0 || idLength >= header.size) return null
         var id = 0L
         for (i in 0 until idLength) id = (id shl 8) or (header[i].toLong() and 0xFFL)
         val sizeLength = ebmlSizeLength(header[idLength].toInt() and 0xFF)
         if (sizeLength == 0 || idLength + sizeLength > header.size) return null
         val size = decodeEbmlSize(header, idLength, sizeLength)
-        return ElementHeader(id, position + idLength + sizeLength, size)
+        val bodyStart = checkedEnd(position, (idLength + sizeLength).toLong(), limit) ?: return null
+        return ElementHeader(id, bodyStart, size)
     }
 
     private inline fun ByteArray.forEachEbmlElement(
         start: Int,
         end: Int,
         block: (id: Long, bodyStart: Int, bodyEnd: Int) -> Unit,
-    ) {
+    ): Boolean {
         var pos = start
         while (pos < end) {
             val idLength = ebmlIdLength(this[pos].toInt() and 0xFF)
-            if (idLength == 0 || pos + idLength >= end) return
+            if (idLength == 0 || pos + idLength >= end) return false
             var id = 0L
             for (i in 0 until idLength) id = (id shl 8) or (this[pos + i].toLong() and 0xFFL)
             pos += idLength
             val sizeLength = ebmlSizeLength(this[pos].toInt() and 0xFF)
-            if (sizeLength == 0 || pos + sizeLength > end) return
+            if (sizeLength == 0 || pos + sizeLength > end) return false
             val size = decodeEbmlSize(this, pos, sizeLength)
             pos += sizeLength
-            if (size < 0L || size > (end - pos).toLong()) return
+            if (size < 0L || size > (end - pos).toLong()) return false
             val bodyEnd = pos + size.toInt()
             block(id, pos, bodyEnd)
             pos = bodyEnd
         }
+        return true
     }
 
     private fun ByteArray.readUnsigned(start: Int, end: Int): Long {
@@ -219,33 +233,37 @@ internal object PlayerChapterReader {
 
     private fun readMatroskaChapters(reader: ChapterByteReader): List<PlayerChapter> {
         val ebml = reader.readElementHeader(0L) ?: return emptyList()
-        if (ebml.id != ID_EBML || ebml.size < 0L) return emptyList()
-        val segment = reader.readElementHeader(ebml.bodyStart + ebml.size) ?: return emptyList()
+        if (ebml.id != ID_EBML) return emptyList()
+        val ebmlEnd = ebml.endWithin() ?: return emptyList()
+        val segment = reader.readElementHeader(ebmlEnd) ?: return emptyList()
         if (segment.id != ID_SEGMENT) return emptyList()
         val segmentStart = segment.bodyStart
-        val segmentEnd = if (segment.size < 0L) Long.MAX_VALUE else segmentStart + segment.size
+        val segmentEnd = if (segment.size < 0L) Long.MAX_VALUE else (segment.endWithin() ?: return emptyList())
         var cursor = segmentStart
         var seekHeadChaptersPosition: Long? = null
         var steps = 0
         while (cursor < segmentEnd && steps < MAX_SCAN_STEPS) {
             steps += 1
-            val header = reader.readElementHeader(cursor) ?: break
-            if (header.id == ID_CHAPTERS) return loadMatroskaChapters(reader, header)
+            val header = reader.readElementHeader(cursor, segmentEnd) ?: break
+            val elementEnd = if (header.size < 0L) null else (header.endWithin(segmentEnd) ?: return emptyList())
+            if (header.id == ID_CHAPTERS) return loadMatroskaChapters(reader, header, segmentEnd)
             if (header.id == ID_SEEK_HEAD &&
                 seekHeadChaptersPosition == null &&
                 header.size in 1..MAX_SEEK_HEAD_BYTES.toLong()
             ) {
                 val body = reader.read(header.bodyStart, header.size.toInt())
                 if (body != null) {
-                    seekHeadChaptersPosition = findChaptersSeekPosition(body)?.let { segmentStart + it }
+                    seekHeadChaptersPosition = findChaptersSeekPosition(body)?.let { relative ->
+                        checkedEnd(segmentStart, relative, segmentEnd)?.takeIf { it < segmentEnd }
+                    }
                 }
             }
-            if (header.id == ID_CLUSTER || header.size < 0L) break
-            cursor = header.bodyStart + header.size
+            if (header.id == ID_CLUSTER || elementEnd == null) break
+            cursor = elementEnd
         }
         val target = seekHeadChaptersPosition ?: return emptyList()
-        val header = reader.readElementHeader(target) ?: return emptyList()
-        return if (header.id == ID_CHAPTERS) loadMatroskaChapters(reader, header) else emptyList()
+        val header = reader.readElementHeader(target, segmentEnd) ?: return emptyList()
+        return if (header.id == ID_CHAPTERS) loadMatroskaChapters(reader, header, segmentEnd) else emptyList()
     }
 
     private fun findChaptersSeekPosition(seekHead: ByteArray): Long? {
@@ -254,14 +272,28 @@ internal object PlayerChapterReader {
             if (id == ID_SEEK) {
                 var seekId = -1L
                 var seekPosition = -1L
-                seekHead.forEachEbmlElement(bodyStart, bodyEnd) { childId, childStart, childEnd ->
+                var sawId = false
+                var sawPosition = false
+                var valid = true
+                // SeekID is exactly four bytes and each required field occurs once
+                // (RFC 9559). An EBML unsigned integer is zero through eight bytes
+                // (RFC 8794); never let a truncated/duplicate field authorize a range.
+                val complete = seekHead.forEachEbmlElement(bodyStart, bodyEnd) { childId, childStart, childEnd ->
                     when (childId) {
-                        ID_SEEK_ID -> seekId = seekHead.readUnsigned(childStart, childEnd)
-                        ID_SEEK_POSITION -> seekPosition = seekHead.readUnsigned(childStart, childEnd)
+                        ID_SEEK_ID -> {
+                            if (sawId || childEnd - childStart != 4) valid = false
+                            else seekId = seekHead.readUnsigned(childStart, childEnd)
+                            sawId = true
+                        }
+                        ID_SEEK_POSITION -> {
+                            if (sawPosition || childEnd - childStart !in 0..8) valid = false
+                            else seekPosition = seekHead.readUnsigned(childStart, childEnd)
+                            sawPosition = true
+                        }
                         else -> Unit
                     }
                 }
-                if (seekId == ID_CHAPTERS && seekPosition >= 0L && result == null) {
+                if (complete && valid && seekId == ID_CHAPTERS && seekPosition >= 0L && result == null) {
                     result = seekPosition
                 }
             }
@@ -269,8 +301,14 @@ internal object PlayerChapterReader {
         return result
     }
 
-    private fun loadMatroskaChapters(reader: ChapterByteReader, header: ElementHeader): List<PlayerChapter> {
-        if (header.size <= 0L || header.size > MAX_CHAPTERS_BYTES) return emptyList()
+    private fun loadMatroskaChapters(
+        reader: ChapterByteReader,
+        header: ElementHeader,
+        segmentEnd: Long,
+    ): List<PlayerChapter> {
+        if (header.size <= 0L || header.size > MAX_CHAPTERS_BYTES || header.endWithin(segmentEnd) == null) {
+            return emptyList()
+        }
         val body = reader.read(header.bodyStart, header.size.toInt()) ?: return emptyList()
         return parseMatroskaChapters(body)
     }
@@ -365,7 +403,7 @@ internal object PlayerChapterReader {
         return displays.first().title
     }
 
-    private class BoxHeader(val type: String, val start: Long, val headerSize: Int, val size: Long)
+    private class BoxHeader(val type: String, val start: Long, val headerSize: Int, val size: Long, val end: Long)
 
     private fun ByteArray.readUInt32(at: Int): Long =
         ((this[at].toLong() and 0xFFL) shl 24) or
@@ -376,8 +414,11 @@ internal object PlayerChapterReader {
     private fun ByteArray.readUInt64(at: Int): Long =
         (readUInt32(at) shl 32) or readUInt32(at + 4)
 
-    private fun ChapterByteReader.readBoxHeader(position: Long): BoxHeader? {
-        val bytes = read(position, 16) ?: read(position, 8) ?: return null
+    private fun ChapterByteReader.readBoxHeader(position: Long, limit: Long = Long.MAX_VALUE): BoxHeader? {
+        if (position < 0L || position >= limit) return null
+        val headerLength = minOf(16L, limit - position).toInt()
+        if (headerLength < 8) return null
+        val bytes = read(position, headerLength) ?: (if (headerLength > 8) read(position, 8) else null) ?: return null
         var size = bytes.readUInt32(0)
         val type = String(bytes, 4, 4, Charsets.ISO_8859_1)
         var headerSize = 8
@@ -389,7 +430,8 @@ internal object PlayerChapterReader {
             return null
         }
         if (size < headerSize) return null
-        return BoxHeader(type, position, headerSize, size)
+        val end = checkedEnd(position, size, limit) ?: return null
+        return BoxHeader(type, position, headerSize, size, end)
     }
 
     private fun readMp4Chapters(reader: ChapterByteReader): List<PlayerChapter> {
@@ -399,18 +441,18 @@ internal object PlayerChapterReader {
             steps += 1
             val box = reader.readBoxHeader(position) ?: return emptyList()
             if (box.type == "moov") return readMoovChapters(reader, box)
-            position = box.start + box.size
+            position = box.end
         }
         return emptyList()
     }
 
     private fun readMoovChapters(reader: ChapterByteReader, moov: BoxHeader): List<PlayerChapter> {
-        val end = moov.start + moov.size
+        val end = moov.end
         var position = moov.start + moov.headerSize
         var steps = 0
         while (position < end && steps < MAX_SCAN_STEPS) {
             steps += 1
-            val child = reader.readBoxHeader(position) ?: return emptyList()
+            val child = reader.readBoxHeader(position, end) ?: return emptyList()
             if (child.type == "udta") {
                 val bodyStart = child.start + child.headerSize
                 val bodyLength = child.size - child.headerSize
@@ -418,7 +460,7 @@ internal object PlayerChapterReader {
                 val body = reader.read(bodyStart, bodyLength.toInt()) ?: return emptyList()
                 return findChpl(body)
             }
-            position = child.start + child.size
+            position = child.end
         }
         return emptyList()
     }
