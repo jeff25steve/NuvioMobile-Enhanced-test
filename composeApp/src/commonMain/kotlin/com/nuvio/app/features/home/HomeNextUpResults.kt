@@ -55,3 +55,17 @@ internal suspend fun <T : Any> ReceiveChannel<T>.receiveNextUpBeforePublish(rema
         onReceive { it }
         onTimeout(remaining) { null }
     }
+
+/** Used serially by the initial and deferred batches of one resolution. */
+internal class HomeNextUpPublisher(private val publish: suspend () -> Boolean) {
+    private var needsSave = true
+
+    suspend fun publishChanges() {
+        needsSave = !publish()
+    }
+
+    suspend fun finishBatch() {
+        // Publish the fallback even when all requests failed, or retry a failed save.
+        if (needsSave) publishChanges()
+    }
+}

@@ -772,33 +772,36 @@ fun HomeScreen(
             val resolutionCandidates = resolutionPlan.initialCandidates
             val deferredResolutionCandidates = resolutionPlan.deferredCandidates
             val seedLastWatchedMap = completedSeriesCandidates.associate { it.content.id to it.markedAtEpochMs }
-            if (candidatesToResolve.isEmpty()) {
-                val cachedResults = mergeHomeNextUpItemsWithCache(
-                    resolvedItems = cachedResolvedNextUpItems,
+            val todayIsoDate = CurrentDateProvider.todayIsoDate()
+            val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
+            val processedFreshContentIds = mutableSetOf<String>()
+            val publisher = HomeNextUpPublisher {
+                val conclusiveContentIds = cachedResolvedNextUpItems.keys + processedFreshContentIds
+                val results = mergeHomeNextUpItemsWithCache(
+                    resolvedItems = cachedResolvedNextUpItems + freshResults,
                     cachedItems = cachedNextUpItems,
-                    conclusivelyProcessedContentIds = cachedResolvedNextUpItems.keys,
+                    conclusivelyProcessedContentIds = conclusiveContentIds,
                 )
                 withContext(Dispatchers.Main) {
-                    nextUpSession.items = cachedResults
-                    nextUpSession.processedIds = cachedResolvedNextUpItems.keys
+                    nextUpSession.items = results
+                    nextUpSession.processedIds = conclusiveContentIds
                 }
                 saveContinueWatchingSnapshots(
                     profileId = activeProfileId,
                     source = effectiveWatchProgressSource,
                     cacheGeneration = cwCacheGeneration,
-                    nextUpItemsBySeries = cachedResults,
+                    nextUpItemsBySeries = results,
                     visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                    todayIsoDate = CurrentDateProvider.todayIsoDate(),
+                    todayIsoDate = todayIsoDate,
                     seedLastWatchedMap = seedLastWatchedMap,
                 )
+            }
+            if (candidatesToResolve.isEmpty()) {
+                publisher.finishBatch()
                 return@withContext
             }
 
-            val todayIsoDate = CurrentDateProvider.todayIsoDate()
             val history = HomeNextUpHistory(watchProgressUiState.entries, nextUpWatchedItems)
-            val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
-            val processedFreshContentIds = mutableSetOf<String>()
-
             suspend fun resolveCandidatesStreaming(
                 candidates: List<CompletedSeriesCandidate>,
             ) {
@@ -808,7 +811,6 @@ fun HomeScreen(
                     val attempt = try {
                         resolveHomeNextUpCandidate(
                             completedEntry = completedEntry,
-                            watchProgressEntries = watchProgressUiState.entries,
                             history = history,
                             cachedFallbackItem = cachedNextUpItems[completedEntry.content.id]?.second,
                             todayIsoDate = todayIsoDate,
@@ -850,81 +852,15 @@ fun HomeScreen(
 
                     if (shouldPublish) {
                         lastPublish = TimeSource.Monotonic.markNow()
-                        val resolvedResults = cachedResolvedNextUpItems + freshResults
-                        val conclusiveContentIds = cachedResolvedNextUpItems.keys + processedFreshContentIds
-                        val progressiveResults = mergeHomeNextUpItemsWithCache(
-                            resolvedItems = resolvedResults,
-                            cachedItems = cachedNextUpItems,
-                            conclusivelyProcessedContentIds = conclusiveContentIds,
-                        )
-                        withContext(Dispatchers.Main) {
-                            nextUpSession.items = progressiveResults
-                            nextUpSession.processedIds = conclusiveContentIds
-                        }
-                        saveContinueWatchingSnapshots(
-                            profileId = activeProfileId,
-                            source = effectiveWatchProgressSource,
-                            cacheGeneration = cwCacheGeneration,
-                            nextUpItemsBySeries = progressiveResults,
-                            visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                            todayIsoDate = todayIsoDate,
-                            seedLastWatchedMap = seedLastWatchedMap,
-                        )
+                        publisher.publishChanges()
                     }
                     yield()
                 }
+                publisher.finishBatch()
             }
 
             resolveCandidatesStreaming(candidates = resolutionCandidates)
-
-            val resolvedResults = cachedResolvedNextUpItems + freshResults
-            val conclusiveContentIds = cachedResolvedNextUpItems.keys + processedFreshContentIds
-            val results = mergeHomeNextUpItemsWithCache(
-                resolvedItems = resolvedResults,
-                cachedItems = cachedNextUpItems,
-                conclusivelyProcessedContentIds = conclusiveContentIds,
-            )
-            withContext(Dispatchers.Main) {
-                nextUpSession.items = results
-                nextUpSession.processedIds = conclusiveContentIds
-            }
-
-            saveContinueWatchingSnapshots(
-                profileId = activeProfileId,
-                source = effectiveWatchProgressSource,
-                cacheGeneration = cwCacheGeneration,
-                nextUpItemsBySeries = results,
-                visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                todayIsoDate = todayIsoDate,
-                seedLastWatchedMap = seedLastWatchedMap,
-            )
-
-            if (deferredResolutionCandidates.isNotEmpty()) {
-                resolveCandidatesStreaming(
-                    candidates = deferredResolutionCandidates,
-                )
-
-                val deferredResolvedResults = cachedResolvedNextUpItems + freshResults
-                val deferredConclusiveContentIds = cachedResolvedNextUpItems.keys + processedFreshContentIds
-                val deferredResults = mergeHomeNextUpItemsWithCache(
-                    resolvedItems = deferredResolvedResults,
-                    cachedItems = cachedNextUpItems,
-                    conclusivelyProcessedContentIds = deferredConclusiveContentIds,
-                )
-                withContext(Dispatchers.Main) {
-                    nextUpSession.items = deferredResults
-                    nextUpSession.processedIds = deferredConclusiveContentIds
-                }
-                saveContinueWatchingSnapshots(
-                    profileId = activeProfileId,
-                    source = effectiveWatchProgressSource,
-                    cacheGeneration = cwCacheGeneration,
-                    nextUpItemsBySeries = deferredResults,
-                    visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                    todayIsoDate = todayIsoDate,
-                    seedLastWatchedMap = seedLastWatchedMap,
-                )
-            }
+            resolveCandidatesStreaming(candidates = deferredResolutionCandidates)
 
             val transientContentIds = candidatesToResolve
                 .asSequence()
@@ -1640,7 +1576,6 @@ internal fun classifyHomeNextUpCandidateMetadata(
 
 private suspend fun resolveHomeNextUpCandidate(
     completedEntry: CompletedSeriesCandidate,
-    watchProgressEntries: List<WatchProgressEntry>,
     history: HomeNextUpHistory,
     cachedFallbackItem: ContinueWatchingItem?,
     todayIsoDate: String,
@@ -1664,7 +1599,7 @@ private suspend fun resolveHomeNextUpCandidate(
     }
 
     val resolvedProgressEntries = WatchProgressRepository.prepareNextUpProgressEntries(
-        entries = watchProgressEntries,
+        entries = history.forEpisodeMapping(contentId, providerOwnsCompletedHistory),
         contentId = contentId,
     )
     if (!providerOwnsCompletedHistory) {
@@ -1953,7 +1888,7 @@ private fun saveContinueWatchingSnapshots(
     visibleContinueWatchingEntries: List<WatchProgressEntry>,
     todayIsoDate: String,
     seedLastWatchedMap: Map<String, Long>,
-) {
+): Boolean {
     val nextUpCache = nextUpItemsBySeries.mapNotNull { (contentId, pair) ->
         val item = pair.second
         CachedNextUpItem(
@@ -1988,7 +1923,7 @@ private fun saveContinueWatchingSnapshots(
             source = source,
         ),
     )
-    ContinueWatchingEnrichmentCache.saveSnapshots(
+    return ContinueWatchingEnrichmentCache.saveSnapshots(
         profileId = profileId,
         source = source,
         generation = cacheGeneration,
