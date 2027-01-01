@@ -68,6 +68,7 @@ import com.nuvio.app.core.ui.landscapePosterWidth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.skeleton
 import com.nuvio.app.features.details.components.DetailPosterRailSection
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.details.components.ExpandableDescription
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
@@ -92,7 +93,7 @@ private fun isPersonAddonAllowedNow(): Boolean {
 
 private sealed interface PersonDetailUiState {
     data object Loading : PersonDetailUiState
-    data class Success(val personDetail: PersonDetail, val providerOrderedKeys: List<String>?, val requiresAddonPermission: Boolean) : PersonDetailUiState
+    data class Success(val personDetail: PersonDetail, val providerOrderedKeys: List<String>?, val requiresAddonPermission: Boolean, val sourceIsCurrent: () -> Boolean, val independentPublic: PersonDetail? = null) : PersonDetailUiState
     data class Error(val message: String) : PersonDetailUiState
 }
 
@@ -137,6 +138,20 @@ fun PersonDetailScreen(
         val requestOwner = owner ?: return@LaunchedEffect
         if (!requestOwner.isCurrent()) return@LaunchedEffect
         uiState = PersonDetailUiState.Loading
+        fun publish(detail: PersonCreditPageData) {
+            if (!requestOwner.isCurrent() || (detail.requiresAddonPermission && !isPersonAddonAllowedNow())) return
+            val admitted = if (detail.sourceIsCurrent()) detail else
+                detail.independentPublic?.let { PersonCreditPageData(it) } ?: return
+            val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
+                repo.ensureLoaded()
+                repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.DETAILS)
+            }
+            val nextState = PersonDetailUiState.Success(admitted.person.withCustomPosterUrls(pattern),
+                admitted.providerOrderedKeys, admitted.requiresAddonPermission, admitted.sourceIsCurrent, admitted.independentPublic?.withCustomPosterUrls(pattern))
+            if (admitted.sourceIsCurrent() && (!detail.requiresAddonPermission || isPersonAddonAllowedNow())) {
+                requestOwner.readIfCurrent { uiState = nextState }
+            }
+        }
         val detail = resolveCreditPage(
             preferProvider = personId > 0 && TmdbSettingsRepository.hasEffectiveApiCredential(),
             loadPreferred = {
@@ -146,16 +161,24 @@ fun PersonDetailScreen(
                 resolvePublicPersonCreditPage(
                     loadAddon = {
                         AddonPersonMetadata.fetch(personId, requestOwner)?.let { addon ->
-                            PersonCreditPageData(addon.person, addon.orderedCredits.map(MetaPreview::stableKey))
+                            PersonCreditPageData(addon.person, addon.orderedCredits.map(MetaPreview::stableKey), sourceIsCurrent = addon.isCurrent)
                         }
                     },
-                    loadPublic = {
+                    loadPublic = { missing ->
                         if (creditSource == null && personId <= 0) null
                         else {
-                            val source = OpenMetadata.resolveCreditSource(
-                                creditSource ?: CreditSource(), CreditKind.PERSON, personId.takeIf { it > 0 }, personName, requestOwner,
-                            )
-                            OpenMetadata.credits(source, CreditKind.PERSON, requestOwner).person(source, personName).takeIf { fallback ->
+                            val origin = creditSource ?: CreditSource()
+                            val source = if (missing == null) {
+                                OpenMetadata.resolveCreditSource(origin, CreditKind.PERSON, personId.takeIf { it > 0 }, personName, requestOwner)
+                            } else {
+                                resolveMissingPersonCreditSource(origin, personId) { stripped, exactId ->
+                                    OpenMetadata.resolveCreditSource(stripped, CreditKind.PERSON, exactId, null, requestOwner)
+                                }
+                            }
+                            source?.let { admitted ->
+                                OpenMetadata.credits(admitted, CreditKind.PERSON, requestOwner, missing)
+                                    .person(admitted, personName)
+                            }?.takeIf { fallback ->
                                 creditSource != null || fallback.hasFilmography() ||
                                     !fallback.biography.isNullOrBlank() || !fallback.birthday.isNullOrBlank() ||
                                     !fallback.deathday.isNullOrBlank() || !fallback.placeOfBirth.isNullOrBlank()
@@ -164,6 +187,7 @@ fun PersonDetailScreen(
                     },
                     ownerIsCurrent = requestOwner::isCurrent,
                     addonIsAllowed = ::isPersonAddonAllowedNow,
+                    onPartial = ::publish,
                 )
             },
             hasTitles = { it.person.hasFilmography() },
@@ -172,24 +196,27 @@ fun PersonDetailScreen(
             },
             ownerIsCurrent = requestOwner::isCurrent,
         )
-        if (!requestOwner.isCurrent() || (detail?.requiresAddonPermission == true && !isPersonAddonAllowedNow())) return@LaunchedEffect
-        val nextState = if (detail != null) {
-            val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
-                repo.ensureLoaded()
-                repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.DETAILS)
-            }
-            PersonDetailUiState.Success(detail.person.withCustomPosterUrls(pattern), detail.providerOrderedKeys, detail.requiresAddonPermission)
-        } else {
-            PersonDetailUiState.Error(getString(Res.string.person_load_failed, personName))
-        }
-        if (detail?.requiresAddonPermission != true || isPersonAddonAllowedNow()) {
-            requestOwner.readIfCurrent { uiState = nextState }
+        if (detail != null) {
+            publish(detail)
+        } else if (requestOwner.isCurrent()) {
+            val message = getString(Res.string.person_load_failed, personName)
+            requestOwner.readIfCurrent { uiState = PersonDetailUiState.Error(message) }
         }
     }
 
+    // Observe real installed-source updates only while this route is composed.
+    val installedAddons by AddonRepository.uiState.collectAsStateWithLifecycle()
+    val admittedState = installedAddons.let {
+        val state = uiState
+        if (state !is PersonDetailUiState.Success) state
+        else if (state.requiresAddonPermission && !addonAllowed) null
+        else if (state.sourceIsCurrent()) state
+        else state.independentPublic?.let { independent ->
+            PersonDetailUiState.Success(independent, null, false, { true })
+        }
+    }
     // Never present a stale owner's local state or permit navigation from it.
-    val visibleState = owner?.readIfCurrent { uiState }
-        ?.takeUnless { it is PersonDetailUiState.Success && it.requiresAddonPermission && !addonAllowed }
+    val visibleState = owner?.readIfCurrent { admittedState }
         ?: if (!ownerAccess.admitted) PersonDetailUiState.Error(stringResource(Res.string.person_load_failed, personName))
         else PersonDetailUiState.Loading
 
@@ -217,7 +244,7 @@ fun PersonDetailScreen(
                 watchedKeys = watchedUiState.watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 onOpenMeta = { preview ->
-                    if (owner?.isCurrent() == true && (!state.requiresAddonPermission || isPersonAddonAllowedNow())) onOpenMeta(preview)
+                    if (owner?.isCurrent() == true && state.sourceIsCurrent() && (!state.requiresAddonPermission || isPersonAddonAllowedNow())) onOpenMeta(preview)
                 },
                 initialProfilePhoto = initialProfilePhoto,
                 avatarTransitionKey = resolvedAvatarTransitionKey,

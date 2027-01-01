@@ -65,31 +65,97 @@ internal data class PersonCreditPageData(
     val person: PersonDetail,
     val providerOrderedKeys: List<String>? = null,
     val requiresAddonPermission: Boolean = false,
+    val sourceIsCurrent: () -> Boolean = { true },
+    val independentPublic: PersonDetail? = null,
 )
 
 internal fun PersonDetail.hasFilmography(): Boolean =
     movieCredits.isNotEmpty() || tvCredits.isNotEmpty()
 
-/** A full installed-addon filmography wins; otherwise retain its known header with verified fallback credits. */
+internal enum class PublicCreditMedia(val type: String) {
+    MOVIE("movie"), SERIES("series"),
+}
+
+internal fun PersonDetail.missingCreditMedia(): PublicCreditMedia? = when {
+    movieCredits.isEmpty() && tvCredits.isNotEmpty() -> PublicCreditMedia.MOVIE
+    tvCredits.isEmpty() && movieCredits.isNotEmpty() -> PublicCreditMedia.SERIES
+    else -> null
+}
+
+/** Bridge a positive installed TMDB person ID via the already authorized
+ * explicit-ID public lookup. Existing independent IDs cannot override or
+ * contradict that result, and origin presentation remains local. */
+internal suspend fun resolveMissingPersonCreditSource(
+    source: CreditSource,
+    personId: Int,
+    resolve: suspend (CreditSource, Int) -> CreditSource,
+): CreditSource? {
+    if (personId <= 0) return null
+    val mapped = resolve(source.copy(wikiId = null, mazeId = null), personId)
+    val wiki = mapped.wikiId?.takeIf { it.matches(Regex("Q[1-9][0-9]{0,11}")) } ?: return null
+    val maze = mapped.mazeId?.takeIf { it > 0 }
+    if (mapped.mazeId != null && maze == null) return null
+    if (source.wikiId != null && source.wikiId != wiki) return null
+    if (source.mazeId != null && source.mazeId != maze) return null
+    return source.copy(wikiId = wiki, mazeId = maze)
+}
+
+/** Preserve every admitted installed work and its exact route/order. Public data
+ * may fill only an empty media category, never overwrite a populated bucket. */
+private fun PersonCreditPageData.withMissingCredits(
+    media: PublicCreditMedia,
+    supplement: PersonDetail?,
+): PersonCreditPageData {
+    if (supplement == null || person.missingCreditMedia() != media) return this
+    val additions = (if (media == PublicCreditMedia.MOVIE) supplement.movieCredits else supplement.tvCredits)
+        .filter { it.type == media.type }.distinctBy(MetaPreview::stableKey)
+    if (additions.isEmpty()) return this
+    val independent = when (media) {
+        PublicCreditMedia.MOVIE -> supplement.copy(movieCredits = additions, tvCredits = emptyList(), mazePersonId = null)
+        PublicCreditMedia.SERIES -> supplement.copy(movieCredits = emptyList(), tvCredits = additions)
+    }
+    return copy(person = when (media) {
+        PublicCreditMedia.MOVIE -> person.copy(movieCredits = additions)
+        PublicCreditMedia.SERIES -> person.copy(tvCredits = additions, mazePersonId = supplement.mazePersonId)
+    }, independentPublic = independent)
+}
+
+/** A populated category is not evidence that the whole filmography is complete. */
 internal suspend fun resolvePublicPersonCreditPage(
     loadAddon: suspend () -> PersonCreditPageData?,
-    loadPublic: suspend () -> PersonDetail?,
+    loadPublic: suspend (PublicCreditMedia?) -> PersonDetail?,
     ownerIsCurrent: () -> Boolean,
     addonIsAllowed: () -> Boolean = { true },
+    onPartial: (PersonCreditPageData) -> Unit = {},
 ): PersonCreditPageData? {
     if (!ownerIsCurrent()) return null
-    val addon = if (addonIsAllowed()) loadAddon()?.copy(requiresAddonPermission = true) else null
+    val addon = if (addonIsAllowed()) loadAddon()?.takeIf { it.sourceIsCurrent() }?.copy(requiresAddonPermission = true) else null
     currentCoroutineContext().ensureActive()
     if (!ownerIsCurrent()) return null
-    if (addon?.person?.hasFilmography() == true && addonIsAllowed()) return addon
+    if (addon?.person?.hasFilmography() == true && addonIsAllowed() && addon.sourceIsCurrent()) {
+        val missing = addon.person.missingCreditMedia() ?: return addon
+        onPartial(addon)
+        currentCoroutineContext().ensureActive()
+        if (!ownerIsCurrent()) return null
+        if (!addonIsAllowed() || !addon.sourceIsCurrent()) return null
+        val supplement = loadPublic(missing)
+        currentCoroutineContext().ensureActive()
+        if (!ownerIsCurrent()) return null
+        // The supplement was requested for only the missing category, and cannot
+        // represent a complete standalone replacement if installed consent changed.
+        if (!addonIsAllowed()) return null
+        if (!addon.sourceIsCurrent()) return supplement?.let { PersonCreditPageData(it) }
+        return addon.withMissingCredits(missing, supplement)
+    }
 
-    val public = loadPublic()
+    val public = loadPublic(null)
     currentCoroutineContext().ensureActive()
     if (!ownerIsCurrent()) return null
     return when {
-        addon == null || !addonIsAllowed() -> public?.let { PersonCreditPageData(it) }
+        addon == null || !addonIsAllowed() || !addon.sourceIsCurrent() -> public?.let { PersonCreditPageData(it) }
         public != null -> PersonCreditPageData(
             mergePreferredPersonCreditHeader(public, addon.person), requiresAddonPermission = true,
+            sourceIsCurrent = addon.sourceIsCurrent, independentPublic = public,
         )
         else -> addon
     }
