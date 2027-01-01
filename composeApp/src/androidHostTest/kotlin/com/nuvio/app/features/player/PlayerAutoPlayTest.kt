@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetadataAccessOwner
 import com.nuvio.app.features.details.MetaDetailsUiState
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.player.skip.NextEpisodeThresholdMode
@@ -13,6 +14,8 @@ import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwnership
+import com.nuvio.app.features.profiles.cachedProfileAssociation
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +39,11 @@ import kotlin.test.assertNull
 class PlayerAutoPlayTest {
     @get:Rule
     val compose = createComposeRule()
-    private val scope = CoroutineScope(StandardTestDispatcher())
+    private val dispatcher = StandardTestDispatcher()
+    private val scope = CoroutineScope(dispatcher)
+    private val profileOwnership = ProfileSettingsOwnership(ProfileRepository.activeProfileId)
+    private var fixtureAccount = "autoplay-fixture-account"
+    private var fixtureRow = "autoplay-fixture-row"
     private val playerVisible = mutableStateOf(true)
     private val episodes = (1..8).map {
         MetaVideo(id = "autoplay-test:1:$it", title = "Episode $it", season = 1, episode = it)
@@ -326,13 +333,48 @@ class PlayerAutoPlayTest {
         assertEquals(4, next?.episode)
     }
 
-    private fun startRuntime(settings: PlayerSettingsUiState? = null): PlayerScreenRuntime {
+    @Test
+    fun automaticRequestDoesNotStartWithoutReadyProfileAuthority() {
+        val runtime = startRuntime(readyProfile = false)
+        compose.runOnIdle { runtime.updatePlaybackSnapshot(nearEnd) }
+        compose.runOnIdle {
+            assertFalse(runtime.nextEpisodeAutoPlaySearching)
+            assertNull(runtime.nextEpisodeAutoPlayJob)
+        }
+    }
+
+    @Test
+    fun queuedAutomaticRequestIsRetiredOnSameIndexAccountReplacement() {
+        val runtime = startRuntime()
+        compose.runOnIdle { runtime.updatePlaybackSnapshot(nearEnd) }
+        val job = compose.runOnIdle {
+            assertTrue(runtime.nextEpisodeAutoPlaySearching)
+            checkNotNull(runtime.nextEpisodeAutoPlayJob)
+        }
+        compose.runOnIdle {
+            val replacement = profileOwnership.beginSelection(runtime.profileId) {}
+            fixtureAccount = "replacement-fixture-account"
+            fixtureRow = "replacement-fixture-row"
+            assertTrue(profileOwnership.finishSelection(replacement))
+            dispatcher.scheduler.runCurrent()
+        }
+        compose.runOnIdle {
+            assertFalse(runtime.nextEpisodeAutoPlaySearching)
+            assertTrue(job.isCompleted)
+            assertEquals(1, runtime.activeEpisodeNumber)
+        }
+    }
+
+    private fun startRuntime(settings: PlayerSettingsUiState? = null, readyProfile: Boolean = true): PlayerScreenRuntime {
         val context = RuntimeEnvironment.getApplication()
         // BindPlayerRuntimeEffects loads player settings (including the
         // subtitle-device preference migration) in its own LaunchedEffect.
         PlayerSettingsStorage.initialize(context)
         WatchProgressStorage.initialize(context)
         WatchProgressRepository.clearLocalState()
+        if (readyProfile) {
+            assertTrue(profileOwnership.finishSelection(profileOwnership.beginSelection(ProfileRepository.activeProfileId) {}))
+        }
         val runtime = runtime()
         if (settings != null) runtime.playerSettingsUiState = settings
         compose.setContent { if (playerVisible.value) runtime.BindPlayerRuntimeEffects() }
@@ -348,6 +390,31 @@ class PlayerAutoPlayTest {
             )
         }
         compose.waitForIdle()
+    }
+
+    /**
+     * The runtime timing tests do not bootstrap all account repositories.
+     * Install the actual local ready-lease gate and an opaque metadata lease
+     * bound to the fixture's exact account, row and selection revision.
+     */
+    private fun captureFixtureProfileAuthority(profileId: Int): AutomaticEpisodeProfileAuthority {
+        val owner = profileOwnership.capture(profileId)
+        val account = fixtureAccount
+        val row = fixtureRow
+        val association = owner?.let { cachedProfileAssociation(account, profileId, profileId, account, row) }
+        val metadataOwner = owner?.let { lease ->
+            MetadataAccessOwner(Triple(lease, account, row)) { action ->
+                profileOwnership.runIfCurrent(lease) {
+                    if (fixtureAccount != account || fixtureRow != row) false
+                    else { action(); true }
+                } == true
+            }
+        }
+        return AutomaticEpisodeProfileAuthority(metadataOwner, owner, association) { expected, expectedAssociation ->
+            profileOwnership.runIfCurrent(expected) {
+                cachedProfileAssociation(fixtureAccount, profileId, profileId, fixtureAccount, fixtureRow) == expectedAssociation
+            } == true
+        }
     }
 
     private fun runtime() = PlayerScreenRuntime(
@@ -387,6 +454,7 @@ class PlayerAutoPlayTest {
             initialPositionMs = 0L,
             initialProgressFraction = null,
         ),
+        automaticEpisodeProfileAuthorityCapture = ::captureFixtureProfileAuthority,
     ).apply {
         scope = this@PlayerAutoPlayTest.scope
         playerSettingsUiState = PlayerSettingsUiState(
