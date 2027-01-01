@@ -252,7 +252,17 @@ fun NuvioPosterCard(
                     fallbackImageUrl = fallbackImageUrl,
                 )
             } else {
-                NuvioPosterFallbackArtwork(title = title, modifier = Modifier.matchParentSize())
+                NuvioPosterFallbackArtwork(
+                    title = title,
+                    modifier = Modifier.matchParentSize().clearAndSetSemantics {
+                        // The fallback initial is decorative. When the visible
+                        // title is below the card (a separate semantics node),
+                        // name the artwork's action just as a decoded image is named.
+                        if (shouldShowTitleBelow && (onClick != null || onLongClick != null)) {
+                            contentDescription = title
+                        }
+                    },
+                )
                 if (!shouldShowTitleBelow) {
                     Box(
                         modifier = Modifier
