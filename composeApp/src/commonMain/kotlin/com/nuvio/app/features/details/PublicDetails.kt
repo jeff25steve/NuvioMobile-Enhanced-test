@@ -437,7 +437,15 @@ internal fun MetaDetails.withWikiDetails(
         if (key !in pictures) pictures[key] = file
     }
     fun names(key: String) = groups[key].orEmpty().mapNotNull { it.label("entityLabel") }.distinct().take(12)
-    val people = if (!s.useCredits) emptyList() else groups["cast"].orEmpty().mapNotNull { row ->
+    val castRows = groups["cast"].orEmpty()
+    // Grouped public credits carry an optional verified cast billing order.
+    // The label service need not preserve subquery order; older cached
+    // responses without that field keep their current order.
+    fun JsonObject.castOrder(): Int? = value("castOrder")?.toIntOrNull()?.takeIf { it in 1..999_999 }
+    val orderedCast = if (s.useCredits && castRows.any { it.castOrder() != null }) {
+        castRows.sortedBy { it.castOrder() ?: Int.MAX_VALUE }
+    } else castRows
+    val people = if (!s.useCredits) emptyList() else orderedCast.mapNotNull { row ->
         val id = row.wikiEntityId("entity") ?: return@mapNotNull null
         row.label("entityLabel")?.let { MetaPerson(it, row.value("character") ?: row.label("roleLabel"), wikiId = id) }
     }
