@@ -131,6 +131,162 @@ class PlayerChapterReaderTest {
         assertEquals(1, closes.get())
     }
 
+    @Test(timeout = 15_000)
+    fun mp4ChapterChildCannotReadBeyondDeclaredMoov() = runBlocking {
+        val udta = box("udta", box("chpl",
+            byteArrayOf(0, 0, 0, 0, 2) + chapter(0, "Intro") + chapter(60_000, "Main"),
+        ))
+        val ftyp = box("ftyp", ByteArray(8))
+        val legitimate = ftyp + box("moov", udta)
+        assertEquals(expectedChapters(), readBytes(legitimate))
+        // The entire udta header fits in moov, but its chapter body belongs outside it.
+        val malformed = ftyp + ByteBuffer.allocate(8).putInt(16).put("moov".encodeToByteArray()).array() + udta
+        assertEquals(emptyList(), readBytes(malformed))
+    }
+
+    @Test(timeout = 15_000)
+    fun matroskaChapterChildCannotReadBeyondDeclaredSegment() = runBlocking {
+        val header = ebml(0x1A45DFA3, ByteArray(0))
+        val chapters = matroskaChapters()
+        assertEquals(expectedChapters(), readBytes(header + ebml(0x18538067, chapters)))
+        assertEquals(expectedChapters(), readBytes(header + ebmlId(0x18538067) + byteArrayOf(0xff.toByte()) + chapters))
+        val childHeaderSize = chapters.size - matroskaChapterBody().size
+        // The chapter header is inside the Segment; the declared body extends out of it.
+        val malformed = header + ebmlId(0x18538067) + ebmlSize(childHeaderSize) + chapters
+        assertEquals(emptyList(), readBytes(malformed))
+    }
+
+    @Test(timeout = 15_000)
+    fun seekHeadCannotFetchChapterTargetOutsideSegmentButValidTargetWorks() = runBlocking {
+        val header = ebml(0x1A45DFA3, ByteArray(0))
+        val chapters = matroskaChapters()
+        val cluster = ebml(0x1F43B675, ByteArray(0))
+        val relative = seekHead(0L).size + cluster.size
+        val inSegment = seekHead(relative.toLong()) + cluster + chapters
+        assertEquals(expectedChapters(), readBytes(header + ebml(0x18538067, inSegment)))
+
+        // An apparent Chapters element lies in a physically present later range,
+        // beyond the declared Segment. Its SeekPosition must not authorize a new fetch.
+        val farTarget = 256 * 1024
+        val declared = seekHead(farTarget.toLong()) + cluster
+        val malformed = header + ebmlId(0x18538067) + ebmlSize(declared.size) +
+            declared + ByteArray(farTarget - declared.size) + chapters
+        val opens = AtomicInteger()
+        assertEquals(emptyList(), readBytes(malformed, opens))
+        assertEquals(1, opens.get())
+    }
+
+    @Test(timeout = 15_000)
+    fun seekPositionMustBeAnUnsignedIntegerWithoutTruncation() = runBlocking {
+        val farTarget = 256 * 1024
+        val position = ByteBuffer.allocate(8).putLong(farTarget.toLong()).array()
+        val seekId = ebml(0x53AB, ebmlId(0x1043A770))
+        val legitimate = ebml(0x114D9B74, ebml(0x4DBB, seekId + ebml(0x53AC, position)))
+        val validOpens = AtomicInteger()
+        assertEquals(expectedChapters(), readBytes(inSegmentFarSeek(legitimate, farTarget), validOpens))
+        assertEquals(2, validOpens.get())
+
+        val malformed = ebml(0x114D9B74, ebml(0x4DBB, seekId + ebml(0x53AC, position + byteArrayOf(1))))
+        val invalidOpens = AtomicInteger()
+        assertEquals(emptyList(), readBytes(inSegmentFarSeek(malformed, farTarget), invalidOpens))
+        assertEquals(1, invalidOpens.get())
+    }
+
+    @Test(timeout = 15_000)
+    fun seekIdHasExactWidthAndNeitherRequiredFieldMayBeRepeated() = runBlocking {
+        val farTarget = 256 * 1024
+        val id = ebmlId(0x1043A770)
+        val position = ByteBuffer.allocate(8).putLong(farTarget.toLong()).array()
+        val validId = ebml(0x53AB, id)
+        val validPosition = ebml(0x53AC, position)
+        val validEntry = ebml(0x4DBB, validId + validPosition)
+        // EBML permits a zero-width unsigned integer to represent zero. An unrelated
+        // valid Seek entry must not prevent a subsequent Chapters entry from working.
+        val zeroPositionEntry = ebml(0x4DBB, ebml(0x53AB, ebmlId(0x114D9B74)) + ebml(0x53AC, ByteArray(0)))
+        val validOpens = AtomicInteger()
+        assertEquals(
+            expectedChapters(),
+            readBytes(inSegmentFarSeek(ebml(0x114D9B74, zeroPositionEntry + validEntry), farTarget), validOpens),
+        )
+        assertEquals(2, validOpens.get())
+
+        val invalidFields = listOf(
+            ebml(0x53AB, byteArrayOf(0) + id) + validPosition,
+            validId + validId + validPosition,
+            validId + validPosition + validPosition,
+            validId + ebml(0x53AC, position + byteArrayOf(1)) + validPosition,
+            ebml(0x53AB, byteArrayOf(0) + id) + validId + validPosition,
+            // A truncated duplicate field must not leave the earlier valid pair authoritative.
+            validId + validPosition + ebmlId(0x53AC) + ebmlSize(9) + byteArrayOf(1),
+        )
+        invalidFields.forEachIndexed { index, fields ->
+            val opens = AtomicInteger()
+            val seekHead = ebml(0x114D9B74, ebml(0x4DBB, fields))
+            assertEquals(emptyList(), readBytes(inSegmentFarSeek(seekHead, farTarget), opens), "variant=$index")
+            assertEquals(1, opens.get(), "variant=$index")
+        }
+
+        // A separate well-formed entry still provides authority after an invalid one.
+        val validAfterInvalid = ebml(0x114D9B74, ebml(0x4DBB, invalidFields.first()) + validEntry)
+        val recoveredOpens = AtomicInteger()
+        assertEquals(expectedChapters(), readBytes(inSegmentFarSeek(validAfterInvalid, farTarget), recoveredOpens))
+        assertEquals(2, recoveredOpens.get())
+    }
+
+    private fun inSegmentFarSeek(seekHead: ByteArray, target: Int): ByteArray {
+        val prefix = seekHead + ebml(0x1F43B675, ByteArray(0))
+        // At this controlled target, a Void element uses a 1-byte ID and 3-byte size.
+        val padding = ebml(0xEC, ByteArray(target - prefix.size - 4))
+        check(prefix.size + padding.size == target)
+        return ebml(0x1A45DFA3, ByteArray(0)) + ebml(0x18538067, prefix + padding + matroskaChapters())
+    }
+
+    private fun expectedChapters() = listOf(
+        PlayerChapter(startMs = 0, title = "Intro"),
+        PlayerChapter(startMs = 60_000, title = "Main"),
+    )
+
+    private suspend fun readBytes(bytes: ByteArray, opens: AtomicInteger = AtomicInteger()) =
+        PlayerChapterReader.read(sourceUrl, DataSource.Factory {
+            opens.incrementAndGet()
+            ByteArrayDataSource(bytes)
+        })
+
+    private fun matroskaChapterBody(): ByteArray =
+        ebml(0x45B9, matroskaAtom(0, "Intro") + matroskaAtom(60_000, "Main"))
+
+    private fun matroskaChapters(): ByteArray = ebml(0x1043A770, matroskaChapterBody())
+
+    private fun matroskaAtom(startMs: Long, name: String): ByteArray =
+        ebml(
+            0xB6,
+            ebml(0x91, ByteBuffer.allocate(8).putLong(startMs * 1_000_000L).array()) +
+                ebml(0x80, ebml(0x85, name.encodeToByteArray())),
+        )
+
+    private fun seekHead(relativePosition: Long): ByteArray =
+        ebml(
+            0x114D9B74,
+            ebml(
+                0x4DBB,
+                ebml(0x53AB, ebmlId(0x1043A770)) +
+                    ebml(0x53AC, ByteBuffer.allocate(8).putLong(relativePosition).array()),
+            ),
+        )
+
+    private fun ebml(id: Long, body: ByteArray): ByteArray = ebmlId(id) + ebmlSize(body.size) + body
+
+    private fun ebmlId(id: Long): ByteArray {
+        val bytes = ByteBuffer.allocate(8).putLong(id).array()
+        return bytes.dropWhile { it == 0.toByte() }.toByteArray()
+    }
+
+    private fun ebmlSize(size: Int): ByteArray {
+        val length = (1..4).first { size.toLong() < (1L shl (7 * it)) - 1L }
+        val value = size.toLong() or (1L shl (7 * length))
+        return ByteBuffer.allocate(8).putLong(value).array().takeLast(length).toByteArray()
+    }
+
     private fun box(type: String, data: ByteArray): ByteArray =
         ByteBuffer.allocate(8 + data.size).putInt(8 + data.size)
             .put(type.encodeToByteArray()).put(data).array()
