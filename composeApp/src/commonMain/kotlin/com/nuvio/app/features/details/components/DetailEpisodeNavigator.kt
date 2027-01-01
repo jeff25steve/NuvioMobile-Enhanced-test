@@ -156,13 +156,20 @@ internal fun List<MetaVideo>.filteredAndSortedForNavigator(
     query: String,
     sort: EpisodeSortOrder,
     isWatched: (MetaVideo) -> Boolean,
+): List<MetaVideo> = filteredAndSortedForNavigator(query, sort, false, isWatched)
+
+internal fun List<MetaVideo>.filteredAndSortedForNavigator(
+    query: String,
+    sort: EpisodeSortOrder,
+    hideEpisodeText: Boolean,
+    isWatched: (MetaVideo) -> Boolean,
 ): List<MetaVideo> {
     val trimmed = query.trim()
     val filtered = if (trimmed.isEmpty()) {
         this
     } else {
         val episodeNumber = trimmed.toIntOrNull()
-        filter { it.matchesEpisodeQuery(trimmed, episodeNumber) }
+        filter { it.matchesEpisodeBrowsingQuery(trimmed, episodeNumber, hideEpisodeText && !isWatched(it)) }
     }
     return when (sort) {
         EpisodeSortOrder.FirstToLast -> filtered
@@ -183,12 +190,6 @@ private fun List<MetaVideo>.stableUnwatchedFirst(isWatched: (MetaVideo) -> Boole
         }
         addAll(watched)
     }
-}
-
-private fun MetaVideo.matchesEpisodeQuery(query: String, episodeNumber: Int?): Boolean {
-    if (episodeNumber != null && episode == episodeNumber) return true
-    return title.contains(query, ignoreCase = true) ||
-        overview?.contains(query, ignoreCase = true) == true
 }
 
 internal fun highlightEpisodeMatches(text: String, query: String?, highlight: SpanStyle): AnnotatedString {
@@ -791,6 +792,7 @@ internal fun LazyListScope.detailEpisodeListItems(
     watchedKeys: Set<String>,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
+    hideUnwatchedEpisodeText: Boolean = false,
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
@@ -807,7 +809,7 @@ internal fun LazyListScope.detailEpisodeListItems(
         meta.isEpisodeWatchedForNavigator(episode, progressByVideoId, watchedKeys)
     }
     val query = navigator.query
-    val shown = seasonEpisodes.filteredAndSortedForNavigator(query, navigator.sort, isWatched)
+    val shown = seasonEpisodes.filteredAndSortedForNavigator(query, navigator.sort, hideEpisodeText = hideUnwatchedEpisodeText, isWatched = isWatched)
     var emitted = 0
 
     item(key = "detail-episodes-header") {
@@ -837,6 +839,7 @@ internal fun LazyListScope.detailEpisodeListItems(
                 shownCount = shown.size,
                 firstEpisodeIndex = firstEpisodeIndex,
                 isWatched = isWatched,
+                hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                 background = stickyBackground,
                 horizontalPadding = horizontalPadding,
                 contentMaxWidth = contentMaxWidth,
@@ -864,6 +867,7 @@ internal fun LazyListScope.detailEpisodeListItems(
                     episodeDownloadFor = episodeDownloadFor,
                     episodeRatingsVisibility = episodeRatingsVisibility,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                     onEpisodeClick = onEpisodeClick,
                     onEpisodeLongPress = onEpisodeLongPress,
                     highlightQuery = query,
@@ -917,6 +921,7 @@ private fun EpisodeNavigatorStickyBar(
     shownCount: Int,
     firstEpisodeIndex: Int,
     isWatched: (MetaVideo) -> Boolean,
+    hideUnwatchedEpisodeText: Boolean,
     background: Color,
     horizontalPadding: Dp,
     contentMaxWidth: Dp,
@@ -943,7 +948,7 @@ private fun EpisodeNavigatorStickyBar(
         scope.launch {
             val key = target.navigatorKey()
             var position = seasonEpisodes
-                .filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
+                .filteredAndSortedForNavigator(navigator.query, navigator.sort, hideEpisodeText = hideUnwatchedEpisodeText, isWatched = isWatched)
                 .indexOfFirst { it.navigatorKey() == key }
             if (navigator.query.isNotEmpty() && position < 0) {
                 navigator.query = ""
@@ -951,7 +956,7 @@ private fun EpisodeNavigatorStickyBar(
                 withFrameNanos { }
                 // The query changed, so resolve against the newly visible ordering.
                 position = seasonEpisodes
-                    .filteredAndSortedForNavigator(navigator.query, navigator.sort, isWatched)
+                    .filteredAndSortedForNavigator(navigator.query, navigator.sort, hideEpisodeText = hideUnwatchedEpisodeText, isWatched = isWatched)
                     .indexOfFirst { it.navigatorKey() == key }
             }
             if (position < 0) return@launch

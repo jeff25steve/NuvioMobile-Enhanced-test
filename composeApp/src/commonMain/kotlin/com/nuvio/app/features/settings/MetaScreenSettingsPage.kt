@@ -61,6 +61,7 @@ import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSectionItem
 import com.nuvio.app.features.details.MetaScreenSectionKey
+import com.nuvio.app.features.details.EpisodeSpoilerSettingsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsUiState
 import com.nuvio.app.supportsPosterNavigationMotion
@@ -100,6 +101,8 @@ import nuvio.composeapp.generated.resources.settings_meta_episodes
 import nuvio.composeapp.generated.resources.settings_meta_episodes_description
 import nuvio.composeapp.generated.resources.settings_meta_blur_unwatched_episodes
 import nuvio.composeapp.generated.resources.settings_meta_blur_unwatched_episodes_description
+import nuvio.composeapp.generated.resources.settings_meta_hide_unwatched_episode_text
+import nuvio.composeapp.generated.resources.settings_meta_hide_unwatched_episode_text_description
 import nuvio.composeapp.generated.resources.settings_meta_background_mode
 import nuvio.composeapp.generated.resources.settings_meta_background_mode_cinematic
 import nuvio.composeapp.generated.resources.settings_meta_background_mode_cinematic_description
@@ -284,6 +287,18 @@ internal fun LazyListScope.metaScreenSettingsContent(
                     searchAnchorKey = "meta-blur-episodes",
                     highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                     onCheckedChange = { MetaScreenSettingsRepository.setBlurUnwatchedEpisodes(it) },
+                )
+                val episodeSpoilerAccess = EpisodeSpoilerSettingsRepository.rememberCurrent()
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_meta_hide_unwatched_episode_text),
+                    description = stringResource(Res.string.settings_meta_hide_unwatched_episode_text_description),
+                    checked = episodeSpoilerAccess.editable && episodeSpoilerAccess.hideTextNow(),
+                    enabled = episodeSpoilerAccess.editable,
+                    isTablet = isTablet,
+                    searchAnchorKey = "meta-hide-episode-text",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onCheckedChange = episodeSpoilerAccess::setEnabled,
                 )
             }
         }

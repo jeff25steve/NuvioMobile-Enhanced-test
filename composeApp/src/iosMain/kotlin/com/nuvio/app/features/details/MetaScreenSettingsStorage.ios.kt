@@ -12,4 +12,10 @@ internal actual object MetaScreenSettingsStorage {
     actual fun savePayload(payload: String) {
         NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(payloadKey))
     }
+    actual fun loadEpisodeSpoilerText(exactKey: String): Boolean? =
+        NSUserDefaults.standardUserDefaults.boolForKey(exactKey)
+
+    actual fun saveEpisodeSpoilerText(exactKey: String, enabled: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = exactKey)
+    }
 }

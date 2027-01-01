@@ -117,6 +117,7 @@ import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.features.details.components.BatchDownloadDialog
+import com.nuvio.app.features.details.components.episodeBrowsingTextForUi
 import com.nuvio.app.features.details.components.isEpisodeWatchedForNavigator
 import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.downloads.BatchQueueResult
@@ -289,6 +290,8 @@ fun MetaDetailsScreen(
     }
     val uiState = collectCurrentMetaDetailsUiState()
     val ownerAvailability by MetaDetailsRepository.ownerAvailability.collectAsStateWithLifecycle()
+    val episodeSpoilerAccess = EpisodeSpoilerSettingsRepository.rememberCurrent(ownerAvailability.epoch)
+    val hideUnwatchedEpisodeText = type.isEpisodicType() && episodeSpoilerAccess.hideTextNow()
     val displayedMeta = if (preferredMetaProviderKey != null || catalogMetaProviderKey != null) {
         MetaDetailsRepository.peek(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
     } else {
@@ -344,7 +347,7 @@ fun MetaDetailsScreen(
     val cinematicArtworkBackdrop = rememberNuvioBackdrop()
     val cinematicContentBackdrop = rememberNuvioBackdrop()
     var selectedSeasonForActions by remember(type, id) { mutableStateOf<Int?>(null) }
-    var userRatingSheetRequest by remember(type, id) { mutableStateOf<UserRatingSheetRequest?>(null) }
+    var userRatingSheetRequest by remember(type, id, ownerAvailability.epoch) { mutableStateOf<UserRatingSheetRequest?>(null) }
     val commentsEnabled by remember {
         TraktCommentsSettings.ensureLoaded()
         TraktCommentsSettings.enabled
@@ -1297,6 +1300,7 @@ fun MetaDetailsScreen(
                         watchedKeys = watchedUiState.watchedKeys,
                         progressEntries = watchProgressUiState.entries,
                         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
+                        hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                         onDismiss = { showShuffle = false },
                         onPlay = onEpisodePlayClick,
                         onPlayManually = onEpisodeManualPlayClick.takeIf { showManualPlayOption },
@@ -1662,6 +1666,7 @@ fun MetaDetailsScreen(
                                         watchedKeys = watchedUiState.watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
+                                        hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                                         onEpisodeClick = onEpisodePlayClick,
                                         onEpisodeLongPress = { video ->
                                             selectedEpisodeZoomAnchor = PosterZoomAnchorHolder.consume()
@@ -1708,6 +1713,7 @@ fun MetaDetailsScreen(
                                                     meta = meta,
                                                     episodeRatingsVisibility = metaScreenSettingsUiState.episodeRatingsVisibility,
                                                     isEpisodeWatched = isRatingMapEpisodeWatched,
+                                                    hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                                                     onEpisodeClick = onEpisodePlayClick,
                                                     onEpisodeLongPress = { video ->
                                                         selectedEpisodeZoomAnchor = null
@@ -1822,6 +1828,7 @@ fun MetaDetailsScreen(
                                 episode = selectedEpisode,
                                 seasonLabel = seasonLabel(selectedEpisode.season ?: 0),
                                 isEpisodeWatched = isSelectedEpisodeWatched,
+                                hideEpisodeText = hideUnwatchedEpisodeText,
                                 canMarkPreviousEpisodes = previousEpisodes.isNotEmpty(),
                                 arePreviousEpisodesWatched = arePreviousEpisodesWatched,
                                 isSeasonWatched = isSeasonWatched,
@@ -1958,8 +1965,10 @@ fun MetaDetailsScreen(
                         activeBatchPlan?.let { plan ->
                             BatchDownloadDialog(
                                 plan = plan,
+                                hideUnwatchedEpisodeText = !plan.isSingleTitle && episodeSpoilerAccess.hideTextNow(),
                                 isEpisodeWatched = { ep ->
-                                    meta.isEpisodeWatchedForNavigator(ep, progressByVideoId, watchedUiState.watchedKeys)
+                                    plan.meta.id == meta.id && plan.meta.type == meta.type &&
+                                        meta.isEpisodeWatchedForNavigator(ep, progressByVideoId, watchedUiState.watchedKeys)
                                 },
                                 onDismissRequest = {
                                     BatchDownloadCoordinator.closePlan()
@@ -1975,9 +1984,21 @@ fun MetaDetailsScreen(
                         }
 
                         userRatingSheetRequest?.let { request ->
+                            val requestEpisode = if (hideUnwatchedEpisodeText && request.target.scope ==
+                                com.nuvio.app.features.tracking.TrackingRatingScope.EPISODE
+                            ) meta.videos.singleOrNull { it.season == request.target.season && it.episode == request.target.episode }
+                            else null
+                            val hideRatingTitle = hideUnwatchedEpisodeText && request.target.scope ==
+                                com.nuvio.app.features.tracking.TrackingRatingScope.EPISODE &&
+                                (requestEpisode == null || !meta.isEpisodeWatchedForNavigator(
+                                    requestEpisode, progressByVideoId, watchedUiState.watchedKeys,
+                                ))
+                            val ratingTitle = if (hideRatingTitle) {
+                                localizedSeasonEpisodeCode(request.target.season, request.target.episode) ?: meta.name
+                            } else request.title
                             UserRatingSheet(
                                 target = request.target,
-                                title = request.title,
+                                title = ratingTitle,
                                 subtitle = request.subtitle,
                                 onDismiss = { userRatingSheetRequest = null },
                             )
@@ -2193,7 +2214,7 @@ fun MetaDetailsScreen(
             val isSelectedEpisodeRewatched = zoomEpisodeRewatches.isRewatched(selectedEpisode)
             NuvioPosterZoomActionOverlay(
                 imageUrl = zoomAnchor.imageUrl ?: selectedEpisode.thumbnail ?: meta.background ?: meta.poster,
-                title = selectedEpisode.title,
+                title = episodeBrowsingTextForUi(selectedEpisode, hideUnwatchedEpisodeText && !isSelectedEpisodeWatched, localizeRevealedTitle = false).title,
                 subtitle = localizedSeasonEpisodeCode(selectedEpisode.season, selectedEpisode.episode) ?: seasonLabel,
                 isWatched = isSelectedEpisodeWatched,
                 blurred = metaScreenSettingsUiState.blurUnwatchedEpisodes && !isSelectedEpisodeWatched,
@@ -2502,6 +2523,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     blurUnwatchedEpisodes: Boolean,
+    hideUnwatchedEpisodeText: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
@@ -2603,6 +2625,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                     rewatchedEpisodes = rewatchedEpisodes,
                     onEpisodeClick = onEpisodeClick,
                     onEpisodeLongPress = onEpisodeLongPress,
@@ -2638,6 +2661,7 @@ private fun LazyListScope.configuredMetaSectionItems(
             watchedKeys = watchedKeys,
             episodeRatingsVisibility = settings.episodeRatingsVisibility,
             blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+            hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
             onEpisodeClick = onEpisodeClick,
             onEpisodeLongPress = onEpisodeLongPress,
             onSeasonLongPress = onSeasonLongPress,
@@ -2798,6 +2822,7 @@ private fun ConfiguredMetaSections(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     blurUnwatchedEpisodes: Boolean,
+    hideUnwatchedEpisodeText: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
@@ -2922,6 +2947,7 @@ private fun ConfiguredMetaSections(
                         episodeRatings = emptyMap(),
                         episodeRatingsVisibility = settings.episodeRatingsVisibility,
                         blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                        hideUnwatchedEpisodeText = hideUnwatchedEpisodeText,
                         rewatchedEpisodes = rewatchedEpisodes,
                         onEpisodeClick = onEpisodeClick,
                         onEpisodeLongPress = onEpisodeLongPress,
