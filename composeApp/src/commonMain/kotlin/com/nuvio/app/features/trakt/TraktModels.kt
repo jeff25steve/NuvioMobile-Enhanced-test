@@ -14,6 +14,8 @@ data class TraktAuthState(
     val pendingAuthorizationState: String? = null,
     val pendingAuthorizationStartedAtMillis: Long? = null,
     val pendingCodeVerifier: String? = null,
+    /** Local opaque cache generation, never a provider identity or credential hash. */
+    val libraryCacheBinding: String? = null,
 ) {
     val isAuthenticated: Boolean
         get() = !accessToken.isNullOrBlank() && !refreshToken.isNullOrBlank()

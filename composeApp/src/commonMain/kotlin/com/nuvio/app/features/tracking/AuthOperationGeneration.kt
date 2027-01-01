@@ -34,8 +34,16 @@ internal class AuthOperationGeneration {
         true
     }
 
-    fun invalidateIfCurrent(expected: Long, action: (Long) -> Unit): Boolean = synchronized(lock) {
-        if (generation != expected) return@synchronized false
+    fun invalidateIfCurrent(expected: Long, action: (Long) -> Unit): Boolean =
+        invalidateIfCurrent(expected, { true }, action)
+
+    /** Atomically reject a superseded credential within the same operation generation. */
+    fun invalidateIfCurrent(
+        expected: Long,
+        predicate: () -> Boolean,
+        action: (Long) -> Unit,
+    ): Boolean = synchronized(lock) {
+        if (generation != expected || !predicate()) return@synchronized false
         generation += 1L
         action(generation)
         true
