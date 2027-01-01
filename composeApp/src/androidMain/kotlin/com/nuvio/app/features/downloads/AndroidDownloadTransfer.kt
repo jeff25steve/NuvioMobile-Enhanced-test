@@ -24,6 +24,8 @@ internal val downloadHttpClient = SharedOkHttpClient.base.newBuilder()
 
 internal class DownloadHttpException(val statusCode: Int) : IOException("Download failed: HTTP $statusCode")
 
+internal class EmptyDownloadResponseException : IOException("Download response is empty")
+
 internal class InvalidDownloadRangeException(
     message: String,
     cause: Throwable? = null,
@@ -97,8 +99,24 @@ internal suspend fun transferAndroidDownload(
                         throw InvalidDownloadRangeException("Server returned an invalid download range")
                     }
                     val startingBytes = if (resumed) offset else 0L
-                    val body = response.body ?: throw IOException("Download response is empty")
+                    val body = response.body
                     val contentLength = body.contentLength().takeIf { it >= 0L }
+                    if (!resumed && contentLength == 0L) throw EmptyDownloadResponseException()
+                    // Reject confirmed manifests or HTML before new proof or
+                    // truncation can displace an existing resumable partial.
+                    requireDirectDownloadResponse(response)
+                    if (!resumed && (contentLength == null || hasOldPartial)) {
+                        // An unknown length is not an empty body. Observe one
+                        // actual byte without consuming it before admitting an
+                        // unknown-length video or replacing prior data.
+                        if (!body.source().request(1L)) {
+                            if (contentLength != null) {
+                                throw IOException("Download ended before all bytes were received")
+                            }
+                            throw EmptyDownloadResponseException()
+                        }
+                        ensureActive()
+                    }
                     val expectedRangeBytes = range?.byteCount
                     if (expectedRangeBytes != null && contentLength != null && contentLength != expectedRangeBytes) {
                         throw InvalidDownloadRangeException(
