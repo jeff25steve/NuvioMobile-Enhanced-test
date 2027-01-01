@@ -180,6 +180,7 @@ internal data class AppTabActions(
     val onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     val onRequestedSettingsPageConsumed: () -> Unit = {},
     val onInitialHomeContentRendered: () -> Unit = {},
+    val isContinueWatchingItemActionCurrent: (ContinueWatchingItem) -> Boolean = { true },
 )
 
 @Composable
@@ -208,6 +209,7 @@ internal fun AppTabHost(
                         onPosterLongClick = actions.onPosterLongClick,
                         onContinueWatchingClick = actions.onContinueWatchingClick,
                         onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
+                        isContinueWatchingItemActionCurrent = actions.isContinueWatchingItemActionCurrent,
                         continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
                         onFolderClick = actions.onFolderClick,
                         onFirstCatalogRendered = actions.onInitialHomeContentRendered,

@@ -71,6 +71,7 @@ internal fun Modifier.posterCardClickable(
     onLongClick: (() -> Unit)?,
     zoomImageUrl: String? = null,
     zoomCornerRadius: Dp = NuvioTokens.Radius.poster,
+    canInvokeAction: ((isLongClick: Boolean) -> Boolean)? = null,
 ): Modifier {
     val graphicsContext = LocalGraphicsContext.current
     val source = remember(graphicsContext, zoomImageUrl) { PosterLiftSource(graphicsContext) }
@@ -96,7 +97,7 @@ internal fun Modifier.posterCardClickable(
             interactionSource = null,
             indication = if (onPosterClickAnchor == null) LocalIndication.current else null,
             onClick = {
-                if (onClick != null) {
+                if (onClick != null && canInvokeAction?.invoke(false) != false) {
                     source.bounds?.let { bounds ->
                         onPosterClickAnchor?.invoke(
                             PosterZoomAnchor(bounds, zoomImageUrl, zoomCornerRadius).also { it.source = source },
@@ -107,14 +108,16 @@ internal fun Modifier.posterCardClickable(
             },
             onLongClick = onLongClick?.let { longClick ->
                 {
-                    source.bounds?.let { cardBounds ->
-                        PosterZoomAnchorHolder.stash(
-                            PosterZoomAnchor(cardBounds, zoomImageUrl, zoomCornerRadius).also {
-                                it.source = source
-                            },
-                        )
+                    if (canInvokeAction?.invoke(true) != false) {
+                        source.bounds?.let { cardBounds ->
+                            PosterZoomAnchorHolder.stash(
+                                PosterZoomAnchor(cardBounds, zoomImageUrl, zoomCornerRadius).also {
+                                    it.source = source
+                                },
+                            )
+                        }
+                        longClick()
                     }
-                    longClick()
                 }
             },
         )
