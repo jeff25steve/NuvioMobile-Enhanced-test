@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_storage_selected_volume">Selected storage</string>
+    <string name="downloads_storage_used_on_volume">Used or unavailable</string>
+    <string name="downloads_storage_available_on_volume">Available</string>
+    <string name="downloads_storage_available_of_total">%1$s available of %2$s</string>
+    <string name="downloads_storage_recorded_all_locations">Recorded downloads (all locations)</string>
+    <string name="downloads_storage_recorded_unavailable">Recorded downloads size unavailable</string>
+</resources>

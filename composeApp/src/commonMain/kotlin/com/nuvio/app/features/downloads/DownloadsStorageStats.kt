@@ -9,4 +9,5 @@ data class DeviceStorageStats(
 
 expect object DownloadsStoragePlatform {
     fun getDeviceStorageStats(): DeviceStorageStats
+    fun getDeviceStorageStats(locationUri: String?): DeviceStorageStats
 }
