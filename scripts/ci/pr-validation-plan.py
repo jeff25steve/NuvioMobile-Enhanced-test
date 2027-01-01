@@ -483,6 +483,19 @@ def classify_paths(
             or path.startswith("scripts/tests/test-android-macrobenchmark-")
             or path.startswith("scripts/tests/test-nuvio-phone-benchmark")
             or path == "scripts/validate-android-macrobenchmark-json.py"
+            or (base_ref == "main-build-testing" and path in {
+                "benchmarks/android/runner.py",
+                "benchmarks/android/evidence.py",
+                "benchmarks/android/decision.py",
+                "benchmarks/android/experiment.py",
+                "benchmarks/android/fixtures/fft-4096.csv",
+                "benchmarks/android/fixtures/fft-8192.csv",
+                "benchmarks/android/fixtures/fft-16384.csv",
+                "benchmarks/android/test_benchmark.py",
+                "benchmarks/android/test_runner.py",
+                "benchmarks/android/test_evidence_snapshot.py",
+                "scripts/collect-android-macrobenchmark-results.sh",
+            })
         ):
             mark(
                 "run_benchmark_contracts",

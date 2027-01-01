@@ -204,6 +204,9 @@ object UsenetPlayback {
     /** The fallback session the stream screen handed over with the engine URL [url], if any. */
     internal fun takeFallback(url: String?): UsenetFallbackSession? = UsenetFallbackHandoff.take(url)
 
+    internal fun takeFallbackIfOwned(url: String?, expected: UsenetFallbackSession): Boolean =
+        UsenetFallbackHandoff.takeIfOwned(url, expected)
+
     /** "Articles missing. Trying next release (attempt 2)...", without the reason when none is known. */
     suspend fun nextReleaseMessage(attempt: Int, reason: String?): String =
         if (reason.isNullOrBlank()) getString(Res.string.usenet_trying_next, attempt.toString())

@@ -7,23 +7,23 @@ on:
   workflow_dispatch:
     inputs:
       benchmark_scope:
-        description: Debug APKs (existing) or on-demand startup/profile R8 bundle
+        description: Debug APKs, on-demand startup/profile R8 bundle, or protected-main native cache pilot
         type: choice
         required: true
         default: playstore
-        options: [debug, playstore, full, both]
+        options: [debug, playstore, full, both, native-prime]
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && (inputs.benchmark_scope || 'playstore') != 'debug' && format('benchmark-{0}', github.run_id) || 'validation' }}
+  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime') && 'native-prime' || (github.event_name == 'workflow_dispatch' && (inputs.benchmark_scope || 'playstore') != 'debug' && format('benchmark-{0}', github.run_id)) || 'validation' }}
   cancel-in-progress: true
 
 jobs:
   on-demand-benchmark:
     name: On-demand Android startup/profile qualification
-    if: github.event_name == 'workflow_dispatch' && (inputs.benchmark_scope || 'playstore') != 'debug'
+    if: github.event_name == 'workflow_dispatch' && (inputs.benchmark_scope || 'playstore') != 'debug' && inputs.benchmark_scope != 'native-prime'
     permissions:
       contents: read
       actions: read
@@ -34,7 +34,7 @@ jobs:
 
   plan:
     name: Plan PR validation
-    if: github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug'
+    if: github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug' || inputs.benchmark_scope == 'native-prime'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -108,8 +108,18 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
           DRAFT: ${{ github.event.pull_request.draft || false }}
           EVENT_NAME: ${{ github.event_name }}
+          NATIVE_CACHE_PRIME: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' }}
         run: |
           set -euo pipefail
+          if [[ "$NATIVE_CACHE_PRIME" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main-build-testing && "$GITHUB_REPOSITORY" == jeff25steve/NuvioMobile-Enhanced-test && "$EVENT_NAME" == workflow_dispatch ]]
+            for lane in run_full_debug run_playstore_debug run_host_regression run_benchmark_contracts run_profile_variants run_media3_source_tests; do
+              printf '%s=false\n' "$lane" >> "$GITHUB_OUTPUT"
+            done
+            echo 'mode=native-cache-prime' >> "$GITHUB_OUTPUT"
+            echo 'Native cache prime only; no APK or required PR qualification.'
+            exit 0
+          fi
           python3 scripts/ci/pr-validation-plan.py \
             --base-sha "$BASE_SHA" \
             --head-sha "$HEAD_SHA" \
@@ -123,6 +133,7 @@ jobs:
     needs: plan
     if: >-
       needs.plan.result == 'success' &&
+      needs.plan.outputs.mode != 'native-cache-prime' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.pull_request.base.ref == 'enhanced' &&
         needs.plan.outputs.run_host_regression == 'true'))
@@ -130,12 +141,14 @@ jobs:
     secrets: inherit
 
   full-debug-build:
-    name: Build fullDebug APK
+    # Retain this job ID and workflow identity for setup-gradle cache reuse.
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' && 'Prime four-ABI Rust cache (not APK validation)' || 'Build fullDebug APK' }}
     needs: plan
     if: >-
       always() &&
-      (github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug') &&
+      (github.event_name != 'workflow_dispatch' || (inputs.benchmark_scope || 'playstore') == 'debug' || inputs.benchmark_scope == 'native-prime') &&
       (needs.plan.result != 'success' ||
+       (needs.plan.outputs.mode == 'native-cache-prime' && github.ref == 'refs/heads/main-build-testing') ||
        github.event_name == 'workflow_dispatch' ||
        (github.event.pull_request.draft == false &&
         (needs.plan.outputs.run_full_debug == 'true' ||
@@ -195,7 +208,10 @@ jobs:
             with:
               validate-wrappers: true
               cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
-              cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+              # The pilot uses a fresh public cache and never restores application state.
+              cache-write-only: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' }}
+              cache-cleanup: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' && 'never' || 'on-success' }}
+              cache-encryption-key: ${{ !(github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime') && secrets.GRADLE_ENCRYPTION_KEY || '' }}
 
           - name: Set up Rust
             if: needs.plan.result == 'success'
@@ -224,7 +240,7 @@ jobs:
         uses: ./.github/actions/android-java27
 
       - name: Prepare runtime properties
-        if: needs.plan.result == 'success'
+        if: needs.plan.result == 'success' && needs.plan.outputs.mode != 'native-cache-prime'
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
         run: |
@@ -258,13 +274,33 @@ jobs:
           grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
           grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
 
+      - name: Prime the public four-ABI Rust build cache
+        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == jeff25steve/NuvioMobile-Enhanced-test ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git ls-remote --exit-code origin refs/heads/main-build-testing | cut -f1)" == "$GITHUB_SHA" ]]
+          # Never import runtime/signing credentials into this cache producer.
+          for name in SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT NUVIO_RELEASE_STORE_FILE NUVIO_RELEASE_STORE_PASSWORD NUVIO_RELEASE_KEY_ALIAS NUVIO_RELEASE_KEY_PASSWORD GRADLE_ENCRYPTION_KEY; do
+            [[ -z "${!name-}" ]] || { echo 'Unexpected credential environment for native cache prime' >&2; exit 1; }
+          done
+          python3 scripts/ci/prepare-host-runtime-properties.py
+          ./gradlew :androidApp:buildRust -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace --build-cache --no-configuration-cache --info
+          # Public raw Gradle JNI outputs; compare separately from stripped APK entries.
+          bash scripts/ci/verify-four-abi-rust-output.sh androidApp/build/cargo/jniLibs
+
       # Build only the distributions requested by the shared plan. Keep each
       # distribution in its own Gradle invocation: composeApp enforces one
       # nuvio.android.distribution value per invocation.
       # Validate each debug output before uploading it. Keep the final provenance
       # gate after ALL builds and bind it to the bytes uploaded at each boundary.
       - name: Build Full debug APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
         run: |
           set -euo pipefail
@@ -272,6 +308,8 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
+          # Public raw Gradle JNI outputs; compare separately from stripped APK entries.
+          bash scripts/ci/verify-four-abi-rust-output.sh androidApp/build/cargo/jniLibs
           apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
           [[ "$(realpath -e "$apk")" == "$PWD/$apk" ]]
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
@@ -279,7 +317,7 @@ jobs:
           bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
 
       - name: Upload Full debug APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         id: upload-full
         uses: actions/upload-artifact@v7
         with:
@@ -289,7 +327,7 @@ jobs:
           retention-days: 7
 
       - name: Build Play Store debug APK on the shared runner
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
         run: |
           set -euo pipefail
@@ -304,7 +342,7 @@ jobs:
           bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
 
       - name: Upload Play Store debug APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         id: upload-playstore
         uses: actions/upload-artifact@v7
         with:
@@ -320,7 +358,7 @@ jobs:
       # isolated, as proven by the integration-branch benchmark pipeline.
       # They still share this runner, toolchain, Gradle daemon and cache.
       - name: Build Full Macrobenchmark instrumentation APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
         run: |
           set -euo pipefail
@@ -331,7 +369,7 @@ jobs:
             --max-workers=2 --stacktrace
 
       - name: Build Full profile-capture APK pair
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
         run: |
           set -euo pipefail
@@ -342,7 +380,7 @@ jobs:
             --max-workers=2 --stacktrace
 
       - name: Build Play Store Macrobenchmark instrumentation APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
         run: |
           set -euo pipefail
@@ -353,7 +391,7 @@ jobs:
             --max-workers=2 --stacktrace
 
       - name: Build Play Store profile-capture APK pair
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
         run: |
           set -euo pipefail
@@ -364,7 +402,7 @@ jobs:
             --max-workers=2 --stacktrace
 
       - name: Summarize Kotlin compiler phase costs
-        if: always() && needs.plan.result == 'success'
+        if: always() && needs.plan.result == 'success' && needs.plan.outputs.mode != 'native-cache-prime'
         continue-on-error: true
         shell: bash
         run: |
@@ -374,7 +412,7 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify packaged diagnostics environments
-        if: needs.plan.result == 'success'
+        if: needs.plan.result == 'success' && needs.plan.outputs.mode != 'native-cache-prime'
         env:
           CHECK_PROFILE: ${{ needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch' }}
         shell: bash
@@ -400,7 +438,7 @@ jobs:
           fi
 
       - name: Verify both Macrobenchmark instrumentation APK variants
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
         run: |
           set -euo pipefail
@@ -416,7 +454,7 @@ jobs:
           test "$actual_count" -eq 2
 
       - name: Upload Macrobenchmark instrumentation APKs
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         uses: actions/upload-artifact@v7
         with:
           name: macrobenchmark-instrumentation-apks
@@ -427,7 +465,7 @@ jobs:
           retention-days: 7
 
       - name: Generate APK provenance manifest
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
@@ -448,7 +486,7 @@ jobs:
           python3 scripts/ci/apk_provenance.py --output "$manifest_dir/provenance.json" "${args[@]}"
 
       - name: Verify generated APK provenance against built files
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         env:
           CHECK_FULL: ${{ needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch' }}
           CHECK_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch' }}
@@ -471,7 +509,7 @@ jobs:
           python3 scripts/ci/verify_apk_provenance.py --manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json" "${args[@]}"
 
       - name: Upload APK provenance manifest
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         uses: actions/upload-artifact@v7
         with:
           name: nuvio-apk-provenance-${{ github.run_id }}-${{ github.run_attempt }}

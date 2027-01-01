@@ -53,10 +53,10 @@ data = {
 with open(sys.argv[1], "w", encoding="utf-8") as output: json.dump(data, output)
 PY
 }
-printf '{"stale":true}\n' > "$FULL/stale-benchmarkData.json"
 MARKER="$TMP/started"
-touch "$MARKER"
-sleep 1
+touch -t 200001010000 "$MARKER"
+printf '{"stale":true}\n' > "$FULL/stale-benchmarkData.json"
+touch -r "$MARKER" "$FULL/stale-benchmarkData.json"
 write_valid_report "$FULL/full-benchmarkData.json"
 for benchmark_name in startupNoCompilation startupPartialWithoutBaselineProfile startupWithBaselineProfile; do
   for iteration in 1 2 3; do
@@ -85,6 +85,283 @@ for line in (root / "copied-results.txt").read_text(encoding="utf-8").splitlines
     assert hashlib.sha256(payload).hexdigest() == expected_digest, f"SHA-256 mismatch: {relative}"
 PY
 
+
+# Test actual collector helpers under deterministic inventory-to-copy races.
+# The same tests distinguish the old streaming candidate from the hardened path.
+python3 - "$COLLECTOR" "$SOURCE" "$DEST" "$MARKER" <<'PY_COLLECTOR_RACES'
+import io
+import os
+from pathlib import Path
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+collector, source, destination, marker = map(Path, sys.argv[1:])
+validator = collector.parent / "validate-android-macrobenchmark-json.py"
+# Extract the exact embedded Python, without running its CLI entry point.
+script = collector.read_text(encoding="utf-8").split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+if '\nif __name__ == "__main__":' in script:
+    script = script.split('\nif __name__ == "__main__":', 1)[0]
+else:
+    script = script.split("\ntry:\n    collect(*sys.argv[1:])", 1)[0]
+ns = {"__name__": "collector_test"}
+exec(compile(script, str(collector), "exec"), ns)
+
+
+class CollectionRaces(unittest.TestCase):
+    def fixture(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name) / "source"
+        path = root / "device" / "test.perfetto-trace"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"fixture")
+        staging = Path(temporary.name) / "staging"
+        staging.mkdir()
+        return root, path, path.lstat(), staging
+
+    def test_ancestor_symlink_substitution_cannot_admit_the_old_inode(self):
+        root, path, expected, staging = self.fixture()
+        moved = root.parent / "outside"
+        path.parent.rename(moved)
+        path.parent.symlink_to(moved, target_is_directory=True)
+        with self.assertRaises((OSError, ValueError)):
+            ns["copy_result"](path, expected, root, staging, io.StringIO())
+
+    def test_fifo_substitution_rejects_without_waiting(self):
+        # A separate process makes the old blocking behavior a bounded RED.
+        root, path, expected, staging = self.fixture()
+        code = script + """
+from pathlib import Path
+import io
+import os
+import sys
+root, path, staging = map(Path, sys.argv[1:])
+expected = path.lstat()
+path.unlink()
+os.mkfifo(path)
+try:
+    copy_result(path, expected, root, staging, io.StringIO())
+except (OSError, ValueError):
+    raise SystemExit(0)
+raise SystemExit(1)
+"""
+        result = subprocess.run([sys.executable, "-c", code, str(root), str(path), str(staging)],
+                                timeout=3, capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_growing_result_reads_at_most_inventory_plus_one_byte(self):
+        root, path, expected, staging = self.fixture()
+        consumed = []
+        grew = False
+        real_read, real_open = os.read, Path.open
+
+        def observe(data):
+            nonlocal grew
+            consumed.append(len(data))
+            if not grew:
+                grew = True
+                with real_open(path, "ab") as writer:
+                    writer.write(b"x" * (2 * 1024 * 1024))
+            return data
+
+        def instrumented_read(fd, size):
+            return observe(real_read(fd, size))
+
+        class ReadObserver:
+            def __init__(self, stream):
+                self.stream = stream
+            def __enter__(self):
+                self.stream.__enter__()
+                return self
+            def __exit__(self, *args):
+                return self.stream.__exit__(*args)
+            def fileno(self):
+                return self.stream.fileno()
+            def read(self, size):
+                return observe(self.stream.read(size))
+
+        def instrumented_open(p, *args, **kwargs):
+            result = real_open(p, *args, **kwargs)
+            if p == path and args and args[0] == "rb":
+                return ReadObserver(result)
+            return result
+
+        with patch.object(os, "read", instrumented_read), patch.object(Path, "open", instrumented_open):
+            with self.assertRaises((OSError, ValueError)):
+                ns["copy_result"](path, expected, root, staging, io.StringIO())
+        self.assertTrue(grew)
+        self.assertLessEqual(sum(consumed), expected.st_size + 1)
+
+    def test_publish_never_replaces_empty_concurrent_destination(self):
+        root, path, expected, staging = self.fixture()
+        (staging / "valid").write_bytes(b"data")
+        dest = root.parent / "already-created"
+        dest.mkdir()
+        existing = dest.stat()
+        publish = ns.get("publish_no_replace", lambda old, new: old.rename(new))
+        with self.assertRaises((OSError, ValueError)):
+            publish(staging, dest)
+        self.assertTrue(os.path.samestat(existing, dest.stat()))
+        self.assertEqual([], list(dest.iterdir()))
+        self.assertTrue(staging.is_dir())
+
+    def test_private_modes_do_not_expose_raw_traces_or_manifest(self):
+        published = destination / "full"
+        self.assertEqual(0, stat.S_IMODE(published.stat().st_mode) & 0o077)
+        for file in published.rglob("*"):
+            if file.is_file():
+                self.assertEqual(0, stat.S_IMODE(file.stat().st_mode) & 0o077, str(file))
+
+    def test_nonsticky_writable_ancestor_cannot_publish_into_private_child(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            shared = Path(temporary) / "shared"
+            shared.mkdir()
+            shared.chmod(0o777)
+            private = shared / "private"
+            private.mkdir(mode=0o700)
+            dest = private / "results"
+            with self.assertRaises((OSError, ValueError)):
+                ns["collect"](validator, source, dest, marker, "full")
+            self.assertFalse(dest.exists())
+            self.assertEqual([], list(private.glob("results.staging.*")))
+            # Reject before creating a missing child under the unsafe ancestor.
+            absent = shared / "not-created"
+            with self.assertRaises((OSError, ValueError)):
+                ns["collect"](validator, source, absent / "results", marker, "full")
+            self.assertFalse(absent.exists())
+
+    def test_trusted_sticky_ancestor_allows_new_private_output_chain(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            sticky = Path(temporary) / "sticky"
+            sticky.mkdir()
+            sticky.chmod(0o1777)
+            dest = sticky / "owned" / "nested" / "results"
+            ns["collect"](validator, source, dest, marker, "full")
+            self.assertTrue((dest / "copied-results.txt").is_file())
+            for directory in (dest.parent, dest.parent.parent, dest):
+                self.assertEqual(os.geteuid(), directory.stat().st_uid)
+                self.assertEqual(0, stat.S_IMODE(directory.stat().st_mode) & 0o077)
+
+    def test_nonsticky_writable_source_ancestor_cannot_admit_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            temporary = Path(temporary)
+            shared = temporary / "shared"
+            shared.mkdir()
+            shared.chmod(0o777)
+            private = shared / "private"
+            private.mkdir(mode=0o700)
+            # Exact same valid synthetic report and traces; only provenance
+            # directory ownership chain differs.
+            copied_source = private / "source"
+            import shutil
+            shutil.copytree(source, copied_source)
+            dest = temporary / "results"
+            with self.assertRaises((OSError, ValueError)):
+                ns["collect"](validator, copied_source, dest, marker, "full")
+            self.assertFalse(dest.exists())
+
+    def test_cancellation_signals_unwind_current_partial_staging(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=sig):
+                output = destination / f"interrupted-{int(sig)}"
+                # Send a real termination signal at a deterministic first
+                # source read, after the actual collect() staging is created.
+                child = script + """
+import os
+from pathlib import Path
+import signal
+import sys
+validator, source, output, marker = sys.argv[1:5]
+sig = int(sys.argv[5])
+if "install_signal_handlers" in globals():
+    install_signal_handlers()
+actual_read, actual_open = os.read, Path.open
+
+def interrupt_read(fd, size):
+    os.kill(os.getpid(), sig)
+    return actual_read(fd, size)
+
+class InterruptStream:
+    def __init__(self, stream):
+        self.stream = stream
+    def __enter__(self):
+        self.stream.__enter__()
+        return self
+    def __exit__(self, *args):
+        return self.stream.__exit__(*args)
+    def fileno(self):
+        return self.stream.fileno()
+    def read(self, size):
+        os.kill(os.getpid(), sig)
+        return self.stream.read(size)
+
+def interrupt_open(path, *args, **kwargs):
+    stream = actual_open(path, *args, **kwargs)
+    return InterruptStream(stream) if args and args[0] == "rb" else stream
+
+os.read = interrupt_read
+Path.open = interrupt_open
+collect(validator, source, output, marker, "full")
+"""
+                result = subprocess.run([sys.executable, "-c", child, str(validator), str(source),
+                                         str(output), str(marker), str(int(sig))],
+                                        timeout=5, capture_output=True, text=True)
+                self.assertIn(result.returncode, (128 + int(sig), -int(sig)), result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual([], list(output.parent.glob(output.name + ".staging.*")))
+
+
+unittest.main(argv=[sys.argv[0]])
+PY_COLLECTOR_RACES
+
+
+# Neither a new path nor a link to a sibling device proves a distinct capture.
+reject_collection() {
+  local where="$DEST/$1"
+  if bash "$COLLECTOR" "$SOURCE" "$where" "$MARKER" full >"$TMP/collector.log" 2>&1; then
+    echo "FAIL: collector accepted $1." >&2
+    exit 1
+  fi
+  [[ ! -e "$where" ]] && ! compgen -G "$where.staging.*" >/dev/null || {
+    echo "FAIL: $1 left partial results." >&2
+    exit 1
+  }
+}
+first="$FULL/startupNoCompilation_iter001.perfetto-trace"
+second="$FULL/startupNoCompilation_iter002.perfetto-trace"
+mv "$first" "$TMP/original"
+ln "$second" "$first"
+reject_collection hardlinked-iterations
+rm "$first"
+cp "$second" "$first"
+reject_collection duplicate-iteration-bytes
+rm "$first"
+mkdir "$FULL/../other-device"
+mv "$TMP/original" "$FULL/../other-device/other.perfetto-trace"
+ln -s ../other-device/other.perfetto-trace "$first"
+reject_collection linked-other-device
+rm "$first"
+mv "$FULL/../other-device/other.perfetto-trace" "$first"
+cp "$first" "$FULL/../other-device/other.perfetto-trace"
+reject_collection mixed-devices
+rm "$FULL/../other-device/other.perfetto-trace"
+printf "not from AndroidX" > "$FULL/unrelated.trace"
+reject_collection undeclared-trace
+rm "$FULL/unrelated.trace"
+touch -r "$MARKER" "$first"
+reject_collection stale-iteration
+touch -r "$second" "$first"
+cp "$FULL/full-benchmarkData.json" "$FULL/second-benchmarkData.json"
+reject_collection ambiguous-report
+rm "$FULL/second-benchmarkData.json"
+ln -s "$TMP/nonexistent" "$DEST/dangling"
+reject_collection dangling
+[[ -L "$DEST/dangling" ]]
 
 # A parseable but incomplete report must also be rejected (not just invalid JSON).
 INCOMPLETE_REPORT="$TMP/incomplete-benchmarkData.json"
@@ -189,8 +466,7 @@ MISSING_TRACE_SOURCE="$TMP/missing-trace-source"
 MISSING_TRACE_DEST="$TMP/missing-trace-destination"
 mkdir -p "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
 MISSING_TRACE_MARKER="$TMP/missing-trace-started"
-touch "$MISSING_TRACE_MARKER"
-sleep 1
+touch -r "$MARKER" "$MISSING_TRACE_MARKER"
 cp "$FULL/full-benchmarkData.json" "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json"
 cp "$FULL"/*_iter*.perfetto-trace "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/"
 rm "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/startupPartialWithoutBaselineProfile_iter002.perfetto-trace"
@@ -206,11 +482,10 @@ fi
 BAD_SOURCE="$TMP/malformed-source"
 BAD_DEST="$TMP/malformed-destination"
 mkdir -p "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
+BAD_MARKER="$TMP/malformed-started"
+touch -r "$MARKER" "$BAD_MARKER"
 printf '{not-json}\n' > "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/broken-benchmarkData.json"
 printf "trace\n" > "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/iter001.perfetto-trace"
-BAD_MARKER="$TMP/malformed-started"
-touch "$BAD_MARKER"
-sleep 1
 if bash "$COLLECTOR" "$BAD_SOURCE" "$BAD_DEST" "$BAD_MARKER" full >/dev/null 2>&1; then
   echo "FAIL: malformed benchmarkData.json was accepted." >&2
   exit 1

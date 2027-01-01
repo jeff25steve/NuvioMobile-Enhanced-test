@@ -10,6 +10,7 @@ import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.catalog.CatalogRetentionLease
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
@@ -292,6 +293,47 @@ object AddonRepository {
                 addon.enabled && manifest != null && manifest.transportUrl == addon.manifestUrl &&
                     manifest.similarCatalogFor(type, exactTitleId) != null
             }
+        }
+    }
+
+    /** A local lease for an exact, currently installed catalogue; never refreshes a provider. */
+    internal fun captureCatalogRetentionLease(
+        manifestUrl: String,
+        type: String,
+        catalogId: String,
+        launchOwnerKey: Any,
+    ): CatalogRetentionLease? {
+        val operation = currentProfileOperation() ?: return null
+        val snapshot = readIfCurrent(operation) { personMetaSnapshot } ?: return null
+        if (!snapshot.owner.matchesOwnerKey(launchOwnerKey)) return null
+        var selected: ManagedAddon? = null
+        if (!snapshot.owner.runIfCurrent {
+                runIfCurrent(operation) {
+                    if (personMetaSnapshot === snapshot) {
+                        selected = _uiState.value.addons.firstOrNull { addon ->
+                            val manifest = addon.manifest
+                            snapshot.includes(addon) && addon.enabled && addon.manifestUrl == manifestUrl &&
+                                manifest != null && manifest.transportUrl == manifestUrl &&
+                                manifest.catalogs.any { it.type == type && it.id == catalogId }
+                        }
+                    }
+                }
+            }
+        ) return null
+        val addon = selected ?: return null
+        val manifest = addon.manifest ?: return null
+        return CatalogRetentionLease(snapshot, addon) { action ->
+            var ran = false
+            snapshot.owner.runIfCurrent {
+                runIfCurrent(operation) {
+                    if (personMetaSnapshot === snapshot &&
+                        _uiState.value.addons.any { it === addon && it.enabled && it.manifest === manifest }
+                    ) {
+                        action()
+                        ran = true
+                    }
+                }
+            } && ran
         }
     }
 

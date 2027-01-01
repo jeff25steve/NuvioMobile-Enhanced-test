@@ -540,3 +540,171 @@ grep -Fq 'append_startup_readiness_timings "$RUN_DIR/instrumentation.log"' "$PHO
 }
 
 printf 'PASS: clean startup comparison and isolated heap-diagnostic contracts are present.\n'
+
+# Optional paired instrumentation markers must preserve original stopwatch order
+# and stay off in ordinary comparison cohorts. Source contract, not device proof.
+PAIRED_BENCHMARK_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/PairedHomeBenchmark.java"
+[ -f "$PAIRED_BENCHMARK_SOURCE" ] || {
+    echo "FAIL: missing PairedHomeBenchmark diagnostic source." >&2
+    exit 1
+}
+awk '
+BEGIN {
+    expected[1]="nuvio.paired.launch_ready"
+    expected[2]="nuvio.paired.scroll_down"
+    expected[3]="nuvio.paired.shelf_wait"
+    expected[4]="nuvio.paired.scroll_up"
+    expected[5]="nuvio.paired.final_marker_check"
+}
+{
+    line=$0
+    sub(/^[[:space:]]+/, "", line)
+    if (line == "final boolean diagnostic = \"true\".equals(") opt++
+    if (line == "InstrumentationRegistry.getArguments().getString(\"nuvio.benchmark.phaseTrace\"));") arg++
+    if (line == "boolean phaseTrace = diagnostic && scope.getIteration() != null;") armed++
+    if (line == "long start = SystemClock.elapsedRealtime();") {
+        start++
+        if (opened || begins != 0 || armed != 1) bad=1
+    }
+    if (index(line, "Trace.beginSection(")) {
+        begins++
+        if (opened || opt != 1 || arg != 1 || armed != 1 || start != 1 ||
+            begins > 5 || line != "if (phaseTrace) Trace.beginSection(\"" expected[begins] "\");") bad=1
+        opened=1
+        awaitingTry=1
+    } else if (awaitingTry) {
+        if (line != "try {") bad=1
+        awaitingTry=0
+    }
+    if (index(line, "Trace.endSection(")) {
+        ends++
+        if (!opened || previous != "} finally {" ||
+            line != "if (phaseTrace) Trace.endSection();") bad=1
+        opened=0
+    }
+    if (line == "scope.startActivityAndWait();") {
+        launch++
+        if (!opened || begins != 1 || ready != 0) bad=1
+    }
+    if (line == "StartupReadiness.awaitHomeAndFullyDrawn(device, \"coldHomeAndScroll\", scope.getIteration());") {
+        readiness++
+        if (!opened || begins != 1 || launch != 1 || ready != 0) bad=1
+    }
+    if (line == "ready = SystemClock.elapsedRealtime();") {
+        ready++
+        if (!opened || begins != 1 || readiness != 1) bad=1
+    }
+    if (line == "down = scroll(device, feed, Direction.DOWN, 0);") {
+        down++
+        if (!opened || begins != 2 || ready != 1) bad=1
+    }
+    if (index(line, "if (!StartupReadiness.waitForMarker(device, row,")) {
+        shelf++
+        if (!opened || begins != 3 || down != 1) bad=1
+    }
+    if (line == "scroll(device, feed, Direction.UP, down);") {
+        up++
+        if (!opened || begins != 4 || shelf != 1) bad=1
+    }
+    if (line == "end = SystemClock.elapsedRealtime();") {
+        finish++
+        if (!opened || begins != 4 || up != 1) bad=1
+    }
+    if (line == "if (!StartupReadiness.targetMarkerHasVisibleBounds(device, feed)) {") {
+        finalCheck++
+        if (!opened || begins != 5 || finish != 1) bad=1
+    }
+    if (index(line, "\"NUVIO_JOURNEY \" + turn + \" \" + (ready - start) + \" \" + (end - start)")) {
+        report++
+        if (opened || ends != 5 || finalCheck != 1) bad=1
+    }
+    previous=line
+}
+END {
+    if (bad || opened || awaitingTry || begins != 5 || ends != 5 ||
+        opt != 1 || arg != 1 || armed != 1 || start != 1 || launch != 1 ||
+        readiness != 1 || ready != 1 || down != 1 || shelf != 1 || up != 1 ||
+        finish != 1 || finalCheck != 1 || report != 1) exit 1
+}' "$PAIRED_BENCHMARK_SOURCE" || {
+    echo "FAIL: paired diagnostic markers must be opt-in, fixed, balanced, and preserve journey timing order." >&2
+    exit 1
+}
+printf 'PASS: paired marker source preserves original optional timing boundaries.\n'
+# Paired Home gestures must witness the acquisition window and exact event source.
+# This source contract does not establish a rendered frame or actual device movement.
+for expected in \
+    'UiWindow active = device.findWindow(By.Window.active(true));' \
+    'active.getDisplayId() != Display.DEFAULT_DISPLAY' \
+    'StartupReadiness.TARGET_APP_PACKAGE.equals(active.getPackageName())' \
+    'int windowId = active.getId();' \
+    'active.findObject(StartupReadiness.composeTagSelector(feed))' \
+    'target.getDisplayId() != Display.DEFAULT_DISPLAY' \
+    'Rect bounds = target.getVisibleBounds();' \
+    'AccessibilityNodeInfo node = target.getAccessibilityNodeInfo();' \
+    'node.getWindowId() != windowId' \
+    'StartupReadiness.TARGET_APP_PACKAGE.equals(String.valueOf(node.getPackageName()))' \
+    '!feed.equals(node.getViewIdResourceName())' \
+    '!node.isScrollable() || !node.isVisibleToUser()' \
+    'window.getId() != windowId || !window.isActive()' \
+    '!bounds.intersect(nodeBounds)' \
+    '!bounds.intersect(windowBounds)' \
+    '!bounds.intersect(0, 0, device.getDisplayWidth(), device.getDisplayHeight())' \
+    'bounds.width() <= 0 || bounds.height() <= 0' \
+    'SwipeWitness witness = StaleNodeRetry.run(() -> acquireSwipeWitness(device, feed));' \
+    'int bottom = Math.min(bounds.bottom - 1, bounds.bottom - bounds.height() / 6);' \
+    'if (bottom <= top) throw new AssertionError' \
+    'event.getWindowId() != witness.windowId' \
+    'StartupReadiness.TARGET_APP_PACKAGE.equals(String.valueOf(event.getPackageName()))' \
+    'source.getWindowId() != witness.windowId' \
+    'StartupReadiness.TARGET_APP_PACKAGE.equals(String.valueOf(source.getPackageName()))' \
+    '!feed.equals(source.getViewIdResourceName())' \
+    '!witness.node.equals(source)) return false;'; do
+    grep -Fq -- "$expected" "$PAIRED_BENCHMARK_SOURCE" || {
+        echo "FAIL: missing exact paired swipe witness contract '$expected'." >&2
+        exit 1
+    }
+done
+printf 'PASS: paired swipe source keeps exact active-window/node identity and bounded gesture geometry.\n'
+# Recheck acquisition inside the single action callback before generic screen-level injection.
+# An older timestamp is not an admissible scroll witness; this is not causal/frame proof.
+awk '
+{
+    line=$0
+    sub(/^[[:space:]]+/, "", line)
+    if (line == "long[] swipeStartedAt = {Long.MAX_VALUE};") stampInit++
+    if (line == "Integer position = device.performActionAndWait(() -> {") action++
+    if (line == "SwipeWitness current = acquireSwipeWitness(device, feed);") {
+        recheck++
+        if (stampInit != 1 || action != 1 || stamp || swipe) bad=1
+    }
+    if (line == "if (current == null || current.windowId != witness.windowId") window++
+    if (line == "|| !witness.node.equals(current.node)") node++
+    if (line == "|| !witness.bounds.equals(current.bounds)") bounds++
+    if (line == "|| !witness.nodeBounds.equals(current.nodeBounds)") nodeBounds++
+    if (line == "|| !witness.windowBounds.equals(current.windowBounds)) {") windowBounds++
+    if (line == "throw new AssertionError(\"Home feed target changed before swipe\");") abort++
+    if (line == "swipeStartedAt[0] = SystemClock.uptimeMillis();") {
+        stamp++
+        if (recheck != 1 || window != 1 || node != 1 || bounds != 1 ||
+            nodeBounds != 1 || windowBounds != 1 || abort != 1 || swipe) bad=1
+    }
+    if (index(line, "if (!device.swipe(")) {
+        swipe++
+        if (stamp != 1 || prior != "swipeStartedAt[0] = SystemClock.uptimeMillis();") bad=1
+    }
+    if (line == "}, new EventCondition<Integer>() {") filter++
+    if (line == "|| event.getEventTime() < swipeStartedAt[0]") {
+        eventTime++
+        if (swipe != 1 || filter != 1) bad=1
+    }
+    prior=line
+}
+END {
+    if (bad || stampInit != 1 || action != 1 || recheck != 1 || window != 1 ||
+        node != 1 || bounds != 1 || nodeBounds != 1 || windowBounds != 1 ||
+        abort != 1 || stamp != 1 || swipe != 1 || filter != 1 || eventTime != 1) exit 1
+}' "$PAIRED_BENCHMARK_SOURCE" || {
+    echo 'FAIL: paired swipe must recheck the exact target and geometry before one injection and reject older events.' >&2
+    exit 1
+}
+printf 'PASS: paired swipe injection recheck and event-time source contract.\n'
