@@ -1,5 +1,9 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.userId
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileSettingsOwner
 import com.nuvio.app.features.debrid.DebridStreamFacts
 import com.nuvio.app.features.debrid.DebridStreamMetadata
 import com.nuvio.app.features.debrid.DebridStreamPreferences
@@ -23,10 +27,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 enum class EpisodePlanStatus {
     AlreadyDownloaded,
@@ -89,7 +91,9 @@ internal fun updateBatchSeasonPlan(
     transform: (PlannedSeasonEpisodes?) -> PlannedSeasonEpisodes?,
 ): BatchDownloadPlan? {
     if (current == null || current.planInstance !== expected.planInstance || current.meta.id != expected.meta.id) return current
-    val updated = transform(current.seasonPlans[season]) ?: return current
+    val previous = current.seasonPlans[season]
+    val updated = transform(previous) ?: return current
+    if (updated === previous) return current
     return current.copy(seasonPlans = current.seasonPlans + (season to updated))
 }
 
@@ -97,6 +101,7 @@ internal fun updateBatchSeasonPlan(
 enum class BatchQueueResult {
     Queued,
     NothingToQueue,
+    PlanChanged,
 }
 
 fun batchEpisodeKey(season: Int, episode: Int?): String = "${season}_${episode ?: 0}"
@@ -158,6 +163,37 @@ internal fun MetaDetails.batchTargetFor(video: MetaVideo, planSeason: Int): Batc
     return BatchEpisodeTarget(season = season, episode = episode, streamVideoId = streamVideoId)
 }
 
+/** Local settings revision also revokes a same-index profile selection. No credentials. */
+internal class BatchSourcePlanIdentity private constructor(
+    private val owner: BatchSourceOwnerStamp,
+    private val settingsOwner: ProfileSettingsOwner,
+) {
+    fun isCurrent(): Boolean {
+        val index = ProfileRepository.activeProfileId
+        val currentSettingsOwner = ProfileRepository.captureProfileSettingsOwner(index) ?: return false
+        if (currentSettingsOwner != settingsOwner) return false
+        return owner.matches(
+            profileIndex = index,
+            profileId = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == index }?.id,
+            userId = AuthRepository.state.value.userId,
+            settingsRevision = currentSettingsOwner.revision,
+        )
+    }
+
+    companion object {
+        fun capture(): BatchSourcePlanIdentity? {
+            val index = ProfileRepository.activeProfileId
+            val settingsOwner = ProfileRepository.captureProfileSettingsOwner(index) ?: return null
+            return BatchSourcePlanIdentity(BatchSourceOwnerStamp(
+                profileIndex = index,
+                profileId = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == index }?.id,
+                userId = AuthRepository.state.value.userId,
+                settingsRevision = settingsOwner.revision,
+            ), settingsOwner).takeIf { it.isCurrent() }
+        }
+    }
+}
+
 /**
  * Plans and queues downloads from the batch download dialog: several episodes of a series,
  * or a single title such as a movie.
@@ -181,12 +217,12 @@ object BatchDownloadCoordinator {
     /** Parent of the open plan's source loading; cancelled when the plan closes. */
     private var planJob: Job? = null
 
-
     fun openPlan(
         meta: MetaDetails,
         season: Int = 1,
     ) {
         closePlan()
+        val planIdentity = BatchSourcePlanIdentity.capture() ?: return
         planJob = SupervisorJob(scope.coroutineContext[Job])
 
         val isMovie = meta.type.equals("movie", ignoreCase = true)
@@ -213,6 +249,7 @@ object BatchDownloadCoordinator {
                 seasonsToSource = listOf(targetSeason),
                 visibleSeason = targetSeason,
                 isSingleTitle = true,
+                planInstance = planIdentity,
             )
             loadSourcesForSeason(targetSeason)
             return
@@ -238,6 +275,7 @@ object BatchDownloadCoordinator {
             episodesBySeason = episodesBySeason,
             seasonsToSource = allSeasonNumbers,
             visibleSeason = if (season in allSeasonNumbers) season else allSeasonNumbers.first(),
+            planInstance = planIdentity,
         )
     }
 
@@ -321,6 +359,11 @@ object BatchDownloadCoordinator {
         val plan = _activePlan.value ?: return
         if (expected != null && plan.planInstance !== expected.planInstance) return
         val parentJob = planJob ?: return
+        val owner = plan.planInstance as? BatchSourcePlanIdentity ?: return
+        if (!owner.isCurrent()) {
+            if (_activePlan.value?.planInstance === plan.planInstance) closePlan()
+            return
+        }
         val existingPlan = plan.seasonPlans[season]
         if (existingPlan?.isPlanning == true) return
 
@@ -335,7 +378,7 @@ object BatchDownloadCoordinator {
         }
         if (episodesToLoad.isEmpty()) return
 
-        launchSourceLoading(plan, parentJob, season, episodesToLoad)
+        launchSourceLoading(plan, parentJob, owner, season, episodesToLoad)
     }
 
     private fun buildInitialPlannedItems(
@@ -368,45 +411,57 @@ object BatchDownloadCoordinator {
     private fun launchSourceLoading(
         plan: BatchDownloadPlan,
         parentJob: Job,
+        owner: BatchSourcePlanIdentity,
         season: Int,
         episodesToLoad: List<MetaVideo>,
     ) {
         scope.launch(parentJob) {
             val preferredResolution = DownloadsSettingsRepository.preferredResolution.value
-            episodesToLoad.map { episode ->
-                launch(Dispatchers.Default) {
-                    sourceLoadPermits.withPermit {
-                        try {
-                            val target = plan.meta.batchTargetFor(episode, season)
-                            val streams = runCatchingUnlessCancelled {
-                                StreamSourceLoader.loadStreams(
-                                    type = plan.meta.type,
-                                    videoId = target.streamVideoId,
-                                    season = target.season,
-                                    episode = target.episode,
-                                    embeddedStreams = findEmbeddedStreamsForMeta(plan.meta, target.streamVideoId),
-                                    timeoutMs = SOURCE_LOAD_TIMEOUT_MS,
-                                )
-                            }.getOrElse { emptyList() }
-                            val selection = StreamSourcePrefillSelector.selectForBatch(streams, preferredResolution)
+            val isCurrent = {
+                parentJob.isActive && _activePlan.value?.planInstance === plan.planInstance && owner.isCurrent()
+            }
+            forEachBoundedBatchSource(
+                episodesToLoad,
+                SOURCE_LOAD_PARALLELISM,
+                sourceLoadPermits,
+                Dispatchers.Default,
+                isCurrent,
+            ) { episode ->
+                try {
+                    val target = plan.meta.batchTargetFor(episode, season)
+                    val streams = runCatchingUnlessCancelled {
+                        val embeddedStreams = findEmbeddedStreamsForMeta(plan.meta, target.streamVideoId)
+                        if (!isCurrent()) emptyList() else StreamSourceLoader.loadStreams(
+                            type = plan.meta.type,
+                            videoId = target.streamVideoId,
+                            season = target.season,
+                            episode = target.episode,
+                            embeddedStreams = embeddedStreams,
+                            timeoutMs = SOURCE_LOAD_TIMEOUT_MS,
+                        )
+                    }.getOrElse { emptyList() }
+                    if (!isCurrent()) return@forEachBoundedBatchSource
+                    val selection = StreamSourcePrefillSelector.selectForBatch(streams, preferredResolution)
 
-                            updateEpisode(plan, season, episode) { item ->
-                                if (item.status == EpisodePlanStatus.AlreadyDownloaded) item
-                                else if (selection == null) {
-                                    item.copy(allAvailableStreams = streams, status = EpisodePlanStatus.NoSourceFound)
-                                } else {
-                                    item.withSelectedStream(selection.stream, selection.facts, selection.sizeBytes)
-                                        .copy(allAvailableStreams = streams)
-                                }
-                            }
-                        } finally {
-                            updateEpisode(plan, season, episode) { item ->
-                                if (item.status == EpisodePlanStatus.Loading) item.copy(status = EpisodePlanStatus.NoSourceFound) else item
-                            }
+                    if (isCurrent()) updateEpisode(plan, season, episode) { item ->
+                        if (item.status == EpisodePlanStatus.AlreadyDownloaded) item
+                        else if (selection == null) {
+                            item.copy(allAvailableStreams = streams, status = EpisodePlanStatus.NoSourceFound)
+                        } else {
+                            item.withSelectedStream(selection.stream, selection.facts, selection.sizeBytes)
+                                .copy(allAvailableStreams = streams)
                         }
                     }
+                } finally {
+                    if (isCurrent()) updateEpisode(plan, season, episode) { item ->
+                        if (item.status == EpisodePlanStatus.Loading) item.copy(status = EpisodePlanStatus.NoSourceFound) else item
+                    }
                 }
-            }.joinAll()
+            }
+            if (!isCurrent()) {
+                if (_activePlan.value?.planInstance === plan.planInstance && !owner.isCurrent()) closePlan()
+                return@launch
+            }
             updateSeasonPlan(plan, season) { it?.copy(isPlanning = false) }
             // Re-run only the same open plan to include episodes selected during loading.
             loadSourcesForSeason(season, expected = plan)
@@ -447,9 +502,10 @@ object BatchDownloadCoordinator {
         transform: (PlannedEpisodeItem) -> PlannedEpisodeItem,
     ) {
         updateSeasonPlan(expected, season) { seasonPlan ->
-            seasonPlan?.copy(
-                episodes = seasonPlan.episodes.map { if (it.episode == episode) transform(it) else it },
-            )
+            seasonPlan?.let {
+                val episodes = updateBatchMatchingItems(it.episodes, { item -> item.episode == episode }, transform)
+                if (episodes === it.episodes) it else it.copy(episodes = episodes)
+            }
         }
     }
 
@@ -465,9 +521,22 @@ object BatchDownloadCoordinator {
         _activePlan.update { it?.copy(step = BatchDialogStep.EpisodeSelection) }
     }
 
-    /** Closes the dialog and queues every planned episode that has a source. */
-    fun queuePlan(): BatchQueueResult {
-        val plan = _activePlan.value ?: return BatchQueueResult.NothingToQueue
+    /** A retired visible plan is not allowed to hand its sources to a replacement owner. */
+    internal fun isPlanOwnerCurrent(plan: BatchDownloadPlan): Boolean =
+        (plan.planInstance as? BatchSourcePlanIdentity)?.isCurrent() == true
+
+    private fun admittedQueueOwner(plan: BatchDownloadPlan): BatchSourcePlanIdentity? {
+        if (_activePlan.value?.planInstance !== plan.planInstance) return null
+        val owner = plan.planInstance as? BatchSourcePlanIdentity
+        if (owner?.isCurrent() == true) return owner
+        closePlan()
+        return null
+    }
+
+    /** Claims only the rendered immutable plan and its still-current ready owner. */
+    fun queuePlan(expected: BatchDownloadPlan? = _activePlan.value): BatchQueueResult {
+        val plan = expected ?: return BatchQueueResult.NothingToQueue
+        val owner = admittedQueueOwner(plan) ?: return BatchQueueResult.PlanChanged
         val itemsToQueue = plan.seasonsToSource
             .flatMap { season ->
                 plan.seasonPlans[season]?.episodes.orEmpty().mapNotNull { item ->
@@ -478,11 +547,18 @@ object BatchDownloadCoordinator {
             }
             .sortedWith(compareBy({ it.episode.season ?: 0 }, { it.episode.episode ?: 0 }))
 
-        closePlan()
+        val claimedJob = planJob
+        if (admittedQueueOwner(plan) == null ||
+            _activePlan.value !== plan || !_activePlan.compareAndSet(plan, null)
+        ) return BatchQueueResult.PlanChanged
+        claimedJob?.cancel()
+        if (planJob === claimedJob) planJob = null
+        if (!owner.isCurrent()) return BatchQueueResult.PlanChanged
         if (itemsToQueue.isEmpty()) return BatchQueueResult.NothingToQueue
 
-        BatchDownloadQueuer.queue(plan.meta, itemsToQueue)
-        return BatchQueueResult.Queued
+        return if (BatchDownloadQueuer.queue(plan.meta, itemsToQueue, owner)) {
+            BatchQueueResult.Queued
+        } else BatchQueueResult.PlanChanged
     }
 
     fun closePlan() {

@@ -60,4 +60,10 @@ class BatchDownloadPlanOwnershipTest {
         assertEquals(null, updateBatchSeasonPlan(null, old, 1) { error("closed plan") })
         assertSame(other, updateBatchSeasonPlan(other, old, 1) { error("different plan") })
     }
+
+    @Test
+    fun `unchanged season projection retains exact open plan reference`() {
+        val opened = freshPlan()
+        assertSame(opened, updateBatchSeasonPlan(opened, opened, 1) { it })
+    }
 }
