@@ -35,11 +35,24 @@ class CollectionPrecisionTest {
 
     @Test fun queryOmitsUnneededDomains() {
         val onlyFilms = settings.copy(useCredits = false, useDetails = false, useProductions = false, useNetworks = false)
+        // Match complete SPARQL prefixed predicate tokens: cast billing
+        // ordinal pq:P1545 is not the independent logo property wdt:P154.
+        fun predicates(query: String) = Regex("""\b[a-zA-Z][a-zA-Z0-9_]*:P[0-9]+\b""")
+            .findAll(query).map { it.value }.toSet()
         val query = OpenMetadata.wikiQuery(movie, movie.id, onlyFilms)
-        assertTrue("P179" in query && "?precision" in query)
-        assertFalse("P161" in query || "P272" in query)
-        val series = OpenMetadata.wikiQuery(movie.copy(type = "series"), movie.id, settings.copy(useArtwork = false))
-        assertTrue("P161" in series)
-        assertFalse("P179" in series || "P18 " in series || "P154" in series)
+        val filmPredicates = predicates(query)
+        assertTrue("wdt:P179" in filmPredicates && "?precision" in query)
+        assertFalse(filmPredicates.any { it.substringAfter(':') in setOf("P161", "P272") })
+
+        val seriesMeta = movie.copy(type = "series")
+        val series = OpenMetadata.wikiQuery(seriesMeta, movie.id, settings.copy(useArtwork = false))
+        val seriesPredicates = predicates(series)
+        assertTrue("p:P161" in seriesPredicates && "ps:P161" in seriesPredicates)
+        assertTrue("pq:P1545" in seriesPredicates)
+        assertFalse(seriesPredicates.any { it.substringAfter(':') in setOf("P179", "P18", "P154") })
+
+        val withArtwork = predicates(OpenMetadata.wikiQuery(seriesMeta, movie.id, settings.copy(useArtwork = true)))
+        assertTrue(setOf("wdt:P18", "wdt:P154", "pq:P1545").all { it in withArtwork })
+        assertFalse(withArtwork.any { it.substringAfter(':') == "P179" })
     }
 }

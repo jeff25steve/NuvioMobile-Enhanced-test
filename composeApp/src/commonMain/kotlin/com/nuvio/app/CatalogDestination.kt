@@ -3,9 +3,18 @@ package com.nuvio.app
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.catalog.CatalogRepository
+import com.nuvio.app.features.catalog.CatalogRouteLifetime
 import com.nuvio.app.features.catalog.CatalogScreen
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.captureMetadataAccessOwner
+import com.nuvio.app.features.details.metadataOwnershipChanges
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.toLibraryItem
@@ -17,6 +26,8 @@ internal data class CatalogLaunch(
     val title: String,
     val subtitle: String,
     val target: CatalogTarget,
+    val retentionOwner: MetadataAccessOwner? = null,
+    val lifetime: CatalogRouteLifetime = CatalogRouteLifetime(),
 )
 
 internal object CatalogLaunchStore {
@@ -25,14 +36,20 @@ internal object CatalogLaunchStore {
 
     fun put(launch: CatalogLaunch): Long {
         val launchId = nextLaunchId++
-        launches[launchId] = launch
+        val target = launch.target
+        val owner = if (target is CatalogTarget.Addon) {
+            captureMetadataAccessOwner()?.takeIf {
+                AddonRepository.captureCatalogRetentionLease(target.manifestUrl, target.contentType, target.catalogId, it.key) != null
+            }
+        } else null
+        launches[launchId] = launch.copy(retentionOwner = owner, lifetime = CatalogRouteLifetime())
         return launchId
     }
 
     fun get(launchId: Long): CatalogLaunch? = launches[launchId]
 
     fun remove(launchId: Long) {
-        launches.remove(launchId)
+        launches.remove(launchId)?.lifetime?.retire()
     }
 }
 
@@ -63,6 +80,23 @@ internal fun CatalogDestination(
         return
     }
 
+    val routeActive = navController.currentRoute == route
+    val retentionOwner = launch.retentionOwner
+    var ownerCurrent by remember(retentionOwner) { mutableStateOf(retentionOwner?.isCurrent() != false) }
+    LaunchedEffect(retentionOwner) {
+        if (retentionOwner != null) metadataOwnershipChanges().collect {
+            ownerCurrent = retentionOwner.isCurrent()
+        }
+    }
+    // A formerly admitted private launch cannot become a fresh route for a replacement account.
+    if (!ownerCurrent || retentionOwner?.isCurrent() == false) {
+        LaunchedEffect(route.launchId, routeActive) {
+            CatalogRepository.retireRoute(route.launchId)
+            if (routeActive) onBack()
+        }
+        return
+    }
+
     val target = launch.target
     val openCatalogMeta = rememberOpenMeta(navController, target)
     CatalogScreen(
@@ -86,5 +120,10 @@ internal fun CatalogDestination(
             )
         },
         modifier = Modifier.fillMaxSize(),
+        routeLaunchId = route.launchId,
+        routeActive = routeActive,
+        retainInstalledAddon = retentionOwner != null,
+        routeOwnerKey = retentionOwner?.key,
+        routeLifetime = launch.lifetime,
     )
 }

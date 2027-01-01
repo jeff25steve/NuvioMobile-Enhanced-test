@@ -571,7 +571,8 @@ internal class AndroidDownloadScheduler private constructor(
 
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
     retries < 4 && when (error) {
-        is InvalidDownloadRangeException, is DownloadResumeKeyPersistenceException -> false
+        is InvalidDownloadRangeException, is DownloadResumeKeyPersistenceException,
+        is UnsupportedDownloadResponseException, is EmptyDownloadResponseException -> false
         is DownloadHttpException -> error.statusCode == 408 || error.statusCode == 429 || error.statusCode in 500..599
         is IOException -> true
         else -> false
