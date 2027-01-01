@@ -85,15 +85,27 @@ class DebugLogKeywordControlsTest {
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
         compose.runOnIdle { hasWindow.value = true }
 
-        val open = compose.onNode(hasText(openLabel) and hasClickAction())
-            .performScrollTo().assertIsDisplayed()
-        assertTrue(open.fetchSemanticsNode().boundsInRoot.height >= 48f * densityPx)
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(openLabel, useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(2f, layouts.single().layoutInput.density.fontScale)
-        assertTrue(layouts.none { it.hasVisualOverflow })
-        open.performClick()
+        fun assertReadableAction(label: String) {
+            val action = compose.onNode(hasText(label) and hasClickAction())
+                .performScrollTo().assertIsDisplayed()
+            val bounds = action.fetchSemanticsNode().boundsInRoot
+            assertTrue(bounds.height >= 48f * densityPx, "$label: target height ${bounds.height}")
+            assertTrue(bounds.width >= 48f * densityPx, "$label: target width ${bounds.width}")
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(2f, layout.layoutInput.density.fontScale)
+            assertTrue(
+                !layout.hasVisualOverflow,
+                "$label: size=${layout.size}, constraints=${layout.layoutInput.constraints}, " +
+                    "lines=${layout.lineCount}, horizontalOverflow=${layout.didOverflowWidth}, " +
+                    "verticalOverflow=${layout.didOverflowHeight}",
+            )
+        }
+        assertReadableAction(openLabel)
+        compose.onNode(hasText(openLabel) and hasClickAction()).performClick()
+        assertReadableAction(closeLabel)
         val field = compose.onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed()
         field.performTextReplacement("401")
         compose.runOnIdle { assertEquals("401", query.value) }
@@ -110,7 +122,7 @@ class DebugLogKeywordControlsTest {
         compose.onNode(hasText(closeLabel) and hasClickAction()).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("", query.value) }
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
-        compose.onNodeWithText(openLabel).assertIsDisplayed()
+        assertReadableAction(openLabel)
     }
 
     @Test

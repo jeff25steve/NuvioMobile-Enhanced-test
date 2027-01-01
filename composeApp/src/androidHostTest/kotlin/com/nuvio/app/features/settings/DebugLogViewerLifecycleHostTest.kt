@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import android.app.Application
 import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composition
@@ -19,7 +20,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class DebugLogViewerLifecycleHostTest {
     private fun entry(message: String) = InAppLogEntry("time", InAppLogLevel.Info, "App", "App", message, message)
 
@@ -75,9 +81,15 @@ class DebugLogViewerLifecycleHostTest {
             assertEquals(1, source.subscriptionCount.value)
             assertTrue(observed === newest)
         } finally {
-            composition.dispose()
-            recomposer.close()
-            runner.join()
+            try {
+                composition.dispose()
+            } finally {
+                try {
+                    recomposer.close()
+                } finally {
+                    runner.join()
+                }
+            }
         }
     }
 
@@ -172,9 +184,15 @@ class DebugLogViewerLifecycleHostTest {
             assertTrue(fresh.keywordMatches("fresh-typing"))
             assertFalse(beforeClose.keywordMatches("fresh-typing"))
         } finally {
-            composition.dispose()
-            recomposer.close()
-            runner.join()
+            try {
+                composition.dispose()
+            } finally {
+                try {
+                    recomposer.close()
+                } finally {
+                    runner.join()
+                }
+            }
         }
         assertFalse(current().isViewerCurrent())
         assertEquals("", current().keyword)

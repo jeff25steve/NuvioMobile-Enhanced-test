@@ -34,11 +34,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.logging.InAppLogLevel
 import com.nuvio.app.core.logging.InAppLogger
@@ -251,13 +253,22 @@ internal fun DebugLogKeywordControls(
 ) {
     if (!hasVisibleWindow && !expanded) return
     val focusManager = LocalFocusManager.current
-    TextButton(onClick = {
-        if (onExpandedChange(!expanded) && expanded) focusManager.clearFocus()
-    }) {
-        Text(stringResource(
-            if (expanded) Res.string.settings_advanced_debugging_close_find
-            else Res.string.settings_advanced_debugging_find_visible,
-        ))
+    val reflowLabel = LocalDensity.current.fontScale > 1.3f
+    val labelWidth = if (reflowLabel) Modifier.fillMaxWidth() else Modifier
+    TextButton(
+        onClick = {
+            if (onExpandedChange(!expanded) && expanded) focusManager.clearFocus()
+        },
+        modifier = labelWidth,
+    ) {
+        Text(
+            text = stringResource(
+                if (expanded) Res.string.settings_advanced_debugging_close_find
+                else Res.string.settings_advanced_debugging_find_visible,
+            ),
+            modifier = labelWidth,
+            textAlign = if (reflowLabel) TextAlign.Center else null,
+        )
     }
     if (expanded) {
         OutlinedTextField(
