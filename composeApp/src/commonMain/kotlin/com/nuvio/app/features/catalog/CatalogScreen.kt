@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
@@ -32,9 +33,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -111,6 +114,27 @@ internal fun rememberCatalogKeyedEntries(items: List<MetaPreview>): List<Duplica
     }
 }
 
+/** Scroll only once after the complete exact restored page publication is installed. */
+@Composable
+internal fun rememberCatalogRouteRestorePending(
+    gridState: LazyGridState,
+    owner: CatalogStateOwner,
+    uiState: CatalogUiState,
+    routeActive: Boolean,
+): Boolean {
+    var appliedRestoreGeneration by remember(owner) { mutableLongStateOf(-1L) }
+    val restore = uiState.restoredScrollPosition
+    val pending = uiState.owner == owner && restore != null && appliedRestoreGeneration != uiState.publicationGeneration
+    LaunchedEffect(gridState, owner, uiState.publicationGeneration, restore, routeActive) {
+        if (!routeActive || restore == null || !pending) return@LaunchedEffect
+        if (restore.firstVisibleItemIndex in uiState.items.indices) {
+            gridState.scrollToItem(restore.firstVisibleItemIndex, restore.firstVisibleItemScrollOffset)
+        }
+        appliedRestoreGeneration = uiState.publicationGeneration
+    }
+    return pending
+}
+
 @Composable
 fun CatalogScreen(
     title: String,
@@ -120,11 +144,16 @@ fun CatalogScreen(
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    routeLaunchId: Long? = null,
+    routeActive: Boolean = true,
+    retainInstalledAddon: Boolean = false,
+    routeOwnerKey: Any? = null,
+    routeLifetime: CatalogRouteLifetime? = null,
 ) {
     val repositoryUiState by CatalogRepository.uiState.collectAsStateWithLifecycle()
     val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
-    val owner = remember(target, homeCatalogSettingsUiState.hideUnreleasedContent) {
-        CatalogStateOwner(target, homeCatalogSettingsUiState.hideUnreleasedContent)
+    val owner = remember(target, homeCatalogSettingsUiState.hideUnreleasedContent, routeLaunchId) {
+        CatalogStateOwner(target, homeCatalogSettingsUiState.hideUnreleasedContent, routeLaunchId)
     }
     val uiState = repositoryUiState.forOwner(owner)
     val keyedCatalogItems = rememberCatalogKeyedEntries(uiState.items)
@@ -136,7 +165,8 @@ fun CatalogScreen(
     }.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val initialScrollPosition = remember(owner) {
-        CatalogRepository.scrollPosition(owner)
+        if (retainInstalledAddon) CatalogRepository.initialRouteScrollPosition(owner)
+        else CatalogRepository.scrollPosition(owner)
     }
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = initialScrollPosition.firstVisibleItemIndex,
@@ -154,13 +184,30 @@ fun CatalogScreen(
             )
     val catalogBackdrop = rememberNuvioBackdrop()
 
-    LaunchedEffect(target, homeCatalogSettingsUiState.hideUnreleasedContent) {
-        CatalogRepository.load(
-            target = target,
-        )
+    val routeCanWork = !retainInstalledAddon || routeActive
+    val restorePending = rememberCatalogRouteRestorePending(gridState, owner, uiState, routeCanWork)
+
+    LaunchedEffect(target, homeCatalogSettingsUiState.hideUnreleasedContent, routeLaunchId, routeCanWork) {
+        if (routeCanWork) {
+            CatalogRepository.load(
+                target = target,
+                launchId = routeLaunchId,
+                retainInstalledAddon = retainInstalledAddon,
+                routeOwnerKey = routeOwnerKey,
+                routeLifetime = routeLifetime,
+            )
+        } else if (routeLaunchId != null) {
+            CatalogRepository.pauseRoute(routeLaunchId)
+        }
+    }
+    DisposableEffect(routeLaunchId, retainInstalledAddon) {
+        onDispose {
+            if (retainInstalledAddon && routeLaunchId != null) CatalogRepository.pauseRoute(routeLaunchId)
+        }
     }
 
-    LaunchedEffect(gridState, owner, uiState.publicationGeneration) {
+    LaunchedEffect(gridState, owner, uiState.publicationGeneration, routeCanWork, restorePending) {
+        if (!routeCanWork || restorePending) return@LaunchedEffect
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .collect { (index, offset) ->
@@ -173,7 +220,8 @@ fun CatalogScreen(
             }
     }
 
-    LaunchedEffect(gridState, owner, uiState.publicationGeneration, uiState.canLoadMore, uiState.isLoading) {
+    LaunchedEffect(gridState, owner, uiState.publicationGeneration, uiState.canLoadMore, uiState.isLoading, routeCanWork, restorePending) {
+        if (!routeCanWork || restorePending) return@LaunchedEffect
         snapshotFlow { gridState.layoutInfo }
             .map { layoutInfo ->
                 val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -186,7 +234,8 @@ fun CatalogScreen(
             }
     }
 
-    LaunchedEffect(networkStatusUiState.condition, owner) {
+    LaunchedEffect(networkStatusUiState.condition, owner, routeCanWork) {
+        if (!routeCanWork) return@LaunchedEffect
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
             NetworkCondition.ServersUnreachable,
@@ -215,7 +264,7 @@ fun CatalogScreen(
         val gridCellWidth = remember(maxWidth, columns) {
             catalogGridPosterCellWidth(screenWidth = maxWidth, columnCount = columns)
         }
-        if (!isIos) {
+        if (!isIos && routeCanWork) {
             val posterPrefetchSource = remember(uiState.items, gridCellWidth) {
                 val items = uiState.items
                 CatalogGridPosterPrefetchSource(items.size) target@{ index ->
@@ -283,6 +332,10 @@ fun CatalogScreen(
                                     CatalogRepository.load(
                                         target = target,
                                         force = true,
+                                        launchId = routeLaunchId,
+                                        retainInstalledAddon = retainInstalledAddon,
+                                        routeOwnerKey = routeOwnerKey,
+                                        routeLifetime = routeLifetime,
                                     )
                                 },
                             )

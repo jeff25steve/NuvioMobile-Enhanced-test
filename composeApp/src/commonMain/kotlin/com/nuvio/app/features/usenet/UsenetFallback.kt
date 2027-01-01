@@ -211,6 +211,13 @@ internal object UsenetFallbackHandoff {
     }
 
     fun take(url: String?): UsenetFallbackSession? = url?.let(sessions::remove)
+
+    /** A retired selection cannot consume a replacement handoff for the same key. */
+    fun takeIfOwned(url: String?, expected: UsenetFallbackSession): Boolean {
+        if (url == null || sessions[url] !== expected) return false
+        sessions.remove(url)
+        return true
+    }
 }
 
 /** [message] with each URL cut to its scheme and host: no path, query, key or login is kept. */

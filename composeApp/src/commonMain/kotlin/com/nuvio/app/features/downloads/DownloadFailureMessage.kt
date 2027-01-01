@@ -9,6 +9,7 @@ internal enum class DownloadFailureKind(val message: String) {
     SecureConnection("Secure download connection failed"),
     Storage("Download storage unavailable"),
     InvalidRange("Server returned an invalid download range"),
+    UnsupportedFormat("Unsupported stream format for downloads"),
     Interrupted("Download interrupted"),
     Incomplete("Download ended before all bytes were received"),
     EmptyResponse("Download response is empty"),

@@ -416,6 +416,33 @@ object DownloadsRepository {
         }
     }
 
+    /** Exact typed episode lookup for automatic playback; the ordinary user picker is unchanged. */
+    internal fun findPlayableDownloadForExactEpisode(
+        parentMetaId: String,
+        parentMetaType: String,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+        videoId: String?,
+    ): DownloadItem? {
+        val owner = ensureLoadedForCurrentProfile()
+        val candidate = findExactPlayableEpisodeDownload(
+            items = _uiState.value.items,
+            parentMetaId = parentMetaId,
+            parentMetaType = parentMetaType,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            videoId = videoId,
+            identity = { item -> ExactDownloadEpisodeIdentity(
+                item.parentMetaId, item.parentMetaType, item.seasonNumber, item.episodeNumber, item.videoId,
+            ) },
+            isPlayable = { it.hasPlayableLocalFile() },
+        ) ?: return null
+        return candidate.takeIf {
+            loadedProfileOwner == owner && currentProfileOwner() == owner &&
+                isCurrentExactDownloadSelection(candidate, _uiState.value.items)
+        }
+    }
+
     fun findPlayableDownload(
         parentMetaId: String,
         seasonNumber: Int? = null,
@@ -1387,11 +1414,10 @@ private fun String.fileExtensionFromUrl(): String? {
 
 internal fun String.isSupportedDownloadUrl(): Boolean {
     val normalized = trim().lowercase()
-    if (normalized.startsWith("magnet:")) return false
-    if (normalized.endsWith(".m3u8") || normalized.contains(".m3u8?")) return false
-    if (normalized.endsWith(".mpd") || normalized.contains(".mpd?")) return false
-    if (normalized.endsWith(".torrent") || normalized.contains(".torrent?")) return false
-    return normalized.startsWith("http://") || normalized.startsWith("https://")
+    if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) return false
+    val path = normalized.substringBefore('?').substringBefore('#')
+        .substringAfter("://").substringAfter('/', missingDelimiterValue = "")
+    return !path.endsWith(".m3u8") && !path.endsWith(".mpd") && !path.endsWith(".torrent")
 }
 
 internal fun isCompletedTransition(previousStatus: DownloadStatus?, updatedStatus: DownloadStatus): Boolean =

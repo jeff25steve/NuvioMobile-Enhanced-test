@@ -772,7 +772,23 @@ internal fun HomeHeroSection(
                                     if (isCardStyle) Modifier.semantics { contentDescription = currentItem.name }
                                     else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
                                 )
-                                .clickable(enabled = onItemClick != null, role = Role.Button) { onItemClick?.invoke(currentItem) },
+                                .then(
+                                    if (isCardStyle) {
+                                        Modifier.clickable(enabled = onItemClick != null, role = Role.Button) {
+                                            onItemClick?.invoke(currentItem)
+                                        }
+                                    } else {
+                                        // This duplicate artwork hit area also receives horizontal swipes.
+                                        // A native press ripple can paint over the cinematic scene even
+                                        // after drag cancellation; the visible title retains its own feedback.
+                                        Modifier.clickable(
+                                            interactionSource = null,
+                                            indication = null,
+                                            enabled = onItemClick != null,
+                                            role = Role.Button,
+                                        ) { onItemClick?.invoke(currentItem) }
+                                    },
+                                ),
                         )
                         if (!isCardStyle) {
                             // Keep status icons legible over sky and other bright highlights.

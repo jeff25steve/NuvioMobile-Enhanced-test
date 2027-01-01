@@ -159,10 +159,22 @@ def validate_profiler_outputs(label, result):
         ):
             fail(f"{item_label}.filename must be a safe relative file path")
 
-def validate(path):
+def read_report(path, expected=EXPECTED_BENCHMARKS):
+    """Return the checked object, preserving the three-case CLI contract."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as error:
+        fail(f"cannot read valid UTF-8 JSON: {error}")
+    return read_report_bytes(raw, expected)
+
+
+def read_report_bytes(raw, expected=EXPECTED_BENCHMARKS):
+    """Validate the caller's exact immutable UTF-8 bytes."""
+    if not isinstance(raw, bytes):
+        fail("report snapshot must be immutable bytes")
     try:
         data = json.loads(
-            Path(path).read_text(encoding="utf-8"),
+            raw.decode("utf-8"),
             parse_constant=lambda value: fail(f"non-standard JSON numeric constant: {value}"),
             object_pairs_hook=reject_duplicate_keys,
         )
@@ -273,17 +285,21 @@ def validate(path):
                 expected_coefficient,
             )
 
-    missing_benchmarks = EXPECTED_BENCHMARKS - by_name.keys()
+    missing_benchmarks = expected - by_name.keys()
     unexpected_missing = sorted(missing_benchmarks)
     if unexpected_missing:
         fail("missing required startup benchmark cases: " + ", ".join(unexpected_missing))
-    for name in EXPECTED_BENCHMARKS:
+    for name in expected:
         metrics = by_name[name]["metrics"]
         missing_metrics = REQUIRED_METRICS - metrics.keys()
         if missing_metrics:
             fail(f"{name} missing required metrics: " + ", ".join(sorted(missing_metrics)))
 
-    return len(by_name)
+    return data
+
+
+def validate(path):
+    return len(read_report(path)["benchmarks"])
 
 
 if __name__ == "__main__":

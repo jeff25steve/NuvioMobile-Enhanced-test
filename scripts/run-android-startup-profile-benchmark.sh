@@ -2,6 +2,11 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# A revision comparison uses prepared Full builds and one fixed instrument.
+# Leave arguments relative to the caller, including replay from outside the repo.
+if [[ ${1:-} == compare || ${1:-} == replay ]]; then
+  exec python3 -B "$ROOT_DIR/benchmarks/android/runner.py" "$@"
+fi
 cd "$ROOT_DIR"
 BENCHMARK_PACKAGE="com.nuvio.media.benchmark"
 
