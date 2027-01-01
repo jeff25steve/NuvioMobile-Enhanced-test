@@ -366,6 +366,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     isTablet: Boolean,
     settings: LiquidGlassSurfacesSettings,
     onSurfaceChanged: (LiquidGlassSurface, LiquidGlassSurfaceOverrides) -> Unit,
+    onLinkedSurfacesChanged: (List<Pair<LiquidGlassSurface, LiquidGlassSurfaceOverrides>>) -> Boolean,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -381,6 +382,13 @@ internal fun LiquidGlassSurfacesSettingsSheet(
         LiquidGlassSurfaceGroup.entries.firstOrNull { it.name == name }
     }
     var linkGlassEffects by rememberSaveable(selectedPreviewLayoutName) { mutableStateOf(false) }
+    var linkedEditsOpen by remember { mutableStateOf(true) }
+    // Change synchronously on context transitions, not only after recomposition:
+    // retained callbacks may leave and reopen the same group in one main turn.
+    var linkedControlIncarnation by remember { mutableStateOf(Any()) }
+    DisposableEffect(Unit) {
+        onDispose { linkedEditsOpen = false }
+    }
     val customizableSurfaces = remember(usesNativeNuvioBottomSheet) {
         if (usesNativeNuvioBottomSheet) {
             LiquidGlassSurface.entries.filter {
@@ -424,6 +432,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
         savedRootListScrollOffset = listState.firstVisibleItemScrollOffset
     }
     val returnToRootList: () -> Unit = {
+        linkedControlIncarnation = Any()
         selectedSurfaceName = null
         selectedPreviewLayoutName = null
         linkGlassEffects = false
@@ -447,6 +456,9 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     }
 
     val dismiss: () -> Unit = {
+        // Revoke linked edits before saving: the hide animation can leave old controls queued.
+        linkedEditsOpen = false
+        linkedControlIncarnation = Any()
         // Persist before starting the dismiss animation, which can dispose the sheet immediately.
         onSave()
         scope.launch {
@@ -570,6 +582,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                             description = description,
                             isTablet = isTablet,
                             onOpenPreview = {
+                                linkedControlIncarnation = Any()
                                 captureRootListPosition()
                                 selectedPreviewLayoutName = group.name
                                 selectedSurfaceName = group.surfaces.firstOrNull { it in customizableSurfaces }?.name
@@ -588,6 +601,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                             overrides = settings.forSurface(surface),
                             isTablet = isTablet,
                             onOpen = {
+                                linkedControlIncarnation = Any()
                                 captureRootListPosition()
                                 selectedPreviewLayoutName = null
                                 selectedSurfaceName = surface.name
@@ -632,6 +646,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                                 overrides = settings.forSurface(surface),
                                 isTablet = isTablet,
                                 onOpen = {
+                                    linkedControlIncarnation = Any()
                                     captureRootListPosition()
                                     selectedPreviewLayoutName = null
                                     selectedSurfaceName = surface.name
@@ -659,39 +674,53 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                         selectedSurface = selectedSurface,
                         isTablet = isTablet,
                         availableLibraryPreviewHeight = libraryStudioAvailableHeight,
-                        onSelectSurface = { selectedSurfaceName = it.name },
+                        onSelectSurface = {
+                            if (selectedSurfaceName != it.name) {
+                                linkedControlIncarnation = Any()
+                                selectedSurfaceName = it.name
+                            }
+                        },
                     )
                 }
                 item(key = "liquid-glass-layout-controls-${selectedPreviewLayout.name}-${selectedSurface.name}") {
+                    val linkedAtRender = linkGlassEffects
+                    val incarnationAtRender = linkedControlIncarnation
+                    fun isCurrentLinkedControl(): Boolean =
+                        linkedEditsOpen && linkedControlIncarnation === incarnationAtRender &&
+                            selectedPreviewLayoutName == selectedPreviewLayout.name &&
+                            selectedSurfaceName == selectedSurface.name &&
+                            linkGlassEffects == linkedAtRender
                     LiquidGlassSurfaceEditorControls(
                         surface = selectedSurface,
                         overrides = settings.forSurface(selectedSurface),
                         isTablet = isTablet,
                         linkGlassEffects = linkGlassEffects,
                         onLinkGlassEffectsChanged = { link ->
-                            if (link) {
-                                val shared = resolvedGlassEffects(
-                                    selectedSurface,
-                                    settings.forSurface(selectedSurface),
+                            if (isCurrentLinkedControl() && link != linkGlassEffects) {
+                                val nextLink = link && onLinkedSurfacesChanged(
+                                    linkedLiquidGlassSurfaceUpdates(
+                                        selectedPreviewLayout, selectedSurface, settings,
+                                        settings.forSurface(selectedSurface), isLiquidRefractionSupported(),
+                                    ),
                                 )
-                                selectedPreviewLayout.surfaces.forEach { target ->
-                                    onSurfaceChanged(
-                                        target,
-                                        settings.forSurface(target).withGlassEffectFrom(shared),
-                                    )
+                                if (nextLink != linkGlassEffects) {
+                                    linkedControlIncarnation = Any()
+                                    linkGlassEffects = nextLink
                                 }
                             }
-                            linkGlassEffects = link
                         },
                         onChanged = { changed ->
-                            if (linkGlassEffects) {
-                                val shared = resolvedGlassEffects(selectedSurface, changed)
-                                selectedPreviewLayout.surfaces.forEach { target ->
-                                    val base = if (target == selectedSurface) changed else settings.forSurface(target)
-                                    onSurfaceChanged(target, base.withGlassEffectFrom(shared))
+                            if (isCurrentLinkedControl()) {
+                                if (linkedAtRender) {
+                                    onLinkedSurfacesChanged(
+                                        linkedLiquidGlassSurfaceUpdates(
+                                            selectedPreviewLayout, selectedSurface, settings,
+                                            changed, isLiquidRefractionSupported(),
+                                        ),
+                                    )
+                                } else {
+                                    onSurfaceChanged(selectedSurface, changed)
                                 }
-                            } else {
-                                onSurfaceChanged(selectedSurface, changed)
                             }
                         },
                     )
@@ -3622,28 +3651,4 @@ internal fun LiquidGlassSearchPreviewPosterTile(
     }
 }
 
-private fun resolvedGlassEffects(
-    surface: LiquidGlassSurface,
-    overrides: LiquidGlassSurfaceOverrides,
-): LiquidGlassSurfaceOverrides {
-    val recipe = liquidGlassSurfaceRecipe(surface, overrides)
-    return overrides.copy(
-        enabled = overrides.enabled ?: surface.defaultEnabled,
-        blurRadiusDp = overrides.blurRadiusDp ?: recipe.blurRadiusDp,
-        refractionHeightDp = overrides.refractionHeightDp ?: recipe.refractionHeightDp,
-        refractionAmountDp = overrides.refractionAmountDp ?: recipe.refractionAmountDp,
-        tintOpacity = overrides.tintOpacity ?: recipe.tintOpacity,
-        withVibrancy = overrides.withVibrancy ?: true,
-        withHighlight = overrides.withHighlight ?: surface.defaultWithHighlight,
-        withShadow = overrides.withShadow ?: surface.defaultWithShadow,
-        chromaticAberration = overrides.chromaticAberration ?: false,
-        depthEffect = overrides.depthEffect ?: false,
-        material = effectiveLiquidGlassMaterial(
-            surface = surface,
-            material = overrides.material,
-            refractionSupported = isLiquidRefractionSupported(),
-            cornerRadiusPercent = recipe.cornerRadiusPercent,
-        ),
-    ).sanitized()
-}
 
