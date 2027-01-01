@@ -1,9 +1,12 @@
 package com.nuvio.app.features.collection
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.details.MetadataAccessOwner
+import com.nuvio.app.features.details.captureMetadataAccessOwner
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.trakt.TraktPublicListSearchResult
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,6 +75,8 @@ data class CollectionEditorUiState(
     val traktPopularResults: List<TraktPublicListSearchResult> = emptyList(),
     val traktSearchError: String? = null,
     val sourcePickerCompletionGeneration: Long = 0L,
+    // Distinct editor initialization must not alias an equal state during stale CAS admission.
+    internal val editorSessionIdentity: Any = Any(),
 )
 
 enum class TmdbBuilderMode {
@@ -92,14 +97,27 @@ object CollectionEditorRepository {
     private val _uiState = MutableStateFlow(CollectionEditorUiState())
     val uiState: StateFlow<CollectionEditorUiState> = _uiState.asStateFlow()
 
+    private class DuplicateDraftOwner(val sessionIdentity: Any, val owner: MetadataAccessOwner)
+    private val duplicateDraftOwner = atomic<DuplicateDraftOwner?>(null)
+
+    private fun publishInitializedEditor(state: CollectionEditorUiState, owner: MetadataAccessOwner?) {
+        duplicateDraftOwner.value = owner?.takeIf { it.isCurrent() }?.let {
+            DuplicateDraftOwner(state.editorSessionIdentity, it)
+        }
+        _uiState.value = state
+    }
+
     @OptIn(ExperimentalUuidApi::class)
     fun initialize(collectionId: String?) {
+        // Never recapture another profile's authority for an existing editor draft.
+        val owner = captureMetadataAccessOwner()
+        duplicateDraftOwner.value = null
         val catalogs = CollectionRepository.getAvailableCatalogs()
 
         if (collectionId != null) {
             val existing = CollectionRepository.getCollection(collectionId)
             if (existing != null) {
-                _uiState.value = CollectionEditorUiState(
+                publishInitializedEditor(CollectionEditorUiState(
                     isNew = false,
                     collectionId = existing.id,
                     title = existing.title,
@@ -110,12 +128,12 @@ object CollectionEditorRepository {
                     folders = existing.folders,
                     isLoading = false,
                     availableCatalogs = catalogs,
-                )
+                ), owner)
                 return
             }
         }
 
-        _uiState.value = CollectionEditorUiState(
+        publishInitializedEditor(CollectionEditorUiState(
             isNew = true,
             collectionId = Uuid.random().toString(),
             title = "",
@@ -126,10 +144,11 @@ object CollectionEditorRepository {
             folders = emptyList(),
             isLoading = false,
             availableCatalogs = catalogs,
-        )
+        ), owner)
     }
 
     fun clear() {
+        duplicateDraftOwner.value = null
         _uiState.value = CollectionEditorUiState()
     }
 
@@ -163,6 +182,28 @@ object CollectionEditorRepository {
             editingFolder = newFolder,
             showFolderEditor = true,
         )
+    }
+
+    private fun duplicateOwnerFor(expected: CollectionEditorUiState): DuplicateDraftOwner? =
+        duplicateDraftOwner.value?.takeIf {
+            it.sessionIdentity === expected.editorSessionIdentity && _uiState.value === expected
+        }
+
+    internal fun hasDuplicateFolderDraftOwner(expected: CollectionEditorUiState): Boolean =
+        duplicateOwnerFor(expected)?.owner?.isCurrent() == true
+
+    @OptIn(ExperimentalUuidApi::class)
+    internal fun duplicateFolderDraft(
+        expected: CollectionEditorUiState,
+        copyTitle: String,
+        isRouteCurrent: () -> Boolean,
+    ): Boolean {
+        val binding = duplicateOwnerFor(expected) ?: return false
+        return _uiState.claimCollectionFolderDuplicateDraft(
+            expected, Uuid.random().toString(), copyTitle, binding.owner,
+        ) {
+            duplicateDraftOwner.value === binding && isRouteCurrent()
+        }
     }
 
     fun editFolder(folderId: String) {
