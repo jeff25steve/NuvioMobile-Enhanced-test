@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,6 +111,7 @@ internal fun FoldControls(
     resizeMode: PlayerResizeMode,
     showRemainingTime: Boolean,
     onRuntimeClick: () -> Unit,
+    onRuntimeLongClick: (() -> Unit)? = null,
     onInteraction: () -> Unit,
     onBack: () -> Unit,
     onLockToggle: () -> Unit,
@@ -322,6 +324,7 @@ internal fun FoldControls(
                     },
                     onScrubbingChange = onScrubbingChange,
                     onRuntimeClick = interact(onRuntimeClick),
+                    onRuntimeLongClick = onRuntimeLongClick,
                 )
             }
         }
@@ -496,6 +499,7 @@ private fun TimelineRow(
     onScrubFinished: (Long) -> Unit,
     onScrubbingChange: (Boolean, Double?) -> Unit,
     onRuntimeClick: () -> Unit,
+    onRuntimeLongClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -517,7 +521,11 @@ private fun TimelineRow(
             } else {
                 formatPlaybackTime(playbackSnapshot.durationMs)
             },
-            modifier = Modifier.clickable(onClick = onRuntimeClick),
+            modifier = Modifier.combinedClickable(
+                onClick = onRuntimeClick,
+                onLongClick = onRuntimeLongClick,
+                onLongClickLabel = onRuntimeLongClick?.let { stringResource(Res.string.player_jump_to_time) },
+            ),
         )
     }
 }

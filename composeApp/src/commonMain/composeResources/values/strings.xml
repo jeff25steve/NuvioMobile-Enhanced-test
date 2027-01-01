@@ -2985,6 +2985,10 @@
     <string name="compose_player_more_actions">More controls</string>
     <string name="compose_player_fewer_actions">Fewer controls</string>
     <string name="compose_player_speed">Playback speed</string>
+    <string name="player_jump_to_time">Jump to time</string>
+    <string name="player_jump_time_hint">Minutes and seconds (12:34) or hours, minutes and seconds (1:12:34)</string>
+    <string name="player_jump_time_invalid">Enter a time before %1$s</string>
+    <string name="player_jump_confirm">Jump</string>
     <string name="compose_player_show_elapsed_time">Show elapsed time</string>
     <string name="compose_player_show_remaining_time">Show remaining time</string>
     <string name="compose_player_brightness">Brightness</string>

@@ -647,6 +647,37 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     }
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
+    val finishSeek: (Long) -> Unit = { positionMs ->
+        scrubSeeks.cancel()
+        val targetMs = if (isPartyControlLocked) ownSeekTarget(positionMs) else positionMs
+        if (targetMs == null) {
+            isScrubbingTimeline = false
+            scrubbingPositionMs = null
+        } else {
+            finishTimelineScrub(targetMs)
+            playerController?.seekTo(targetMs)
+            scheduleProgressSyncAfterSeek()
+            publishPartyPlayback(positionMs = targetMs)
+        }
+    }
+    val canJump = !isLiveTvPlayback && !isInPip && !playerControlsLocked &&
+        scrubController != null && playbackSnapshot.durationMs > 0L
+    val jumpOpen = remember(scrubSource, scrubController, canJump) { mutableStateOf(false) }
+    if (jumpOpen.value && canJump) {
+        PlayerJumpTimeDialog(
+            durationMs = playbackSnapshot.durationMs,
+            onJump = { target ->
+                if (jumpOpen.value && activePlaybackIdentity == scrubSource && playerController === scrubController &&
+                    target < playbackSnapshot.durationMs && !playerControlsLocked
+                ) {
+                    jumpOpen.value = false
+                    finishSeek(target)
+                    controlsActivityTick += 1
+                }
+            },
+            onDismiss = { jumpOpen.value = false },
+        )
+    }
     val playerBadges = rememberPlayerBadges()
     // Live TV channel artwork is not a title logo; retain the program title text instead.
     val playerTitleLogo = if (isLiveTvPlayback) null else logo
@@ -689,6 +720,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             useLegacyLayout = playerSettingsUiState.useLegacyPlayerLayout,
             showRemainingTime = showRemainingTime,
             onRuntimeClick = { showRemainingTime = !showRemainingTime },
+            onRuntimeLongClick = if (canJump) ({ jumpOpen.value = true }) else null,
             releaseInfo = metaUiState.meta?.takeIf { it.id == parentMetaId }?.releaseInfo,
             badges = playerBadges,
             onNextEpisodeClick = if (nextEpisodeInfo?.hasAired == true && !nextEpisodeAutoPlaySearching && nextEpisodeAutoPlayCountdown == null) {
@@ -912,19 +944,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     scrubSeeks.offer(positionMs)
                 }
             },
-            onScrubFinished = { positionMs ->
-                scrubSeeks.cancel()
-                val targetMs = if (isPartyControlLocked) ownSeekTarget(positionMs) else positionMs
-                if (targetMs == null) {
-                    isScrubbingTimeline = false
-                    scrubbingPositionMs = null
-                } else {
-                    finishTimelineScrub(targetMs)
-                    playerController?.seekTo(targetMs)
-                    scheduleProgressSyncAfterSeek()
-                    publishPartyPlayback(positionMs = targetMs)
-                }
-            },
+            onScrubFinished = finishSeek,
             horizontalSafePadding = horizontalSafePadding,
             modifier = modifier,
             seekPreview = seekPreview,
