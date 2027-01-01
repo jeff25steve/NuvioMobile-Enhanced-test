@@ -11,7 +11,13 @@ import org.jetbrains.compose.resources.stringResource
 internal const val DownloadTextSeparator = " • "
 
 internal val DownloadItem.sizeOnDiskBytes: Long
-    get() = if (status == DownloadStatus.Completed) totalBytes ?: downloadedBytes else downloadedBytes
+    get() = if (status == DownloadStatus.Completed) {
+        totalBytes?.takeIf { it > 0L } ?: downloadedBytes.coerceAtLeast(0L)
+    } else {
+        downloadedBytes.coerceAtLeast(0L)
+    }
+
+internal fun selectedDownloadBytes(selected: List<DownloadItem>): Long = selected.sumOf { it.sizeOnDiskBytes }
 
 internal val DownloadItem.hasKnownSize: Boolean
     get() = (totalBytes ?: 0L) > 0L

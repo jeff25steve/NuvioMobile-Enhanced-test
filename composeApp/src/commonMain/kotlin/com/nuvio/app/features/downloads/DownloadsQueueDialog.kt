@@ -3,6 +3,8 @@ package com.nuvio.app.features.downloads
 import com.nuvio.app.features.details.seasonLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +101,7 @@ fun DownloadsQueueDialog(
     // Downloads can finish or be deleted while selected, so only count those still listed.
     val visibleSelectedIds = selectedIds intersect displayedIds
     val counts = displayedItems.statusCounts()
+    val selected = if (visibleSelectedIds.isEmpty()) emptyList() else displayedItems.filter { it.id in visibleSelectedIds }
 
     DialogSurface(
         onDismissRequest = onDismissRequest,
@@ -133,7 +136,7 @@ fun DownloadsQueueDialog(
 
             if (visibleSelectedIds.isNotEmpty()) {
                 SelectionActionsBar(
-                    selected = displayedItems.filter { it.id in visibleSelectedIds },
+                    selected = selected,
                     onDelete = { pendingDeleteIds = visibleSelectedIds.toList() },
                     onClearSelection = { selectedIds = emptySet() },
                 )
@@ -183,11 +186,13 @@ fun DownloadsQueueDialog(
 
     val toDelete = pendingDeleteIds
     if (!toDelete.isNullOrEmpty()) {
+        val ids = remember(toDelete) { toDelete.toSet() }
         DownloadDeleteConfirmation(
             count = toDelete.size,
+            sizeBytes = selectedDownloadBytes(uiState.items.filter { it.id in ids }),
             onConfirm = {
                 DownloadsRepository.cancelDownloads(toDelete)
-                selectedIds = selectedIds - toDelete.toSet()
+                selectedIds = selectedIds - ids
                 pendingDeleteIds = null
             },
             onDismiss = { pendingDeleteIds = null },
@@ -242,20 +247,22 @@ private fun SelectionActionsBar(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val bytes = selectedDownloadBytes(selected)
+            val count = stringResource(Res.string.downloads_selected_count, selected.size)
             Text(
-                text = stringResource(Res.string.downloads_selected_count, selected.size),
+                text = if (bytes > 0L) count + DownloadTextSeparator + formatBytes(bytes) else count,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (toPause.isNotEmpty()) {
                     ActionPill(
                         icon = Icons.Rounded.Pause,
