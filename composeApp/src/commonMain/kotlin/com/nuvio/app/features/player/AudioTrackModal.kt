@@ -1,15 +1,16 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +43,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_audio_amplification
 import nuvio.composeapp.generated.resources.compose_player_audio_amplification_keep
 import nuvio.composeapp.generated.resources.compose_player_audio_delay
+import nuvio.composeapp.generated.resources.compose_player_audio_description
 import nuvio.composeapp.generated.resources.compose_player_audio_tracks
 import nuvio.composeapp.generated.resources.compose_player_center_mix
 import nuvio.composeapp.generated.resources.compose_player_no_audio_tracks_available
@@ -123,7 +128,8 @@ fun AudioTrackModal(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
-                                .heightIn(max = railMaxHeight),
+                                .heightIn(max = railMaxHeight)
+                                .selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(vertical = 8.dp),
                         ) {
@@ -184,6 +190,7 @@ fun AudioTrackModal(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .selectableGroup()
                                 .padding(vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -385,12 +392,17 @@ private fun formatAudioDelay(delayMs: Int): String {
 }
 
 @Composable
-private fun AudioTrackRow(
+internal fun AudioTrackRow(
     track: AudioTrack,
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    val language = track.language?.takeIf { it.isNotBlank() && it != "und" }
+        ?.let { languageLabelForCode(it) }
+    val description = if (track.isAudioDescription) stringResource(Res.string.compose_player_audio_description) else null
+    val secondaryLabel = listOfNotNull(description, language).joinToString(" · ")
     val primaryColor = if (isSelected) tokens.colors.onAccent else Color.White
     val secondaryColor = if (isSelected) {
         tokens.colors.onAccent.copy(alpha = 0.82f)
@@ -398,13 +410,62 @@ private fun AudioTrackRow(
         Color.White.copy(alpha = 0.72f)
     }
 
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (isSelected) tokens.colors.accent else Color.Transparent)
+        .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 8.dp)
+
+    if (largeText) {
+        // At accessibility text sizes give each real label the full available width.
+        // The trailing check must not squeeze text after the track becomes selected.
+        // Explicit child width also keeps short RTL labels' measured bounds aligned
+        // with their full-width paragraph layout.
+        Column(
+            modifier = rowModifier,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = localizedTrackDisplayName(track.label, track.language, track.index),
+                modifier = Modifier.fillMaxWidth(),
+                color = primaryColor,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (description != null) {
+                Text(
+                    text = description,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = secondaryColor,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (language != null) {
+                Text(
+                    text = language,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = secondaryColor,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = tokens.colors.onAccent,
+                    modifier = Modifier.align(Alignment.End).size(20.dp),
+                )
+            } else {
+                // Keep selection from shifting the other rows in the scrollable chooser.
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+        return
+    }
+
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isSelected) tokens.colors.accent else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = rowModifier,
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -419,12 +480,12 @@ private fun AudioTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { language ->
+            if (secondaryLabel.isNotEmpty()) {
                 Text(
-                    text = languageLabelForCode(language),
+                    text = secondaryLabel,
                     color = secondaryColor,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
+                    maxLines = if (description != null) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
