@@ -1007,15 +1007,46 @@ internal class AudioSyncTracker(
                 if (p.size < 10 * FRAMES_PER_SECOND) continue
                 var local = 0
                 localSums.fill(0.0)
-                for (start in track.startsMs) {
-                    val frame = ((start * scale + shiftMs + SubtitleAudioAligner.DETECTOR_BIAS_MS) /
-                        SpeechTimeline.FRAME_DURATION_MS).roundToInt() - part.fromFrame
+                val starts = track.startsMs
+                fun mappedFrame(start: Long): Int =
+                    ((start * scale + shiftMs + SubtitleAudioAligner.DETECTOR_BIAS_MS) /
+                        SpeechTimeline.FRAME_DURATION_MS).roundToInt()
+                // For positive finite scale and finite shift the rounded mapping is monotone
+                // over the ordered starts. Require subtraction not to wrap, otherwise retain
+                // the exhaustive legacy scan (including its exceptional input behavior).
+                val bounded = starts.isNotEmpty() && scale > 0.0 && scale.isFinite() &&
+                    shiftMs.isFinite() && part.fromFrame >= 0 &&
+                    mappedFrame(starts.first()).toLong() - part.fromFrame >= Int.MIN_VALUE
+                var first = 0
+                if (bounded) {
+                    var end = starts.size
+                    while (first < end) {
+                        val mid = first + (end - first) / 2
+                        if (mappedFrame(starts[mid]) < part.fromFrame) first = mid + 1
+                        else end = mid
+                    }
+                }
+                // The old modulo placement is a circular walk in increments of four.
+                // Keep its exact Int overflow semantics for otherwise impossible huge arrays.
+                val circularWalk = p.size <= Int.MAX_VALUE - centre * 4
+                for (index in first until starts.size) {
+                    val frame = mappedFrame(starts[index]) - part.fromFrame
+                    if (bounded && frame >= p.size) break
                     if (frame !in p.indices || p[frame].isNaN()) continue
                     cues++
                     if (p[frame] >= 0.18f) local++
-                    for (i in sums.indices) {
-                        val j = (frame + (i - centre) * 4).mod(p.size)
-                        if (!p[j].isNaN()) localSums[i] += p[j].toDouble()
+                    if (circularWalk) {
+                        var j = (frame - centre * 4).mod(p.size)
+                        for (i in sums.indices) {
+                            if (!p[j].isNaN()) localSums[i] += p[j].toDouble()
+                            j += 4
+                            if (j >= p.size) j -= p.size
+                        }
+                    } else {
+                        for (i in sums.indices) {
+                            val j = (frame + (i - centre) * 4).mod(p.size)
+                            if (!p[j].isNaN()) localSums[i] += p[j].toDouble()
+                        }
                     }
                 }
                 hits += local
