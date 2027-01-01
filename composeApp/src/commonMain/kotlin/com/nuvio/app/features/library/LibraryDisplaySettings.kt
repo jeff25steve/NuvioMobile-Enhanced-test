@@ -290,14 +290,15 @@ internal fun filterLibrarySectionsByQuery(
     sections: List<LibrarySection>,
     query: String,
 ): List<LibrarySection> {
-    val normalizedQuery = query.trim()
-    if (normalizedQuery.isEmpty()) return sections
-    return sections.mapNotNull { section ->
-        val matchingItems = section.items.filter { item ->
-            item.name.contains(normalizedQuery, ignoreCase = true)
-        }
+    val search = LibraryTitleSearchQuery(query)
+    if (search.isEmpty) return sections
+    fun matchingSections(matches: (LibraryItem) -> Boolean): List<LibrarySection> = sections.mapNotNull { section ->
+        val matchingItems = section.items.filter(matches)
         matchingItems.takeIf { it.isNotEmpty() }?.let { items -> section.copy(items = items) }
     }
+    val titleMatches = matchingSections { search.titleMatches(it.name) }
+    if (titleMatches.isNotEmpty() || !search.hasYearQualifier) return titleMatches
+    return matchingSections { item -> search.qualifiedYearMatches(item.name) { libraryReleaseYear(item) } }
 }
 
 internal fun buildLibraryVerticalProjection(
@@ -373,10 +374,10 @@ internal fun buildLibraryVerticalProjection(
     val typeCounts = entriesForTypeCounts
         .groupingBy { entry -> (entry.item.mediaCategory ?: entry.item.type).normalizedLibraryType() }
         .eachCount()
-    val normalizedSearchQuery = searchQuery.trim()
-    val filteredEntries = typeFilteredEntries.filter { entry ->
-        (normalizedSearchQuery.isEmpty() || entry.item.name.contains(normalizedSearchQuery, ignoreCase = true)) &&
-            (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
+    val filteredEntries = LibraryTitleSearchQuery(searchQuery).filter(
+        typeFilteredEntries, LibraryVerticalEntry::item, ::libraryReleaseYear,
+    ) { entry ->
+        (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
             (effectiveYear == null || libraryReleaseYear(entry.item)?.toString() == effectiveYear) &&
             when (watchedFilter) {
                 LibraryWatchedFilter.ALL -> true
@@ -476,10 +477,9 @@ internal fun LibraryVerticalProjection.filterVisibleEntries(
     watchedFilter: LibraryWatchedFilter,
     isWatched: (LibraryItem) -> Boolean,
 ): LibraryVerticalProjection {
-    val query = searchQuery.trim()
-    if (query.isEmpty() && watchedFilter == LibraryWatchedFilter.ALL) return this
-    return copy(entries = entries.filter { entry ->
-        (query.isEmpty() || entry.item.name.contains(query, ignoreCase = true)) &&
+    val search = LibraryTitleSearchQuery(searchQuery)
+    if (search.isEmpty && watchedFilter == LibraryWatchedFilter.ALL) return this
+    return copy(entries = search.filter(entries, LibraryVerticalEntry::item, ::libraryReleaseYear) { entry ->
             when (watchedFilter) {
                 LibraryWatchedFilter.ALL -> true
                 LibraryWatchedFilter.WATCHED -> isWatched(entry.item)
