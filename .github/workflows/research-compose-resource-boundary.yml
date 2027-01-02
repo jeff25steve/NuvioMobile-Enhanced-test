@@ -1,0 +1,31 @@
+name: Research isolated Compose resource compiler
+on:
+  push:
+    branches: [research/compose-resource-boundary-diagnostic-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: research-compose-resource-boundary-diagnostic
+  cancel-in-progress: false
+jobs:
+  resource-only:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.event_name == 'push' && github.ref == 'refs/heads/research/compose-resource-boundary-diagnostic-20270102'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact current protected source and resource-only overlay
+        run: |
+          python3 scripts/ci/resource-boundary-proof.py admit
+          python3 scripts/ci/resource-boundary-proof.py diagnostic-self-test
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: android-actions/setup-android@v4
+      - name: Install exact app compile SDK
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      - uses: ./.github/actions/android-java27
+      - name: Isolated generated resources and compiler proof
+        run: python3 scripts/ci/resource-boundary-proof.py compile

@@ -326,7 +326,7 @@ class UsenetJvmParityTest {
     @Test fun `every translation of the result texts fills as String format filled it`() {
         val keys = listOf("usenet_indexer_search_failed", "usenet_indexer_search_paused", "usenet_size_pack",
             "usenet_size_pack_share", "usenet_size_season", "usenet_size_season_share")
-        val resources = File("src/commonMain/composeResources")
+        val resources = File("resources/src/commonMain/composeResources")
         assertTrue(resources.isDirectory, "run from the composeApp module")
         val translations = resources.listFiles { file -> file.name.startsWith("values") }.orEmpty().flatMap { folder ->
             folder.listFiles { file -> file.name.startsWith("strings") && file.extension == "xml" }.orEmpty().flatMap { file ->

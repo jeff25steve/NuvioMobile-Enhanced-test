@@ -1,0 +1,62 @@
+// Research only. No app, package, native, private or test task is permitted.
+import groovy.json.JsonOutput
+if (gradle.parent == null) {
+  def request = [":composeResources:compileAndroidMain", ":composeResources:copyAndroidMainComposeResourcesToAndroidAssets"]
+  if (gradle.startParameter.taskNames != request || gradle.startParameter.buildCacheEnabled ||
+      !gradle.startParameter.excludedTaskNames.isEmpty() ||
+      gradle.startParameter.projectProperties.get("nuvio.android.stringLayouts") != "false")
+    throw new GradleException("Wrong resource-only experiment")
+  gradle.beforeProject { p ->
+    if (!(p.path in [":", ":composeResources"])) throw new GradleException("Non-resource project configuration")
+  }
+  gradle.taskGraph.whenReady { graph ->
+    def paths = graph.allTasks.collect { it.path }
+    // Known stock Kotlin/Compose/AGP prerequisite names; unknown tasks fail closed.
+    // The dry-run and executed graph must then be byte-identical.
+    def names = ["kmpPartiallyResolvedDependenciesChecker","checkKotlinCompilerVersion",
+        "checkKotlinGradlePluginConfigurationErrors","generateComposeResClass",
+        "generateExpectResourceCollectorsForCommonMain","generateActualResourceCollectorsForAndroidMain",
+        "compileAndroidMain","androidPreBuild","preAndroidMainBuild","generateAndroidMainEmptyResourceFiles",
+        "copyAndroidMainComposeResourcesToAndroidAssets","packageAndroidMainResources",
+        "parseAndroidMainLocalResources","generateAndroidMainRFile"] as Set
+    ["CommonMain", "AndroidMain"].each { src ->
+      names.addAll(["convertXmlValueResourcesFor"+src, "copyNonXmlValueResourcesFor"+src,
+                    "prepareComposeResourcesTaskFor"+src, "generateResourceAccessorsFor"+src])
+    }
+    def required = request + [":composeResources:generateComposeResClass",
+        ":composeResources:generateResourceAccessorsForCommonMain",
+        ":composeResources:generateActualResourceCollectorsForAndroidMain"]
+    if (paths.size() != paths.toSet().size() || !paths.containsAll(required) ||
+        graph.allTasks.any { it.project.path != ":composeResources" || !names.contains(it.name) })
+      { println("RESOURCE_REJECTED_GRAPH=" + JsonOutput.toJson(paths)); throw new GradleException("Unadmitted resource-only graph") }
+    println("RESOURCE_GRAPH=" + JsonOutput.toJson(paths))
+  }
+  gradle.taskGraph.afterTask { task, state ->
+    if (gradle.startParameter.dryRun) return
+    def status = state.failure != null ? "FAILED" :
+        (state.skipMessage in ["UP-TO-DATE","NO-SOURCE","FROM-CACHE","SKIPPED"]) ? state.skipMessage :
+        state.skipped ? "SKIPPED" : state.didWork ? "FRESH" : "NO-WORK"
+    println("RESOURCE_TASK_STATUS=" + JsonOutput.toJson([task:task.path,status:status]))
+    if (state.failure != null || !(task.path in request)) return
+    if (state.skipped || !state.didWork) {
+      println("RESOURCE_GUARD_FAILURE=NOT_FRESH")
+      throw new GradleException("Resource output not freshly executed")
+    }
+    def owner = task.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+    def outputs = task.outputs.files.files.collect { x ->
+      def p = x.canonicalFile.toPath()
+      if (p == owner || !p.startsWith(owner)) {
+        println("RESOURCE_GUARD_FAILURE=DECLARED_OUTPUT_ESCAPE")
+        throw new GradleException("Resource output escaped module")
+      }
+      owner.relativize(p).toString()
+    }.sort()
+    def dest = task.path == request[0] ? task.destinationDirectory.get().asFile.canonicalFile.toPath() : null
+    if (dest != null && (dest == owner || !dest.startsWith(owner))) {
+      println("RESOURCE_GUARD_FAILURE=COMPILER_DESTINATION_ESCAPE")
+      throw new GradleException("Wrong Kotlin output root")
+    }
+    println("RESOURCE_RESULT=" + JsonOutput.toJson([task:task.path,outputs:outputs,
+         destination:dest == null ? null : owner.relativize(dest).toString()]))
+  }
+}
