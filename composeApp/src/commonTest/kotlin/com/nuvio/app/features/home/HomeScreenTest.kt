@@ -1071,6 +1071,25 @@ class HomeScreenTest {
             markedAtEpochMs = markedAtEpochMs,
         )
 
+    @Test
+    fun sameEpisodeRewatchRefreshesSortOrderAndBothReleaseFlagsBeforeTheNextSave() {
+        val cached = cachedNextUpItem("2026-02-05", hasAired = true).copy(season = 2, episode = 1)
+        val released = requireNotNull(parseReleaseDateToEpochMs(cached.released))
+        val now = released + 2 * MILLIS_PER_DAY
+        val fallback = cached.projectHomeNextUp(released, now, currentLastWatched = null)
+        assertEquals(released, fallback.first)
+        assertTrue(fallback.second.isReleaseAlert)
+        assertTrue(fallback.second.isNewSeasonRelease)
+
+        val rewatched = released + MILLIS_PER_DAY
+        val refreshed = cached.projectHomeNextUp(released, now, currentLastWatched = rewatched)
+        assertEquals(rewatched, refreshed.first)
+        assertFalse(refreshed.second.isReleaseAlert)
+        assertFalse(refreshed.second.isNewSeasonRelease)
+        assertEquals(refreshed, cached.copy(lastWatched = rewatched).projectHomeNextUp(released, now, null))
+        assertEquals(rewatched, cached.projectHomeNextUp(null, now, rewatched).first)
+    }
+
     private fun cachedNextUpItem(
         released: String?,
         hasAired: Boolean,

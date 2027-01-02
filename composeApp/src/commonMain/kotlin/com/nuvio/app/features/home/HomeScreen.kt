@@ -465,8 +465,14 @@ fun HomeScreen(
             hasLoadedRemoteWatchedItems = watchedUiState.hasLoadedRemoteItems,
         )
     }
+    // Rewatching the same episode changes its time without changing the seed ID.
+    // Use one set of timestamps for both the live projection and its persisted copy.
+    val seedLastWatchedMap = remember(completedSeriesCandidates) {
+        completedSeriesCandidates.associate { it.content.id to it.markedAtEpochMs }
+    }
     val cachedNextUpItems = remember(
         cachedNextUpReleases,
+        seedLastWatchedMap,
         projection,
         continueWatchingPreferences.dismissedNextUpKeys,
         activeNextUpSeedContentIds,
@@ -527,13 +533,9 @@ fun HomeScreen(
             ) {
                 return@mapNotNull null
             }
-            val item = cached.toContinueWatchingItem(releaseEpochMs, nowEpochMs)
-            val sortTimestamp = if (item.isReleaseAlert) {
-                releaseEpochMs ?: cached.lastWatched
-            } else {
-                cached.lastWatched
-            }
-            cached.contentId to (sortTimestamp to item)
+            cached.contentId to cached.projectHomeNextUp(
+                releaseEpochMs, nowEpochMs, seedLastWatchedMap[cached.contentId],
+            )
         }.toMap()
     }
     val cachedInProgressItems = remember(
@@ -771,7 +773,6 @@ fun HomeScreen(
             val resolutionPlan = planHomeNextUpResolutionCandidates(candidatesToResolve)
             val resolutionCandidates = resolutionPlan.initialCandidates
             val deferredResolutionCandidates = resolutionPlan.deferredCandidates
-            val seedLastWatchedMap = completedSeriesCandidates.associate { it.content.id to it.markedAtEpochMs }
             val todayIsoDate = CurrentDateProvider.todayIsoDate()
             val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
             val processedFreshContentIds = mutableSetOf<String>()
@@ -1987,12 +1988,14 @@ internal fun CompletedSeriesCandidate.toContinueWatchingSeed(meta: com.nuvio.app
 private fun ContinueWatchingItem.shouldDisplayInContinueWatching(): Boolean =
     isNextUp || progressFraction < 0.995f
 
-private fun CachedNextUpItem.toContinueWatchingItem(
+internal fun CachedNextUpItem.projectHomeNextUp(
     releaseEpochMs: Long?,
     nowEpochMs: Long,
-): ContinueWatchingItem {
+    currentLastWatched: Long?,
+): Pair<Long, ContinueWatchingItem> {
+    val watchedAt = currentLastWatched ?: lastWatched
     val alertState = com.nuvio.app.features.watchprogress.calculateReleaseAlertState(
-        seedLastUpdatedEpochMs = lastWatched,
+        seedLastUpdatedEpochMs = watchedAt,
         seedSeasonNumber = seedSeason,
         nextSeasonNumber = season,
         releasedIso = released,
@@ -2002,7 +2005,8 @@ private fun CachedNextUpItem.toContinueWatchingItem(
     val resolvedPoster = poster.nonBlankOrNull()
     val resolvedBackdrop = backdrop.nonBlankOrNull()
     val resolvedEpisodeThumbnail = episodeThumbnail.nonBlankOrNull()
-    return ContinueWatchingItem(
+    val sortTimestamp = if (alertState.isReleaseAlert) releaseEpochMs ?: watchedAt else watchedAt
+    return sortTimestamp to ContinueWatchingItem(
         parentMetaId = contentId,
         parentMetaType = contentType,
         videoId = videoId,
