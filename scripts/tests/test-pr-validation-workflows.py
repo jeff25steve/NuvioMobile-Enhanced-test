@@ -101,7 +101,9 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("needs.plan.outputs.mode != 'native-cache-prime'", host)
         job = full.split("\n  full-debug-build:", 1)[1]
         self.assertIn("Prime four-ABI Rust cache (not APK validation)", job)
-        self.assertIn("'Build fullDebug APK'", job)
+        self.assertIn("'Execute selected APK builds'", job)
+        self.assertEqual(full.count("name: Build fullDebug APK\n"), 1)
+        self.assertIn("  required-apk-verdict:", full)
         self.assertIn("cache-write-only: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' }}", job)
         self.assertIn("cache-cleanup: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' && 'never' || 'on-success' }}", job)
         self.assertIn("github.ref != 'refs/heads/main-build-testing'", job)
@@ -131,6 +133,13 @@ class PrValidationWorkflowTests(unittest.TestCase):
         ):
             step = job.split(f"      - name: {marker}\n", 1)[1].split("\n      - name:", 1)[0]
             self.assertIn("needs.plan.outputs.mode != 'native-cache-prime'", step.splitlines()[0], marker)
+
+    def test_required_apk_verdict_contract_executes_actual_inline_shell(self):
+        result = subprocess.run(
+            ["python3", str(ROOT / "scripts/tests/test-pr-required-apk-gate.py")],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_native_cache_prime_plan_no_required_lanes_and_rejects_nonmain(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")

@@ -11,6 +11,9 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -27,18 +30,39 @@ internal object ServerPlayback {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = SynchronizedObject()
     private val active = mutableMapOf<String, ActivePlayback>()
+    private var latestPrepare: Any? = null
 
     suspend fun prepare(stream: StreamItem): StreamItem {
         val target = stream.serverTarget ?: return stream
-        val (provider, playback, session) = ServerRepository.call(target.item.connectionId) { provider, session ->
-            Triple(provider, provider.preparePlayback(session, ServerPlaybackRequest(target, capabilities())), session)
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        val attempt = Any().also { synchronized(lock) { latestPrepare = it } }
+        var prepared: Triple<ServerProvider, ServerPlaybackSession, ServerSession>? = null
+        val (provider, playback, session) = try {
+            ServerRepository.call(target.item.connectionId) { provider, session ->
+                Triple(provider, provider.preparePlayback(session, ServerPlaybackRequest(target, capabilities())), session)
+                    .also { prepared = it }
+            }.also { context.ensureActive() }
+        } catch (error: CancellationException) {
+            // The provider may have created a remote play before the repository detected
+            // retirement. Release only this original play, not a current same-URL entry.
+            prepared?.let { (provider, playback, session) -> ActivePlayback(provider, session, playback).stop() }
+            throw error
         }
-        val orphans = synchronized(lock) {
-            val unstarted = active.filterValues { !it.started }.keys.toList()
-            // Remove the old entries before registering a same-URL replacement.
-            val removed = unstarted.mapNotNull(active::remove)
-            active[playback.url] = ActivePlayback(provider, session, playback)
-            removed
+        val replacement = ActivePlayback(provider, session, playback)
+        val orphans = ServerRepository.withCurrentPlaybackSession(session, provider) {
+            synchronized(lock) {
+                if (latestPrepare !== attempt || !context.isActive) return@synchronized null
+                val removed = active.filterValues { !it.started }.keys.toList().mapNotNull(active::remove).toMutableList()
+                // A started same-URL session also needs its own terminal cleanup.
+                active.remove(playback.url)?.let(removed::add)
+                active[playback.url] = replacement
+                removed
+            }
+        }
+        if (orphans == null) {
+            replacement.stop()
+            throw CancellationException("Server playback scope changed")
         }
         orphans.forEach { it.stop() }
         return stream.copy(
@@ -86,9 +110,9 @@ internal object ServerPlayback {
         val current = url?.let { synchronized(lock) { active[it] } } ?: return null
         val state = try {
             withTimeoutOrNull(RESUME_TIMEOUT_MS) {
-                ServerRepository.callForPlayback(current.session) { provider, session ->
+                ServerRepository.callForPlayback(current.session, current.provider) { provider, session ->
                     provider.details(session, current.playback.target.item.itemId)
-                }.userStates.firstOrNull()
+                }?.userStates?.firstOrNull()
             }
         } catch (error: CancellationException) {
             throw error
@@ -96,6 +120,10 @@ internal object ServerPlayback {
             log.w { "Reading the resume point for ${current.label} failed: ${error.serverFailure()}" }
             null
         } ?: return null
+        val stillCurrent = ServerRepository.withCurrentPlaybackSession(current.session, current.provider) {
+            synchronized(lock) { active[url] === current }
+        } == true
+        if (!stillCurrent) return null
         val lastPlayed = state.lastPlayedEpochMs
             ?.takeIf { !state.played && state.positionMs > 0L && state.durationMs > 0L }
             ?: return null
@@ -113,12 +141,14 @@ internal object ServerPlayback {
         isLoading: Boolean,
         isEnded: Boolean,
     ) {
-        val playback = url?.let { synchronized(lock) { active[it] } } ?: return
         if (isEnded) {
-            playback.lastPositionMs = positionMs
-            stop(url)
+            val playback = url?.let { synchronized(lock) {
+                active.remove(it)?.also { playback -> playback.lastPositionMs = positionMs }
+            } } ?: return
+            playback.stop()
             return
         }
+        val playback = url?.let { synchronized(lock) { active[it] } } ?: return
         playback.onSnapshot(positionMs, isPlaying, isLoading)
     }
 
@@ -139,15 +169,34 @@ internal object ServerPlayback {
             audioStreamIndex = audioStreamIndex,
             subtitleStreamIndex = subtitleStreamIndex,
         )
-        val playback = runCatching {
-            ServerRepository.callForPlayback(current.session) { provider, session -> provider.preparePlayback(session, request) }
+        val (playback, session) = runCatching {
+            ServerRepository.callForPlayback(current.session, current.provider) { provider, session ->
+                provider.preparePlayback(session, request) to session
+            }
         }
             .onFailure { if (it is CancellationException) throw it }
             .onFailure { log.w { "Playback restart for ${current.label} failed: ${it.serverFailure()} (${it.message})" } }
             .getOrNull()
             ?: return null
-        stop(url)
-        synchronized(lock) { active[playback.url] = ActivePlayback(current.provider, current.session, playback) }
+        val replacement = ActivePlayback(current.provider, session, playback)
+        val context = currentCoroutineContext()
+        val admitted = ServerRepository.withCurrentPlaybackSession(session, current.provider) {
+            synchronized(lock) {
+                if (!context.isActive || active[url] !== current ||
+                    (playback.url != url && active.containsKey(playback.url))
+                ) false else {
+                    active.remove(url)
+                    active[playback.url] = replacement
+                    true
+                }
+            }
+        } == true
+        if (!admitted) {
+            replacement.stop()
+            context.ensureActive()
+            return null
+        }
+        current.stop()
         return playback
     }
 
@@ -189,31 +238,43 @@ internal object ServerPlayback {
             log.i { "Prepared $label as ${playback.playMethod} ${playback.transcodeReasons}" }
             scope.launch {
                 var lastControlSequence = -1L
-                merge(controlEvents.receiveAsFlow(), progressEvents.receiveAsFlow()).collect { queued ->
-                    val event = queued.event
-                    if (event.type == ServerPlaybackEventType.PROGRESS) {
-                        if (queued.sequence < lastControlSequence) {
-                            // Queued before the last control event: it would report a stale state.
-                            return@collect
-                        }
-                    } else {
-                        lastControlSequence = queued.sequence
-                    }
-                    try {
-                        val sent = withTimeoutOrNull(REPORT_TIMEOUT_MS) {
-                            ServerRepository.callForPlayback(session) { server, current -> server.report(current, playback, event) }
-                        }
-                        when {
-                            sent == null -> log.w { "Playback report ${event.type} for $label timed out" }
-                            event.type != ServerPlaybackEventType.PROGRESS -> {
-                                log.i { "Playback report ${event.type} for $label sent at ${event.positionMs}ms" }
+                try {
+                    merge(controlEvents.receiveAsFlow(), progressEvents.receiveAsFlow()).collect { queued ->
+                        val event = queued.event
+                        if (event.type == ServerPlaybackEventType.PROGRESS) {
+                            if (queued.sequence < lastControlSequence) {
+                                // Queued before the last control event: it would report a stale state.
+                                return@collect
                             }
+                        } else {
+                            lastControlSequence = queued.sequence
                         }
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Throwable) {
-                        log.w { "Playback report ${event.type} for $label failed: ${error.serverFailure()} (${error.message})" }
+                        try {
+                            val sent = withTimeoutOrNull(REPORT_TIMEOUT_MS) {
+                                ServerRepository.callForPlayback(
+                                    session, provider, terminal = event.type == ServerPlaybackEventType.STOP,
+                                ) { server, current ->
+                                    server.report(current, playback, event)
+                                    true
+                                } ?: false
+                            }
+                            when {
+                                sent == null -> log.w { "Playback report ${event.type} for $label timed out" }
+                                !sent -> Unit
+                                event.type != ServerPlaybackEventType.PROGRESS -> {
+                                    log.i { "Playback report ${event.type} for $label sent at ${event.positionMs}ms" }
+                                }
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Throwable) {
+                            log.w { "Playback report ${event.type} for $label failed: ${error.serverFailure()} (${error.message})" }
+                        }
                     }
+                } finally {
+                    // A terminal report may be refused after profile/account revocation.
+                    // Local state still belongs to this play and must not leak or touch its replacement.
+                    provider.abandonPlayback(playback)
                 }
             }
         }

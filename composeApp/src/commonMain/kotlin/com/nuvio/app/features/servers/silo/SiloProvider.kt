@@ -72,7 +72,13 @@ internal class SiloProvider(
     private val client = if (deviceId != null) SiloClient(http, deviceId) else SiloClient(http)
     private val json = client.json
     private val lock = SynchronizedObject()
-    private val plays = mutableMapOf<String, SiloPlayState>()
+    private class OwnedPlay(
+        val playback: ServerPlaybackSession,
+        val state: SiloPlayState,
+        val preparationOrder: Long,
+    )
+    private val plays = mutableMapOf<String, OwnedPlay>()
+    private var nextPreparationOrder = 0L
     private val installations = mutableMapOf<String, String>()
     private val capabilityCache = mutableMapOf<String, Pair<Long, PlaybackCapabilitiesWire>>()
     private val legacyQuality = mutableSetOf<String>()
@@ -587,6 +593,7 @@ internal class SiloProvider(
         mapper(session).candidates(itemId, watchState(session, itemId).versions)
 
     override suspend fun preparePlayback(session: ServerSession, request: ServerPlaybackRequest): ServerPlaybackSession {
+        val preparationOrder = synchronized(lock) { nextPreparationOrder++ }
         val credential = credential(session)
         val itemId = request.target.item.itemId
         val installationId = installationId(session)
@@ -649,8 +656,7 @@ internal class SiloProvider(
             }
         val selectedAudio = plan.selectedTracks.audio?.index
         val selectedSubtitle = plan.selectedTracks.subtitle?.index
-        synchronized(lock) { plays[sessionId] = SiloPlayState(installationId, itemId, plan.timeline.timelineOffsetSeconds) }
-        return ServerPlaybackSession(
+        val playback = ServerPlaybackSession(
             target = ServerPlaybackTarget(request.target.item, effectiveFile),
             mediaSourceId = effectiveFile,
             url = playbackUrl(session, plan.stream.url) ?: throw ServerException(ServerFailure.FAILED),
@@ -675,6 +681,15 @@ internal class SiloProvider(
                 listOfNotNull(plan.decisionReason) + plan.degradationWarnings.map { it.code }
             },
         )
+        synchronized(lock) {
+            val newest = plays[sessionId]
+            if (newest == null || newest.preparationOrder < preparationOrder) {
+                plays[sessionId] = OwnedPlay(
+                    playback, SiloPlayState(installationId, itemId, plan.timeline.timelineOffsetSeconds), preparationOrder,
+                )
+            }
+        }
+        return playback
     }
 
     override suspend fun download(session: ServerSession, target: ServerPlaybackTarget): ServerDownload {
@@ -726,9 +741,16 @@ internal class SiloProvider(
         !timeline.canSeekAnywhere && delivery.startsWith("server_remux") && (source.durationSeconds ?: 0.0) > 0.0 &&
             planId.isNotBlank() && planAttemptKey.isNotBlank()
 
+    override fun abandonPlayback(playback: ServerPlaybackSession) {
+        val sessionId = playback.playSessionId ?: return
+        synchronized(lock) {
+            if (plays[sessionId]?.playback === playback) plays.remove(sessionId)
+        }
+    }
+
     override suspend fun report(session: ServerSession, playback: ServerPlaybackSession, event: ServerPlaybackEvent) {
         val sessionId = playback.playSessionId ?: return
-        val state = synchronized(lock) { plays[sessionId] } ?: return
+        val state = synchronized(lock) { plays[sessionId]?.takeIf { it.playback === playback }?.state } ?: return
         val position = event.positionMs.coerceAtLeast(0L) / 1_000.0 + state.timelineOffsetSeconds
         val path = "$PLAYBACK_PATH/${pathSegment(sessionId)}"
         try {
@@ -738,10 +760,10 @@ internal class SiloProvider(
                     try {
                         stopWithRetries(session, path, siloStopBody(state.installationId, randomId(), state.nextSequence(), position))
                     } catch (error: ServerException) {
-                        if (error.failure != ServerFailure.AUTH_REQUIRED) synchronized(lock) { plays.remove(sessionId) }
+                        if (error.failure != ServerFailure.AUTH_REQUIRED) abandonPlayback(playback)
                         throw error
                     }
-                    synchronized(lock) { plays.remove(sessionId) }
+                    abandonPlayback(playback)
                 }
                 else -> sendPlayback<Unit>(
                     session,
@@ -753,7 +775,7 @@ internal class SiloProvider(
             }
         } catch (error: ServerException) {
             if (error.failure != ServerFailure.NOT_FOUND && error.siloStatus != SESSION_ENDED_STATUS) throw error
-            synchronized(lock) { plays.remove(sessionId) }
+            abandonPlayback(playback)
         }
     }
 

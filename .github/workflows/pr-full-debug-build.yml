@@ -142,7 +142,7 @@ jobs:
 
   full-debug-build:
     # Retain this job ID and workflow identity for setup-gradle cache reuse.
-    name: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' && 'Prime four-ABI Rust cache (not APK validation)' || 'Build fullDebug APK' }}
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.benchmark_scope == 'native-prime' && github.ref == 'refs/heads/main-build-testing' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && needs.plan.result == 'success' && needs.plan.outputs.mode == 'native-cache-prime' && 'Prime four-ABI Rust cache (not APK validation)' || 'Execute selected APK builds' }}
     needs: plan
     if: >-
       always() &&
@@ -516,3 +516,57 @@ jobs:
           path: ${{ runner.temp }}/nuvio-apk-provenance/provenance.json
           if-no-files-found: error
           retention-days: 14
+
+  # Required context names must be static. GitHub has emitted the unevaluated
+  # job-name expression for a skipped heavy job, leaving branch protection
+  # waiting for a missing context even though the trusted plan was successful.
+  # Keep the existing heavy job ID, cache identity, and manual prime semantics.
+  required-apk-verdict:
+    name: Build fullDebug APK
+    needs: [plan, full-debug-build]
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require actual APK success or a legitimate trusted scope exclusion
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN_MODE: ${{ needs.plan.outputs.mode }}
+          APK_RESULT: ${{ needs.full-debug-build.result }}
+          RUN_FULL: ${{ needs.plan.outputs.run_full_debug }}
+          RUN_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug }}
+          RUN_PROFILE: ${{ needs.plan.outputs.run_profile_variants }}
+          RUN_HOST: ${{ needs.plan.outputs.run_host_regression }}
+          RUN_CONTRACTS: ${{ needs.plan.outputs.run_benchmark_contracts }}
+          RUN_MEDIA3: ${{ needs.plan.outputs.run_media3_source_tests }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::Required APK validation verdict rejected." >&2; exit 1; }
+          [[ "$EVENT_NAME" == pull_request && "$PR_DRAFT" == false && "$PLAN_RESULT" == success ]] || fail
+          for lane in "$RUN_FULL" "$RUN_PLAYSTORE" "$RUN_PROFILE" "$RUN_HOST" "$RUN_CONTRACTS" "$RUN_MEDIA3"; do
+            [[ "$lane" == true || "$lane" == false ]] || fail
+          done
+          case "$PLAN_MODE" in
+            scoped) ;;
+            broad|fail-open|app-build)
+              [[ "$RUN_FULL" == true && "$RUN_PLAYSTORE" == true && "$RUN_PROFILE" == true && "$RUN_HOST" == true && "$RUN_CONTRACTS" == true ]] || fail
+              if [[ "$PLAN_MODE" == app-build ]]; then
+                [[ "$RUN_MEDIA3" == false ]] || fail
+              else
+                [[ "$RUN_MEDIA3" == true ]] || fail
+              fi
+              ;;
+            *) fail ;;
+          esac
+          if [[ "$RUN_FULL" == true || "$RUN_PLAYSTORE" == true || "$RUN_PROFILE" == true ]]; then
+            [[ "$APK_RESULT" == success ]] || fail
+            printf 'Selected APK validation passed: Full=%s Play Store=%s Profile=%s.\n' \
+              "$RUN_FULL" "$RUN_PLAYSTORE" "$RUN_PROFILE" >> "$GITHUB_STEP_SUMMARY"
+          else
+            [[ "$PLAN_MODE" == scoped && "$APK_RESULT" == skipped ]] || fail
+            echo "Trusted scoped plan selected no APK lane; no APK built or qualified." >> "$GITHUB_STEP_SUMMARY"
+          fi
