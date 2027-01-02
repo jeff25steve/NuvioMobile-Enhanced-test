@@ -1,0 +1,118 @@
+name: Research stock public Android source-change predecessor
+
+# Isolated one-push research only; no ordinary qualification, signing or APK publication.
+on:
+  push:
+    branches:
+      - research/android-public-predecessor-20270102
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: research-public-android-predecessor
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compare:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/research/android-public-predecessor-20270102' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, exact donor-resolved commit
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact protected parent and research capsule
+        run: |
+          set -euo pipefail
+          python3 control/scripts/ci/android-predecessor/source_admission.py
+          python3 control/scripts/tests/test-public-android-predecessor.py
+      - name: Download exact prior public donor, verify raw artifact and expiry
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 control/scripts/ci/android-predecessor/download.py
+      - name: Fresh public replay checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, exact donor-resolved commit
+        with:
+          ref: b88722c77662ab698087f796814165048d3a25d5
+          path: experiment/warm/repo
+          persist-credentials: false
+      - name: Independent clean public child checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, exact donor-resolved commit
+        with:
+          ref: b88722c77662ab698087f796814165048d3a25d5
+          path: experiment/cold/repo
+          persist-credentials: false
+      - name: Admit exact detached source identities
+        run: |
+          set -euo pipefail
+          python3 control/scripts/ci/android-predecessor/android_predecessor.py admit-source experiment/warm/repo
+          python3 control/scripts/ci/android-predecessor/android_predecessor.py admit-source experiment/cold/repo
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6, exact donor-resolved commit
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4, exact donor-resolved commit
+      - name: Install exact same-run app compile SDK
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      # Same exact JDK acquisition and settings as the donor composite action; the
+      # explicit script path is required because the donor checkout is nested.
+      - name: Fetch and verify exact donor JDK archive
+        run: bash experiment/warm/repo/scripts/ci/download-android-jdk27.sh "$RUNNER_TEMP/nuvio-temurin27.tar.gz"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6, exact donor-resolved commit
+        with:
+          distribution: jdkfile
+          java-version: '27.0.1+100000004'
+          jdk-file: ${{ runner.temp }}/nuvio-temurin27.tar.gz
+          architecture: x64
+          force-download: true
+          cache-jdk: false
+      - name: Confirm exact application JDK
+        run: |
+          set -euo pipefail
+          java_properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$java_properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
+          grep -Fq 'java.version = 27.0.1.1' <<< "$java_properties"
+      - name: Replay predecessor, genuinely compile Android child, clean compare
+        env:
+          NUVIO_AUTHORIZED_PUBLIC_IC_RESEARCH: '1'
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/nuvio-public-android-predecessor"
+          transfer=$(cat "$p/transfer-ms")
+          [[ "$transfer" =~ ^[0-9]{1,6}$ ]]
+          python3 control/scripts/ci/android-predecessor/android_predecessor.py execute \
+            --scratch "$GITHUB_WORKSPACE/experiment" \
+            --transport "$p/transport" --artifact "$p/donor.zip" \
+            --lock "$GITHUB_WORKSPACE/control/scripts/ci/android-predecessor/donor-lock.json" \
+            --artifact-transfer-ms "$transfer"
+      - name: Upload verified numeric/hash result only
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7, exact donor-resolved commit
+        with:
+          name: public-android-predecessor-result-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ github.workspace }}/experiment/result.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Bounded public task diagnostics on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          for f in experiment/warm/replay.log experiment/warm/gradle.log experiment/cold/gradle.log; do
+            if [[ -f "$f" && ! -L "$f" ]]; then
+              printf '%s\n' "Public compiler diagnostic: $f"
+              sha256sum "$f"
+              grep -E "^> Task :composeApp:compileAndroidMain( FROM-CACHE| UP-TO-DATE| FAILED)?$|^Build cache key for task ':composeApp:compileAndroidMain' is [0-9a-f]{32}$|^BUILD (SUCCESSFUL|FAILED) in [0-9hms ]+$|^NUVIO_STOCK_INCREMENTAL_ENABLED=true$|^NUVIO_GENERATE_COMPILER_REF_INDEX=false$" "$f" | head -12 || true
+            fi
+          done
