@@ -56,6 +56,24 @@ class HomeNextUpHistoryTest {
         assertTrue(history.progressFor("show", emptyList()).isEmpty())
     }
 
+    @Test
+    fun providerOwnedEpisodeMappingVisitsOnlyTheRequestedTitle() {
+        val entries = CountingList(List(480) { index ->
+            progress.copy(parentMetaId = "show${index % 60}", videoId = "v$index")
+        })
+        val history = HomeNextUpHistory(entries, emptyList())
+        val initialReads = entries.reads
+        repeat(60) { index ->
+            val title = " show$index "
+            val scoped = history.forEpisodeMapping(title, providerOwnsCompletedHistory = true)
+            assertEquals(8, scoped.size)
+            val mapped = scoped.map { it.copy(videoId = "mapped-${it.videoId}") }
+            assertEquals(mapped, history.progressFor(title, mapped))
+        }
+        assertEquals(initialReads, entries.reads)
+        assertTrue(entries === history.forEpisodeMapping("show0", providerOwnsCompletedHistory = false))
+    }
+
     private class CountingList<T>(private val values: List<T>) : AbstractList<T>() {
         var reads = 0
         override val size get() = values.size
