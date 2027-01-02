@@ -286,9 +286,7 @@ internal fun PlayerScreenRuntime.applySubtitleAutoSyncCue(cue: SubtitleSyncCue) 
     val request = subtitleCueLoadIdentity() ?: return
     if (!subtitleCueLoadCoordinator.hasResult(request) || cue !in subtitleAutoSyncState.cues) return
     val capturedPositionMs = subtitleAutoSyncState.capturedPositionMs ?: return
-    val newDelayMs = (capturedPositionMs - cue.startTimeMs - SUBTITLE_AUTO_SYNC_REACTION_COMPENSATION_MS)
-        .toInt()
-        .coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
+    val newDelayMs = manualSubtitleCueDelayMs(capturedPositionMs, cue.startTimeMs) ?: return
     setSubtitleDelay(newDelayMs)
 }
 
