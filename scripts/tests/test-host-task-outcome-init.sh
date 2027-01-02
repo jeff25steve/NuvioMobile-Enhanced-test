@@ -142,7 +142,10 @@ second_process="$(cat "$FIXTURE/composeApp/build/process-identity.txt")"
 }
 
 FAILED_LOG="$FIXTURE/failed.log"
-if run_gradle "$FAILED_LOG" -PfailHostTask=true; then
+# The intentional negative control is not a failed Nuvio build. Scope the
+# setup-gradle reporting opt-out to this invocation only so a passing host
+# job can perform its normal on-success Gradle User Home cache cleanup.
+if GRADLE_ACTIONS_SKIP_BUILD_RESULT_CAPTURE=true run_gradle "$FAILED_LOG" -PfailHostTask=true; then
     cat "$FAILED_LOG" >&2
     echo "FAIL: intentional failure fixture unexpectedly succeeded." >&2
     exit 1
