@@ -134,6 +134,92 @@ set -e
   exit 1
 }
 
+# Exercise the real fixture script through a deterministic fake Gradle process.
+# The mock records only whether this one reporting flag is present; no credentials
+# or environment values are printed. The real workflow still executes the JVM fixture.
+capture_root="$tmp_dir/cache-capture"
+mkdir -p "$capture_root/scripts/tests"
+cp "$ROOT_DIR/scripts/tests/test-host-task-outcome-init.sh" "$capture_root/scripts/tests/"
+cat > "$capture_root/gradlew" <<'FAKE_GRADLE'
+#!/usr/bin/env bash
+set -euo pipefail
+fixture=
+fail=false
+while (($#)); do
+    case "$1" in
+        -p) fixture="$2"; shift ;;
+        -PfailHostTask=true) fail=true ;;
+    esac
+    shift
+done
+[[ -n "$fixture" && -d "$fixture/composeApp" && -d "$fixture/included-build/composeApp" ]]
+count_file="$fixture/composeApp/build/execution-count.txt"
+count=0
+[[ ! -f "$count_file" ]] || count="$(cat "$count_file")"
+count=$((count + 1))
+if [[ "$fail" == true ]]; then
+    phase=failed
+elif ((count == 1)); then
+    phase=first
+else
+    phase=second
+fi
+capture=captured
+if [[ -n "${GRADLE_ACTIONS_SKIP_BUILD_RESULT_CAPTURE:-}" ]]; then
+    [[ "$GRADLE_ACTIONS_SKIP_BUILD_RESULT_CAPTURE" == true ]]
+    capture=excluded
+fi
+printf '%s:%s\n' "$phase" "$capture" >> "$FAKE_CAPTURE_TRACE"
+mkdir -p "$fixture/composeApp/build" "$fixture/included-build/composeApp/build"
+printf '%s\n' "$count" > "$count_file"
+printf '%s\n' "$count" > "$fixture/included-build/composeApp/build/execution-count.txt"
+printf '%s:%s\n' "$$" "$count" > "$fixture/composeApp/build/process-identity.txt"
+if [[ "$phase" == first && "${FAKE_CAPTURE_CONTROL:-}" == fail-positive ]]; then
+    printf 'NUVIO_HOST_TASK_OUTCOME=FAILED\nBUILD FAILED\n'
+    exit 23
+fi
+if [[ "$fail" == true ]]; then
+    case "${FAKE_CAPTURE_CONTROL:-}" in
+        false-success) printf 'NUVIO_HOST_TASK_OUTCOME=SUCCESS\nBUILD SUCCESSFUL\n'; exit 0 ;;
+        wrong-marker) printf 'NUVIO_HOST_TASK_OUTCOME=SUCCESS\nBUILD FAILED\n'; exit 23 ;;
+    esac
+    printf 'NUVIO_HOST_TASK_OUTCOME=FAILED\nBUILD FAILED\n'
+    exit 23
+fi
+printf 'NUVIO_HOST_TASK_OUTCOME=SUCCESS\nBUILD SUCCESSFUL\n'
+if ((count == 1)); then
+    printf 'Configuration cache entry stored\n'
+else
+    printf 'Reusing configuration cache\n'
+fi
+FAKE_GRADLE
+chmod +x "$capture_root/gradlew"
+trace="$tmp_dir/gradle-capture.trace"
+run_capture_fixture() {
+    env -u GRADLE_ACTIONS_SKIP_BUILD_RESULT_CAPTURE \
+        FAKE_CAPTURE_TRACE="$trace" FAKE_CAPTURE_CONTROL="$1" \
+        bash "$capture_root/scripts/tests/test-host-task-outcome-init.sh"
+}
+run_capture_fixture normal
+printf 'first:captured\nsecond:captured\nfailed:excluded\n' > "$tmp_dir/expected-capture.trace"
+cmp "$trace" "$tmp_dir/expected-capture.trace" || {
+    echo 'FAIL: only the intentional negative Gradle invocation may suppress action result capture.' >&2
+    exit 1
+}
+for control in fail-positive false-success wrong-marker; do
+    : > "$trace"
+    if run_capture_fixture "$control" > "$tmp_dir/capture-control.log" 2>&1; then
+        echo "FAIL: host outcome fixture accepted adverse control $control." >&2
+        exit 1
+    fi
+done
+# No workflow-level opt-out: real BuildSrc/host result capture remains enabled.
+if grep -Fq 'GRADLE_ACTIONS_SKIP_BUILD_RESULT_CAPTURE' "$WORKFLOW"; then
+    echo 'FAIL: host workflow must not suppress production Gradle result capture.' >&2
+    exit 1
+fi
+printf 'PASS: only the expected negative fixture suppresses Gradle action result capture; real fixture assertions remain fail-closed.\n'
+
 mkdir -p "$tmp_dir/diagnostics/nested folder"
 printf 'gradle output\\n' > "$tmp_dir/diagnostics/nested folder/gradle output.log"
 printf 'junit report\\n' > "$tmp_dir/diagnostics/report.xml"
