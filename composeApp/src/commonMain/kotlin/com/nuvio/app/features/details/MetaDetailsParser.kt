@@ -163,25 +163,80 @@ internal object MetaDetailsParser {
         normalizeHttpUrl(string(key))?.takeIf { it.startsWith("https://", ignoreCase = true) }
 
     private fun JsonObject.companies(vararg keys: String): List<MetaCompany> {
-        val companies = linkedMapOf<String, MetaCompany>()
+        class Observation(val name: String, val index: Long, val tmdbId: Int?) {
+            var logo: String? = null
+            var logoIndex: Long = Long.MAX_VALUE
+            fun company() = MetaCompany(name = name, logo = logo, tmdbId = tmdbId)
+        }
+        class Label {
+            var untyped: Observation? = null
+            var firstExplicit: Observation? = null
+            // Extra map only when this label has competing positive IDs.
+            var namesakes: MutableMap<Int, Observation>? = null
+        }
+        val labels = linkedMapOf<String, Label>()
+        var index = 0L
+        var hasNamesakes = false
         for (source in listOfNotNull(this, objectValue("app_extras"))) {
             for (key in keys) {
                 for (entry in source.array(key)) {
                     val obj = entry as? JsonObject
                     val name = (obj?.string("name") ?: (entry as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull)
                         ?.trim()?.takeIf(String::isNotBlank) ?: continue
-                    val normalized = name.lowercase()
-                    val prior = companies[normalized]
+                    val position = index++
+                    val label = labels.getOrPut(name.lowercase()) { Label() }
                     // Generic addon IDs are not necessarily TMDB entity IDs.
-                    companies[normalized] = MetaCompany(
-                        name = prior?.name ?: name,
-                        logo = prior?.logo ?: obj?.imageAlias("logo") ?: obj?.imageAlias("logoUrl"),
-                        tmdbId = prior?.tmdbId ?: obj?.creditTmdbId(),
-                    )
+                    val tmdbId = obj?.creditTmdbId()
+                    val first = label.firstExplicit
+                    val observation = when {
+                        tmdbId == null -> {
+                            // Untyped rows cannot supply either namesake; a later logo
+                            // also cannot beat an already observed explicit logo.
+                            if (label.namesakes != null || first?.logo != null) continue
+                            label.untyped ?: Observation(name, position, null).also { label.untyped = it }
+                        }
+                        first == null -> Observation(name, position, tmdbId).also { label.firstExplicit = it }
+                        first.tmdbId == tmdbId -> first
+                        else -> {
+                            val namesakes = label.namesakes ?: linkedMapOf<Int, Observation>().also {
+                                label.namesakes = it
+                                // A new explicit ID makes all untyped observations ambiguous.
+                                label.untyped = null
+                                hasNamesakes = true
+                            }
+                            namesakes.getOrPut(tmdbId) { Observation(name, position, tmdbId) }
+                        }
+                    }
+                    if (observation.logo == null) {
+                        val logo = obj?.imageAlias("logo") ?: obj?.imageAlias("logoUrl")
+                        if (logo != null) {
+                            observation.logo = logo
+                            observation.logoIndex = position
+                        }
+                    }
                 }
             }
         }
-        return companies.values.toList()
+        val ordered = mutableListOf<Pair<Long, MetaCompany>>()
+        for (label in labels.values) {
+            val first = label.firstExplicit
+            val untyped = label.untyped
+            val namesakes = label.namesakes
+            if (namesakes != null) {
+                checkNotNull(first).let { ordered += it.index to it.company() }
+                for (other in namesakes.values) ordered += other.index to other.company()
+            } else {
+                val earliest = if (first == null || untyped != null && untyped.index < first.index)
+                    checkNotNull(untyped) else first
+                val logo = if (first == null || untyped != null && untyped.logoIndex < first.logoIndex)
+                    untyped?.logo else first.logo
+                ordered += earliest.index to MetaCompany(name = earliest.name, logo = logo, tmdbId = first?.tmdbId)
+            }
+        }
+        // Without namesakes insertion order already equals the earliest admitted row.
+        // On conflict, restore global order using only the retained identities.
+        if (hasNamesakes) ordered.sortBy { it.first }
+        return ordered.map { it.second }
     }
 
     /** A documented name-only addon alias; opaque provider identifiers are never inferred as TMDB IDs. */
