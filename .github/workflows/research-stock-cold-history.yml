@@ -1,0 +1,67 @@
+name: Research stock cold compiler timestamp-only history diagnostic
+on:
+  push:
+    branches:
+      - research/full-stock-cold-history-20270102
+permissions:
+  contents: read
+concurrency:
+  group: research-stock-cold-history
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Fetch exact immutable compiler and successful transition source
+        run: |
+          git fetch --depth=1 --no-tags origin b88722c77662ab698087f796814165048d3a25d5
+          git fetch --depth=1 --no-tags origin c1c6f14cf9387db0b6fe5c6583fc185c392f666c
+      - name: Admit exact protected parent and unchanged compiler source inputs
+        run: python3 scripts/ci/verify-stock-cold-admission.py parent --lock scripts/ci/private-stock-lock.json
+      - name: Test synthetic research contracts
+        run: |
+          python3 scripts/tests/test-cold-history-contract.py
+          PYTHONPATH=scripts/ci python3 scripts/tests/test_stage_b_contract.py
+  cold:
+    needs: preflight
+    if: needs.preflight.result == 'success' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/research/full-stock-cold-history-20270102' && github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Admit prior exact public checkpoint metadata
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/verify-stock-cold-admission.py artifact
+      - name: Checkout exact immutable public compiler source
+        uses: actions/checkout@v7
+        with:
+          ref: b88722c77662ab698087f796814165048d3a25d5
+          path: compiler-source
+          persist-credentials: false
+      - name: Download exact prior public checkpoint only
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 18461296317
+          run-id: 53285344156
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nuvio-stock-cold-history/transport
+          digest-mismatch: error
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      - uses: ./compiler-source/.github/actions/android-java27
+      - name: Prove synthetic private compile without private build cache
+        run: python3 scripts/ci/private-stock-cold.py --root compiler-source --scratch "$RUNNER_TEMP/nuvio-stock-cold-history"
+      # No artifact upload, cache action, or raw log publication after synthetic cold execution.
