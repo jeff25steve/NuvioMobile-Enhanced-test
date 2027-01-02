@@ -221,9 +221,17 @@ object MetaDetailsRepository {
             if (metadataRevision.value != expectedRevision) false else { action(); true }
         } == true
 
-    private fun captureCacheWriter(owner: MetadataAccessOwner): ((String, CachedMetaEntry) -> Boolean)? {
-        val writer = ownerSlot.read(owner) { cachedMetaByRequestKey.captureWriter() } ?: return null
-        return { key, entry ->
+    private class CacheAccess(
+        val scope: AddonReadScope,
+        val write: (String, CachedMetaEntry) -> Boolean,
+    )
+
+    private fun captureCacheAccess(owner: MetadataAccessOwner): CacheAccess? {
+        // A clear cannot pair a request from the old revision with a new writer.
+        val (scope, writer) = ownerSlot.read(owner) {
+            AddonReadScope(owner, metadataRevision.value) to cachedMetaByRequestKey.captureWriter()
+        } ?: return null
+        return CacheAccess(scope) { key, entry ->
             val current = entry.metaScreenMeta?.let { hasCurrentAddonRelatedSource(it) } != false
             val safeEntry = if (current) entry else entry.copy(metaScreenMeta = null, metaScreenSettingsFingerprint = null)
             ownerSlot.read(owner) { writer(key, safeEntry) } == true
@@ -271,8 +279,9 @@ object MetaDetailsRepository {
         val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         // The visible request may finish after an explicit cache clear, but its
         // old metadata must never become shared data in the new cache lifetime.
-        val readScope = AddonReadScope(owner, metadataRevision.value)
-        val cacheWrite = captureCacheWriter(owner) ?: return
+        val access = captureCacheAccess(owner) ?: return
+        val readScope = access.scope
+        val cacheWrite = access.write
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(owner, requestKey, ref, cacheWrite)
             return
@@ -922,9 +931,9 @@ object MetaDetailsRepository {
         // Explicit cache clears may preserve a visible same-owner request, but
         // a revoked owner's result must never return or repopulate shared data.
         // Capture the revision at admission, before any provider lookup can suspend.
-        val readScope = if (useCache) AddonReadScope(owner, metadataRevision.value) else null
-        val cacheWrite = if (cacheResult) captureCacheWriter(owner) else null
-        if (cacheResult && cacheWrite == null) return null
+        val access = if (cacheResult) captureCacheAccess(owner) ?: return null else null
+        val cacheWrite = access?.write
+        val readScope = if (useCache) access?.scope ?: AddonReadScope(owner, metadataRevision.value) else null
         if (useCache) {
             ownerSlot.read(owner) {
                 cachedMetaByRequestKey[requestKey]
