@@ -134,8 +134,13 @@ internal class ProviderProgressMetadataOverlay {
         val metadata = synchronized(lock) {
             if (this.source == source) metadataByKey.toMap() else emptyMap()
         }
-        val episodeLookups = requestedEpisodeLookups(entries, metadata)
         val projectedEntries = ArrayList<WatchProgressEntry>(entries.size)
+        if (metadata.isEmpty()) {
+            if (exclude == null) projectedEntries.addAll(entries)
+            else entries.filterNotTo(projectedEntries, exclude)
+            return projectedEntries
+        }
+        val episodeLookups = requestedEpisodeLookups(entries, metadata)
         for (entry in entries) {
             val key = entry.metadataKey()
             val projected = metadata[key]?.let { meta ->
