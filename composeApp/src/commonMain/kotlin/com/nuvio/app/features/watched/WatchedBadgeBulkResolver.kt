@@ -11,6 +11,7 @@ import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.tracking.effectiveWatchProgressSource
 import com.nuvio.app.features.tracking.providerId
+import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -73,17 +74,7 @@ suspend fun resolveWatchedBadgesBulk(
                     meta = meta,
                     todayIsoDate = todayIsoDate,
                     isEpisodeWatched = { episode ->
-                        val keys = watchedItemKeys(meta.type, meta.id, episode.season, episode.episode)
-                        if (keys.any(watchedKeys::contains)) {
-                            true
-                        } else {
-                            val episodeNumber = episode.episode
-                            if (episodeNumber != null) {
-                                com.nuvio.app.features.simkl.SimklAnimeWatchedFallback.isWatched(episode.id, episodeNumber)
-                            } else {
-                                false
-                            }
-                        }
+                        WatchingState.isEpisodeWatched(watchedKeys, meta.type, meta.id, episode)
                     },
                     isEpisodeCompleted = { episode ->
                         val playbackId = meta.episodePlaybackId(episode)

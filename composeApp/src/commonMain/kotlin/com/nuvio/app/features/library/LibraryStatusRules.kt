@@ -2,7 +2,7 @@ package com.nuvio.app.features.library
 
 import com.nuvio.app.features.tracking.TrackingListStatus
 import com.nuvio.app.features.watched.WatchedItem
-import com.nuvio.app.features.watched.watchedItemKeys
+import com.nuvio.app.features.watched.containsWatchedItem
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 
 internal object LibraryStatusRules {
@@ -20,7 +20,7 @@ internal object LibraryStatusRules {
                 item = item,
                 progress = progressById[item.id].orEmpty(),
                 watched = watchedById[item.id].orEmpty(),
-                isSeriesFullyWatched = watchedItemKeys(type = item.type, id = item.id).any(fullyWatchedSeriesKeys::contains),
+                isSeriesFullyWatched = fullyWatchedSeriesKeys.containsWatchedItem(item.type, item.id),
             )
         }
     }

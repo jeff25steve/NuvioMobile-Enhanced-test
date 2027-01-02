@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 
@@ -530,24 +531,12 @@ internal object LibraryReleaseCalendarCache {
             ) return@launch
             _state.value = initial.copy(isWarming = true)
             try {
+                val targetMonthKeys = setOf(monthKey)
                 val result = buildLibraryReleaseCalendarEvents(
                     items = items,
-                    targetMonthKeys = setOf(monthKey),
+                    targetMonthKeys = targetMonthKeys,
                     onSeriesProgress = { progress ->
-                        val latest = _state.value
-                        if (
-                            latest.cacheKey == cacheKey &&
-                            warmGeneration == requestedGeneration &&
-                            cacheKeyForResolved(resolveTargetItems(lastLibraryItems)) == cacheKey
-                        ) {
-                            _state.value = latest.copy(
-                                events = mergeLibraryCalendarSeriesProgress(
-                                    currentEvents = latest.events,
-                                    progress = progress,
-                                    targetMonthKeys = setOf(monthKey),
-                                ),
-                            )
-                        }
+                        publishSeriesProgress(progress, targetMonthKeys, cacheKey, requestedGeneration)
                     },
                 )
                 val latest = _state.value
@@ -643,7 +632,7 @@ internal object LibraryReleaseCalendarCache {
             } else {
                 null
             }
-            if (!isCurrentWarm(items, cacheKey, generation)) return
+            if (!isCurrentWarm(cacheKey, generation)) return
             val matchingPersisted = persisted?.takeIf { restored ->
                 shouldUseLibraryReleaseCalendarSnapshot(cacheKey, restored.cacheKey)
             }
@@ -655,7 +644,7 @@ internal object LibraryReleaseCalendarCache {
             )
 
             awaitLibraryAddonsSettled()
-            if (!isCurrentWarm(items, cacheKey, generation)) return
+            if (!isCurrentWarm(cacheKey, generation)) return
             val signature = currentLibraryAddonSignature(AddonRepository.uiState.value)
             val previousBuild = inMemory?.takeIf { it.isReady }
                 ?: matchingPersisted?.let { restored ->
@@ -688,18 +677,7 @@ internal object LibraryReleaseCalendarCache {
                     targetMonthKeys = targetMonthKeys,
                     onlySeriesKeys = retried,
                     onSeriesProgress = { progress ->
-                        if (isCurrentWarm(items, cacheKey, generation)) {
-                            val latest = _state.value
-                            if (latest.cacheKey == cacheKey) {
-                                _state.value = latest.copy(
-                                    events = mergeLibraryCalendarSeriesProgress(
-                                        currentEvents = latest.events,
-                                        progress = progress,
-                                        targetMonthKeys = targetMonthKeys,
-                                    ),
-                                )
-                            }
-                        }
+                        publishSeriesProgress(progress, targetMonthKeys, cacheKey, generation)
                     },
                 )
                 val recovered = retried - result.failedSeriesKeys
@@ -733,18 +711,7 @@ internal object LibraryReleaseCalendarCache {
                     targetMonthKeys = targetMonthKeys,
                     bypassMetaCacheFor = bypassMetaCacheFor,
                     onSeriesProgress = { progress ->
-                        if (isCurrentWarm(items, cacheKey, generation)) {
-                            val latest = _state.value
-                            if (latest.cacheKey == cacheKey) {
-                                _state.value = latest.copy(
-                                    events = mergeLibraryCalendarSeriesProgress(
-                                        currentEvents = latest.events,
-                                        progress = progress,
-                                        targetMonthKeys = targetMonthKeys,
-                                    ),
-                                )
-                            }
-                        }
+                        publishSeriesProgress(progress, targetMonthKeys, cacheKey, generation)
                     },
                 )
                 if (forceFull || addonsChanged) {
@@ -770,15 +737,15 @@ internal object LibraryReleaseCalendarCache {
                 )
             }
 
-            if (!isCurrentWarm(items, cacheKey, generation)) return
+            if (!isCurrentWarm(cacheKey, generation)) return
             _state.value = next
             persist(next) {
-                isCurrentWarm(items, cacheKey, generation) && _state.value == next
+                isCurrentWarm(cacheKey, generation) && _state.value == next
             }
             if (next.failedSeriesKeys.isEmpty()) resetRetry() else scheduleRetry()
         } finally {
             if (
-                isCurrentWarm(items, cacheKey, generation) &&
+                isCurrentWarm(cacheKey, generation) &&
                 _state.value.cacheKey == cacheKey &&
                 _state.value.isWarming
             ) {
@@ -787,8 +754,21 @@ internal object LibraryReleaseCalendarCache {
         }
     }
 
+    private fun publishSeriesProgress(
+        progress: LibraryCalendarSeriesProgress,
+        targetMonthKeys: Set<String>,
+        cacheKey: String,
+        generation: Long,
+    ) {
+        _state.update { latest ->
+            if (latest.cacheKey != cacheKey || warmGeneration != generation) return@update latest
+            latest.withSeriesProgress(progress, targetMonthKeys) {
+                isCurrentWarm(cacheKey, generation)
+            }
+        }
+    }
+
     private fun isCurrentWarm(
-        items: List<LibraryItem>,
         cacheKey: String,
         generation: Long,
     ): Boolean = shouldApplyLibraryCalendarWarmResult(
