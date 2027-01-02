@@ -25,10 +25,16 @@ internal class HomeNextUpHistory(
 
     fun watchedFor(id: String): List<WatchedItem> = watchedByTitle[id.trim()].orEmpty()
 
+    // Provider-owned playback remaps episode numbers only within the requested
+    // show. Local reconciliation also checks duplicate video IDs across shows.
+    fun forEpisodeMapping(id: String, providerOwnsCompletedHistory: Boolean): List<WatchProgressEntry> =
+        if (providerOwnsCompletedHistory) progressByTitle[id.trim()].orEmpty() else entries
+
     fun progressFor(id: String, prepared: List<WatchProgressEntry>): List<WatchProgressEntry> {
         val key = id.trim()
         // Providers may remap episodes, or the profile snapshot may have refreshed.
-        return if (prepared === entries) progressByTitle[key].orEmpty()
+        val scoped = progressByTitle[key].orEmpty()
+        return if (prepared === entries || prepared === scoped) scoped
         else prepared.filter { it.parentMetaId.trim() == key }
     }
 
