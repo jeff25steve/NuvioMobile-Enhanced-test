@@ -1,0 +1,82 @@
+import groovy.json.JsonOutput
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+abstract class PublicHostToolingRootsWitness implements BuildService<PublicHostToolingRootsWitness.Params>, OperationCompletionListener {
+    interface Params extends BuildServiceParameters {
+        ListProperty<String> getDeclaredRoots()
+        Property<String> getWitnessDirectory()
+    }
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent) || event.descriptor.taskPath != ':composeApp:compileAndroidMain') return
+        def result=event.result
+        if (!(result instanceof TaskSuccessResult) || result.fromCache || result.upToDate) return
+        try {
+            Path dir=Path.of(parameters.witnessDirectory.get()).toAbsolutePath().normalize()
+            if (!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS) || !dir.equals(dir.toRealPath())) return
+            byte[] data=(JsonOutput.toJson(parameters.declaredRoots.get())+'\n').getBytes(StandardCharsets.UTF_8)
+            if (data.length>16384) return
+            def permission=PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString('rw-------'))
+            def options=[StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS] as Set
+            Files.newByteChannel(dir.resolve('roots.json'),options,permission).withCloseable { channel ->
+                def buffer=ByteBuffer.wrap(data)
+                while(buffer.hasRemaining())channel.write(buffer)
+            }
+        } catch (Exception ignored) {
+            // Optional witness stays local. Missing witness does not alter host task outcome.
+        }
+    }
+}
+// Source-only protected-role research; no ordinary workflow enables this script.
+if (gradle.parent == null) {
+    gradle.projectsEvaluated {
+        try {
+            def top=gradle.rootProject
+            def args=gradle.startParameter
+            if (System.getenv('NUVIO_PUBLIC_HOST_TOOLING_WITNESS') != '1' ||
+                System.getenv('GITHUB_ACTIONS') != 'true' ||
+                System.getenv('GITHUB_REPOSITORY') != 'jeff25steve/NuvioMobile-Enhanced-test' ||
+                System.getenv('GITHUB_EVENT_NAME') != 'push' ||
+                System.getenv('GITHUB_REF') != 'refs/heads/research/public-host-tooling-witness-20270102' ||
+                top.name != 'Nuvio' ||
+                args.taskNames != [':composeApp:testAndroidHostTest'] ||
+                !args.buildCacheEnabled ||
+                args.projectProperties.get('nuvio.android.distribution') != 'playstore' ||
+                args.projectProperties.get('nuvio.ios.distribution') != 'appstore' ||
+                args.projectProperties.containsKey('nuvio.runtimeConfig.phase')) return
+            Path dir=Path.of(System.getenv('NUVIO_PUBLIC_HOST_WITNESS_DIR')).toAbsolutePath().normalize()
+            Path runner=Path.of(System.getenv('RUNNER_TEMP')).toAbsolutePath().normalize()
+            if (!dir.equals(runner.resolve('nuvio-public-host-tooling-witness'))||!dir.equals(dir.toRealPath()))return
+            def task=top.project(':composeApp').tasks.named('compileAndroidMain').get()
+            def root=top.layout.projectDirectory.asFile.toPath().toAbsolutePath().normalize()
+            def build=root.resolve('composeApp/build')
+            def roots=task.outputs.files.files.collect { f ->
+                def p=f.toPath().toAbsolutePath().normalize()
+                if (!p.startsWith(build) || p==build) throw new GradleException('Unexpected compiler output root')
+                root.relativize(p).toString()
+            }.sort()
+            if (roots.isEmpty() || roots.size()>64 || roots.toSet().size()!=roots.size()) return
+            def service=gradle.sharedServices.registerIfAbsent('publicHostToolingRootsWitness',PublicHostToolingRootsWitness) {
+                parameters.declaredRoots.set(roots)
+                parameters.witnessDirectory.set(dir.toString())
+            }
+            gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
+        } catch (Exception ignored) {
+            // Optional read-only observer must not suppress or replace ordinary host gate.
+        }
+    }
+}
