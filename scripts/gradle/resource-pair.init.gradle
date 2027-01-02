@@ -1,0 +1,182 @@
+// Exact public compiler pair only. No package, native, host, or private task.
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+if (gradle.parent == null) {
+  def reject={ String code -> println("RESOURCE_PAIR_DRY_REJECT="+code);throw new GradleException("Public resource pair diagnostic rejected") }
+  def mark={ String stage -> println("RESOURCE_PAIR_DRY_STAGE="+stage) }
+  def mode=System.getProperty("nuvio.resourcePair.mode")
+  def app=":composeApp:compileAndroidMain"
+  def resource=":composeResources:compileAndroidMain"
+  if (!(mode in ["baseline","modular"]) || gradle.startParameter.taskNames != [app] ||
+      !gradle.startParameter.dryRun || gradle.startParameter.buildCacheEnabled || gradle.startParameter.configurationCacheRequested || gradle.startParameter.offline || gradle.startParameter.configureOnDemand || !gradle.startParameter.excludedTaskNames.isEmpty() ||
+      gradle.startParameter.projectProperties.get("nuvio.runtimeConfig.phase")!="producer" ||
+      gradle.startParameter.projectProperties.get("nuvio.android.distribution")!="full" ||
+      gradle.startParameter.projectProperties.get("nuvio.ios.distribution")!="appstore" ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.incremental") ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.compiler.execution.strategy") ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.compiler.generateCompilerRefIndex") ||
+      System.getenv("GITHUB_ACTIONS")!="true") reject("invocation")
+  def rootText=System.getProperty("nuvio.resourcePair.root")
+  def root=new File(rootText).canonicalFile
+  if (root.path!=rootText || !java.nio.file.Files.notExists(new File(root,"local.properties").toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    reject("root")
+  mark("invocation")
+  gradle.settingsEvaluated { settings ->
+    if (settings.settingsDir.canonicalFile!=root || settings.rootProject.name!="Nuvio") reject("settings")
+    settings.buildCache.local { enabled=false;push=false }
+    if(settings.buildCache.remote!=null)settings.buildCache.remote.enabled=false
+    mark("settings")
+  }
+  def commonNames=["kmpPartiallyResolvedDependenciesChecker","checkKotlinCompilerVersion","checkKotlinGradlePluginConfigurationErrors",
+      "convertXmlValueResourcesForAndroidMain","copyNonXmlValueResourcesForAndroidMain","prepareComposeResourcesTaskForAndroidMain","generateResourceAccessorsForAndroidMain",
+      "convertXmlValueResourcesForCommonMain","copyNonXmlValueResourcesForCommonMain","prepareComposeResourcesTaskForCommonMain","generateResourceAccessorsForCommonMain",
+      "generateActualResourceCollectorsForAndroidMain","androidPreBuild","preAndroidMainBuild","generateAndroidMainEmptyResourceFiles",
+      "copyAndroidMainComposeResourcesToAndroidAssets","packageAndroidMainResources","parseAndroidMainLocalResources","generateAndroidMainRFile",
+      "generateComposeResClass","generateExpectResourceCollectorsForCommonMain","compileAndroidMain"] as Set
+  def appOnly=["downloadAudioSyncRuntime","generateAppVersionAbiStub","generateRuntimeConfigAbiStub"] as Set
+  def libraryOnly=["bundleAndroidMainClassesToCompileJar","bundleAndroidMainClassesToRuntimeJar"] as Set
+  gradle.taskGraph.whenReady { graph ->
+    def paths=graph.allTasks.collect{it.path}
+    def expected=commonNames.findAll{it!="checkKotlinCompilerVersion"}.collect{":composeApp:"+it} + appOnly.collect{":composeApp:"+it}
+    def allowed={ t -> t.project.path==":composeApp" ? (t.name in commonNames || t.name in appOnly) : t.project.path==":composeResources" ? (t.name in commonNames || t.name in libraryOnly) : false }
+    def baselineExpected=expected.sort()
+    def missing=mode=="baseline" ? baselineExpected-paths : [app,resource]-paths
+    def extra=mode=="baseline" ? paths-baselineExpected : graph.allTasks.findAll { !allowed(it) }.collect { it.path }
+    println("RESOURCE_PAIR_DRY_GRAPH="+paths.size()+","+missing.size()+","+extra.size())
+    if(paths.size()!=paths.toSet().size() || paths.size()>64 || missing.size()+extra.size()>32) reject("graph_inventory")
+    if(missing || extra) {
+      def known=mode=="baseline" ? baselineExpected : [app,resource]
+      missing.each { println("RESOURCE_PAIR_DRY_MISSING="+known.indexOf(it)) }
+      extra.each { if(!(it==~ /:[A-Za-z0-9_:\[\]-]{1,160}/))reject("graph_inventory");println("RESOURCE_PAIR_DRY_EXTRA="+java.security.MessageDigest.getInstance("SHA-256").digest(it.getBytes(java.nio.charset.StandardCharsets.UTF_8)).encodeHex()) }
+      reject("graph_delta")
+    }
+    mark("graph")
+    def compilerPaths=[app]
+    if(mode=="modular")compilerPaths.add(resource)
+    for (name in compilerPaths) {
+      def t=graph.allTasks.find{it.path==name}
+      if(t==null)reject("compiler_task")
+      def inputs
+      try { inputs=t.inputs.properties } catch(Exception ignored) { reject("compiler_input_evaluation") }
+      if(inputs['incrementalCompilationEnabled$kotlin_gradle_plugin_common']!=Boolean.TRUE) reject("compiler_incremental")
+      if(inputs['generateCompilerRefIndex$kotlin_gradle_plugin_common']!=Boolean.FALSE) reject("compiler_ref_index")
+    }
+    mark("compiler")
+    println("RESOURCE_PAIR_GRAPH="+JsonOutput.toJson(paths))
+    // Dry graph only: inspect the same ordered KotlinCompile libraries iterable
+    // used by pinned KGP 2.5.0. Missing project outputs are not compiler inputs yet.
+    def cpTask=graph.allTasks.find{it.path==app}
+    def cpBudget=[files:0,bytes:0L]
+    def cpHashFile={ File candidate ->
+      if(!candidate.isFile() || candidate.canonicalFile!=candidate.absoluteFile || java.nio.file.Files.isSymbolicLink(candidate.toPath())) reject("classpath_file")
+      def fileAttrs=java.nio.file.Files.readAttributes(candidate.toPath(),java.nio.file.attribute.BasicFileAttributes,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+      long byteCount=fileAttrs.size()
+      cpBudget.files++;cpBudget.bytes+=byteCount
+      if(byteCount<=0 || byteCount>512L*1024*1024 || cpBudget.files>100000 || cpBudget.bytes>3L*1024*1024*1024)reject("classpath_bound")
+      def fileDigest=java.security.MessageDigest.getInstance("SHA-256")
+      long fileRead=0L
+      candidate.withInputStream { bytesIn -> byte[] buf=new byte[65536];int readCount;while((readCount=bytesIn.read(buf))!=-1){fileRead+=readCount;if(fileRead>byteCount)reject("classpath_bound");fileDigest.update(buf,0,readCount)} }
+      def afterAttrs=java.nio.file.Files.readAttributes(candidate.toPath(),java.nio.file.attribute.BasicFileAttributes,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+      if(fileRead!=byteCount || afterAttrs.size()!=byteCount || !afterAttrs.isRegularFile() || afterAttrs.lastModifiedTime()!=fileAttrs.lastModifiedTime() || afterAttrs.fileKey()!=fileAttrs.fileKey())reject("classpath_file")
+      return [bytes:byteCount,sha:fileDigest.digest().encodeHex().toString()]
+    }
+    def cpArtifact={ File candidate ->
+      if(candidate.isFile())return [kind:"file",*:cpHashFile(candidate)]
+      if(!candidate.isDirectory() || candidate.canonicalFile!=candidate.absoluteFile)reject("classpath_file")
+      def children=[]
+      java.nio.file.Files.walk(candidate.toPath()).withCloseable { fileStream ->
+        def pathIterator=fileStream.iterator()
+        while(pathIterator.hasNext()) {
+          def childPath=pathIterator.next()
+          if(childPath==candidate.toPath())continue
+          if(java.nio.file.Files.isSymbolicLink(childPath))reject("classpath_file")
+          if(java.nio.file.Files.isRegularFile(childPath,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            if(children.size()>=50000) reject("classpath_bound")
+            String childRel=candidate.toPath().relativize(childPath).toString()
+            if(!(childRel==~ /[A-Za-z0-9_$.\/-]{1,512}/))reject("classpath_file")
+            children.add([path:childRel,*:cpHashFile(childPath.toFile())])
+          } else if(!java.nio.file.Files.isDirectory(childPath,java.nio.file.LinkOption.NOFOLLOW_LINKS))reject("classpath_file")
+        }
+      }
+      children.sort{it.path}
+      return [kind:"directory",files:children.size(),bytes:children.sum{it.bytes}?:0,sha:java.security.MessageDigest.getInstance("SHA-256").digest(JsonOutput.toJson(children).getBytes("UTF-8")).encodeHex().toString()]
+    }
+    def cpSettings=cpTask.project.extensions.getByName("kotlin").targets.getByName("android").compilations.getByName("main")
+    if(cpSettings.compileTaskProvider.name!="compileAndroidMain" || cpSettings.compileDependencyConfigurationName!="androidCompileClasspath")reject("classpath_config")
+    def cpCfg=cpTask.project.configurations.getByName(cpSettings.compileDependencyConfigurationName)
+    if(!cpCfg.canBeResolved)reject("classpath_config")
+    def cpResolution=cpCfg.incoming.resolutionResult
+    if(cpResolution.allDependencies.any{it instanceof UnresolvedDependencyResult})reject("classpath_resolution")
+    def cpCoordinate={ ModuleComponentIdentifier component ->
+      String coord="${component.group}:${component.module}:${component.version}".toString()
+      if(!(coord==~ /[A-Za-z0-9_.+:-]{3,240}/))reject("classpath_component")
+      return coord
+    }
+    def cpComponents=cpResolution.allComponents.collect{it.id}.findAll{it instanceof ModuleComponentIdentifier}.collect(cpCoordinate).toSet().sort()
+    if(cpComponents.size()>2048)reject("classpath_bound")
+    def cpResolved=cpCfg.incoming.artifactView { cpView -> cpView.componentFilter { it instanceof ModuleComponentIdentifier } }.artifacts
+    if(!cpResolved.failures.isEmpty() || cpResolved.artifacts.size()>2048)reject("classpath_resolution")
+    def cpHome=gradle.gradleUserHomeDir.canonicalFile.toPath()
+    def cpSdk=new File(System.getenv("ANDROID_HOME")).canonicalFile.toPath()
+    def cpJava=new File(System.getenv("JAVA_HOME")).canonicalFile.toPath()
+    def cpProject=root.toPath()
+    def cpExternal=[]
+    cpResolved.artifacts.each { cpItem ->
+      def cpExternalPath=cpItem.file.absoluteFile.toPath()
+      if(!cpExternalPath.startsWith(cpHome) && !cpExternalPath.startsWith(cpProject.resolve("tools/media3/repository")))reject("classpath_file")
+      if(!(cpItem.file.name==~ /[A-Za-z0-9_.$+-]{1,200}/))reject("classpath_file")
+      cpExternal.add([component:cpCoordinate(cpItem.id.componentIdentifier),name:cpItem.file.name,*:cpArtifact(cpItem.file)])
+    }
+    cpExternal.sort{it.component+"|"+it.name+"|"+it.sha}
+    println("RESOURCE_CP_COMPONENTS="+JsonOutput.toJson([components:cpComponents,artifacts:cpExternal]))
+    def cpLibraries
+    try { cpLibraries=cpTask.libraries.toList() } catch(Exception ignored) { reject("classpath_resolution") }
+    if(cpLibraries.isEmpty() || cpLibraries.size()>512)reject("classpath_bound")
+    def cpRows=[]
+    cpLibraries.eachWithIndex { File cpFile, int cpIndex ->
+      def cpPath=cpFile.absoluteFile.toPath()
+      if(cpFile.canonicalFile.toPath()!=cpPath || !(cpFile.name==~ /[A-Za-z0-9_.$+-]{1,200}/))reject("classpath_file")
+      def cpRole=null;def cpName=cpFile.name;def cpRel=null
+      if(cpPath.startsWith(cpProject)) {
+        cpRel=cpProject.relativize(cpPath).toString()
+        if(!(cpRel==~ /(?:composeApp\/(?:resources\/)?build|composeApp\/libs|libs|tools\/media3\/repository)\/[A-Za-z0-9_$.+\/-]{1,400}/))reject("classpath_file")
+        cpRole=cpRel.startsWith("composeApp/resources/build/") ? "resource_module" : (cpRel.startsWith("tools/media3/repository/") ? "media_public" : "app_public_generated")
+      } else if(cpPath.startsWith(cpHome))cpRole="gradle_public_artifact"
+      else if(cpPath.startsWith(cpSdk))cpRole="sdk_public"
+      else if(cpPath.startsWith(cpJava))cpRole="jdk_public"
+      else reject("classpath_file")
+      def cpValue
+      if(cpFile.exists())cpValue=cpArtifact(cpFile)
+      else {
+        if(!(cpRole in ["resource_module","app_public_generated"]))reject("classpath_file")
+        cpValue=[kind:"planned_missing"]
+      }
+      cpRows.add([position:cpIndex,role:cpRole,name:cpName,projectPath:cpRel,*:cpValue])
+    }
+    println("RESOURCE_CP_ORDER="+JsonOutput.toJson(cpRows))
+
+  }
+  def started=new java.util.concurrent.ConcurrentHashMap<String,Long>()
+  gradle.taskGraph.beforeTask { t -> if(!gradle.startParameter.dryRun)started[t.path]=System.nanoTime() }
+  gradle.taskGraph.afterTask { t,s ->
+    if(gradle.startParameter.dryRun)return
+    def status=s.failure!=null?"FAILED":(s.skipMessage in ["UP-TO-DATE","NO-SOURCE","FROM-CACHE","SKIPPED"])?s.skipMessage:s.skipped?"SKIPPED":s.didWork?"FRESH":"NO-WORK"
+    def start=started.remove(t.path)
+    if(start==null)throw new GradleException("Missing task timing")
+    def kind=[task:t.path,status:status,ms:Math.max(0L,(System.nanoTime()-start).intdiv(1000000L))]
+    if(s.failure!=null) {
+      // Only fixed JVM exception class names, no values/messages/stack or paths.
+      def types=[];def cause=s.failure
+      while(cause!=null && types.size()<8){types.add(cause.class.simpleName);cause=cause.cause}
+      kind.causes=types
+    }
+    println("RESOURCE_PAIR_STATUS="+JsonOutput.toJson(kind))
+    if(!(t.path in [app,resource]) || s.failure!=null)return
+    if(status!="FRESH")throw new GradleException("Compiler did not freshly execute")
+    def owner=t.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+    def dest=t.destinationDirectory.get().asFile.canonicalFile.toPath()
+    if(dest==owner || !dest.startsWith(owner))throw new GradleException("Compiler output escaped")
+    println("RESOURCE_PAIR_RESULT="+JsonOutput.toJson([task:t.path,destination:root.toPath().relativize(dest).toString()]))
+  }
+}

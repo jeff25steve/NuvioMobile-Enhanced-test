@@ -451,7 +451,7 @@ class AudioSubtitleSyncTest {
     }
 
     private fun loadWeights(): SileroVadWeights =
-        SileroVadWeights.read(File("src/commonMain/composeResources/files/silero_vad_v5_16k.bin").readBytes())
+        SileroVadWeights.read(File("resources/src/commonMain/composeResources/files/silero_vad_v5_16k.bin").readBytes())
 
     private fun referenceSignal(length: Int): FloatArray {
         var state = 12_345L

@@ -1,0 +1,76 @@
+name: Research stock public resource classpath diagnostic
+on:
+  push:
+    branches: [research/compose-resource-boundary-classpath-20270102]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: research-compose-resource-boundary-pair
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.event_name == 'push' && github.ref == 'refs/heads/research/compose-resource-boundary-classpath-20270102' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact control and test comparison contract
+        run: |
+          python3 control/scripts/ci/resource-pair-proof.py admit
+          python3 control/scripts/ci/resource-pair-proof.py self-test
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b88722c77662ab698087f796814165048d3a25d5
+          path: pair/baseline/repo
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: pair/modular/repo
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact public Media3 prior artifacts only
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: python3 control/scripts/ci/resource-pair-proof.py media-metadata
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: 18459995921
+          run-id: 53282284109
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nuvio-resource-pair-media/ui
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: 18460130478
+          run-id: 53282284109
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nuvio-resource-pair-media/exo
+          digest-mismatch: error
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Install exact Android SDK
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Fetch and verify exact pinned Java archive
+        run: bash pair/baseline/repo/scripts/ci/download-android-jdk27.sh "$RUNNER_TEMP/nuvio-temurin27.tar.gz"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: jdkfile
+          java-version: '27.0.1+100000004'
+          jdk-file: ${{ runner.temp }}/nuvio-temurin27.tar.gz
+          architecture: x64
+          force-download: true
+          cache-jdk: false
+      - name: Diagnose exact public stock classpath order without compiler execution
+        run: python3 control/scripts/ci/resource-pair-proof.py pair
+      # No source/cache/class/APK/private artifact or raw log publication.
