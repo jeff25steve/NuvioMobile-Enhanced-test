@@ -35,7 +35,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_full_build_waits_for_pinned_sdk_and_tools_before_gradle_use(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
-        before, group = workflow.split("\n      - parallel:\n")
+        before, group = workflow.split("\n      - parallel:\n", 1)
         group, after = group.split("\n      - name: ", 1)
         self.assertIn("Set up Java 21", before)
         self.assertIn("Install Android SDK 36", before)
@@ -138,6 +138,13 @@ class PrValidationWorkflowTests(unittest.TestCase):
         result = subprocess.run(
             ["python3", str(ROOT / "scripts/tests/test-pr-required-apk-gate.py")],
             capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_parallel_profile_group_contract_executes_actual_signing_verifier(self):
+        result = subprocess.run(
+            ["python3", str(ROOT / "scripts/tests/test-pr-parallel-profile-group.py")],
+            capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -684,17 +691,23 @@ class PrValidationWorkflowTests(unittest.TestCase):
                               "android-host-regression"):
             with self.subTest(workflow=workflow_name):
                 workflow = read(f".github/workflows/{workflow_name}.yml")
-                before, after = workflow.split("run: sh tools/media3/prepare-patched-ui-for-app-build.sh", 1)
-                self.assertIn("java-version: '21'", before)
-                self.assertIn("uses: ./.github/actions/android-java27", after)
-                self.assertNotIn("java-version: '17'", after)
-                self.assertNotIn("java-version: '21'", after)
-                self.assertNotIn("Gradle 9.9.3", after)
-                if workflow_name == "android-host-regression":
-                    self.assertLess(after.index("uses: ./.github/actions/android-java27"), after.index(":composeApp:testAndroidHostTest"))
-                if "Verify Java and Gradle toolchains" in after:
-                    self.assertIn("java.specification.version = 27", after)
-                    self.assertIn("Launcher JVM:[[:space:]]+27", after)
+                lanes = [workflow]
+                if workflow_name == "pr-full-debug-build":
+                    full, tail = workflow.split("\n  split-profile-build:", 1)
+                    profile = tail.split("\n  required-apk-verdict:", 1)[0]
+                    lanes = [full, profile]
+                for lane in lanes:
+                    before, after = lane.split("run: sh tools/media3/prepare-patched-ui-for-app-build.sh", 1)
+                    self.assertIn("java-version: '21'", before)
+                    self.assertIn("uses: ./.github/actions/android-java27", after)
+                    self.assertNotIn("java-version: '17'", after)
+                    self.assertNotIn("java-version: '21'", after)
+                    self.assertNotIn("Gradle 9.9.3", after)
+                    if workflow_name == "android-host-regression":
+                        self.assertLess(after.index("uses: ./.github/actions/android-java27"), after.index(":composeApp:testAndroidHostTest"))
+                    if "Verify Java and Gradle toolchains" in after:
+                        self.assertIn("java.specification.version = 27", after)
+                        self.assertIn("Launcher JVM:[[:space:]]+27", after)
 
     def test_android_java27_uses_one_pinned_verified_release(self):
         for workflow_name in ("pr-full-debug-build", "pr-playstore-debug-build",
@@ -702,7 +715,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
                               "android-host-regression"):
             with self.subTest(workflow=workflow_name):
                 workflow = read(f".github/workflows/{workflow_name}.yml")
-                expected_count = 2 if workflow_name == "android-startup-profile-benchmark" else 1
+                expected_count = 2 if workflow_name in ("android-startup-profile-benchmark", "pr-full-debug-build") else 1
                 self.assertEqual(workflow.count("uses: ./.github/actions/android-java27"), expected_count)
         action = read(".github/actions/android-java27/action.yml")
         self.assertIn("uses: actions/setup-java@v6", action)
