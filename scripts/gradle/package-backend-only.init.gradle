@@ -1,0 +1,31 @@
+// Research only: exactly one synthetic runtime backend task, never compiler/R8/native/sign/package.
+if (gradle.parent == null) {
+  def taskName=':androidApp:generatePackageRuntimeConfigBackend'
+  def rootText=System.getProperty('nuvio.package.root')
+  def projectText=System.getProperty('nuvio.package.project')
+  def reject={ String code -> println('NUVIO_BACKEND_PROBE_REJECT='+code);throw new GradleException('Synthetic backend probe rejected') }
+  def start=gradle.startParameter
+  if(!rootText || !projectText || start.dryRun || start.buildCacheEnabled || start.configurationCacheRequested || start.offline || start.configureOnDemand ||
+    start.taskNames!=[taskName] || !start.excludedTaskNames.isEmpty() ||
+    start.projectCacheDir?.canonicalFile!=new File(projectText).canonicalFile ||
+    start.projectProperties!=['nuvio.runtimeConfig.phase':'private','nuvio.android.distribution':'full','nuvio.ios.distribution':'appstore','kotlin.daemon.jvmargs':'-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'] || System.getenv('GITHUB_ACTIONS')!='true') reject('invocation')
+  def root=new File(rootText).canonicalFile
+  if(root.path!=rootText || !new File(root,'local.properties').isFile() || ['SENTRY_AUTH_TOKEN','SENTRY_ORG','SENTRY_PROJECT'].any { System.getenv(it)!=null }) reject('context')
+  println('NUVIO_BACKEND_PROBE_STAGE=invocation')
+  gradle.settingsEvaluated { settings ->
+    if(settings.rootProject.name!='Nuvio' || settings.settingsDir.canonicalFile!=root) reject('source')
+    settings.buildCache.local { enabled=false; push=false }
+    if(settings.buildCache.remote!=null) settings.buildCache.remote.enabled=false
+    println('NUVIO_BACKEND_PROBE_STAGE=settings')
+  }
+  gradle.taskGraph.whenReady { graph ->
+    if(graph.allTasks.collect { it.path }!=[taskName]) reject('graph')
+    println('NUVIO_BACKEND_PROBE_STAGE=graph')
+  }
+  gradle.taskGraph.afterTask { task,state ->
+    if(task.path==taskName) {
+      if(state.failure!=null || state.skipped || !state.didWork) reject('backend_outcome')
+      println('NUVIO_BACKEND_PROBE_EXECUTED=1')
+    }
+  }
+}

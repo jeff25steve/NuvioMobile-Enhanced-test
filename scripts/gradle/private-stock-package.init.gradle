@@ -1,0 +1,89 @@
+// Dry-only synthetic package graph diagnostic; no app task execution or state reuse claim.
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.nio.charset.StandardCharsets
+if (gradle.parent == null) {
+  def reject = { String code ->
+    println('NUVIO_PACKAGE_DRY_REJECT='+code)
+    throw new GradleException('Synthetic package dry diagnostic rejected')
+  }
+  def requested = [':androidApp:assembleFullBenchmarkRelease',':baselineProfile:assembleFullBenchmarkRelease']
+  def compile = ':composeApp:compileAndroidMain'
+  def r8 = ':androidApp:minifyFullBenchmarkReleaseWithR8'
+  def rootText = System.getProperty('nuvio.package.root')
+  def projectText = System.getProperty('nuvio.package.project')
+  def graphText = System.getProperty('nuvio.package.graph')
+  def start=gradle.startParameter
+  if(!rootText || !projectText || !graphText || !start.dryRun || start.buildCacheEnabled ||
+      start.configurationCacheRequested || start.offline || start.configureOnDemand ||
+      !start.excludedTaskNames.isEmpty() || start.taskNames!=requested ||
+      start.projectProperties != ['nuvio.runtimeConfig.phase':'private','nuvio.android.distribution':'full',
+        'nuvio.ios.distribution':'appstore','kotlin.daemon.jvmargs':'-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'] ||
+      start.projectCacheDir?.canonicalFile != new File(projectText).canonicalFile || System.getenv('GITHUB_ACTIONS')!='true') reject('invocation')
+  def root=new File(rootText).canonicalFile
+  if(root.path!=rootText || !new File(root,'local.properties').isFile() ||
+      ['SENTRY_AUTH_TOKEN','SENTRY_ORG','SENTRY_PROJECT'].any { System.getenv(it)!=null }) reject('context')
+  println('NUVIO_PACKAGE_DRY_STAGE=invocation')
+  gradle.settingsEvaluated { settings ->
+    if(settings.rootProject.name!='Nuvio' || settings.settingsDir.canonicalFile!=root) reject('source')
+    settings.buildCache.local { enabled=false; push=false }
+    if(settings.buildCache.remote!=null) settings.buildCache.remote.enabled=false
+    println('NUVIO_PACKAGE_DRY_STAGE=settings')
+  }
+  gradle.taskGraph.whenReady { graph ->
+    def expected=new JsonSlurper().parseText(graphText)
+    def paths=graph.allTasks.collect { it.path }.sort()
+    if(!(expected instanceof List) || expected.size()!=148 || expected.toSet().size()!=148 || paths.size()>512 || paths.size()!=paths.toSet().size()) reject('graph_inventory')
+    def missing=(expected-paths).sort();def extra=(paths-expected).sort()
+    def hash={ String v -> MessageDigest.getInstance('SHA-256').digest(v.getBytes(StandardCharsets.UTF_8)).encodeHex().toString() }
+    println('NUVIO_PACKAGE_DRY_GRAPH='+paths.size()+','+missing.size()+','+extra.size())
+    // Only expected task indices and SHA256 of bounded public task identifier leave private logs.
+    if(missing.size()+extra.size()>32) reject('graph_inventory')
+    missing.each { println('NUVIO_PACKAGE_DRY_MISSING='+expected.indexOf(it)) }
+    extra.each { if(!(it==~ /:[A-Za-z0-9_:-]{1,160}/) && !(it in [':androidApp:buildCMakeRelWithDebInfo[arm64-v8a]',':androidApp:configureCMakeRelWithDebInfo[arm64-v8a]'])) reject('graph_inventory');println('NUVIO_PACKAGE_DRY_EXTRA='+hash(it)) }
+    if(missing || extra) reject('graph_delta')
+    def task=graph.allTasks.find { it.path==compile }
+    if(task==null) reject('compiler_task')
+    try {
+      if(task.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common']!=Boolean.FALSE) reject('compiler_reference_index')
+      if(task.inputs.properties['incrementalCompilationEnabled$kotlin_gradle_plugin_common']!=Boolean.TRUE) reject('compiler_incremental')
+    } catch (GradleException e) { throw e } catch (Exception ignored) { reject('compiler_input_evaluation') }
+    println('NUVIO_PACKAGE_DRY_STAGE=compiler')
+    def r8Task=graph.allTasks.find { it.path==r8 }
+    if(r8Task==null) reject('r8_task')
+    def sentry
+    try { sentry=r8Task.project.extensions.getByName('sentry') } catch(Exception ignored) { reject('sentry_extension') }
+    ['autoUploadProguardMapping','uploadNativeSymbols','autoUploadNativeSymbols','includeNativeSources','includeSourceContext','autoUploadSourceContext','telemetry'].eachWithIndex { field,index ->
+      def value
+      try { value=sentry."$field".get() } catch(Exception ignored) { reject('sentry_property_'+index) }
+      if(value!=Boolean.FALSE) reject('sentry_property_'+index)
+    }
+    try { if(sentry.authToken.isPresent()) reject('sentry_authorization') } catch(GradleException e) { throw e } catch(Exception ignored) { reject('sentry_authorization') }
+    println('NUVIO_PACKAGE_DRY_STAGE=sentry')
+    // Actual public-root provider metadata only; this dry graph schedules no task execution.
+    def ancestry=[];def c=r8Task.class
+    while(c!=null){ ancestry.add(c.name);c=c.superclass }
+    if(!ancestry.contains('com.android.build.gradle.internal.tasks.BaseR8Task') || !ancestry.contains('com.android.build.gradle.internal.tasks.R8Task') ||
+       r8Task.shrinkingWithDynamicFeatures.get()!=Boolean.FALSE) reject('provider_type')
+    def depPaths
+    try { depPaths=r8Task.classes.buildDependencies.getDependencies(r8Task).collect { it.path }.sort() } catch(Exception ignored) { reject('provider_dependencies') }
+    if(depPaths.size()>148 || depPaths.toSet().size()!=depPaths.size() || !(expected.containsAll(depPaths))) reject('provider_dependency_inventory')
+    println('NUVIO_PACKAGE_DRY_PROVIDER_DEPS='+depPaths.collect { expected.indexOf(it) }.join(','))
+    def roots
+    try { roots=r8Task.classes.files.collect { it.absoluteFile.path }.sort() } catch(Exception ignored) { reject('provider_resolution') }
+    if(roots.size()>4096 || roots.size()==0) reject('provider_root_inventory')
+    def helperText=System.getProperty('nuvio.package.closureHelper')
+    def helper=helperText==null?null:new File(helperText).canonicalFile
+    def backend=new File(root,'androidApp/build/generated/runtime-config-abi-v1/package/backend.jar')
+    if(helper==null || helper.path!=helperText || !helper.isFile() || !backend.isFile()) reject('provider_context')
+    def child=new ProcessBuilder('/usr/bin/python3',helper.path).redirectErrorStream(true).start()
+    try {
+      child.outputStream.withWriter('UTF-8') { it.write(groovy.json.JsonOutput.toJson([roots:roots,backend:backend.absolutePath])) }
+      if(!child.waitFor(90,java.util.concurrent.TimeUnit.SECONDS)) reject('provider_bound')
+      def output=new String(child.inputStream.readNBytes(4097),'UTF-8').trim()
+      if(!(child.exitValue() in [0,1]) || output.length()>4096 || !output.startsWith('PACKAGE_CLOSURE_DIAGNOSTIC ') || output.contains('\n') || output.contains('\r')) reject('provider_diagnostic')
+      println(output)
+    } finally { if(child.isAlive()) child.destroyForcibly() }
+    println('NUVIO_PACKAGE_DRY_ADMITTED=148')
+  }
+}
