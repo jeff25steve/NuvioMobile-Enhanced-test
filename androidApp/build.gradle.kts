@@ -1,21 +1,9 @@
 import com.nuvio.build.resetRustAndroidJniOutput
 import com.nuvio.build.validateRustAndroidJniOutputs
+import com.nuvio.build.GenerateAppVersionBackend
+import com.nuvio.build.resolveAppVersion
 import java.util.Properties
 import javax.inject.Inject
-
-fun readXcconfigValue(file: File, key: String): String? {
-    if (!file.exists()) return null
-    return file.readLines()
-        .asSequence()
-        .map(String::trim)
-        .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
-        .map { line ->
-            val separatorIndex = line.indexOf('=')
-            line.substring(0, separatorIndex).trim() to line.substring(separatorIndex + 1).trim()
-        }
-        .firstOrNull { (entryKey, _) -> entryKey == key }
-        ?.second
-}
 
 plugins {
     alias(libs.plugins.androidApplication)
@@ -42,12 +30,17 @@ val sentryOrg = envOrLocalProperty("SENTRY_ORG")
 val sentryProject = envOrLocalProperty("SENTRY_PROJECT")
 val sentryMappingUploadEnabled = sentryAuthToken != null && sentryOrg != null && sentryProject != null
 val appVersionConfigFile = rootProject.file("iosApp/Configuration/Version.xcconfig")
-val releaseAppVersionName = providers.gradleProperty("nuvio.app.versionName").orNull
-    ?: readXcconfigValue(appVersionConfigFile, "MARKETING_VERSION")
-    ?: error("MARKETING_VERSION is missing from ${appVersionConfigFile.path}")
-val releaseAppVersionCode = readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
-    ?.toIntOrNull()
-    ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
+val releaseAppVersion = resolveAppVersion(
+    appVersionConfigFile,
+    providers.gradleProperty("nuvio.app.versionName").orNull,
+)
+val releaseAppVersionName = releaseAppVersion.name
+val releaseAppVersionCode = releaseAppVersion.code
+val generatePackageAppVersionBackend = tasks.register<GenerateAppVersionBackend>("generatePackageAppVersionBackend") {
+    versionName.set(releaseAppVersionName)
+    versionCode.set(releaseAppVersionCode)
+    outputJar.set(layout.buildDirectory.file("generated/app-version-abi/package/backend.jar"))
+}
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
 // ABI splits are for installable production release outputs only. AndroidX's
 // benchmarkRelease and nonMinifiedRelease variants are profiling/test builds;
@@ -453,6 +446,7 @@ sentry {
 
 dependencies {
     implementation(project(":composeApp"))
+    runtimeOnly(files(generatePackageAppVersionBackend.flatMap { it.outputJar }).builtBy(generatePackageAppVersionBackend))
     baselineProfile(project(":baselineProfile"))
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.appcompat)

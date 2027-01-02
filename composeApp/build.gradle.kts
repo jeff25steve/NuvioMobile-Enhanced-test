@@ -1,4 +1,8 @@
+import com.nuvio.build.GenerateAppVersionAbiStub
+import com.nuvio.build.GenerateAppVersionBackend
+import com.nuvio.build.GenerateIosAppVersion
 import com.nuvio.build.OutlineStringLayoutsTask
+import com.nuvio.build.resolveAppVersion
 import com.nuvio.build.toKotlinStringLiteral
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
@@ -26,12 +30,6 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
 
     @get:InputFiles
     abstract val localPropertiesFile: RegularFileProperty
-
-    @get:Input
-    abstract val appVersionName: Property<String>
-
-    @get:Input
-    abstract val appVersionCode: Property<Int>
 
     @get:Input
     abstract val supabaseUrl: Property<String>
@@ -178,20 +176,6 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
 
-        outDir.resolve("com/nuvio/app/core/build").apply {
-            mkdirs()
-            resolve("AppVersionConfig.kt").writeText(
-                """
-                |package com.nuvio.app.core.build
-                |
-                |object AppVersionConfig {
-                |    const val VERSION_NAME = ${appVersionName.get().toKotlinStringLiteral()}
-                |    const val VERSION_CODE = ${appVersionCode.get()}
-                |}
-                """.trimMargin()
-            )
-        }
-
         outDir.resolve("com/nuvio/app/features/settings").apply {
             mkdirs()
             resolve("CommunityConfig.kt").writeText(
@@ -208,20 +192,6 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
     }
-}
-
-fun readXcconfigValue(file: File, key: String): String? {
-    if (!file.exists()) return null
-    return file.readLines()
-        .asSequence()
-        .map(String::trim)
-        .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
-        .map { line ->
-            val separatorIndex = line.indexOf('=')
-            line.substring(0, separatorIndex).trim() to line.substring(separatorIndex + 1).trim()
-        }
-        .firstOrNull { (entryKey, _) -> entryKey == key }
-        ?.second
 }
 
 plugins {
@@ -243,15 +213,15 @@ val supabaseProps = Properties().apply {
     if (propsFile.exists()) propsFile.inputStream().use { load(it) }
 }
 val appVersionConfigFile = rootProject.file("iosApp/Configuration/Version.xcconfig")
-val releaseAppVersionName = providers.gradleProperty("nuvio.app.versionName").orNull
-    ?: readXcconfigValue(appVersionConfigFile, "MARKETING_VERSION")
-    ?: error("MARKETING_VERSION is missing from ${appVersionConfigFile.path}")
+val releaseAppVersion = resolveAppVersion(
+    appVersionConfigFile,
+    providers.gradleProperty("nuvio.app.versionName").orNull,
+)
+val releaseAppVersionName = releaseAppVersion.name
 val iosReleaseDisabledPhases = providers.gradleProperty("nuvio.ios.releaseDisablePhases").orNull
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-val releaseAppVersionCode = readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
-    ?.toIntOrNull()
-    ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
+val releaseAppVersionCode = releaseAppVersion.code
 val iosDistribution = (
     providers.gradleProperty("nuvio.ios.distribution").orNull
         ?: System.getenv("NUVIO_IOS_DISTRIBUTION")
@@ -269,7 +239,24 @@ val iosDistributionSourceDir = if (iosDistribution == "full") {
 val iosFrameworkBundleId = "com.nuvio.media"
 val nuvioEngineAppleFramework = rootProject.file("../nuvio-engine/platform/apple/NuvioEngine.xcframework")
 val fullCommonSourceDir = project.file("src/fullCommonMain/kotlin")
-val generatedRuntimeConfigDir = layout.buildDirectory.dir("generated/runtime-config/kotlin")
+// A new legacy root avoids stale generated AppVersionConfig.kt after migration.
+val generatedRuntimeConfigDir = layout.buildDirectory.dir("generated/runtime-config/legacy-kotlin")
+val generatedIosAppVersionDir = layout.buildDirectory.dir("generated/app-version-abi/ios-kotlin")
+val generateAppVersionAbiStub = tasks.register<GenerateAppVersionAbiStub>("generateAppVersionAbiStub") {
+    outputJar.set(layout.buildDirectory.file("generated/app-version-abi/stub/backend.jar"))
+}
+val generateHostAppVersionBackend = tasks.register<GenerateAppVersionBackend>("generateHostAppVersionBackend") {
+    versionName.set(releaseAppVersionName)
+    versionCode.set(releaseAppVersionCode)
+    outputJar.set(layout.buildDirectory.file("generated/app-version-abi/host/backend.jar"))
+}
+val generateIosAppVersion = tasks.register<GenerateIosAppVersion>("generateIosAppVersion") {
+    versionName.set(releaseAppVersionName)
+    versionCode.set(releaseAppVersionCode)
+    outputFile.set(generatedIosAppVersionDir.map {
+        it.file("com/nuvio/app/core/build/AppVersionConfig.kt")
+    })
+}
 val requestedGradleTasks = gradle.startParameter.taskNames.map { taskName ->
     taskName.substringAfterLast(':').lowercase()
 }
@@ -328,8 +315,6 @@ fun runtimeConfigBoolean(key: String, default: Boolean): Boolean =
 val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generateRuntimeConfigs") {
     outputDir.set(generatedRuntimeConfigDir)
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
-    appVersionName.set(releaseAppVersionName)
-    appVersionCode.set(releaseAppVersionCode)
     supabaseUrl.set(runtimeConfigValue("NUVIO_SUPABASE_URL"))
     supabaseAnonKey.set(runtimeConfigValue("NUVIO_SUPABASE_ANON_KEY"))
     supabaseFallbackUrl.set(runtimeConfigValue("NUVIO_SUPABASE_FALLBACK_URL"))
@@ -471,6 +456,7 @@ kotlin {
                 defaultSourceSet.kotlin.srcDir(fullCommonSourceDir)
             }
             defaultSourceSet.kotlin.srcDir(project.file(iosDistributionSourceDir))
+            defaultSourceSet.kotlin.srcDir(files(generatedIosAppVersionDir).builtBy(generateIosAppVersion))
             defaultSourceSet.dependencies {
                 implementation(libs.ktor.client.darwin)
                 if (iosDistribution == "full") {
@@ -538,6 +524,7 @@ kotlin {
             }
 
             dependencies {
+                compileOnly(files(generateAppVersionAbiStub.flatMap { it.outputJar }).builtBy(generateAppVersionAbiStub))
                 implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))
                 implementation(libs.compose.uiToolingPreview)
                 implementation(libs.androidx.appcompat)
@@ -593,6 +580,7 @@ kotlin {
         }
         val androidHostTest = getByName("androidHostTest") {
             dependencies {
+                runtimeOnly(files(generateHostAppVersionBackend.flatMap { it.outputJar }).builtBy(generateHostAppVersionBackend))
                 implementation("org.robolectric:robolectric:4.18.1")
                 implementation("io.mockk:mockk:1.13.12")
                 implementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeLibraries.get()}")
@@ -691,6 +679,9 @@ if (stringLayouts != "false") {
 // android-all-instrumented runtime is not fetched from the rate-limited repo1 endpoint.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     if (name == "testAndroidHostTest") {
+        // Test-only expected pair; never in the Android main compilation.
+        systemProperty("nuvio.test.appVersionName", releaseAppVersionName)
+        systemProperty("nuvio.test.appVersionCode", releaseAppVersionCode.toString())
         systemProperty(
             "robolectric.dependency.repo.url",
             "https://maven-central-eu.storage-download.googleapis.com/maven2/",
