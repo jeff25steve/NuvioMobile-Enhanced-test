@@ -1,0 +1,44 @@
+// Research only. No private cache-enabled phase, no package or backend tasks.
+import groovy.json.JsonOutput
+if (gradle.parent == null) {
+  def mode = System.getProperty('nuvio.transition.mode')
+  def rootText = System.getProperty('nuvio.transition.root')
+  if (!(mode in ['transition','cold']) || !rootText || gradle.startParameter.dryRun ||
+      gradle.startParameter.buildCacheEnabled || !gradle.startParameter.excludedTaskNames.isEmpty() ||
+      gradle.startParameter.taskNames != [':composeApp:compileAndroidMain'] ||
+      gradle.startParameter.projectProperties.get('nuvio.runtimeConfig.phase') != 'private' ||
+      gradle.startParameter.projectProperties.get('nuvio.android.distribution') != 'full' ||
+      gradle.startParameter.projectProperties.get('nuvio.ios.distribution') != 'appstore' ||
+      gradle.startParameter.projectProperties.get('kotlin.compiler.generateCompilerRefIndex') != 'false' ||
+      System.getenv('GITHUB_ACTIONS') != 'true') throw new GradleException('Invalid synthetic private compile admission')
+  def root = new File(rootText).canonicalFile
+  if (root.path != rootText || !new File(root,'local.properties').isFile()) throw new GradleException('Invalid synthetic private root')
+  gradle.settingsEvaluated { settings ->
+    if (settings.rootProject.name != 'Nuvio' || settings.settingsDir.canonicalFile != root) throw new GradleException('Invalid donor checkout')
+    settings.buildCache.local { enabled = false; push = false }
+    if (settings.buildCache.remote != null) settings.buildCache.remote.enabled = false
+  }
+  gradle.taskGraph.whenReady { graph ->
+    def paths = graph.allTasks.collect { it.path }
+    def exact = JsonOutput.toJson(paths.sort())
+    if (exact != System.getProperty('nuvio.transition.graph')) throw new GradleException('Unexpected synthetic private task graph')
+    def task = graph.allTasks.find { it.path == ':composeApp:compileAndroidMain' }
+    if (task == null || task.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common'] != Boolean.FALSE) throw new GradleException('Unexpected compiler input')
+    println('NUVIO_STAGE_A_PRIVATE_GRAPH=' + exact)
+  }
+  gradle.taskGraph.afterTask { task, state ->
+    if (task.path != ':composeApp:compileAndroidMain' || state.failure != null) return
+    def fresh = !state.skipped && state.didWork
+    def uptodate = state.skipMessage == 'UP-TO-DATE'
+    if ((mode == 'transition' ? !uptodate : !fresh) || !task.hasProperty('destinationDirectory')) throw new GradleException('Wrong private compiler outcome')
+    def destination = task.destinationDirectory.get().asFile.canonicalFile
+    def base = root.toPath().resolve('composeApp/build')
+    def declared = task.outputs.files.files.collect { x ->
+      def actual = x.canonicalFile
+      if (!actual.toPath().startsWith(base) || actual.toPath()==base) throw new GradleException('Unexpected declared output')
+      root.toPath().relativize(actual.toPath()).toString()
+    }.sort()
+    if (!destination.toPath().startsWith(base) || destination.toPath()==base) throw new GradleException('Unexpected destination')
+    println('NUVIO_STAGE_A_PRIVATE_COMPILE=' + JsonOutput.toJson([mode:mode,outcome:uptodate?'UP-TO-DATE':'SUCCESS',destination:root.toPath().relativize(destination.toPath()).toString(),declaredOutputs:declared]))
+  }
+}
