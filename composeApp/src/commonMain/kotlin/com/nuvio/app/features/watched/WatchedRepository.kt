@@ -19,6 +19,7 @@ import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.tracking.effectiveWatchProgressSource
 import com.nuvio.app.features.tracking.providerId
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
+import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watching.sync.SupabaseWatchedSyncAdapter
 import com.nuvio.app.features.watching.sync.WatchedDeltaEvent
 import com.nuvio.app.features.watching.sync.WatchedSyncAdapter
@@ -1100,10 +1101,8 @@ object WatchedRepository {
         return providerExtraWatchedKeys[providerId]?.let { extraKeys -> keys.any(extraKeys::contains) } == true
     }
 
-    fun isFullyWatchedSeries(id: String, type: String): Boolean {
-        val keys = watchedItemKeys(type = type, id = id)
-        return keys.any(_fullyWatchedSeriesKeys.value::contains)
-    }
+    fun isFullyWatchedSeries(id: String, type: String): Boolean =
+        _fullyWatchedSeriesKeys.value.containsWatchedItem(type, id)
 
     fun reconcileSeriesWatchedState(
         meta: MetaDetails,
@@ -1143,17 +1142,7 @@ object WatchedRepository {
         meta: MetaDetails,
         todayIsoDate: String,
         isEpisodeWatched: (MetaVideo) -> Boolean = { episode ->
-            val keys = watchedItemKeys(meta.type, meta.id, episode.season, episode.episode)
-            if (keys.any(_uiState.value.watchedKeys::contains)) {
-                true
-            } else {
-                val episodeNumber = episode.episode
-                if (episodeNumber != null) {
-                    com.nuvio.app.features.simkl.SimklAnimeWatchedFallback.isWatched(episode.id, episodeNumber)
-                } else {
-                    false
-                }
-            }
+            WatchingState.isEpisodeWatched(_uiState.value.watchedKeys, meta.type, meta.id, episode)
         },
         isEpisodeCompleted: (MetaVideo) -> Boolean = { false },
     ): Boolean {

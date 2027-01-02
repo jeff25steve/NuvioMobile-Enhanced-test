@@ -3,14 +3,9 @@ package com.nuvio.app.features.tmdb
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.network.InFlightRequests
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -65,51 +60,7 @@ internal fun buildTmdbRequest(
     )
 }
 
-/** In-flight only: no retained responses, credentials or independent background work.
- * Each caller retains its own cancellation; followers retry admission only if their
- * transport leader was cancelled. Different URL/auth tuples never share a response.
- */
-internal class TmdbInFlightRequests(private val maxEntries: Int = 64) {
-    private val lock = SynchronizedObject()
-    private val active = mutableMapOf<TmdbApplicationRequest, CompletableDeferred<String>>()
-
-    suspend fun get(request: TmdbApplicationRequest, load: suspend () -> String): String {
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            var leader = false
-            val flight = synchronized(lock) {
-                active[request] ?: if (active.size < maxEntries) {
-                    CompletableDeferred<String>().also {
-                        active[request] = it
-                        leader = true
-                    }
-                } else null
-            }
-            if (flight == null) return load()
-            if (!leader) {
-                try {
-                    return flight.await()
-                } catch (_: CancellationException) {
-                    // A cancelled follower exits here; an independently active
-                    // follower can replace the retired leader.
-                    currentCoroutineContext().ensureActive()
-                    continue
-                }
-            }
-
-            try {
-                val response = load()
-                synchronized(lock) { active.remove(request) }
-                flight.complete(response)
-                return response
-            } catch (failure: Throwable) {
-                synchronized(lock) { active.remove(request) }
-                flight.completeExceptionally(failure)
-                throw failure
-            }
-        }
-    }
-}
+internal typealias TmdbInFlightRequests = InFlightRequests<TmdbApplicationRequest, String>
 
 private val tmdbInFlightRequests = TmdbInFlightRequests()
 

@@ -107,7 +107,7 @@ import com.nuvio.app.features.servers.serverDownloadMessage
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watched.WatchedRepository
-import com.nuvio.app.features.watched.watchedItemKeys
+import com.nuvio.app.features.watched.containsWatchedItem
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import com.nuvio.app.navigation.LocalNativeNavigationBarHidden
 import kotlinx.coroutines.CancellationException
@@ -272,12 +272,12 @@ fun StreamsScreen(
     val heroArtwork = episodeThumbnail?.takeIf { isEpisode && it.isNotBlank() }
         ?: background?.takeIf { it.isNotBlank() }
         ?: poster?.takeIf { it.isNotBlank() }
-    val isEpisodeWatched = episodeProgress?.isEffectivelyCompleted == true || watchedItemKeys(
+    val isEpisodeWatched = episodeProgress?.isEffectivelyCompleted == true || watchedUiState.watchedKeys.containsWatchedItem(
         type = parentMetaType,
         id = parentMetaId,
         season = seasonNumber,
         episode = episodeNumber,
-    ).any(watchedUiState.watchedKeys::contains)
+    )
     val blurEpisodeThumbnail = metaScreenSettings.blurUnwatchedEpisodes &&
         isEpisode &&
         !isEpisodeWatched &&

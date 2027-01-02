@@ -1,7 +1,5 @@
 package com.nuvio.app.features.player
 
-import com.nuvio.app.features.watching.application.WatchingState
-import com.nuvio.app.features.home.MetaPreview
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalAnimationApi
@@ -141,7 +139,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     }
     val showP2pRebufferStats = isP2pPlaybackActive &&
         initialLoadCompleted &&
-        playbackSnapshot.isLoading &&
+        playbackBindings.isLoading &&
         p2pStats != null &&
         !p2pSettingsUiState.hideTorrentStats
     val p2pRebufferMessage = when {
@@ -619,11 +617,11 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         },
         headers = activeSourceHeaders,
     )
-    val seekPreviewHasDuration by remember(seekPreview) { derivedStateOf { playbackSnapshot.durationMs > 0L } }
+    val seekPreviewHasDuration = playbackBindings.durationMs > 0L
     val seekPreviewSpeculationVisible = controlsVisible && !playerControlsLocked && !isInPip &&
         !isMiniPresentation && !isLiveTvPlayback && activeTorrentInfoHash == null &&
         playerSettingsUiState.seekPreviewEnabled
-    LaunchedEffect(seekPreview, seekPreviewHasDuration, playbackSnapshot.isLoading, seekPreviewSpeculationVisible) {
+    LaunchedEffect(seekPreview, seekPreviewHasDuration, playbackBindings.isLoading, seekPreviewSpeculationVisible) {
         seekPreview?.playbackBuffering = playbackSnapshot.isLoading
         seekPreview?.setSpeculationAllowed(seekPreviewSpeculationVisible)
         if (seekPreviewHasDuration && !playbackSnapshot.isLoading && seekPreviewSpeculationVisible) {
@@ -633,13 +631,10 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val userRatingTarget = currentUserRatingTarget()
     val canRate = rememberCanRate(userRatingTarget)
     val userRating = rememberUserRating(userRatingTarget.takeIf { canRate })
-    val liveTvEpgNowMillis = rememberLiveTvEpgNowMillis()
-    LaunchedEffect(isLiveTvPlayback) {
-        if (isLiveTvPlayback) LiveTvRepository.ensureChannelsLoaded()
-    }
-    val liveTvEpgState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
     val liveTvNowProgramTitle = if (isLiveTvPlayback) {
-        activeVideoId?.let { channelId -> liveTvEpgState.epgPrograms[channelId] }
+        LaunchedEffect(Unit) { LiveTvRepository.ensureChannelsLoaded() }
+        val liveTvEpgNowMillis = rememberLiveTvEpgNowMillis()
+        activeVideoId?.let { channelId -> liveTvUiState?.epgPrograms?.get(channelId) }
             ?.currentProgram(liveTvEpgNowMillis)
             ?.title
     } else {
@@ -976,8 +971,6 @@ private fun BoxScope.RenderPlaybackOverlays(
         } else {
             Snapshot.withoutReadObservation { playbackSnapshot }
         }
-        val snapshotIsLoading by remember(runtime) { derivedStateOf { playbackSnapshot.isLoading } }
-        val snapshotDurationMs by remember(runtime) { derivedStateOf { playbackSnapshot.durationMs } }
         val displayedPositionMs = scrubbingPositionMs ?: overlaySnapshot.positionMs
         val openingOverlayVisible = playerSettingsUiState.showLoadingOverlay && !initialLoadCompleted && errorMessage == null
         val showNetworkSpeed = openingOverlayVisible &&
@@ -1016,7 +1009,7 @@ private fun BoxScope.RenderPlaybackOverlays(
             p2pInitialLoadingMessage ?: playerLoadingStatusMessage(
                 showStatus = true,
                 controllerReady = playerController != null,
-                snapshot = playbackSnapshot,
+                snapshot = if (openingOverlayVisible) playbackSnapshot else overlaySnapshot,
             )
         } else null,
         openingNetworkSpeed = networkSpeedText,
@@ -1029,7 +1022,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         initialLoadCompleted = initialLoadCompleted,
         pausedOverlayVisible = pausedOverlayVisible,
         activeSkipInterval = activeSkipInterval,
-        skipsToPostCredits = activeSkipInterval?.internalSkipAction(skipIntervals, snapshotDurationMs)?.skipsToPostCredits == true,
+        skipsToPostCredits = activeSkipInterval?.internalSkipAction(skipIntervals, playbackBindings.durationMs)?.skipsToPostCredits == true,
         skipIntervalDismissed = skipIntervalDismissed,
         controlsVisible = controlsVisible,
         onSkipInterval = { interval ->
@@ -1146,7 +1139,11 @@ private fun PlayerScreenRuntime.playerQualityControlLabel(): String {
 }
 
 private fun PlayerScreenRuntime.currentQualityPanelResolutionLabel(): String? {
-    playbackResolutionLabel(forButton = false)?.let { return it }
+    playerQualityNameForResolution(
+        width = playbackBindings.videoWidth,
+        height = playbackBindings.videoHeight,
+        forButton = false,
+    )?.let { return it }
     if (playerQualityState.adaptiveAutoSelection && selectedPlayerQualityId == null) return null
     return playerQualityState.labelFor(selectedPlayerQualityId, forButton = false)
 }
@@ -1170,7 +1167,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         visible = showChaptersPanel && chapters.isNotEmpty(),
         chapters = chapters,
         positionMs = displayedPositionMs,
-        durationMs = playbackSnapshot.durationMs,
+        durationMs = playbackBindings.durationMs,
         onChapterSelected = { selectChapter(it) },
         onDismiss = {
             showChaptersPanel = false
@@ -1178,9 +1175,9 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         },
     )
     PlayerDiscTitlesPanel(
-        visible = showDiscTitlesPanel && playbackSnapshot.discTitles.size > 1,
-        titles = playbackSnapshot.discTitles,
-        activeIndex = playbackSnapshot.activeDiscTitleIndex,
+        visible = showDiscTitlesPanel && playbackBindings.discTitles.size > 1,
+        titles = playbackBindings.discTitles,
+        activeIndex = playbackBindings.activeDiscTitleIndex,
         onTitleSelected = { selectDiscTitle(it) },
         onDismiss = {
             showDiscTitlesPanel = false
@@ -1287,7 +1284,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             playerController?.configureIosVideoOutput(PlayerSettingsRepository.uiState.value)
         },
         onVideoSettingsModalDismissed = { showVideoSettingsModal = false },
-        animeEnhancementStatus = playbackSnapshot.animeEnhancement,
+        animeEnhancementStatus = playbackBindings.animeEnhancement,
         showSourcesPanel = showSourcesPanel,
         sourceStreamsState = sourceStreamsState,
         contentTitle = title,
@@ -1332,7 +1329,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             controlsVisible = true
         },
         showLiveChannelsPanel = showLiveChannelsPanel,
-        liveTvChannels = liveTvUiState.channels,
+        liveTvChannels = liveTvUiState?.channels,
         activeLiveChannelId = activeVideoId,
         onLiveChannelSelected = { channel -> switchToLiveChannel(channel) },
         onLiveChannelsPanelDismissed = {
@@ -1482,17 +1479,3 @@ private fun PlayerScreenRuntime.currentUserRatingTarget(): TrackingRatingTarget?
     remember(parentMetaId, contentType, parentMetaType, activeVideoId, activeSeasonNumber, activeEpisodeNumber) {
         if (isLiveTvPlayback) null else currentTrackingMedia().toUserRatingTarget()
     }
-
-private const val MOVIE_RECOMMENDATION_LIMIT = 10
-
-internal val PlayerScreenRuntime.movieRecommendationCandidates: List<MetaPreview>
-    get() {
-        val watchedKeys = watchedUiState.watchedKeys
-        return (playerMoreLikeThis ?: playerMeta?.moreLikeThis).orEmpty()
-            .asSequence()
-            .filterNot { it.id == parentMetaId }
-            .filterNot { WatchingState.isPosterWatched(watchedKeys = watchedKeys, item = it) }
-            .take(MOVIE_RECOMMENDATION_LIMIT)
-            .toList()
-    }
-

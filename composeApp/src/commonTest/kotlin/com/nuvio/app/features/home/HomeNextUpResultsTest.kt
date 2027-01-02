@@ -19,6 +19,23 @@ import kotlin.time.Duration.Companion.milliseconds
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeNextUpResultsTest {
     @Test
+    fun finalPublicationIsOnlyNeededForUnpublishedOrFailedResults() = runTest {
+        var saves = 0
+        val publisher = HomeNextUpPublisher { ++saves != 2 }
+        // Even a completely transient first batch must publish cached fallbacks.
+        publisher.finishBatch()
+        assertEquals(1, saves)
+        publisher.publishChanges()
+        assertEquals(2, saves)
+        publisher.finishBatch()
+        assertEquals(3, saves)
+        repeat(12) { publisher.publishChanges() }
+        publisher.finishBatch()
+        publisher.finishBatch()
+        assertEquals(15, saves)
+    }
+
+    @Test
     fun resultAtThePublishDeadlineIsDeliveredExactlyOnce() = runTest {
         val results = Channel<Int>(1)
         launch {

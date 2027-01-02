@@ -119,6 +119,7 @@ object MetaDetailsRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
     private val ownerSlot = MetadataOwnerSlot()
+    private val addonReads = AddonMetadataReads()
     private val _ownerAvailability = MutableStateFlow(MetadataOwnerAvailability())
     private val ownerAvailabilityState = _ownerAvailability.asStateFlow()
     internal val ownerAvailability: StateFlow<MetadataOwnerAvailability>
@@ -220,9 +221,17 @@ object MetaDetailsRepository {
             if (metadataRevision.value != expectedRevision) false else { action(); true }
         } == true
 
-    private fun captureCacheWriter(owner: MetadataAccessOwner): ((String, CachedMetaEntry) -> Boolean)? {
-        val writer = ownerSlot.read(owner) { cachedMetaByRequestKey.captureWriter() } ?: return null
-        return { key, entry ->
+    private class CacheAccess(
+        val scope: AddonReadScope,
+        val write: (String, CachedMetaEntry) -> Boolean,
+    )
+
+    private fun captureCacheAccess(owner: MetadataAccessOwner): CacheAccess? {
+        // A clear cannot pair a request from the old revision with a new writer.
+        val (scope, writer) = ownerSlot.read(owner) {
+            AddonReadScope(owner, metadataRevision.value) to cachedMetaByRequestKey.captureWriter()
+        } ?: return null
+        return CacheAccess(scope) { key, entry ->
             val current = entry.metaScreenMeta?.let { hasCurrentAddonRelatedSource(it) } != false
             val safeEntry = if (current) entry else entry.copy(metaScreenMeta = null, metaScreenSettingsFingerprint = null)
             ownerSlot.read(owner) { writer(key, safeEntry) } == true
@@ -270,7 +279,9 @@ object MetaDetailsRepository {
         val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         // The visible request may finish after an explicit cache clear, but its
         // old metadata must never become shared data in the new cache lifetime.
-        val cacheWrite = captureCacheWriter(owner) ?: return
+        val access = captureCacheAccess(owner) ?: return
+        val readScope = access.scope
+        val cacheWrite = access.write
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(owner, requestKey, ref, cacheWrite)
             return
@@ -352,6 +363,7 @@ object MetaDetailsRepository {
                     val refreshedMeta = withContext(Dispatchers.Default) {
                         runCatchingUnlessCancelled {
                             fetchFirstAvailableMeta(
+                                readScope,
                                 manifests,
                                 type,
                                 tmdbEnrichmentFallbackItemId(id, metaLookupId),
@@ -576,6 +588,7 @@ object MetaDetailsRepository {
             ): FetchedMetaDetails? = withContext(Dispatchers.Default) {
                 if (!isCurrentLoad(owner, requestKey, requestJob)) return@withContext null
                 fetchFirstAvailableMeta(
+                    readScope,
                     candidates,
                     type,
                     tmdbEnrichmentFallbackItemId(id, resolvedId),
@@ -917,8 +930,10 @@ object MetaDetailsRepository {
         val requestKey = "$type:$id"
         // Explicit cache clears may preserve a visible same-owner request, but
         // a revoked owner's result must never return or repopulate shared data.
-        val cacheWrite = if (cacheResult) captureCacheWriter(owner) else null
-        if (cacheResult && cacheWrite == null) return null
+        // Capture the revision at admission, before any provider lookup can suspend.
+        val access = if (cacheResult) captureCacheAccess(owner) ?: return null else null
+        val cacheWrite = access?.write
+        val readScope = if (useCache) access?.scope ?: AddonReadScope(owner, metadataRevision.value) else null
         if (useCache) {
             ownerSlot.read(owner) {
                 cachedMetaByRequestKey[requestKey]
@@ -949,7 +964,7 @@ object MetaDetailsRepository {
         val resolved = resolveMetaFromManifests(type, manifests) { candidate ->
             if (!owner.isCurrent()) return@resolveMetaFromManifests null
             withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                val base = fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
+                val base = fetchAddonMeta(readScope, candidate.manifest, type, candidate.requestedId)
                     ?: return@withTimeoutOrNull null
                 if (!owner.isCurrent()) return@withTimeoutOrNull null
                 purpose.select(base) { meta ->
@@ -1185,6 +1200,7 @@ object MetaDetailsRepository {
     private const val PREFERRED_PROVIDER_RETRY_BACKOFF_MS = 5 * 60_000L
 
     private suspend fun fetchFirstAvailableMeta(
+        readScope: AddonReadScope,
         manifests: List<MetaDetailsManifestCandidate>,
         type: String,
         enrichmentItemId: String,
@@ -1207,7 +1223,7 @@ object MetaDetailsRepository {
             async {
                 withTimeoutOrNull(ADDON_META_TIMEOUT_MS) {
                     if (!isCurrent()) return@withTimeoutOrNull null
-                    fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
+                    fetchAddonMeta(readScope, candidate.manifest, type, candidate.requestedId)
                 }
             }
         }
@@ -1244,6 +1260,7 @@ object MetaDetailsRepository {
     }
 
     private suspend fun fetchAddonMeta(
+        readScope: AddonReadScope?,
         manifest: AddonManifest,
         type: String,
         id: String,
@@ -1254,6 +1271,12 @@ object MetaDetailsRepository {
             type = type,
             id = id,
         )
+        // Only transport, parsing and identity validation are shared. Provider
+        // priority, enrichment, cache writes and publication stay caller-owned.
+        return addonReads.read(readScope, url, type, id) { loadAddonMeta(url, type, id) }
+    }
+
+    private suspend fun loadAddonMeta(url: String, type: String, id: String): MetaDetails? {
         val diagnosticType = addonMetaDiagnosticType(type)
 
         return try {
