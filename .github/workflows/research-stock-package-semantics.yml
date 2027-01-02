@@ -1,0 +1,77 @@
+name: Research stock synthetic package A/B semantics
+on:
+  push:
+    branches:
+      - research/full-stock-package-semantics-20270102
+permissions:
+  contents: read
+concurrency:
+  group: research-stock-package-semantics
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Fetch exact immutable compiler, transition and cold HOLD sources
+        run: |
+          git fetch --depth=1 --no-tags origin b88722c77662ab698087f796814165048d3a25d5
+          git fetch --depth=1 --no-tags origin c1c6f14cf9387db0b6fe5c6583fc185c392f666c
+          git fetch --depth=1 --no-tags origin fee7c05cc89947698eb95f64d2b8c89e6e779ca7
+      - name: Admit exact protected source and prior evidence
+        run: python3 scripts/ci/verify-stock-package-admission.py parent --lock scripts/ci/private-stock-lock.json
+      - name: Test synthetic package contracts
+        env:
+          PYTHONPATH: scripts/ci
+        run: |
+          python3 scripts/tests/test_stage_b_contract.py
+          python3 scripts/tests/test_stock_invalidation.py
+          python3 scripts/tests/test_package_contract.py
+          python3 scripts/tests/test_apk_payload_contract.py
+          python3 scripts/tests/test_profile_semantics.py
+          python3 scripts/tests/test_mapped_dex_witness.py
+          python3 scripts/tests/test_mapped_config_field_witness.py
+          python3 scripts/tests/test-stock-package-driver.py
+  synthetic-package:
+    needs: preflight
+    if: needs.preflight.result == 'success' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/research/full-stock-package-semantics-20270102' && github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Admit exact prior public checkpoint and separate transition/HOLD evidence
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/verify-stock-package-admission.py artifact
+      - name: Checkout exact immutable stock compiler source
+        uses: actions/checkout@v7
+        with:
+          ref: b88722c77662ab698087f796814165048d3a25d5
+          path: compiler-source
+          persist-credentials: false
+      - name: Download exact prior public checkpoint only
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 18461296317
+          run-id: 53285344156
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nuvio-stock-package-semantics/transport
+          digest-mismatch: error
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: android-actions/setup-android@v4
+      - name: Install exact app compile and native SDK packages
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: ./compiler-source/.github/actions/android-java27
+      - name: Prove synthetic A/B optimized package semantics without private cache
+        run: python3 scripts/ci/private-stock-package.py --root compiler-source --scratch "$RUNNER_TEMP/nuvio-stock-package-semantics"
+      # No artifact upload, cache action, signing-key transfer or raw log publication.

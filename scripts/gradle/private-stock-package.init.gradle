@@ -1,0 +1,88 @@
+// Synthetic package research only: exact Full benchmark graph, no private cache or upload.
+import groovy.json.JsonOutput
+import java.util.concurrent.TimeUnit
+if (gradle.parent == null) {
+  def compile = ':composeApp:compileAndroidMain'
+  def generator = ':androidApp:generatePackageRuntimeConfigBackend'
+  def r8 = ':androidApp:minifyFullBenchmarkReleaseWithR8'
+  def rootText = System.getProperty('nuvio.package.root')
+  def helperText = System.getProperty('nuvio.package.helper')
+  def requested = [':androidApp:assembleFullBenchmarkRelease',':baselineProfile:assembleFullBenchmarkRelease']
+  if (!rootText || !helperText || gradle.startParameter.dryRun ||
+      gradle.startParameter.buildCacheEnabled || !gradle.startParameter.excludedTaskNames.isEmpty() ||
+      gradle.startParameter.taskNames != requested ||
+      gradle.startParameter.projectProperties.get('nuvio.runtimeConfig.phase') != 'private' ||
+      gradle.startParameter.projectProperties.get('nuvio.android.distribution') != 'full' ||
+      gradle.startParameter.projectProperties.get('nuvio.ios.distribution') != 'appstore' ||
+      gradle.startParameter.projectProperties.containsKey('kotlin.compiler.generateCompilerRefIndex') ||
+      System.getenv('GITHUB_ACTIONS') != 'true') throw new GradleException('Wrong synthetic package invocation')
+  def root = new File(rootText).canonicalFile
+  def helper = new File(helperText).canonicalFile
+  if(root.path != rootText || helper.path != helperText || !helper.isFile() ||
+      !new File(root,'local.properties').isFile() ||
+      ['SENTRY_AUTH_TOKEN','SENTRY_ORG','SENTRY_PROJECT'].any { System.getenv(it)!=null })
+    throw new GradleException('Wrong package research context')
+  gradle.settingsEvaluated { settings ->
+    if (settings.rootProject.name != 'Nuvio' || settings.settingsDir.canonicalFile != root) throw new GradleException('Wrong package source')
+    settings.buildCache.local { enabled = false; push = false }
+    if(settings.buildCache.remote != null) settings.buildCache.remote.enabled = false
+  }
+  gradle.taskGraph.whenReady { graph ->
+    def paths = graph.allTasks.collect { it.path }.sort()
+    if (paths.size()!=148 || paths.size()!=paths.toSet().size() ||
+        JsonOutput.toJson(paths)!=System.getProperty('nuvio.package.graph'))
+      throw new GradleException('Unexpected synthetic package task graph')
+    def task = graph.allTasks.find { it.path==compile }
+    if(task == null || task.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common'] != Boolean.FALSE ||
+        task.inputs.properties['incrementalCompilationEnabled$kotlin_gradle_plugin_common'] != Boolean.TRUE)
+      throw new GradleException('Wrong stock Kotlin compiler inputs')
+    def r8Task = graph.allTasks.find { it.path==r8 }
+    def sentry = r8Task.project.extensions.getByName('sentry')
+    if(!['autoUploadProguardMapping','uploadNativeSymbols','autoUploadNativeSymbols','includeNativeSources',
+        'includeSourceContext','autoUploadSourceContext','telemetry'].every { sentry."$it".get()==Boolean.FALSE })
+      throw new GradleException('Unexpected synthetic package network setting')
+    if(sentry.authToken.isPresent()) throw new GradleException('Unexpected synthetic package authorization')
+    println('NUVIO_PACKAGE_GRAPH='+JsonOutput.toJson(paths))
+    r8Task.doFirst {
+      def ancestry=[];def c=r8Task.class
+      while(c!=null){ ancestry.add(c.name);c=c.superclass }
+      // Exact AGP9.5.3 BaseR8Task.getProgramClasses uses classes.toList()
+      // when no dynamic features. referencedClasses are not program classes.
+      if(!ancestry.contains('com.android.build.gradle.internal.tasks.BaseR8Task') ||
+         !ancestry.contains('com.android.build.gradle.internal.tasks.R8Task') ||
+         r8Task.shrinkingWithDynamicFeatures.get()!=Boolean.FALSE)
+        throw new GradleException('Unsupported R8 program closure')
+      def roots=r8Task.classes.files.collect { it.absoluteFile.path }.sort()
+      def backend=new File(root,'androidApp/build/generated/runtime-config-abi-v1/package/backend.jar')
+      if(roots.size()>4096 || roots.size()==0 || !backend.isFile()) throw new GradleException('Missing package backend')
+      def child=new ProcessBuilder('/usr/bin/python3',helper.path,'closure').redirectErrorStream(true).start()
+      try {
+        child.outputStream.withWriter('UTF-8') { it.write(JsonOutput.toJson([roots:roots,backend:backend.absolutePath])) }
+        if(!child.waitFor(90,TimeUnit.SECONDS)) throw new GradleException('Package closure bound exceeded')
+        def output=child.inputStream.readNBytes(1024)
+        if(child.exitValue()!=0 || new String(output,'UTF-8').trim()!='PACKAGE_PROGRAM_CLOSURE_PASS')
+          throw new GradleException('Package program closure rejected')
+      } finally { if(child.isAlive()) child.destroyForcibly() }
+      println('NUVIO_PACKAGE_CLOSURE=EXACT_ONE_BACKEND')
+    }
+  }
+  gradle.taskGraph.afterTask { task,state ->
+    if(task.path in [compile,generator,r8] && state.failure==null) {
+      if(task.path==compile) {
+        if(state.skipMessage!='UP-TO-DATE') throw new GradleException('Package research compiler reuse missed')
+        def dest=task.destinationDirectory.get().asFile.canonicalFile
+        def owner=root.toPath().resolve('composeApp/build')
+        def outputs=task.outputs.files.files.collect { f ->
+          def p=f.canonicalFile.toPath()
+          if(p==owner || !p.startsWith(owner)) throw new GradleException('Compiler output escaped')
+          root.toPath().relativize(p).toString()
+        }.sort()
+        if(!dest.toPath().startsWith(owner)) throw new GradleException('Compiler destination escaped')
+        println('NUVIO_PACKAGE_COMPILE='+JsonOutput.toJson([outcome:'UP-TO-DATE',destination:root.toPath().relativize(dest.toPath()).toString(),declaredOutputs:outputs]))
+      } else {
+        if(state.skipped || !state.didWork) throw new GradleException('Required package task not freshly executed')
+        println(task.path==generator?'NUVIO_PACKAGE_BACKEND=EXECUTED':'NUVIO_PACKAGE_R8=EXECUTED')
+      }
+    }
+  }
+}
