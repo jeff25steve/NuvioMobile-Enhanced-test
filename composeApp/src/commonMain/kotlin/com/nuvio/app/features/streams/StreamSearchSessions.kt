@@ -6,7 +6,7 @@ import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
-import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.plugins.PluginRepositoryFrontend as PluginRepository
 import com.nuvio.app.features.plugins.PluginScraperLimiter
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource

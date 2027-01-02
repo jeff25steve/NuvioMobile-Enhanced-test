@@ -1,7 +1,19 @@
-import com.nuvio.build.resetRustAndroidJniOutput
-import com.nuvio.build.validateRustAndroidJniOutputs
 import com.nuvio.build.GenerateAppVersionBackend
+import com.nuvio.build.GenerateDistributionPolicyBackend
+import com.nuvio.build.resolvePolicySourceDistribution
+import com.nuvio.build.policyVariantEnabled
+import com.nuvio.build.GenerateRuntimeConfigBackend
+import com.nuvio.build.RuntimeCacheFeatures
+import com.nuvio.build.isPublicNativeRuntimePhase
 import com.nuvio.build.resolveAppVersion
+import com.nuvio.build.readRuntimeBuildProperties
+import com.nuvio.build.resetRustAndroidJniOutput
+import com.nuvio.build.selectNativeRustAbis
+import com.nuvio.build.selectRuntimeConfigPhase
+import com.nuvio.build.validatePublicNativeDistributions
+import com.nuvio.build.validateProducerDistributions
+import com.nuvio.build.validateRuntimeBuildRequest
+import com.nuvio.build.validateRustAndroidJniOutputs
 import java.util.Properties
 import javax.inject.Inject
 
@@ -12,9 +24,34 @@ plugins {
     alias(libs.plugins.sentry.android.gradle)
 }
 
-val localProps = Properties().apply {
-    val propsFile = rootProject.file("local.properties")
-    if (propsFile.exists()) propsFile.inputStream().use { load(it) }
+val githubActionsRuntime = System.getenv("GITHUB_ACTIONS") == "true"
+val runtimeConfigPhase = selectRuntimeConfigPhase(providers.gradleProperty("nuvio.runtimeConfig.phase").orNull, githubActionsRuntime)
+validateRuntimeBuildRequest(runtimeConfigPhase, githubActionsRuntime, gradle.startParameter.taskNames)
+objects.newInstance(RuntimeCacheFeatures::class.java).validate(
+    runtimeConfigPhase, gradle.startParameter.isBuildCacheEnabled,
+)
+if (isPublicNativeRuntimePhase(runtimeConfigPhase)) {
+    validatePublicNativeDistributions(
+        runtimeConfigPhase,
+        providers.gradleProperty("nuvio.android.distribution").orNull,
+        providers.gradleProperty("nuvio.ios.distribution").orNull,
+    )
+}
+if (runtimeConfigPhase == "producer") {
+    validateProducerDistributions(
+        providers.gradleProperty("nuvio.android.distribution").orNull,
+        providers.gradleProperty("nuvio.ios.distribution").orNull,
+    )
+}
+val localProps = if (runtimeConfigPhase == "private-selector") {
+    // The selector only needs composeApp's actual distribution resolver.
+    // Avoid reading signing configuration if this project is configured.
+    Properties()
+} else {
+    readRuntimeBuildProperties(
+        runtimeConfigPhase, rootProject.file("local.properties"), githubActionsRuntime,
+        System::getenv, { System.getenv().keys },
+    )
 }
 val releaseStoreFile = localProps.getProperty("NUVIO_RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
 val releaseStorePassword = localProps.getProperty("NUVIO_RELEASE_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
@@ -22,7 +59,9 @@ val releaseKeyAlias = localProps.getProperty("NUVIO_RELEASE_KEY_ALIAS")?.takeIf 
 val releaseKeyPassword = localProps.getProperty("NUVIO_RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
 val releaseKeystore = releaseStoreFile?.let(rootProject::file)
 fun envOrLocalProperty(key: String): String? =
-    providers.environmentVariable(key).orNull?.trim()?.takeIf { it.isNotBlank() }
+    if (runtimeConfigPhase in setOf("producer", "host-synthetic", "private-selector") ||
+        isPublicNativeRuntimePhase(runtimeConfigPhase)) null
+    else providers.environmentVariable(key).orNull?.trim()?.takeIf { it.isNotBlank() }
         ?: localProps.getProperty(key)?.trim()?.takeIf { it.isNotBlank() }
 
 val sentryAuthToken = envOrLocalProperty("SENTRY_AUTH_TOKEN")
@@ -41,6 +80,28 @@ val generatePackageAppVersionBackend = tasks.register<GenerateAppVersionBackend>
     versionCode.set(releaseAppVersionCode)
     outputJar.set(layout.buildDirectory.file("generated/app-version-abi/package/backend.jar"))
 }
+
+// Each flavour packages only its own public distribution policy backend.
+val generateFullDistributionPolicyBackend = tasks.register<GenerateDistributionPolicyBackend>("generateFullDistributionPolicyBackend") {
+    role.set("full")
+    outputJar.set(layout.buildDirectory.file("generated/distribution-policy-abi/full/backend.jar"))
+}
+val generatePlaystoreDistributionPolicyBackend = tasks.register<GenerateDistributionPolicyBackend>("generatePlaystoreDistributionPolicyBackend") {
+    role.set("playstore")
+    outputJar.set(layout.buildDirectory.file("generated/distribution-policy-abi/playstore/backend.jar"))
+}
+
+val generatePackageRuntimeConfigBackend = tasks.register<GenerateRuntimeConfigBackend>("generatePackageRuntimeConfigBackend") {
+    privateBuildRoot.set(layout.buildDirectory)
+    localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
+    phase.set(runtimeConfigPhase)
+    role.set("package")
+    outputJar.set(layout.buildDirectory.file("generated/runtime-config-abi-v1/package/backend.jar"))
+}
+val androidPolicyDistribution = resolvePolicySourceDistribution(
+    providers.gradleProperty("nuvio.android.distribution").orNull ?: localProps.getProperty("NUVIO_ANDROID_DISTRIBUTION"),
+    gradle.startParameter.taskNames,
+)
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
 // ABI splits are for installable production release outputs only. AndroidX's
 // benchmarkRelease and nonMinifiedRelease variants are profiling/test builds;
@@ -388,11 +449,7 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
     // Downloading its ABI binaries must not invalidate the Cargo workspace.
     sources.from(fileTree(native) { exclude("target/**", "usenet/**", "**/*.md") })
     crate = "aiostreams-native-android"
-    abis = if (buildsArm64BenchmarkApks) {
-        listOf("arm64-v8a")
-    } else {
-        listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-    }
+    abis = selectNativeRustAbis(runtimeConfigPhase, buildsArm64BenchmarkApks)
     minSdk = libs.versions.android.minSdk.get().toInt()
     ndkVersion = androidComponents.sdkComponents.ndkDirectory.map { it.asFile.name }
     ndk = androidComponents.sdkComponents.ndkDirectory
@@ -405,6 +462,13 @@ extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))
 
 androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        // Until all shared source boundaries are neutral, only the matching
+        // physical app flavour may be built, even through aggregate/alias tasks.
+        if (!policyVariantEnabled(androidPolicyDistribution, variant.productFlavors)) {
+            variant.enable = false
+        }
+    }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.applicationId.set("com.nuviodebug.com")
     }
@@ -446,7 +510,12 @@ sentry {
 
 dependencies {
     implementation(project(":composeApp"))
+    add("fullRuntimeOnly", project(":distribution-full"))
+    add("playstoreRuntimeOnly", project(":distribution-store"))
     runtimeOnly(files(generatePackageAppVersionBackend.flatMap { it.outputJar }).builtBy(generatePackageAppVersionBackend))
+    add("fullRuntimeOnly", files(generateFullDistributionPolicyBackend.flatMap { it.outputJar }).builtBy(generateFullDistributionPolicyBackend))
+    add("playstoreRuntimeOnly", files(generatePlaystoreDistributionPolicyBackend.flatMap { it.outputJar }).builtBy(generatePlaystoreDistributionPolicyBackend))
+    runtimeOnly(files(generatePackageRuntimeConfigBackend.flatMap { it.outputJar }).builtBy(generatePackageRuntimeConfigBackend))
     baselineProfile(project(":baselineProfile"))
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.appcompat)

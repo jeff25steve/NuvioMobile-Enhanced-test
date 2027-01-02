@@ -3,7 +3,7 @@ package com.nuvio.app.features.settings
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
-import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.plugins.PluginRepositoryFrontend as PluginRepository
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.lazy.LazyListScope

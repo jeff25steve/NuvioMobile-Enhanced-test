@@ -80,7 +80,7 @@ import com.nuvio.app.features.player.SubtitleFileCache
 import com.nuvio.app.features.player.PlayerPictureInPictureManager
 import com.nuvio.app.features.p2p.P2pSettingsStorage
 import com.nuvio.app.features.p2p.P2pStreamingEngine
-import com.nuvio.app.features.plugins.PluginStorage
+import com.nuvio.app.features.plugins.PluginStorageBootstrap
 import com.nuvio.app.features.plugins.PluginScrapingStorage
 import com.nuvio.app.features.cloud.WebDavStorage
 import com.nuvio.app.features.profiles.AvatarStorage
@@ -109,7 +109,7 @@ import com.nuvio.app.features.publicmetadb.PlatformPublicMetaDbSyncStorage
 import com.nuvio.app.features.simkl.SimklAuthStorage
 import com.nuvio.app.features.simkl.SimklSyncStorage
 import com.nuvio.app.features.tmdb.TmdbSettingsStorage
-import com.nuvio.app.features.updater.AndroidAppUpdaterPlatform
+import com.nuvio.app.features.updater.AndroidUpdaterBootstrap
 import com.nuvio.app.features.watched.WatchedStorage
 import com.nuvio.app.features.streams.SmartStreamSettingsStorage
 import com.nuvio.app.features.watching.domain.WatchedThresholdStorage
@@ -250,7 +250,7 @@ open class MainActivity : AppCompatActivity() {
             StreamBadgeSettingsStorage.initialize(applicationContext)
             BingeGroupCacheStorage.initialize(applicationContext)
             ProfileTitleFactsStorage.initialize(applicationContext)
-            PluginStorage.initialize(applicationContext)
+            PluginStorageBootstrap.initialize(applicationContext)
             PluginScrapingStorage.initialize(applicationContext)
             WebDavStorage.initialize(applicationContext)
             CollectionMobileSettingsStorage.initialize(applicationContext)
@@ -261,7 +261,7 @@ open class MainActivity : AppCompatActivity() {
             DownloadsLiveStatusPlatform.initialize(applicationContext)
             DownloadsSettingsStorage.initialize(applicationContext)
             DownloadNetworkGuard.initialize(applicationContext)
-            AndroidAppUpdaterPlatform.initialize(applicationContext)
+            AndroidUpdaterBootstrap.initialize(applicationContext)
             PlatformLocalAccountDataCleaner.initialize(applicationContext)
             EpisodeReleaseNotificationPlatform.initialize(applicationContext)
             EpisodeReleaseNotificationPlatform.bindActivity(this)

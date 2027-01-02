@@ -6,7 +6,7 @@ import kotlinx.coroutines.CancellationException
  * Captures ordinary failures from a suspending operation without converting
  * coroutine cancellation into a recoverable result.
  */
-internal suspend fun <T> runCatchingUnlessCancelled(block: suspend () -> T): Result<T> =
+suspend fun <T> runCatchingUnlessCancelled(block: suspend () -> T): Result<T> =
     try {
         Result.success(block())
     } catch (error: CancellationException) {

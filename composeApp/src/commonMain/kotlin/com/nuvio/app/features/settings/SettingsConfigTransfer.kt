@@ -66,7 +66,7 @@ import com.nuvio.app.features.player.encode
 import com.nuvio.app.features.player.subtitleColorFromStorage
 import com.nuvio.app.features.player.toStorageHexString
 import com.nuvio.app.features.profiles.ProfileRepository
-import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.plugins.PluginRepositoryFrontend as PluginRepository
 import com.nuvio.app.features.search.SearchHistoryRepository
 import com.nuvio.app.features.shuffle.EpisodeShuffleRepository
 import com.nuvio.app.features.streams.PinnedStreamSourcesRepository

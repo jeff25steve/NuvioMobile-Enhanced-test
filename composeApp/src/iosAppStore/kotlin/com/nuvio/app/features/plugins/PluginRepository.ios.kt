@@ -7,46 +7,46 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.plugins_error_unavailable_build
 import org.jetbrains.compose.resources.getString
 
-actual object PluginRepository {
+object PluginRepository {
     private val disabledState = MutableStateFlow(PluginsUiState(pluginsEnabled = false))
 
-    actual val uiState: StateFlow<PluginsUiState> = disabledState.asStateFlow()
+    val uiState: StateFlow<PluginsUiState> = disabledState.asStateFlow()
 
-    actual fun initialize() = Unit
+    fun initialize() = Unit
 
-    actual fun onProfileChanged(profileId: Int) = Unit
+    fun onProfileChanged(profileId: Int) = Unit
 
-    actual fun beginAccountCleanup() = Unit
+    fun beginAccountCleanup() = Unit
 
-    actual fun endAccountCleanup() = Unit
+    fun endAccountCleanup() = Unit
 
-    actual fun clearLocalState() = Unit
+    fun clearLocalState() = Unit
 
-    actual suspend fun pullFromServer(profileId: Int) = Unit
+    suspend fun pullFromServer(profileId: Int) = Unit
 
-    actual suspend fun addRepository(rawUrl: String): AddPluginRepositoryResult =
+    suspend fun addRepository(rawUrl: String): AddPluginRepositoryResult =
         AddPluginRepositoryResult.Error(getString(Res.string.plugins_error_unavailable_build))
 
-    actual fun removeRepository(manifestUrl: String) = Unit
+    fun removeRepository(manifestUrl: String) = Unit
 
-    actual fun refreshAll() = Unit
+    fun refreshAll() = Unit
 
-    actual fun refreshRepository(manifestUrl: String, pushAfterRefresh: Boolean) = Unit
+    fun refreshRepository(manifestUrl: String, pushAfterRefresh: Boolean = false) = Unit
 
-    actual fun toggleScraper(scraperId: String, enabled: Boolean) = Unit
+    fun toggleScraper(scraperId: String, enabled: Boolean) = Unit
 
-    actual fun setPluginsEnabled(enabled: Boolean) = Unit
+    fun setPluginsEnabled(enabled: Boolean) = Unit
 
-    actual fun setGroupStreamsByRepository(enabled: Boolean) = Unit
+    fun setGroupStreamsByRepository(enabled: Boolean) = Unit
 
-    actual fun setLocalPluginSearchPaused(paused: Boolean) = Unit
+    fun setLocalPluginSearchPaused(paused: Boolean) = Unit
 
-    actual fun getEnabledScrapersForType(type: String): List<PluginScraper> = emptyList()
+    fun getEnabledScrapersForType(type: String): List<PluginScraper> = emptyList()
 
-    actual suspend fun testScraper(scraperId: String): Result<List<PluginRuntimeResult>> =
+    suspend fun testScraper(scraperId: String): Result<List<PluginRuntimeResult>> =
         Result.failure(UnsupportedOperationException(getString(Res.string.plugins_error_unavailable_build)))
 
-    actual suspend fun executeScraper(
+    suspend fun executeScraper(
         scraper: PluginScraper,
         tmdbId: String,
         mediaType: String,
