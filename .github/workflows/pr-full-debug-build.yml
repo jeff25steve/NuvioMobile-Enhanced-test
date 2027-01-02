@@ -45,6 +45,8 @@ jobs:
       run_profile_variants: ${{ steps.validation-plan.outputs.run_profile_variants }}
       run_media3_source_tests: ${{ steps.validation-plan.outputs.run_media3_source_tests }}
       mode: ${{ steps.validation-plan.outputs.mode }}
+      split_profiles: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false && steps.validation-plan.outputs.run_profile_variants == 'true' && (steps.validation-plan.outputs.run_full_debug == 'true' || steps.validation-plan.outputs.run_playstore_debug == 'true') }}
+      public_discovery_digest: ${{ steps.split-discovery.outputs.digest }}
     steps:
       # Always load the classifier from maintained main-build-testing, not
       # the stacked base or candidate whose exact event diff it classifies.
@@ -126,6 +128,21 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
+      - name: Resolve shared public runtime discovery for split APK groups
+        id: split-discovery
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && steps.validation-plan.outputs.run_profile_variants == 'true' && (steps.validation-plan.outputs.run_full_debug == 'true' || steps.validation-plan.outputs.run_playstore_debug == 'true')
+        shell: bash
+        run: |
+          set -euo pipefail
+          discovery_json="$(curl --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 30 \
+            https://api.nuvio.tv/.well-known/nuvio)"
+          digest="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys,hashlib; d=json.load(sys.stdin); v=[d["backend_url"],d["publishable_key"]]; valid=all(isinstance(s,str) and 0<len(s)<=4096 and all(32<=ord(c)<127 for c in s) for s in v) and v[0].startswith("https://"); sys.exit("Invalid public discovery") if not valid else print(hashlib.sha256(json.dumps(v,ensure_ascii=True,separators=(",",":")).encode()).hexdigest())')"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          # Only a digest of deliberately public discovery fields crosses jobs.
+          # Runtime values and repository secrets remain local to each group.
+
   # The startup contract owns the same host suite for integration and stacked PRs.
   # Keep the independent dispatch and the host gate for enhanced PRs here.
   android-host-regression:
@@ -157,6 +174,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
+    outputs:
+      split_identity: ${{ steps.split-debug-identity.outputs.identity }}
+      split_full_artifact_id: ${{ steps.upload-split-full.outputs.artifact-id }}
+      split_store_artifact_id: ${{ steps.upload-split-playstore.outputs.artifact-id }}
+
     steps:
       - name: Reject an invalid validation plan
         if: needs.plan.result != 'success'
@@ -169,6 +191,23 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Record split debug group identity
+        if: needs.plan.result == 'success' && needs.plan.outputs.split_profiles == 'true'
+        id: split-debug-identity
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == pull_request && "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_REF" == "refs/pull/$PR_NUMBER/merge" ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$PR_HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$PR_BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          printf 'identity=%s:%s:%s:%s:%s:%s:%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$PR_NUMBER" "$PR_HEAD_SHA" "$PR_BASE_SHA" "$GITHUB_REF" >> "$GITHUB_OUTPUT"
 
       - name: Validate Downloads, Cloud Library and Discover lazy layouts
         if: needs.plan.result == 'success'
@@ -243,6 +282,8 @@ jobs:
         if: needs.plan.result == 'success' && needs.plan.outputs.mode != 'native-cache-prime'
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+          SPLIT_PROFILES: ${{ needs.plan.outputs.split_profiles }}
+          PUBLIC_DISCOVERY_DIGEST: ${{ needs.plan.outputs.public_discovery_digest }}
         run: |
           set -euo pipefail
 
@@ -258,6 +299,15 @@ jobs:
           discovery_json="$(curl --fail --silent --show-error --location \
             --retry 3 --connect-timeout 10 --max-time 30 \
             https://api.nuvio.tv/.well-known/nuvio)"
+
+          if [[ "$SPLIT_PROFILES" == true ]]; then
+            [[ "$PUBLIC_DISCOVERY_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+            actual_digest="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys,hashlib; d=json.load(sys.stdin); v=[d["backend_url"],d["publishable_key"]]; valid=all(isinstance(s,str) and 0<len(s)<=4096 and all(32<=ord(c)<127 for c in s) for s in v) and v[0].startswith("https://"); sys.exit("Invalid public discovery") if not valid else print(hashlib.sha256(json.dumps(v,ensure_ascii=True,separators=(",",":")).encode()).hexdigest())')"
+            [[ "$actual_digest" == "$PUBLIC_DISCOVERY_DIGEST" ]] || {
+              echo "::error::Public runtime discovery changed between split APK groups."
+              exit 1
+            }
+          fi
 
           nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
           nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
@@ -317,7 +367,7 @@ jobs:
           bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
 
       - name: Upload Full debug APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
         id: upload-full
         uses: actions/upload-artifact@v7
         with:
@@ -342,8 +392,37 @@ jobs:
           bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
 
       - name: Upload Play Store debug APK
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
         id: upload-playstore
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+
+      - name: Verify split debug group application IDs and common signer
+        if: needs.plan.result == 'success' && needs.plan.outputs.split_profiles == 'true'
+        shell: bash
+        env:
+          RUN_FULL: ${{ needs.plan.outputs.run_full_debug }}
+          RUN_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug }}
+        run: python3 scripts/ci/verify-pr-apk-signing-group.py debug
+
+      - name: Upload split Full debug APK
+        if: needs.plan.result == 'success' && needs.plan.outputs.split_profiles == 'true' && needs.plan.outputs.run_full_debug == 'true'
+        id: upload-split-full
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload split Play Store debug APK
+        if: needs.plan.result == 'success' && needs.plan.outputs.split_profiles == 'true' && needs.plan.outputs.run_playstore_debug == 'true'
+        id: upload-split-playstore
         uses: actions/upload-artifact@v7
         with:
           path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
@@ -357,6 +436,315 @@ jobs:
       # Keep the four memory-intensive profile/Macrobenchmark phases
       # isolated, as proven by the integration-branch benchmark pipeline.
       # They still share this runner, toolchain, Gradle daemon and cache.
+      - name: Build Full Macrobenchmark instrumentation APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :baselineProfile:assembleFullBenchmarkRelease \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Full profile-capture APK pair
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store Macrobenchmark instrumentation APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :baselineProfile:assemblePlaystoreBenchmarkRelease \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store profile-capture APK pair
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreNonMinifiedRelease :baselineProfile:assemblePlaystoreNonMinifiedRelease \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Summarize Kotlin compiler phase costs
+        if: always() && needs.plan.result == 'success' && needs.plan.outputs.mode != 'native-cache-prime'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never publish the raw Kotlin reports (they include Gradle properties).
+          python3 scripts/ci/summarize-kotlin-compile-metrics.py build/reports/kotlin-build \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify packaged diagnostics environments
+        if: needs.plan.result == 'success' && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
+        env:
+          CHECK_PROFILE: ${{ needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CHECK_PROFILE" == "true" ]]; then
+            for flavor in full playstore; do
+              mapfile -t captures < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/nonMinifiedRelease/*" -print)
+              (( ${#captures[@]} >= 1 )) || { echo "Missing $flavor capture APK" >&2; exit 1; }
+              for apk in "${captures[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py production --apk "$apk"
+                bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
+              done
+              # This lane requests instrumentation, not necessarily its R8 app.
+              # Verify any packaged app produced here; the integration bundle
+              # separately requires and checks both actual R8 benchmark APKs.
+              mapfile -t benchmarks < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/benchmarkRelease/*" -print)
+              for apk in "${benchmarks[@]}"; do
+                python3 scripts/ci/verify-sentry-environment.py benchmark --apk "$apk"
+                bash tools/media3/official-exoplayer/verify-apk-notices.sh "$apk"
+              done
+            done
+          fi
+
+      - name: Verify both Macrobenchmark instrumentation APK variants
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_apks=(
+            baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk
+            baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
+          )
+          for apk in "${expected_apks[@]}"; do
+            test -s "$apk" || { echo "Missing or empty Macrobenchmark APK: $apk" >&2; exit 1; }
+            printf 'Verified instrumentation APK: %s (%s bytes)\n' "$apk" "$(stat -c '%s' "$apk")"
+          done
+          actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)"
+          test "$actual_count" -eq 2
+
+      - name: Upload Macrobenchmark instrumentation APKs
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime' && needs.plan.outputs.split_profiles != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: macrobenchmark-instrumentation-apks
+          path: |
+            baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk
+            baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Generate APK provenance manifest
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest_dir="$RUNNER_TEMP/nuvio-apk-provenance"
+          args=()
+          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          if [[ -s "$full_apk" ]]; then
+            args+=(--apk "full-debug=$full_apk")
+          fi
+          if [[ -s "$playstore_apk" ]]; then
+            args+=(--apk "playstore-debug=$playstore_apk")
+          fi
+          python3 scripts/ci/apk_provenance.py --output "$manifest_dir/provenance.json" "${args[@]}"
+
+      - name: Verify generated APK provenance against built files
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
+        env:
+          CHECK_FULL: ${{ needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch' }}
+          CHECK_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch' }}
+          FULL_DIGEST: ${{ steps.upload-split-full.outputs.artifact-digest || steps.upload-full.outputs.artifact-digest }}
+          PLAYSTORE_DIGEST: ${{ steps.upload-split-playstore.outputs.artifact-digest || steps.upload-playstore.outputs.artifact-digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          # Unarchived uploads use the raw APK's SHA-256. Require every planned
+          # artifact even if a later build has removed or replaced its local file.
+          if [[ "$CHECK_FULL" == true ]]; then
+            args+=(--apk "full-debug=$full_apk" --uploaded-sha256 "full-debug=$FULL_DIGEST")
+          fi
+          if [[ "$CHECK_PLAYSTORE" == true ]]; then
+            args+=(--apk "playstore-debug=$playstore_apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST")
+          fi
+          python3 scripts/ci/verify_apk_provenance.py --manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json" "${args[@]}"
+
+      - name: Upload APK provenance manifest
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-apk-provenance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nuvio-apk-provenance/provenance.json
+          if-no-files-found: error
+          retention-days: 14
+
+
+  split-profile-build:
+    name: Execute selected profiling APK pairs (split)
+    needs: plan
+    if: needs.plan.result == 'success' && needs.plan.outputs.split_profiles == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      split_identity: ${{ steps.split-profile-identity.outputs.identity }}
+      instrumentation_artifact_id: ${{ steps.upload-profile-instrumentation.outputs.artifact-id }}
+
+    steps:
+      - name: Reject an invalid validation plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The PR validation planner failed. Refusing to report a successful build check."
+          exit 1
+
+      - name: Checkout
+        if: needs.plan.result == 'success'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Record split profile group identity
+        if: needs.plan.result == 'success' && needs.plan.outputs.split_profiles == 'true'
+        id: split-profile-identity
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == pull_request && "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_REF" == "refs/pull/$PR_NUMBER/merge" ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$PR_HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$PR_BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          printf 'identity=%s:%s:%s:%s:%s:%s:%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$PR_NUMBER" "$PR_HEAD_SHA" "$PR_BASE_SHA" "$GITHUB_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Android SDK
+        if: needs.plan.result == 'success'
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI source build
+        if: needs.plan.result == 'success'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Only the SDK installer writes the NDK. Gradle and Cargo restore
+      # separate caches. Join all three before running any Gradle tasks.
+      - parallel:
+          - name: Install pinned application NDK with corrupt-download recovery
+            if: needs.plan.result == 'success'
+            env:
+              ANDROID_APP_NDK_VERSION: '28.2.13676358'
+            shell: bash
+            run: bash native/android/ensure-ndk.sh
+
+          - name: Set up Gradle
+            if: needs.plan.result == 'success'
+            uses: gradle/actions/setup-gradle@v6
+            with:
+              validate-wrappers: true
+              cache-read-only: true
+              cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+          - name: Set up Rust
+            if: needs.plan.result == 'success'
+            uses: ./.github/actions/android-rust
+
+      - name: Restore pinned Media3 UI candidate
+        if: needs.plan.result == 'success'
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        if: needs.plan.result == 'success'
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Prepare exact official ExoPlayer 1.11.1 for the app dependency graph
+        if: needs.plan.result == 'success'
+        uses: ./.github/actions/prepare-official-exoplayer
+
+      - name: Set up Java 27 for the Nuvio application build
+        if: needs.plan.result == 'success'
+        uses: ./.github/actions/android-java27
+
+      - name: Prepare runtime properties
+        if: needs.plan.result == 'success' && needs.plan.outputs.mode != 'native-cache-prime'
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+          SPLIT_PROFILES: ${{ needs.plan.outputs.split_profiles }}
+          PUBLIC_DISCOVERY_DIGEST: ${{ needs.plan.outputs.public_discovery_digest }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
+            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          else
+            touch local.properties
+          fi
+
+          # Never compile stale backend endpoints or signing credentials from the secret.
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
+
+          discovery_json="$(curl --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 30 \
+            https://api.nuvio.tv/.well-known/nuvio)"
+
+          if [[ "$SPLIT_PROFILES" == true ]]; then
+            [[ "$PUBLIC_DISCOVERY_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+            actual_digest="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys,hashlib; d=json.load(sys.stdin); v=[d["backend_url"],d["publishable_key"]]; valid=all(isinstance(s,str) and 0<len(s)<=4096 and all(32<=ord(c)<127 for c in s) for s in v) and v[0].startswith("https://"); sys.exit("Invalid public discovery") if not valid else print(hashlib.sha256(json.dumps(v,ensure_ascii=True,separators=(",",":")).encode()).hexdigest())')"
+            [[ "$actual_digest" == "$PUBLIC_DISCOVERY_DIGEST" ]] || {
+              echo "::error::Public runtime discovery changed between split APK groups."
+              exit 1
+            }
+          fi
+
+          nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
+          nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
+
+          [[ "$nuvio_backend_url" == https://* ]]
+          test -n "$nuvio_publishable_key"
+
+          cat >> local.properties <<EOF
+          NUVIO_SUPABASE_URL=$nuvio_backend_url
+          NUVIO_SUPABASE_ANON_KEY=$nuvio_publishable_key
+          NUVIO_SUPABASE_FALLBACK_URL=
+          EOF
+
+          grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
+          grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
+
       - name: Build Full Macrobenchmark instrumentation APK
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
         shell: bash
@@ -452,9 +840,14 @@ jobs:
           done
           actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)"
           test "$actual_count" -eq 2
+      - name: Verify split profile group application IDs, instrumentation targets and common signer
+        if: needs.plan.result == 'success' && needs.plan.outputs.run_profile_variants == 'true'
+        shell: bash
+        run: python3 scripts/ci/verify-pr-apk-signing-group.py profile
 
       - name: Upload Macrobenchmark instrumentation APKs
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
+        id: upload-profile-instrumentation
         uses: actions/upload-artifact@v7
         with:
           name: macrobenchmark-instrumentation-apks
@@ -464,66 +857,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Generate APK provenance manifest
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          manifest_dir="$RUNNER_TEMP/nuvio-apk-provenance"
-          args=()
-          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
-          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
-          if [[ -s "$full_apk" ]]; then
-            args+=(--apk "full-debug=$full_apk")
-          fi
-          if [[ -s "$playstore_apk" ]]; then
-            args+=(--apk "playstore-debug=$playstore_apk")
-          fi
-          python3 scripts/ci/apk_provenance.py --output "$manifest_dir/provenance.json" "${args[@]}"
-
-      - name: Verify generated APK provenance against built files
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
-        env:
-          CHECK_FULL: ${{ needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch' }}
-          CHECK_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch' }}
-          FULL_DIGEST: ${{ steps.upload-full.outputs.artifact-digest }}
-          PLAYSTORE_DIGEST: ${{ steps.upload-playstore.outputs.artifact-digest }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          args=()
-          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
-          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
-          # Unarchived uploads use the raw APK's SHA-256. Require every planned
-          # artifact even if a later build has removed or replaced its local file.
-          if [[ "$CHECK_FULL" == true ]]; then
-            args+=(--apk "full-debug=$full_apk" --uploaded-sha256 "full-debug=$FULL_DIGEST")
-          fi
-          if [[ "$CHECK_PLAYSTORE" == true ]]; then
-            args+=(--apk "playstore-debug=$playstore_apk" --uploaded-sha256 "playstore-debug=$PLAYSTORE_DIGEST")
-          fi
-          python3 scripts/ci/verify_apk_provenance.py --manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json" "${args[@]}"
-
-      - name: Upload APK provenance manifest
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode != 'native-cache-prime'
-        uses: actions/upload-artifact@v7
-        with:
-          name: nuvio-apk-provenance-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/nuvio-apk-provenance/provenance.json
-          if-no-files-found: error
-          retention-days: 14
-
   # Required context names must be static. GitHub has emitted the unevaluated
   # job-name expression for a skipped heavy job, leaving branch protection
   # waiting for a missing context even though the trusted plan was successful.
   # Keep the existing heavy job ID, cache identity, and manual prime semantics.
   required-apk-verdict:
     name: Build fullDebug APK
-    needs: [plan, full-debug-build]
+    needs: [plan, full-debug-build, split-profile-build]
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -537,6 +877,16 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN_MODE: ${{ needs.plan.outputs.mode }}
           APK_RESULT: ${{ needs.full-debug-build.result }}
+          SPLIT_PROFILES: ${{ needs.plan.outputs.split_profiles }}
+          PROFILE_RESULT: ${{ needs.split-profile-build.result }}
+          DEBUG_IDENTITY: ${{ needs.full-debug-build.outputs.split_identity }}
+          PROFILE_IDENTITY: ${{ needs.split-profile-build.outputs.split_identity }}
+          FULL_UPLOAD_ID: ${{ needs.full-debug-build.outputs.split_full_artifact_id }}
+          STORE_UPLOAD_ID: ${{ needs.full-debug-build.outputs.split_store_artifact_id }}
+          PROFILE_UPLOAD_ID: ${{ needs.split-profile-build.outputs.instrumentation_artifact_id }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           RUN_FULL: ${{ needs.plan.outputs.run_full_debug }}
           RUN_PLAYSTORE: ${{ needs.plan.outputs.run_playstore_debug }}
           RUN_PROFILE: ${{ needs.plan.outputs.run_profile_variants }}
@@ -562,6 +912,32 @@ jobs:
               ;;
             *) fail ;;
           esac
+          expected_split=false
+          if [[ "$RUN_PROFILE" == true && ("$RUN_FULL" == true || "$RUN_PLAYSTORE" == true) ]]; then
+            expected_split=true
+          fi
+          [[ "$SPLIT_PROFILES" == "$expected_split" ]] || fail
+          if [[ "$expected_split" == true ]]; then
+            [[ "$PROFILE_RESULT" == success ]] || fail
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$GITHUB_REF" == "refs/pull/$PR_NUMBER/merge" ]] || fail
+            [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$PR_HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$PR_BASE_SHA" =~ ^[a-f0-9]{40}$ ]] || fail
+            [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || fail
+            expected_identity="$GITHUB_SHA:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$PR_NUMBER:$PR_HEAD_SHA:$PR_BASE_SHA:$GITHUB_REF"
+            [[ "$DEBUG_IDENTITY" == "$expected_identity" && "$PROFILE_IDENTITY" == "$expected_identity" ]] || fail
+            [[ "$PROFILE_UPLOAD_ID" =~ ^[1-9][0-9]*$ ]] || fail
+            if [[ "$RUN_FULL" == true ]]; then
+              [[ "$FULL_UPLOAD_ID" =~ ^[1-9][0-9]*$ && "$FULL_UPLOAD_ID" != "$PROFILE_UPLOAD_ID" ]] || fail
+            else
+              [[ -z "$FULL_UPLOAD_ID" ]] || fail
+            fi
+            if [[ "$RUN_PLAYSTORE" == true ]]; then
+              [[ "$STORE_UPLOAD_ID" =~ ^[1-9][0-9]*$ && "$STORE_UPLOAD_ID" != "$PROFILE_UPLOAD_ID" && "$STORE_UPLOAD_ID" != "$FULL_UPLOAD_ID" ]] || fail
+            else
+              [[ -z "$STORE_UPLOAD_ID" ]] || fail
+            fi
+          else
+            [[ "$PROFILE_RESULT" == skipped && -z "$DEBUG_IDENTITY$PROFILE_IDENTITY$FULL_UPLOAD_ID$STORE_UPLOAD_ID$PROFILE_UPLOAD_ID" ]] || fail
+          fi
           if [[ "$RUN_FULL" == true || "$RUN_PLAYSTORE" == true || "$RUN_PROFILE" == true ]]; then
             [[ "$APK_RESULT" == success ]] || fail
             printf 'Selected APK validation passed: Full=%s Play Store=%s Profile=%s.\n' \
