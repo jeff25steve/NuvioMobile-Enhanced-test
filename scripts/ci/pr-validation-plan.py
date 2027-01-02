@@ -38,12 +38,14 @@ SHARED_ANDROID_PREFIXES = (
     "androidApp/src/test/",
     "androidApp/src/androidTest/",
     "composeApp/src/commonMain/",
+    "composeApp/resources/src/commonMain/composeResources/",
     "composeApp/src/commonTest/",
     "composeApp/src/androidMain/",
     "composeApp/src/androidUnitTest/",
 )
 HOST_TEST_PREFIXES = (
     "composeApp/src/commonMain/",
+    "composeApp/resources/src/commonMain/composeResources/",
     "composeApp/src/commonTest/",
     "composeApp/src/androidMain/",
     "composeApp/src/androidHostTest/",
@@ -53,6 +55,7 @@ IOS_OR_DESKTOP_PREFIXES = (
     "iosApp/",
     "fastlane/",
     "composeApp/src/iosMain/",
+    "composeApp/resources/src/iosMain/composeResources/",
     "composeApp/src/iosFull/",
     "composeApp/src/iosAppStore/",
     "composeApp/src/iosSimulatorArm64Main/",
@@ -65,6 +68,7 @@ IOS_OR_DESKTOP_PREFIXES = (
 APP_BUILD_INPUTS = {
     "androidApp/build.gradle.kts",
     "composeApp/build.gradle.kts",
+    "composeApp/resources/build.gradle.kts",
     "baselineProfile/build.gradle.kts",
     "buildSrc/build.gradle.kts",
     "buildSrc/settings.gradle.kts",
@@ -79,6 +83,7 @@ BUILD_CONFIG_FILES = {
     "gradlew.bat",
     "androidApp/build.gradle.kts",
     "composeApp/build.gradle.kts",
+    "composeApp/resources/build.gradle.kts",
     "baselineProfile/build.gradle.kts",
     "native/CMakeLists.txt",
     "native/Cargo.toml",

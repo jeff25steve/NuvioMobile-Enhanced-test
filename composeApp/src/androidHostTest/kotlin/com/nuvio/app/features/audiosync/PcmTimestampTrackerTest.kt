@@ -115,7 +115,7 @@ class PcmTimestampTrackerTest {
     }
 
     private fun analyzer(timeline: SpeechTimeline): SpeechAnalyzer {
-        val weights = SileroVadWeights.read(File("src/commonMain/composeResources/files/silero_vad_v5_16k.bin").readBytes())
+        val weights = SileroVadWeights.read(File("resources/src/commonMain/composeResources/files/silero_vad_v5_16k.bin").readBytes())
         return SpeechAnalyzer(SileroVad(weights), timeline)
     }
 

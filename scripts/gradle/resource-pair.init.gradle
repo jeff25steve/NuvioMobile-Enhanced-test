@@ -1,0 +1,88 @@
+// Exact public compiler pair only. No package, native, host, or private task.
+import groovy.json.JsonOutput
+if (gradle.parent == null) {
+  def reject={ String code -> println("RESOURCE_PAIR_DRY_REJECT="+code);throw new GradleException("Public resource pair diagnostic rejected") }
+  def mark={ String stage -> println("RESOURCE_PAIR_DRY_STAGE="+stage) }
+  def mode=System.getProperty("nuvio.resourcePair.mode")
+  def app=":composeApp:compileAndroidMain"
+  def resource=":composeResources:compileAndroidMain"
+  if (!(mode in ["baseline","modular"]) || gradle.startParameter.taskNames != [app] ||
+      gradle.startParameter.buildCacheEnabled || gradle.startParameter.configurationCacheRequested || gradle.startParameter.offline || gradle.startParameter.configureOnDemand || !gradle.startParameter.excludedTaskNames.isEmpty() ||
+      gradle.startParameter.projectProperties.get("nuvio.runtimeConfig.phase")!="producer" ||
+      gradle.startParameter.projectProperties.get("nuvio.android.distribution")!="full" ||
+      gradle.startParameter.projectProperties.get("nuvio.ios.distribution")!="appstore" ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.incremental") ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.compiler.execution.strategy") ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.compiler.generateCompilerRefIndex") ||
+      System.getenv("GITHUB_ACTIONS")!="true") reject("invocation")
+  def rootText=System.getProperty("nuvio.resourcePair.root")
+  def root=new File(rootText).canonicalFile
+  if (root.path!=rootText || !java.nio.file.Files.notExists(new File(root,"local.properties").toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    reject("root")
+  mark("invocation")
+  gradle.settingsEvaluated { settings ->
+    if (settings.settingsDir.canonicalFile!=root || settings.rootProject.name!="Nuvio") reject("settings")
+    settings.buildCache.local { enabled=false;push=false }
+    if(settings.buildCache.remote!=null)settings.buildCache.remote.enabled=false
+    mark("settings")
+  }
+  def commonNames=["kmpPartiallyResolvedDependenciesChecker","checkKotlinCompilerVersion","checkKotlinGradlePluginConfigurationErrors",
+      "convertXmlValueResourcesForAndroidMain","copyNonXmlValueResourcesForAndroidMain","prepareComposeResourcesTaskForAndroidMain","generateResourceAccessorsForAndroidMain",
+      "convertXmlValueResourcesForCommonMain","copyNonXmlValueResourcesForCommonMain","prepareComposeResourcesTaskForCommonMain","generateResourceAccessorsForCommonMain",
+      "generateActualResourceCollectorsForAndroidMain","androidPreBuild","preAndroidMainBuild","generateAndroidMainEmptyResourceFiles",
+      "copyAndroidMainComposeResourcesToAndroidAssets","packageAndroidMainResources","parseAndroidMainLocalResources","generateAndroidMainRFile",
+      "generateComposeResClass","generateExpectResourceCollectorsForCommonMain","compileAndroidMain"] as Set
+  def appOnly=["downloadAudioSyncRuntime","generateAppVersionAbiStub","generateRuntimeConfigAbiStub"] as Set
+  def libraryOnly=["bundleAndroidMainClassesToCompileJar","bundleAndroidMainClassesToRuntimeJar"] as Set
+  gradle.taskGraph.whenReady { graph ->
+    def paths=graph.allTasks.collect{it.path}
+    def expected=commonNames.findAll{it!="checkKotlinCompilerVersion"}.collect{":composeApp:"+it} + appOnly.collect{":composeApp:"+it}
+    def allowed={ t -> t.project.path==":composeApp" ? (t.name in commonNames || t.name in appOnly) : t.project.path==":composeResources" ? (t.name in commonNames || t.name in libraryOnly) : false }
+    def baselineExpected=expected.sort()
+    def missing=mode=="baseline" ? baselineExpected-paths : [app,resource]-paths
+    def extra=mode=="baseline" ? paths-baselineExpected : graph.allTasks.findAll { !allowed(it) }.collect { it.path }
+    println("RESOURCE_PAIR_DRY_GRAPH="+paths.size()+","+missing.size()+","+extra.size())
+    if(paths.size()!=paths.toSet().size() || paths.size()>64 || missing.size()+extra.size()>32) reject("graph_inventory")
+    if(missing || extra) {
+      def known=mode=="baseline" ? baselineExpected : [app,resource]
+      missing.each { println("RESOURCE_PAIR_DRY_MISSING="+known.indexOf(it)) }
+      extra.each { if(!(it==~ /:[A-Za-z0-9_:\[\]-]{1,160}/))reject("graph_inventory");println("RESOURCE_PAIR_DRY_EXTRA="+java.security.MessageDigest.getInstance("SHA-256").digest(it.getBytes(java.nio.charset.StandardCharsets.UTF_8)).encodeHex()) }
+      reject("graph_delta")
+    }
+    mark("graph")
+    def compilerPaths=[app]
+    if(mode=="modular")compilerPaths.add(resource)
+    for (name in compilerPaths) {
+      def t=graph.allTasks.find{it.path==name}
+      if(t==null)reject("compiler_task")
+      def inputs
+      try { inputs=t.inputs.properties } catch(Exception ignored) { reject("compiler_input_evaluation") }
+      if(inputs['incrementalCompilationEnabled$kotlin_gradle_plugin_common']!=Boolean.TRUE) reject("compiler_incremental")
+      if(inputs['generateCompilerRefIndex$kotlin_gradle_plugin_common']!=Boolean.FALSE) reject("compiler_ref_index")
+    }
+    mark("compiler")
+    println("RESOURCE_PAIR_GRAPH="+JsonOutput.toJson(paths))
+  }
+  def started=new java.util.concurrent.ConcurrentHashMap<String,Long>()
+  gradle.taskGraph.beforeTask { t -> if(!gradle.startParameter.dryRun)started[t.path]=System.nanoTime() }
+  gradle.taskGraph.afterTask { t,s ->
+    if(gradle.startParameter.dryRun)return
+    def status=s.failure!=null?"FAILED":(s.skipMessage in ["UP-TO-DATE","NO-SOURCE","FROM-CACHE","SKIPPED"])?s.skipMessage:s.skipped?"SKIPPED":s.didWork?"FRESH":"NO-WORK"
+    def start=started.remove(t.path)
+    if(start==null)throw new GradleException("Missing task timing")
+    def kind=[task:t.path,status:status,ms:Math.max(0L,(System.nanoTime()-start).intdiv(1000000L))]
+    if(s.failure!=null) {
+      // Only fixed JVM exception class names, no values/messages/stack or paths.
+      def types=[];def cause=s.failure
+      while(cause!=null && types.size()<8){types.add(cause.class.simpleName);cause=cause.cause}
+      kind.causes=types
+    }
+    println("RESOURCE_PAIR_STATUS="+JsonOutput.toJson(kind))
+    if(!(t.path in [app,resource]) || s.failure!=null)return
+    if(status!="FRESH")throw new GradleException("Compiler did not freshly execute")
+    def owner=t.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+    def dest=t.destinationDirectory.get().asFile.canonicalFile.toPath()
+    if(dest==owner || !dest.startsWith(owner))throw new GradleException("Compiler output escaped")
+    println("RESOURCE_PAIR_RESULT="+JsonOutput.toJson([task:t.path,destination:root.toPath().relativize(dest).toString()]))
+  }
+}
