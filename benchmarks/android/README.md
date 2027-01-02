@@ -2,6 +2,8 @@
 
 Run a randomized within-phone comparison from a checkout. The unit is a pair of cold launches with the same test APK. A is the reference, B the candidate. A positive delta means greater cost. Use the existing three-mode phone procedure to qualify Baseline Profiles and the isolated profiler for heap attribution. An app revision comparison cannot answer those questions.
 
+See the [local application comparison](host/README.md) for paired CPU and allocation experiments on progress, browsing, streams and audio sync. Host results cannot clear the device gate.
+
 ## Run locally
 
 Use a trusted POSIX host with Python 3.11+, JDK 27, the Android SDK with adb, apkanalyzer and apksigner on PATH, and two trusted local checkouts with standard Nuvio build inputs. In each, build the Full ARM64 variant with the same local debug key and version code. The candidate must contain PairedHomeBenchmark. Use only builds with compatible persistent storage. The installed isolated benchmark app is replaced repeatedly and its data persists. The last tested build stays installed. There is no downgrade, resign, uninstall or production-package command. This is a host-driven facility; there is no supported phone-only execution or new application dependency.

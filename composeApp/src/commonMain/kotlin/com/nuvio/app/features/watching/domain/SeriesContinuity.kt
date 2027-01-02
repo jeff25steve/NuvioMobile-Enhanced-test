@@ -57,26 +57,32 @@ fun continueWatchingProgressEntries(
     require(limit >= 0) { "Requested element count $limit is less than zero." }
     if (limit == 0) return emptyList()
 
-    val nonSeriesEntries = ArrayList<WatchingProgressRecord>()
-    val progressBySeries = linkedMapOf<String, MutableList<WatchingProgressRecord>>()
+    val candidates = ArrayList<WatchingProgressRecord>()
+    val progressBySeries = linkedMapOf<String, SeriesResume>()
 
-    progressRecords.forEach { record ->
-        val isSeriesEntry = record.content.type.isSeriesLikeWatchingContentType() ||
-            (record.seasonNumber != null && record.episodeNumber != null)
-        if (!isSeriesEntry) {
-            nonSeriesEntries += record
-        } else {
-            progressBySeries.getOrPut(record.content.id.trim()) { mutableListOf() } += record
+    for (record in progressRecords) {
+        if (record.isSeriesEntry()) {
+            progressBySeries.getOrPut(record.content.id.trim()) { SeriesResume() }
+                .consider(record, preferFurthestEpisode)
+        } else if (!record.isCompleted) {
+            candidates += record
         }
     }
 
-    val candidates = ArrayList<WatchingProgressRecord>(nonSeriesEntries.size + progressBySeries.size)
-    candidates.addAll(nonSeriesEntries)
-    progressBySeries.values.forEach { entries ->
-        selectSeriesResumeForContinueWatching(entries, preferFurthestEpisode)?.let(candidates::add)
+    // Only the final resume for each series needs checking. A completion
+    // invalidating an earlier candidate may be behind its replacement.
+    if (preferFurthestEpisode && progressBySeries.isNotEmpty()) {
+        for (record in progressRecords) {
+            if (record.isCompleted && record.seasonNumber != null && record.episodeNumber != null) {
+                progressBySeries[record.content.id.trim()]?.considerCompletion(record)
+            }
+        }
+    }
+    for (series in progressBySeries.values) {
+        val record = series.resume ?: series.latest ?: continue
+        if (!record.isCompleted) candidates += record
     }
 
-    candidates.removeAll(WatchingProgressRecord::isCompleted)
     candidates.sortByDescending { record -> record.lastUpdatedEpochMs }
     if (candidates.size > limit) {
         candidates.subList(limit, candidates.size).clear()
@@ -84,53 +90,41 @@ fun continueWatchingProgressEntries(
     return candidates
 }
 
-/**
- * Picks the representative progress record for a single series in the Continue Watching list.
- *
- * With [preferFurthestEpisode]=true (the default), a completion only makes an in-progress
- * resume stale when the completed episode is **at or after** the resume episode's position
- * AND was recorded **more recently** than the resume. A rewatch of an earlier episode
- * (completion behind the resume) leaves the resume intact.
- *
- * With [preferFurthestEpisode]=false, any newer completion in the series makes the resume
- * stale — recency alone decides (previous behaviour).
- */
-private fun selectSeriesResumeForContinueWatching(
-    entries: List<WatchingProgressRecord>,
-    preferFurthestEpisode: Boolean,
-): WatchingProgressRecord? {
-    if (!preferFurthestEpisode) {
-        return entries.maxWithOrNull(watchingProgressRecencyComparator)
-    }
+private fun WatchingProgressRecord.isSeriesEntry(): Boolean =
+    (seasonNumber != null && episodeNumber != null) || content.type.isSeriesLikeWatchingContentType()
 
-    // Find the best in-progress (non-completed) candidate that has episode coordinates.
-    val bestIncomplete = entries
-        .filter { !it.isCompleted && it.seasonNumber != null && it.episodeNumber != null }
-        .maxWithOrNull(watchingProgressRecencyComparator)
-        ?: return entries.maxWithOrNull(watchingProgressRecencyComparator)
+// Keep two references per show instead of retaining and filtering an episode list.
+private class SeriesResume {
+    var latest: WatchingProgressRecord? = null
+        private set
+    var resume: WatchingProgressRecord? = null
+        private set
 
-    val resumeSeason = normalizeSeasonNumber(bestIncomplete.seasonNumber)
-    val resumeEp = bestIncomplete.episodeNumber!!
-    val resumeTime = bestIncomplete.lastUpdatedEpochMs
-
-    // A completion makes the resume stale only when it is at or after the resume's
-    // position (same episode or further in the series) AND newer than the resume.
-    val hasStaleingCompletion = entries.any { completed ->
-        if (!completed.isCompleted || completed.seasonNumber == null || completed.episodeNumber == null) {
-            return@any false
+    fun consider(record: WatchingProgressRecord, preferFurthestEpisode: Boolean) {
+        val previous = latest
+        if (previous == null || watchingProgressRecencyComparator.compare(record, previous) > 0) {
+            latest = record
         }
-        val cs = normalizeSeasonNumber(completed.seasonNumber)
-        val ce = completed.episodeNumber
-        val atOrAfter = cs > resumeSeason || (cs == resumeSeason && ce >= resumeEp)
-        atOrAfter && completed.lastUpdatedEpochMs > resumeTime
+        if (!preferFurthestEpisode || record.isCompleted ||
+            record.seasonNumber == null || record.episodeNumber == null
+        ) return
+        val current = resume
+        if (current == null || watchingProgressRecencyComparator.compare(record, current) > 0) {
+            resume = record
+        }
     }
 
-    return if (hasStaleingCompletion) {
-        // Resume is stale; fall back to the most-recent overall record so the
-        // .filterNot(completed) step downstream removes it correctly.
-        entries.maxWithOrNull(watchingProgressRecencyComparator)
-    } else {
-        bestIncomplete
+    fun considerCompletion(completed: WatchingProgressRecord) {
+        val current = resume ?: return
+        if (completed.lastUpdatedEpochMs <= current.lastUpdatedEpochMs) return
+        val season = normalizeSeasonNumber(completed.seasonNumber)
+        val currentSeason = normalizeSeasonNumber(current.seasonNumber)
+        // Newer rewatches behind the resume point do not invalidate it.
+        if (season > currentSeason ||
+            (season == currentSeason && completed.episodeNumber!! >= current.episodeNumber!!)
+        ) {
+            resume = null
+        }
     }
 }
 

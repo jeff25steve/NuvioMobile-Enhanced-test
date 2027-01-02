@@ -63,6 +63,58 @@ class SmartStreamQualityCacheTest {
         assertSame(SmartStreamQuality.cached(stream), SmartStreamQuality.cached(stream.copy()))
     }
 
+    @Test
+    fun cacheMissReadsCandidateSourcesOnlyOnce() {
+        var reads = 0
+        val audio = object : AbstractList<String>() {
+            override val size = 1
+            override fun get(index: Int): String {
+                reads++
+                return "DTS-HD"
+            }
+        }
+        val row = stream("single-read").copy(name = "Single-read").withParsed(StreamClientResolveParsed(audio = audio))
+        assertEquals(setOf(SmartAudio.DTS_TRUEHD), SmartStreamQuality.cached(row).audio)
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun qualityMarkersPreservePriorityOverlapsAndAudioOrder() {
+        val text = "480p 720p 1080p UHD HDR10+ HLG+ DoVi xvid x264 H.265 AV1 " +
+            "AAC DTS-HD DDP5.1 Atmos HDTV WEB-RIP BLU-RAY Remux CAM"
+        val info = SmartStreamQuality.read(stream("priority").copy(name = text))
+        assertEquals(SmartResolution.UHD4K, info.resolution)
+        assertEquals(SmartHdr.DOLBY_VISION, info.hdr)
+        assertEquals(SmartCodec.AV1, info.codec)
+        assertEquals(SmartSource.REMUX, info.source)
+        assertEquals(listOf(SmartAudio.ATMOS, SmartAudio.DOLBY_DIGITAL, SmartAudio.DTS_TRUEHD, SmartAudio.STEREO), info.audio.toList())
+        assertEquals(false, info.isLowQuality)
+        val web = SmartStreamQuality.read(stream("overlap").copy(name = "CAM WEB RIP"))
+        assertEquals(SmartSource.WEBRIP, web.source)
+        assertEquals(false, web.isLowQuality) // WEB also matches the WEB-DL exclusion.
+    }
+
+    @Test
+    fun qualityMarkersRespectAsciiBoundariesAndStructuredFieldJoins() {
+        fun info(name: String, parsed: StreamClientResolveParsed = StreamClientResolveParsed()) =
+            SmartStreamQuality.read(stream("boundary").copy(name = name).withParsed(parsed))
+
+        val embedded = info("x1080p 4kg hevc1 adts av10 hdr10plusx webcam webbing")
+        assertEquals(null, embedded.resolution)
+        assertEquals(null, embedded.codec)
+        assertEquals(null, embedded.hdr)
+        assertEquals(null, embedded.source)
+        assertEquals(emptySet(), embedded.audio)
+        assertEquals(SmartHdr.HDR10, info("HDR10+extra").hdr)
+        assertEquals(SmartHdr.HDR10_PLUS, info("éHDR10+!").hdr)
+        assertEquals(SmartHdr.DOLBY_VISION, info("vision", StreamClientResolveParsed(hdr = listOf("dolby"))).hdr)
+        assertEquals(SmartCodec.HEVC, info("265", StreamClientResolveParsed(codec = "H")).codec)
+        assertEquals(SmartSource.BLURAY, info("ray", StreamClientResolveParsed(quality = "blu")).source)
+        assertEquals(setOf(SmartAudio.STEREO), info("AAC2.0").audio)
+        assertEquals(emptySet(), info("AAC 7.1").audio)
+        assertEquals(setOf(SmartAudio.DOLBY_DIGITAL, SmartAudio.DTS_TRUEHD), info("E-AC-3x True HDX").audio)
+    }
+
     private fun stream(id: String) = StreamItem(name = "Movie", url = "https://example.com/$id", addonName = "Provider", addonId = "addon:provider")
 
     private fun StreamItem.withParsed(parsed: StreamClientResolveParsed) = copy(

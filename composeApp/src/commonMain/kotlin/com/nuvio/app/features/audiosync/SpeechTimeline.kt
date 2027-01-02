@@ -21,6 +21,9 @@ internal class SpeechTimeline {
     @Volatile private var knownFrames = 0
     /** One past the highest frame ever recorded, so scans stop there rather than at capacity. */
     @Volatile private var knownEnd = 0
+    // Under the lock, known frames only accumulate until clear(). A replacement cannot move
+    // either bound inward, even when the decoder backfills an earlier part of the movie.
+    private var knownStart = MAX_FRAMES
     private var probabilitySum = 0.0
     private val lock = SynchronizedObject()
 
@@ -45,7 +48,10 @@ internal class SpeechTimeline {
             ensureCapacity(frame + 1)
             val quantized = 1 + (kotlin.math.sqrt(probability.coerceIn(0f, 1f)) * 254f + 0.5f).toInt()
             val current = values
-            if (current[frame].toInt() == 0) knownFrames++
+            if (current[frame].toInt() == 0) {
+                knownFrames++
+                if (frame < knownStart) knownStart = frame
+            }
             probabilitySum += probabilityOf(quantized) - probabilityOf(current[frame].toInt() and 0xFF)
             current[frame] = quantized.toByte()
             if (frame >= knownEnd) knownEnd = frame + 1
@@ -57,6 +63,7 @@ internal class SpeechTimeline {
         synchronized(lock) {
             values.fill(0)
             knownFrames = 0
+            knownStart = MAX_FRAMES
             knownEnd = 0
             probabilitySum = 0.0
             version++
@@ -89,25 +96,8 @@ internal class SpeechTimeline {
     }
 
     /** First and last known frame (inclusive), or null when nothing was analysed yet. */
-    fun knownRange(): IntRange? {
-        if (knownFrames == 0) return null
-        val raw = copyRange(0, Int.MAX_VALUE)
-        var first = -1
-        for (i in raw.indices) {
-            if (raw[i].toInt() != 0) {
-                first = i
-                break
-            }
-        }
-        if (first < 0) return null
-        var last = first
-        for (i in raw.indices.reversed()) {
-            if (raw[i].toInt() != 0) {
-                last = i
-                break
-            }
-        }
-        return first..last
+    fun knownRange(): IntRange? = synchronized(lock) {
+        if (knownFrames == 0) null else knownStart until knownEnd
     }
 
     /** Lock-free (see [values]): may miss frames being recorded concurrently. */
@@ -165,10 +155,22 @@ internal class SpeechTimeline {
         joinGapFrames: Int = DEFAULT_JOIN_GAP_FRAMES,
         maxFrames: Int = Int.MAX_VALUE,
     ): List<SpeechSegment> {
-        if (knownFrames == 0) return emptyList()
-        val start = fromFrame.coerceAtLeast(0)
-        // One consistent copy, then everything below runs without the lock.
-        val raw = copyRange(start, toFrame)
+        if (maxFrames <= 0) return emptyList()
+        var start = fromFrame
+        var contiguous = false
+        val raw = synchronized(lock) {
+            start = maxOf(start, knownStart)
+            val end = minOf(toFrame, knownEnd)
+            if (end <= start) return emptyList()
+            // Only distinct recorded frames count. When they fill the span, there is exactly
+            // one run for a positive gap threshold and only its budgeted tail can survive.
+            contiguous = joinGapFrames > 0 && knownFrames == knownEnd - knownStart
+            if (contiguous) start = maxOf(start, end - maxFrames)
+            values.copyOfRange(start, end)
+        }
+        // Expand probabilities outside the decoder lock, including on uninterrupted playback.
+        if (contiguous) return listOf(SpeechSegment(start, probabilities(raw, 0, raw.size)))
+
         val runs = ArrayList<IntRange>()
         var runStart = -1
         var lastKnown = -1
