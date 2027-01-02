@@ -90,35 +90,73 @@ internal object SmartStreamQuality {
     private const val B = "(?<![a-z0-9])"
     private const val E = "(?![a-z0-9])"
 
-    private val res4k = Regex("${B}(2160p|4k|uhd|3840x2160)$E")
-    private val res1080 = Regex("${B}(1080p|1080i|fhd|1920x1080)$E")
-    private val res720 = Regex("${B}(720p|1280x720)$E")
-    private val resSd = Regex("${B}(480p|576p|360p|sd|dvdrip|dvd)$E")
+    // These release markers are literals with ASCII word boundaries. Visit
+    // each possible start once and preserve overlapping hits ("web rip" is
+    // also "web"). Priority is independent of the order of hits.
+    private enum class Marker(val words: String, val prefix: Boolean = false) {
+        UHD("2160p|4k|uhd|3840x2160"),
+        FHD("1080p|1080i|fhd|1920x1080"),
+        HD("720p|1280x720"),
+        SD("480p|576p|360p|sd|dvdrip|dvd"),
+        HLG_PLUS("hlg+|hlgplus"),
+        HLG("hlg|hlg10"),
+        DOLBY_VISION("dv|dovi|dolby vision|dolbyvision"),
+        HDR_PLUS("hdr10+|hdr10plus|hdr10p"),
+        HDR("hdr10|hdr"),
+        HEVC("hevc|x265|h 265|h265"),
+        AVC("avc|x264|h 264|h264"),
+        AV1("av1"),
+        OTHER("vp9|xvid|divx|mpeg2"),
+        ATMOS("atmos"),
+        DOLBY_DIGITAL("dd|eac3|e ac 3|ac3|dolby digital", prefix = true),
+        DTS("dts|truehd|true hd", prefix = true),
+        STEREO("2 0|2ch|stereo"),
+        SURROUND("5 1|7 1|6ch|8ch"),
+        AAC("aac", prefix = true),
+        REMUX("remux"),
+        BLURAY("bluray|blu ray|bdrip|brrip|bd"),
+        WEB_DL("webdl|web"),
+        WEB_RIP("webrip|web rip"),
+        HDTV("hdtv|pdtv|dsr"),
+        LOW_QUALITY("cam|camrip|hdcam|hdts|telesync|hdtc|telecine|scr|screener|dvdscr|r5"),
+    }
 
-    private val hlgPlus = Regex("${B}hlg(?:\\+|plus)${E}")
-    private val hlg = Regex("${B}hlg(?:10)?${E}")
-    private val dolbyVision = Regex("${B}(dv|dovi|dolby ?vision)$E")
-    private val hdr10Plus = Regex("${B}(hdr10\\+|hdr10plus|hdr10p)${E}")
-    private val hdr10 = Regex("${B}(hdr10|hdr)$E")
+    private val byInitial = Marker.entries.flatMap { marker ->
+        marker.words.split('|').map { it to marker }
+    }.groupBy { it.first.first() }
+    private val longestWord = byInitial.values.maxOf { words -> words.maxOf { it.first.length } }
 
-    private val hevc = Regex("${B}(hevc|x265|h ?265)$E")
-    private val h264 = Regex("${B}(avc|x264|h ?264)$E")
-    private val av1 = Regex("${B}av1$E")
-    private val otherCodec = Regex("${B}(vp9|xvid|divx|mpeg2)$E")
+    private fun Char.isWordChar(): Boolean = this in 'a'..'z' || this in '0'..'9'
 
-    private val atmos = Regex("${B}atmos$E")
-    private val dolbyDigital = Regex("${B}(ddp|dd\\+|eac3|e ac 3|ac3|dd|dolby digital( plus)?)")
-    private val dtsTrueHd = Regex("${B}(dts|truehd|true hd)")
-    private val stereo = Regex("${B}(2 0|2ch|stereo)$E")
-    private val surround = Regex("${B}(5 1|7 1|6ch|8ch)$E")
-    private val aac = Regex("${B}aac")
+    private class Matches(text: String, limit: Int = text.length) {
+        private val hits = BooleanArray(Marker.entries.size)
+        operator fun contains(marker: Marker) = hits[marker.ordinal]
 
-    private val remux = Regex("${B}remux$E")
-    private val bluray = Regex("${B}(bluray|blu ray|bdrip|brrip|bd)$E")
-    private val webdl = Regex("${B}(web dl|webdl|web)$E")
-    private val webrip = Regex("${B}(webrip|web rip)$E")
-    private val hdtv = Regex("${B}(hdtv|pdtv|dsr)$E")
-    private val lowQuality = Regex("${B}(cam|camrip|hdcam|hdts|telesync|hdtc|telecine|scr|screener|dvdscr|r5)$E")
+        init {
+            var index = 0
+            while (index < limit) {
+                val first = text[index]
+                if (!first.isWordChar()) {
+                    index++
+                    continue
+                }
+                for ((word, marker) in byInitial[first].orEmpty()) {
+                    if (marker in this || !text.startsWith(word, index)) continue
+                    val end = index + word.length
+                    if (marker.prefix || end == text.length || !text[end].isWordChar()) {
+                        hits[marker.ordinal] = true
+                    }
+                }
+                do { index++ } while (index < limit && text[index].isWordChar())
+            }
+        }
+    }
+
+    // The old per-field inputs prepended parsed metadata to the common
+    // text. Only recheck starts in that prefix, with enough lookahead for a
+    // split phrase and its final boundary ("dolby" + " vision", for example).
+    private fun prefixMatches(prefix: String?, text: String): Matches? =
+        if (prefix.isNullOrEmpty()) null else Matches(prefix + " " + text.take(longestWord), prefix.length)
 
     private val instantMarkers = Regex("(\\+]|⚡|${B}(instant|cached)$E)")
     private val notInstantMarkers = Regex("(⬇|⏳|${B}(download|uncached|not cached)$E)")
@@ -133,7 +171,7 @@ internal object SmartStreamQuality {
     fun cached(stream: StreamItem): SmartStreamInfo {
         val key = cacheKey(stream)
         synchronized(cacheLock) { cache[key] }?.let { return it }
-        val info = read(stream)
+        val info = read(stream, key.candidateSources)
         synchronized(cacheLock) {
             if (cache.size >= CACHE_LIMIT) cache.remove(cache.keys.first())
             cache[key] = info
@@ -162,86 +200,76 @@ internal object SmartStreamQuality {
         fallbackInstant = fallbackInstant(stream),
     )
 
-    fun read(stream: StreamItem): SmartStreamInfo {
-        val candidates = StreamBadgeMatcher.badgeMatchCandidates(stream).let { list ->
-            if (list.size > 1 && list.last() == list.dropLast(1).joinToString(" ")) list.dropLast(1) else list
-        }
+    fun read(stream: StreamItem): SmartStreamInfo = read(stream, StreamBadgeMatcher.candidateSources(stream))
+
+    private fun read(stream: StreamItem, sources: List<String?>): SmartStreamInfo {
         val raw = buildList {
-            addAll(candidates)
+            addAll(StreamBadgeMatcher.normalizedCandidates(sources))
             stream.badges.forEach { add(it.name) }
         }.joinToString(" ").lowercase()
         val text = raw.replace(separators, " ")
         val parsed = stream.clientResolve?.stream?.raw?.parsed
+        val matches = Matches(text)
 
         return SmartStreamInfo(
-            resolution = readResolution(text, parsed?.resolution),
-            hdr = readHdr(text, parsed?.hdr.orEmpty()),
-            codec = readCodec(text, parsed?.codec),
-            audio = readAudio(text),
-            source = readSource(text, parsed?.quality),
+            resolution = matches.readResolution(parsed?.resolution?.lowercase()?.let { Matches(it) }),
+            hdr = matches.readHdr(prefixMatches(parsed?.hdr?.joinToString(" ")?.lowercase(), text)),
+            codec = matches.readCodec(prefixMatches(parsed?.codec?.lowercase()?.replace('.', ' '), text)),
+            audio = matches.readAudio(),
+            source = matches.readSource(prefixMatches(parsed?.quality?.lowercase()?.replace('-', ' '), text)),
             sizeBytes = stream.behaviorHints.videoSize?.takeIf { it > 0 } ?: readSize(raw),
             instant = readInstant(stream, raw),
-            isLowQuality = lowQuality.containsMatchIn(text) && !webdl.containsMatchIn(text) && !bluray.containsMatchIn(text),
+            isLowQuality = Marker.LOW_QUALITY in matches && Marker.WEB_DL !in matches && Marker.BLURAY !in matches,
             languages = SmartLanguageReader.read(raw, text, parsed?.languages.orEmpty()),
         )
     }
 
-    private fun readResolution(text: String, parsed: String?): SmartResolution? {
-        val p = parsed?.lowercase().orEmpty()
-        return when {
-            res4k.containsMatchIn(p) || res4k.containsMatchIn(text) -> SmartResolution.UHD4K
-            res1080.containsMatchIn(p) || res1080.containsMatchIn(text) -> SmartResolution.FHD1080
-            res720.containsMatchIn(p) || res720.containsMatchIn(text) -> SmartResolution.HD720
-            resSd.containsMatchIn(p) || resSd.containsMatchIn(text) -> SmartResolution.SD
-            else -> null
-        }
+    private fun Matches.has(marker: Marker, extra: Matches?) = marker in this || (extra != null && marker in extra)
+
+    private fun Matches.readResolution(extra: Matches?): SmartResolution? = when {
+        has(Marker.UHD, extra) -> SmartResolution.UHD4K
+        has(Marker.FHD, extra) -> SmartResolution.FHD1080
+        has(Marker.HD, extra) -> SmartResolution.HD720
+        has(Marker.SD, extra) -> SmartResolution.SD
+        else -> null
     }
 
-    private fun readHdr(text: String, parsed: List<String>): SmartHdr? {
-        val all = (parsed.joinToString(" ").lowercase() + " " + text)
-        return when {
-            dolbyVision.containsMatchIn(all) -> SmartHdr.DOLBY_VISION
-            hdr10Plus.containsMatchIn(all) -> SmartHdr.HDR10_PLUS
-            hlgPlus.containsMatchIn(all) -> SmartHdr.HLG_PLUS
-            hlg.containsMatchIn(all) -> SmartHdr.HLG
-            hdr10.containsMatchIn(all) -> SmartHdr.HDR10
-            else -> null
-        }
+    private fun Matches.readHdr(extra: Matches?): SmartHdr? = when {
+        has(Marker.DOLBY_VISION, extra) -> SmartHdr.DOLBY_VISION
+        has(Marker.HDR_PLUS, extra) -> SmartHdr.HDR10_PLUS
+        has(Marker.HLG_PLUS, extra) -> SmartHdr.HLG_PLUS
+        has(Marker.HLG, extra) -> SmartHdr.HLG
+        has(Marker.HDR, extra) -> SmartHdr.HDR10
+        else -> null
     }
 
     internal fun readHdrForTest(value: String): SmartHdr? =
-        readHdr(value.lowercase().replace(separators, " "), emptyList())
+        Matches(value.lowercase().replace(separators, " ")).readHdr(null)
 
-    private fun readCodec(text: String, parsed: String?): SmartCodec? {
-        val all = parsed?.lowercase().orEmpty().replace('.', ' ') + " " + text
-        return when {
-            av1.containsMatchIn(all) -> SmartCodec.AV1
-            hevc.containsMatchIn(all) -> SmartCodec.HEVC
-            h264.containsMatchIn(all) -> SmartCodec.H264
-            otherCodec.containsMatchIn(all) -> SmartCodec.OTHER
-            else -> null
-        }
+    private fun Matches.readCodec(extra: Matches?): SmartCodec? = when {
+        has(Marker.AV1, extra) -> SmartCodec.AV1
+        has(Marker.HEVC, extra) -> SmartCodec.HEVC
+        has(Marker.AVC, extra) -> SmartCodec.H264
+        has(Marker.OTHER, extra) -> SmartCodec.OTHER
+        else -> null
     }
 
-    private fun readAudio(text: String): Set<SmartAudio> = buildSet {
-        if (atmos.containsMatchIn(text)) add(SmartAudio.ATMOS)
-        if (dolbyDigital.containsMatchIn(text)) add(SmartAudio.DOLBY_DIGITAL)
-        if (dtsTrueHd.containsMatchIn(text)) add(SmartAudio.DTS_TRUEHD)
-        if (stereo.containsMatchIn(text) || (aac.containsMatchIn(text) && !surround.containsMatchIn(text))) {
+    private fun Matches.readAudio(): Set<SmartAudio> = buildSet {
+        if (Marker.ATMOS in this@readAudio) add(SmartAudio.ATMOS)
+        if (Marker.DOLBY_DIGITAL in this@readAudio) add(SmartAudio.DOLBY_DIGITAL)
+        if (Marker.DTS in this@readAudio) add(SmartAudio.DTS_TRUEHD)
+        if (Marker.STEREO in this@readAudio || (Marker.AAC in this@readAudio && Marker.SURROUND !in this@readAudio)) {
             add(SmartAudio.STEREO)
         }
     }
 
-    private fun readSource(text: String, parsed: String?): SmartSource? {
-        val all = parsed?.lowercase().orEmpty().replace('-', ' ') + " " + text
-        return when {
-            remux.containsMatchIn(all) -> SmartSource.REMUX
-            bluray.containsMatchIn(all) -> SmartSource.BLURAY
-            webrip.containsMatchIn(all) -> SmartSource.WEBRIP
-            webdl.containsMatchIn(all) -> SmartSource.WEBDL
-            hdtv.containsMatchIn(all) -> SmartSource.HDTV
-            else -> null
-        }
+    private fun Matches.readSource(extra: Matches?): SmartSource? = when {
+        has(Marker.REMUX, extra) -> SmartSource.REMUX
+        has(Marker.BLURAY, extra) -> SmartSource.BLURAY
+        has(Marker.WEB_RIP, extra) -> SmartSource.WEBRIP
+        has(Marker.WEB_DL, extra) -> SmartSource.WEBDL
+        has(Marker.HDTV, extra) -> SmartSource.HDTV
+        else -> null
     }
 
     private fun readSize(raw: String): Long? {
