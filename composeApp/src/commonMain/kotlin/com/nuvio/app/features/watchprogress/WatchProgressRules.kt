@@ -28,7 +28,9 @@ internal data class StoredWatchProgressPayload(
 internal object WatchProgressCodec {
     private val json = Json {
         ignoreUnknownKeys = true
-        encodeDefaults = true
+        // This is the private disk format. Missing fields are read with the same
+        // defaults as old snapshots, including the local source and empty dirty set.
+        encodeDefaults = false
     }
 
     fun decodeEntries(payload: String): List<WatchProgressEntry> =
@@ -92,10 +94,11 @@ internal fun isWatchProgressComplete(
 )
 
 internal fun List<WatchProgressEntry>.resumeEntryForSeries(metaId: String): WatchProgressEntry? {
-    val candidates = newestByProgressKey().values.toList()
     val normalizedMetaId = metaId.trim()
     if (normalizedMetaId.isEmpty()) return null
-    val contentCandidates = candidates.filter { entry ->
+    // Resolve duplicates globally first. An opaque key can move to another parent.
+    val candidates = newestByProgressKey()
+    val contentCandidates = candidates.values.filter { entry ->
         entry.parentMetaId.trim() == normalizedMetaId
     }
     val seed = contentCandidates.firstOrNull() ?: return null
@@ -106,23 +109,30 @@ internal fun List<WatchProgressEntry>.resumeEntryForSeries(metaId: String): Watc
 
     return resumeProgressForSeries(
         content = WatchingContentRef(type = requestedType, id = normalizedMetaId),
-        progressRecords = candidates.map(WatchProgressEntry::toDomainProgressRecord),
+        progressRecords = contentCandidates.map(WatchProgressEntry::toDomainProgressRecord),
     )?.let { record ->
-        candidates.firstOrNull { entry -> entry.resolvedProgressKey() == record.identityKey }
+        candidates[record.identityKey]
     }
 }
 
 internal fun List<WatchProgressEntry>.continueWatchingEntries(
     limit: Int = ContinueWatchingLimit,
 ): List<WatchProgressEntry> {
+    require(limit >= 0) { "Requested element count $limit is less than zero." }
+    if (limit == 0 || isEmpty()) return emptyList()
+
     val selectionByProgressKey = LinkedHashMap<String, WatchProgressEntry>()
     for (rawEntry in this) {
-        if (!rawEntry.isEffectivelyCompleted && !rawEntry.shouldTreatAsInProgressForContinueWatching()) {
+        // Preserve the pre-dedup filter for malformed negative positions. For normal
+        // started rows the domain projection can decide completion once, after dedup.
+        if (rawEntry.lastPositionMs < 0L) {
+            if (!rawEntry.isEffectivelyCompleted && !rawEntry.shouldTreatAsInProgressForContinueWatching()) continue
+        } else if (!rawEntry.hasContinueWatchingPosition() && !rawEntry.isEffectivelyCompleted) {
             continue
         }
 
         val entry = rawEntry.withResolvedProgressKey()
-        val key = entry.resolvedProgressKey()
+        val key = checkNotNull(entry.progressKey)
         val existing = selectionByProgressKey[key]
         if (existing == null || entry.isFresherThan(existing)) {
             selectionByProgressKey[key] = entry
@@ -137,31 +147,26 @@ internal fun List<WatchProgressEntry>.continueWatchingEntries(
         progressRecords = domainRecords,
         limit = limit,
     )
+    if (domainEntries.isEmpty()) return emptyList()
     val identityKeys = domainEntries.mapTo(mutableSetOf()) { record -> record.identityKey }
 
     val result = ArrayList<WatchProgressEntry>(minOf(selectionByProgressKey.size, identityKeys.size))
-    for (entry in selectionByProgressKey.values) {
-        if (entry.resolvedProgressKey() in identityKeys &&
-            entry.shouldTreatAsInProgressForContinueWatching()
-        ) {
-            result += entry
-        }
+    // Selection already removed completed rows. Preserve insertion order on
+    // equal timestamps, including ties between movies and series.
+    for ((key, entry) in selectionByProgressKey) {
+        if (key in identityKeys) result += entry
     }
     result.sortByDescending { it.lastUpdatedEpochMs }
     return result
 }
 
-internal fun WatchProgressEntry.shouldTreatAsInProgressForContinueWatching(): Boolean {
-    val entry = normalizedCompletion()
-    if (entry.isEffectivelyCompleted) return false
+private fun WatchProgressEntry.hasContinueWatchingPosition(): Boolean =
+    source != WatchProgressSourceTraktHistory &&
+        source != WatchProgressSourceTraktShowProgress &&
+        (lastPositionMs > 0L || (normalizedProgressPercent ?: 0f) > 0f)
 
-    val hasStartedPlayback = entry.lastPositionMs > 0L ||
-        entry.normalizedProgressPercent?.let { it > 0f } == true
-    if (!hasStartedPlayback) return false
-
-    return entry.source != WatchProgressSourceTraktHistory &&
-        entry.source != WatchProgressSourceTraktShowProgress
-}
+internal fun WatchProgressEntry.shouldTreatAsInProgressForContinueWatching(): Boolean =
+    hasContinueWatchingPosition() && !completedAtNormalizedPosition()
 
 internal fun WatchProgressEntry.shouldUseAsCompletedSeedForContinueWatching(): Boolean {
     val entry = normalizedCompletion()
@@ -204,21 +209,19 @@ internal fun isMalformedNextUpSeedContentId(contentId: String?): Boolean {
     }
 }
 
+private fun WatchProgressEntry.completedAtNormalizedPosition(): Boolean =
+    if (lastPositionMs < 0L) normalizedCompletion().isEffectivelyCompleted else isEffectivelyCompleted
+
 private fun WatchProgressEntry.toDomainProgressRecord(): WatchingProgressRecord =
-    normalizedCompletion().let { entry ->
-        WatchingProgressRecord(
-            content = WatchingContentRef(
-                type = entry.parentMetaType,
-                id = entry.parentMetaId,
-            ),
-            videoId = entry.videoId,
-            seasonNumber = entry.seasonNumber,
-            episodeNumber = entry.episodeNumber,
-            lastUpdatedEpochMs = entry.lastUpdatedEpochMs,
-            lastPositionMs = entry.lastPositionMs,
-            isCompleted = entry.isEffectivelyCompleted,
-            episodeTitle = entry.episodeTitle,
-            episodeThumbnail = entry.episodeThumbnail,
-            identityKey = entry.resolvedProgressKey(),
-        )
-    }
+    WatchingProgressRecord(
+        content = WatchingContentRef(type = parentMetaType, id = parentMetaId),
+        videoId = videoId,
+        seasonNumber = seasonNumber,
+        episodeNumber = episodeNumber,
+        lastUpdatedEpochMs = lastUpdatedEpochMs,
+        lastPositionMs = lastPositionMs.coerceAtLeast(0L),
+        isCompleted = completedAtNormalizedPosition(),
+        episodeTitle = episodeTitle,
+        episodeThumbnail = episodeThumbnail,
+        identityKey = resolvedProgressKey(),
+    )

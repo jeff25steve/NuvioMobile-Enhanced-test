@@ -11,6 +11,49 @@ import kotlin.test.assertTrue
 
 class WatchProgressRulesTest {
     @Test
+    fun `resume obeys global key ownership and normalizes damaged positions before testing completion`() {
+        val older = entry(videoId = "old", progressKey = "shared")
+        val moved = older.copy(parentMetaId = "other", lastUpdatedEpochMs = 5L)
+        assertNull(listOf(older, moved).resumeEntryForSeries("old"))
+
+        val damaged = older.copy(lastPositionMs = -10, progressPercent = 1f, completionFraction = 0f)
+        assertFalse(damaged.shouldTreatAsInProgressForContinueWatching())
+        assertNull(listOf(damaged).resumeEntryForSeries("old"))
+        assertTrue(listOf(older, damaged.copy(lastUpdatedEpochMs = 2L)).continueWatchingEntries().contains(older))
+    }
+
+    @Test
+    fun `partial series selection keeps the original insertion order on ties`() {
+        val series = entry(videoId = "a:1:2", seasonNumber = 1, episodeNumber = 2)
+        val movie = entry(videoId = "b")
+        val behind = series.copy(videoId = "a:1:1", episodeNumber = 1, lastUpdatedEpochMs = 9L, isCompleted = true)
+        val history = listOf(series, movie, behind)
+        assertEquals(listOf(series.withResolvedProgressKey(), movie.withResolvedProgressKey()), history.continueWatchingEntries())
+        // The domain limit gives the movie priority before stable display ordering.
+        assertEquals(listOf(movie.withResolvedProgressKey()), history.continueWatchingEntries(1))
+        assertTrue(history.continueWatchingEntries(0).isEmpty())
+    }
+
+    @Test
+    fun `compact disk payload is readable in both directions and keeps sync state`() {
+        val legacy = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val row = entry(videoId = "movie-1", progressKey = "opaque")
+        val provider = row.copy(
+            videoId = "other", progressKey = "provider", source = WatchProgressSourceSimklPlayback,
+            progressPercent = 96f, completionFraction = 0.97f, excludedNextUpSeasons = setOf(0, 3),
+            trackingProviderId = "simkl", trackingProviderItemId = "42",
+            lastUpdatedEpochMs = row.lastUpdatedEpochMs + 1,
+        )
+        val stored = StoredWatchProgressPayload(listOf(provider, row), 45, 99, true, setOf("opaque"))
+        val old = legacy.encodeToString(StoredWatchProgressPayload.serializer(), stored)
+        val compact = WatchProgressCodec.encodePayload(stored.entries, 45, 99, true, stored.dirtyProgressKeys)
+        assertEquals(stored, legacy.decodeFromString(StoredWatchProgressPayload.serializer(), compact))
+        assertEquals(WatchProgressCodec.decodePayload(old), WatchProgressCodec.decodePayload(compact))
+        assertTrue(compact.length < old.length)
+        assertEquals(StoredWatchProgressPayload(), WatchProgressCodec.decodePayload(WatchProgressCodec.encodeEntries(emptyList())))
+    }
+
+    @Test
     fun `codec normalizes before resolving duplicates and filters dirty aliases in source order`() {
         val older = entry(videoId = "shared", parentMetaId = "one", progressKey = "opaque", lastUpdatedEpochMs = 1L)
         val newer = older.copy(lastUpdatedEpochMs = 3L, lastPositionMs = -1L, progressPercent = 100f)

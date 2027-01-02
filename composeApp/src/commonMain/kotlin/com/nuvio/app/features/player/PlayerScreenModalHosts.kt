@@ -81,7 +81,7 @@ internal fun PlayerScreenModalHosts(
     onReloadSources: () -> Unit,
     onSourcesPanelDismissed: () -> Unit,
     showLiveChannelsPanel: Boolean,
-    liveTvChannels: List<LiveTvChannel>,
+    liveTvChannels: List<LiveTvChannel>?,
     activeLiveChannelId: String?,
     onLiveChannelSelected: (LiveTvChannel) -> Unit,
     onLiveChannelsPanelDismissed: () -> Unit,
@@ -221,13 +221,17 @@ internal fun PlayerScreenModalHosts(
         onDismiss = onSourcesPanelDismissed,
     )
 
-    PlayerLiveChannelsPanel(
-        visible = showLiveChannelsPanel,
-        channels = liveTvChannels,
-        currentStreamUrl = liveTvChannels.firstOrNull { it.id == activeLiveChannelId }?.streamUrl,
-        onChannelSelected = onLiveChannelSelected,
-        onDismiss = onLiveChannelsPanelDismissed,
-    )
+    // Keep the panel mounted for live playback so its animation and saved
+    // filters survive close/reopen. Movies and episodes need no guide clock.
+    if (liveTvChannels != null) {
+        PlayerLiveChannelsPanel(
+            visible = showLiveChannelsPanel,
+            channels = liveTvChannels,
+            currentStreamUrl = liveTvChannels.firstOrNull { it.id == activeLiveChannelId }?.streamUrl,
+            onChannelSelected = onLiveChannelSelected,
+            onDismiss = onLiveChannelsPanelDismissed,
+        )
+    }
 
     PlayerQualityPanel(
         visible = showQualityPanel,
