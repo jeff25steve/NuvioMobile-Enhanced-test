@@ -1,0 +1,117 @@
+name: Research isolated public host compiler-only Tooling witness
+on:
+  push:
+    branches: [research/public-host-tooling-compile-20270102]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: research-public-host-tooling-compile-witness
+  cancel-in-progress: false
+jobs:
+  public-host:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.event_name == 'push' && github.ref == 'refs/heads/research/public-host-tooling-compile-20270102' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      NUVIO_PUBLIC_HOST_TOOLING_WITNESS: '1'
+      GRADLE_MAX_WORKERS: '2'
+      HOST_GRADLE_JVMARGS: '-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact protected source and run existing host contracts
+        id: admit
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/qualify-public-host-tooling.py admit
+          bash scripts/tests/test-home-library-details-lazy-content-types.sh
+          sh scripts/tests/test-android-host-regression-diagnostics.sh
+          bash scripts/tests/test-android-host-junit-summary.sh
+          python3 scripts/tests/check-host-test-baseline.py --self-test
+          python3 scripts/tests/test-public-host-cache-witness.py
+          python3 scripts/tests/test-qualify-public-host-tooling.py
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Install exact Android SDK inputs
+        run: sdkmanager --install 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Download exact public protected Media3 inputs and bind prior host evidence
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/download-public-host-media.py
+      - name: Install verified public Media3 input bytes
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/nuvio-public-host-media/media"
+          aar=tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar
+          [[ -f "$p/ui.aar" && ! -L "$p/ui.aar" && ! -e "$aar" && ! -L "$aar" ]]
+          [[ "$(sha256sum "$p/ui.aar" | awk '{print $1}')" == "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ]]
+          [[ "$(git hash-object "$p/ui.aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+          install -m 0644 "$p/ui.aar" "$aar"
+          sh tools/media3/prepare-patched-ui-for-app-build.sh
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --admit-transport "$p/exo"
+          bash tools/media3/prepare-patched-exoplayer-for-app-build.sh --verify-only
+      - uses: ./.github/actions/android-java27
+      - name: Isolate stock Gradle state without encrypted or shared caches
+        run: |
+          set -euo pipefail
+          umask 077
+          guh="$RUNNER_TEMP/nuvio-public-host-research-gradle"
+          evidence="$RUNNER_TEMP/nuvio-public-host-evidence"
+          mkdir -m 0700 "$guh" "$evidence"
+          mkdir -m 0700 "$guh/init.d"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$guh/init.d/maven-central-mirror.init.gradle"
+          printf 'GRADLE_USER_HOME=%s\n' "$guh" >> "$GITHUB_ENV"
+      - name: Verify exact wrapper and pinned Tooling client
+        run: |
+          set -euo pipefail
+          unset PUBLIC_ARTIFACT_READ_TOKEN GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_CACHE_URL ACTIONS_RESULTS_URL ACTIONS_RUNTIME_URL GRADLE_ENCRYPTION_KEY SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT RELEASE_KEYSTORE_BASE64 NUVIO_RELEASE_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_PASSWORD SIGNING_KEY_ALIAS NUVIO_RELEASE_STORE_FILE LOCAL_PROPERTIES_BASE64 NUVIO_LOCAL_PROPERTIES_BASE64 RELEASE_PROPERTIES_BASE64
+          java_properties="$(java -XshowSettings:properties -version 2>&1)"
+          grep -Fq 'java.specification.version = 27' <<< "$java_properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
+          grep -Fq 'java.version = 27.0.1.1' <<< "$java_properties"
+          gradle_output="$(./gradlew --version)"
+          grep -Fxq 'Gradle 9.9.4' <<< "$gradle_output"
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$gradle_output"
+          mapfile -t installations < <(find "$GRADLE_USER_HOME/wrapper/dists/gradle-9.9.4-bin" -mindepth 2 -maxdepth 2 -type d -name gradle-9.9.4 -print)
+          [[ "${#installations[@]}" == 1 ]]
+          g="${installations[0]}"
+          [[ "$(realpath "$g")" == "$g" ]]
+          [[ "$(sha256sum "$g/lib/gradle-tooling-api-9.9.4.jar" | awk '{print $1}')" == "cc00dd4aa40db164e88d4ba0720fed80a49d465fdf13a2535ee15e8b770fd376" ]]
+          printf 'NUVIO_TOOLING_GRADLE_HOME=%s\n' "$g" >> "$GITHUB_ENV"
+      - name: Prepare exact nonsecret host fixture
+        run: python3 scripts/ci/prepare-host-runtime-properties.py
+      - name: Compile pinned public Tooling launcher and test event rejection
+        run: |
+          set -euo pipefail
+          umask 077
+          c="$RUNNER_TEMP/nuvio-public-host-evidence/classes"
+          mkdir -m 0700 "$c"
+          javac --release 17 -cp "$NUVIO_TOOLING_GRADLE_HOME/lib/*" -d "$c" scripts/ci/PublicHostToolingLauncher.java scripts/tests/PublicHostToolingLauncherTest.java
+          java -cp "$c:$NUVIO_TOOLING_GRADLE_HOME/lib/*" PublicHostToolingLauncherTest
+      - name: Run one fresh compiler-only public host role via Tooling API
+        id: compile
+        run: |
+          set -euo pipefail
+          unset PUBLIC_ARTIFACT_READ_TOKEN GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_CACHE_URL ACTIONS_RESULTS_URL ACTIONS_RUNTIME_URL GRADLE_ENCRYPTION_KEY SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT RELEASE_KEYSTORE_BASE64 NUVIO_RELEASE_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_PASSWORD SIGNING_KEY_ALIAS NUVIO_RELEASE_STORE_FILE LOCAL_PROPERTIES_BASE64 NUVIO_LOCAL_PROPERTIES_BASE64 RELEASE_PROPERTIES_BASE64
+          umask 077
+          set +e
+          java --enable-native-access=ALL-UNNAMED -Xmx256m -cp "$RUNNER_TEMP/nuvio-public-host-evidence/classes:$NUVIO_TOOLING_GRADLE_HOME/lib/*" PublicHostToolingLauncher "$NUVIO_TOOLING_GRADLE_HOME" \
+            2>&1 | tee "$RUNNER_TEMP/nuvio-public-host-evidence/compile.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'Public host-role compiler exit status: %s\n' "$status"
+          exit "$status"
+      - name: Verify exact stock entry and real CLI key without duplicate compilation
+        if: success()
+        run: |
+          set -euo pipefail
+          unset PUBLIC_ARTIFACT_READ_TOKEN GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_CACHE_URL ACTIONS_RESULTS_URL ACTIONS_RUNTIME_URL GRADLE_ENCRYPTION_KEY SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT RELEASE_KEYSTORE_BASE64 NUVIO_RELEASE_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_PASSWORD SIGNING_KEY_ALIAS NUVIO_RELEASE_STORE_FILE LOCAL_PROPERTIES_BASE64 NUVIO_LOCAL_PROPERTIES_BASE64 RELEASE_PROPERTIES_BASE64
+          python3 scripts/ci/qualify-public-host-tooling.py qualify
