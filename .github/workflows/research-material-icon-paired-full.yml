@@ -1,0 +1,63 @@
+name: Research dry-only Full material icon graph
+on:
+  push:
+    branches: [research/material-icon-paired-full-dry-20270102]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+concurrency:
+  group: research-material-icon-paired-full-dry
+  cancel-in-progress: false
+jobs:
+  paired-full:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.event_name == 'push' && github.run_attempt == 1 && github.ref == 'refs/heads/research/material-icon-paired-full-dry-20270102'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact guarded current source and pure pair contracts
+        env:
+          PYTHONPATH: scripts/ci
+        run: |
+          python3 scripts/ci/icon-pair-full.py admit
+          python3 scripts/tests/test_icon_pair_contract.py
+          python3 scripts/tests/test_icon_pair_driver.py
+          python3 scripts/tests/test_icon_pair_dry.py
+      - name: Admit exact current protected public Media3 metadata
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/icon-pair-full.py metadata
+      - name: Download exact public UI input
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 18460487049
+          run-id: 53284286258
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nuvio-icon-pair-inputs/ui
+          digest-mismatch: error
+      - name: Download exact public ExoPlayer input
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 18460159312
+          run-id: 53284286258
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nuvio-icon-pair-inputs/exo/androidx/media3/media3-exoplayer/1.11.1
+          digest-mismatch: error
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: android-actions/setup-android@v4
+      - name: Install exact Android and native SDK packages
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: ./.github/actions/android-java27
+      - name: Diagnose exact Full OFF and ON task graphs without execution
+        run: python3 scripts/ci/icon-pair-dry.py
+      # No artifact upload, cache action, signing-key transfer or raw log publication.

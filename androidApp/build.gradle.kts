@@ -109,6 +109,10 @@ android {
     sourceSets.getByName("main") {
         jniLibs.directories.add("build/generated/usenet/jniLibs")
         assets.directories.add("../native/usenet/licenses")
+        // The exact original AndroidX version marker remains part of the APK in subset mode.
+        if (providers.gradleProperty("nuvio.icon.subset").orElse("off").get() == "on") {
+            resources.directories.add("../materialIconsSubset/androidPackagingResources")
+        }
     }
 
     packaging {

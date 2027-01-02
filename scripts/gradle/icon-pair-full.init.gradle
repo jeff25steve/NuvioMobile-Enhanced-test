@@ -1,0 +1,87 @@
+// Research dry-only icon pair graph diagnostics; no application, native, R8 or packaging execution.
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import java.security.MessageDigest
+if(gradle.parent==null) {
+  def reject={ String code -> println('ICON_DRY_REJECT='+code);throw new GradleException('Icon dry graph diagnostic rejected') }
+  def start=gradle.startParameter
+  def mode=start.projectProperties.get('nuvio.icon.subset')
+  def rootText=System.getProperty('nuvio.icon.root')
+  def projectText=System.getProperty('nuvio.icon.project')
+  def expectedText=System.getProperty('nuvio.icon.offGraph')
+  def moduleText=System.getProperty('nuvio.icon.moduleTasks')
+  def requested=[':androidApp:assembleFullBenchmarkRelease',':baselineProfile:assembleFullBenchmarkRelease']
+  if(!(mode in ['off','on']) || !rootText || !projectText || !expectedText || !moduleText ||
+      !start.dryRun || start.buildCacheEnabled || start.configurationCacheRequested ||
+      start.offline || start.configureOnDemand || !start.excludedTaskNames.isEmpty() ||
+      start.taskNames!=requested || start.projectCacheDir?.canonicalFile!=new File(projectText).canonicalFile ||
+      start.projectProperties != ['nuvio.android.distribution':'full','nuvio.ios.distribution':'appstore',
+        'nuvio.icon.subset':mode,'kotlin.daemon.jvmargs':'-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'] ||
+      System.getenv('GITHUB_ACTIONS')!='true') reject('invocation')
+  def root=new File(rootText).canonicalFile
+  if(root.path!=rootText || !new File(root,'local.properties').isFile() ||
+      ['SENTRY_AUTH_TOKEN','SENTRY_ORG','SENTRY_PROJECT'].any { System.getenv(it)!=null }) reject('context')
+  println('ICON_DRY_STAGE=invocation')
+  gradle.settingsEvaluated { settings ->
+    if(settings.settingsDir.canonicalFile!=root || settings.rootProject.name!='Nuvio')reject('source')
+    settings.buildCache.local { enabled=false;push=false }
+    if(settings.buildCache.remote!=null)settings.buildCache.remote.enabled=false
+    println('ICON_DRY_STAGE=settings')
+  }
+  def expected=expectedText.split(',').toList().sort()
+  def module=moduleText.split(',') as Set
+  def prefix=':materialIconsSubset:'
+  def validId={String path -> path==~ /:[A-Za-z0-9_:-]{1,160}/ || path in [
+      ':androidApp:configureCMakeRelWithDebInfo[arm64-v8a]',':androidApp:buildCMakeRelWithDebInfo[arm64-v8a]']}
+  def digest={String path -> MessageDigest.getInstance('SHA-256').digest(path.getBytes('UTF-8')).encodeHex().toString()}
+  gradle.taskGraph.whenReady { graph ->
+    def paths=graph.allTasks.collect{it.path}.sort()
+    if(expected.size()!=147 || expected.toSet().size()!=147 || !expected.every(validId) ||
+       paths.size()>512 || paths.size()!=paths.toSet().size())reject('graph_inventory')
+    def missing=(expected-paths).sort();def extra=(paths-expected).sort()
+    println('ICON_DRY_GRAPH='+paths.size()+','+missing.size()+','+extra.size())
+    if(missing.size()+extra.size()>32)reject('graph_inventory')
+    missing.each { println('ICON_DRY_MISSING='+expected.indexOf(it)) }
+    extra.each { path ->
+      if(path.startsWith(prefix) && module.contains(path.substring(prefix.length())))println('ICON_DRY_MODULE='+path)
+      else { if(!validId(path))reject('graph_inventory');println('ICON_DRY_EXTRA_SHA='+digest(path)) }
+    }
+    if(missing || (mode=='off' ? !extra.isEmpty() :
+      (extra.isEmpty() || extra.any{!it.startsWith(prefix)||!module.contains(it.substring(prefix.length()))} ||
+       !extra.containsAll([prefix+'compileAndroidMain',prefix+'extractSelectedMaterialIcons']))))reject('graph_delta')
+    println('ICON_DRY_STAGE=graph')
+    def kt=graph.allTasks.find{it.path==':composeApp:compileAndroidMain'}
+    if(kt==null)reject('compiler_task')
+    try {
+      if(kt.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common']!=Boolean.FALSE)reject('compiler_reference_index')
+      if(kt.inputs.properties['incrementalCompilationEnabled$kotlin_gradle_plugin_common']!=Boolean.TRUE)reject('compiler_incremental')
+    } catch(GradleException e){throw e} catch(Exception ignored){reject('compiler_input_evaluation')}
+    println('ICON_DRY_STAGE=compiler')
+    def compilation
+    try { compilation=kt.project.extensions.getByName('kotlin').targets.getByName('android').compilations.getByName('main') }
+    catch(Exception ignored){reject('kmp_target')}
+    try { if(compilation.compileTaskProvider.name!='compileAndroidMain')reject('kmp_provider') }
+    catch(GradleException e){throw e} catch(Exception ignored){reject('kmp_provider')}
+    def cfg
+    try {
+      if(compilation.compileDependencyConfigurationName!='androidCompileClasspath')reject('kmp_configuration')
+      cfg=kt.project.configurations.getByName(compilation.compileDependencyConfigurationName)
+      if(!cfg.canBeResolved)reject('kmp_configuration')
+    } catch(GradleException e){throw e} catch(Exception ignored){reject('kmp_configuration')}
+    try { if(cfg.incoming.resolutionResult.allDependencies.any{it instanceof UnresolvedDependencyResult})reject('kmp_resolution') }
+    catch(GradleException e){throw e} catch(Exception ignored){reject('kmp_resolution')}
+    println('ICON_DRY_STAGE=kmp')
+    def r8Task=graph.allTasks.find{it.path==':androidApp:minifyFullBenchmarkReleaseWithR8'}
+    if(r8Task==null)reject('r8_task')
+    def sentry
+    try{sentry=r8Task.project.extensions.getByName('sentry')}catch(Exception ignored){reject('sentry_extension')}
+    ['autoUploadProguardMapping','uploadNativeSymbols','autoUploadNativeSymbols','includeNativeSources','includeSourceContext','autoUploadSourceContext','telemetry'].eachWithIndex{field,index ->
+      def value
+      try{value=sentry."$field".get()}catch(Exception ignored){reject('sentry_property_'+index)}
+      if(value!=Boolean.FALSE)reject('sentry_property_'+index)
+    }
+    try{if(sentry.authToken.isPresent())reject('sentry_authorization')}catch(GradleException e){throw e}catch(Exception ignored){reject('sentry_authorization')}
+    println('ICON_DRY_STAGE=sentry')
+    println('ICON_DRY_ADMITTED='+paths.size())
+  }
+}
