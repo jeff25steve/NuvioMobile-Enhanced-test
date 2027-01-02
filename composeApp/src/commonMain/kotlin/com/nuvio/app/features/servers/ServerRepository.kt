@@ -53,13 +53,16 @@ object ServerRepository {
     @Volatile
     private var generation = 0L
     private val tokens = mutableMapOf<String, String>()
+    // Installed credential lifetime, not a mutable list revision or a reusable ID.
+    private val playbackOwners = mutableMapOf<String, ServerPlaybackOwner>()
+    private var playbackProfileEpoch = Any()
     private var syncState = ServerSyncState()
     private var localVersion = 0L
     private val renewals = mutableMapOf<String, Mutex>()
     private val _localChanges = MutableSharedFlow<Int>(extraBufferCapacity = 8)
     val localChanges: SharedFlow<Int> = _localChanges.asSharedFlow()
 
-    fun ensureLoaded() {
+    fun ensureLoaded(): Unit = synchronized(lock) {
         val profileId = ProfileRepository.activeProfileId
         if (loadedProfileId != profileId) load(profileId)
     }
@@ -72,9 +75,11 @@ object ServerRepository {
     internal fun profileDeviceId(clientId: String): String =
         profileScopedDeviceId(clientId, loadedProfileId ?: ProfileRepository.activeProfileId)
 
-    fun clearLocalState() {
+    fun clearLocalState(): Unit = synchronized(lock) {
         generation++
-        synchronized(lock) { tokens.clear() }
+        tokens.clear()
+        playbackOwners.clear()
+        playbackProfileEpoch = Any()
         loadedProfileId = null
         syncState = ServerSyncState()
         runCatching { ServerStorage.clear() }.onFailure { log.w(it) { "Unable to clear server storage" } }
@@ -82,11 +87,14 @@ object ServerRepository {
         ServerMatcher.shared.clear()
     }
 
-    fun removeProfile(profileId: Int) {
+    fun removeProfile(profileId: Int): Unit = synchronized(lock) {
         readConnections(profileId).forEach { deleteCredential(it.credentialRef) }
         runCatching { ServerStorage.write(connectionsKey(profileId), null) }
         runCatching { ServerStorage.write(syncKey(profileId), null) }
-        if (loadedProfileId == profileId) load(profileId)
+        if (loadedProfileId == profileId) {
+            playbackProfileEpoch = Any()
+            load(profileId)
+        }
     }
 
     fun connection(connectionId: String): ServerConnection? {
@@ -104,35 +112,89 @@ object ServerRepository {
     fun sourceLabel(connection: ServerConnection): String =
         "${provider(connection)?.displayName ?: connection.providerId} · ${connection.name}"
 
-    fun session(connectionId: String): ServerSession? {
-        val connection = connection(connectionId)?.takeIf { it.enabled } ?: return null
-        val token = synchronized(lock) {
-            tokens.getOrPut(connection.credentialRef) {
-                readCredential(connection.credentialRef) ?: return null
-            }
+    fun session(connectionId: String): ServerSession? = synchronized(lock) {
+        ensureLoaded()
+        sessionLocked(connectionId)
+    }
+
+    private fun sessionLocked(connectionId: String): ServerSession? {
+        if (loadedProfileId != ProfileRepository.activeProfileId) return null
+        val connection = _uiState.value.connections.firstOrNull { it.id == connectionId && it.enabled }
+            ?: return null
+        val token = tokens.getOrPut(connection.credentialRef) {
+            readCredential(connection.credentialRef) ?: return null
         }
-        return ServerSession(connection, token)
+        return ServerSession(
+            connection, token,
+            playbackOwners.getOrPut(connection.credentialRef) { ServerPlaybackOwner(playbackProfileEpoch) },
+        )
+    }
+
+    private fun ServerConnection.samePlaybackAuthority(other: ServerConnection): Boolean =
+        id == other.id && providerId == other.providerId && address == other.address &&
+            remoteServerId == other.remoteServerId && remoteUserId == other.remoteUserId &&
+            credentialRef == other.credentialRef && enabled && other.enabled
+
+    internal fun currentPlaybackSession(started: ServerSession, startedProvider: ServerProvider): ServerSession? =
+        withCurrentPlaybackSession(started, startedProvider) { it }
+
+    // Only synchronous admission/publication work may run here. In particular, never
+    // invoke provider I/O or suspend while holding this repository lock.
+    internal fun <T> withCurrentPlaybackSession(
+        started: ServerSession,
+        startedProvider: ServerProvider,
+        block: (ServerSession) -> T,
+    ): T? = synchronized(lock) {
+        ensureLoaded()
+        val latest = sessionLocked(started.connection.id)?.takeIf {
+            started.playbackOwner != null && it.playbackOwner === started.playbackOwner &&
+                started.connection.samePlaybackAuthority(it.connection) && provider(it.connection) === startedProvider
+        } ?: return@synchronized null
+        block(latest)
+    }
+
+    private fun mayRetirePlayback(started: ServerSession): Boolean = synchronized(lock) {
+        ensureLoaded()
+        // A removed connection may still have resources to release; an account/profile
+        // change is a different authority and must not trigger new traffic for the old owner.
+        loadedProfileId == ProfileRepository.activeProfileId &&
+            started.playbackOwner?.profileEpoch === playbackProfileEpoch
     }
 
     suspend fun <T> call(
         connectionId: String,
         block: suspend (ServerProvider, ServerSession) -> T,
     ): T {
-        val startedGeneration = generation
-        val connection = connection(connectionId) ?: throw ServerException(ServerFailure.NOT_FOUND)
-        if (!connection.enabled) throw ServerException(ServerFailure.UNREACHABLE)
-        val session = session(connectionId) ?: throw ServerException(ServerFailure.AUTH_REQUIRED)
-        val provider = provider(session.connection) ?: throw ServerException(ServerFailure.UNSUPPORTED)
+        val (startedGeneration, session, provider) = synchronized(lock) {
+            ensureLoaded()
+            val connection = _uiState.value.connections.firstOrNull { it.id == connectionId }
+                ?: throw ServerException(ServerFailure.NOT_FOUND)
+            if (!connection.enabled) throw ServerException(ServerFailure.UNREACHABLE)
+            val session = sessionLocked(connectionId) ?: throw ServerException(ServerFailure.AUTH_REQUIRED)
+            val provider = provider(session.connection) ?: throw ServerException(ServerFailure.UNSUPPORTED)
+            Triple(generation, session, provider)
+        }
         return try {
+            if (startedGeneration != generation || currentPlaybackSession(session, provider) == null) {
+                throw CancellationException("Server scope changed")
+            }
             val current = if (provider.renewalDue(session)) renewedAhead(provider, session) else session
+            if (startedGeneration != generation || currentPlaybackSession(session, provider) == null) {
+                throw CancellationException("Server scope changed")
+            }
             try {
                 block(provider, current)
             } catch (error: ServerException) {
                 if (error.failure != ServerFailure.AUTH_REQUIRED) throw error
                 val renewed = renewed(provider, current, error) ?: throw error
+                if (startedGeneration != generation || currentPlaybackSession(session, provider) == null) {
+                    throw CancellationException("Server scope changed")
+                }
                 block(provider, renewed)
             }.also {
-                if (startedGeneration != generation) throw CancellationException("Server scope changed")
+                if (startedGeneration != generation || currentPlaybackSession(session, provider) == null) {
+                    throw CancellationException("Server scope changed")
+                }
                 setFailure(connectionId, null)
             }
         } catch (error: ServerException) {
@@ -146,22 +208,36 @@ object ServerRepository {
     }
 
     /**
-     * For a play already running: renews like [call], but carries on when the server list changes, uses [started]
-     * when its connection is gone, and leaves the connection's failure state alone.
+     * Do not turn a delayed play report into an operation on a replacement registration.
+     * Terminal cleanup may use its own original session, without renewing retired credentials.
      */
-    suspend fun <T> callForPlayback(
+    internal suspend fun <T> callForPlayback(
         started: ServerSession,
+        startedProvider: ServerProvider,
+        terminal: Boolean = false,
         block: suspend (ServerProvider, ServerSession) -> T,
-    ): T {
-        val session = session(started.connection.id) ?: started
-        val provider = provider(session.connection) ?: throw ServerException(ServerFailure.UNSUPPORTED)
-        val current = if (provider.renewalDue(session)) renewedAhead(provider, session) else session
+    ): T? {
+        val session = currentPlaybackSession(started, startedProvider)
+            ?: return if (terminal && mayRetirePlayback(started)) block(startedProvider, started) else null
+        val current = if (startedProvider.renewalDue(session)) {
+            try {
+                renewed(startedProvider, session, failure = null) ?: session
+            } catch (error: ServerException) {
+                if (error.failure == ServerFailure.AUTH_REQUIRED) throw error
+                session
+            }
+        } else session
+        if (currentPlaybackSession(started, startedProvider) == null) {
+            return if (terminal && mayRetirePlayback(started)) block(startedProvider, started) else null
+        }
         return try {
-            block(provider, current)
+            block(startedProvider, current)
         } catch (error: ServerException) {
             if (error.failure != ServerFailure.AUTH_REQUIRED) throw error
-            val renewed = renewed(provider, current, error) ?: throw error
-            block(provider, renewed)
+            if (currentPlaybackSession(started, startedProvider) == null) throw error
+            val renewed = renewed(startedProvider, current, error) ?: throw error
+            if (currentPlaybackSession(started, startedProvider) == null) throw error
+            block(startedProvider, renewed)
         }
     }
 
@@ -174,35 +250,60 @@ object ServerRepository {
     }
 
     /** One renewal at a time per connection: a call that waited gets the token the first one saved. */
-    private suspend fun renewed(provider: ServerProvider, session: ServerSession, failure: ServerException?): ServerSession? {
+    private suspend fun renewed(
+        provider: ServerProvider,
+        session: ServerSession,
+        failure: ServerException?,
+    ): ServerSession? {
+        val startedGeneration = generation
         val connectionId = session.connection.id
         val mutex = synchronized(lock) { renewals.getOrPut(connectionId) { Mutex() } }
         return mutex.withLock {
-            val latest = session(connectionId) ?: return@withLock null
+            val latest = currentPlaybackSession(session, provider)
+            if (latest == null || startedGeneration != generation) return@withLock null
             if (latest.token != session.token) return@withLock latest
             val profileId = loadedProfileId ?: return@withLock null
             val token = provider.renewToken(latest, failure) ?: return@withLock null
-            if (!replaceToken(profileId, latest.connection, latest.token, token)) return@withLock null
-            ServerSession(latest.connection, token)
+            if (!replaceToken(
+                    profileId, latest.connection, latest.token, token,
+                    latest.playbackOwner,
+                    startedGeneration,
+                    provider,
+                )
+            ) return@withLock null
+            ServerSession(latest.connection, token, latest.playbackOwner)
         }
     }
 
     /** Saves [token] only while [profileId] is loaded and the connection still holds [previous]. */
-    private fun replaceToken(profileId: Int, connection: ServerConnection, previous: String, token: String): Boolean {
-        val saved = synchronized(lock) {
-            val current = tokens[connection.credentialRef] ?: readCredential(connection.credentialRef)
-            if (loadedProfileId != profileId || current != previous) return false
-            runCatching { ServerStorage.write(credentialKey(connection.credentialRef), token) }.isSuccess
-                .also { if (it) tokens[connection.credentialRef] = token }
+    private fun replaceToken(
+        profileId: Int,
+        connection: ServerConnection,
+        previous: String,
+        token: String,
+        owner: ServerPlaybackOwner?,
+        expectedGeneration: Long,
+        expectedProvider: ServerProvider,
+    ): Boolean = synchronized(lock) {
+        val current = tokens[connection.credentialRef] ?: readCredential(connection.credentialRef)
+        if (loadedProfileId != profileId || ProfileRepository.activeProfileId != profileId || current != previous) {
+            return@synchronized false
         }
-        if (!saved) return false
+        if (expectedGeneration != generation || owner == null ||
+            playbackOwners[connection.credentialRef] !== owner ||
+            _uiState.value.connections.none { it.samePlaybackAuthority(connection) } ||
+            provider(connection) !== expectedProvider
+        ) return@synchronized false
+        val saved = runCatching { ServerStorage.write(credentialKey(connection.credentialRef), token) }.isSuccess
+            .also { if (it) tokens[connection.credentialRef] = token }
+        if (!saved) return@synchronized false
         if (provider(connection)?.renewalChangesAccount(previous, token) != false) {
             syncState = syncState.copy(pendingPush = true)
             localVersion++
             persistSyncState()
             _localChanges.tryEmit(profileId)
         }
-        return true
+        true
     }
 
     suspend fun connect(provider: ServerProvider, address: String, username: String, password: String): ServerConnection =
@@ -233,17 +334,23 @@ object ServerRepository {
             importWatchState = existing?.importWatchState ?: false,
         )
         val libraries = provider.libraries(ServerSession(draft, signIn.token))
-        if (startedGeneration != generation || profileId != loadedProfileId) {
-            throw CancellationException("Server scope changed")
+        return synchronized(lock) {
+            if (startedGeneration != generation || profileId != loadedProfileId ||
+                profileId != ProfileRepository.activeProfileId
+            ) throw CancellationException("Server scope changed")
+            val connection = draft.copy(libraries = mergeLibraries(existing?.libraries.orEmpty(), libraries))
+            storeLoaded(connection, signIn.token)
+            existing?.let { deleteCredential(it.credentialRef) }
+            connection
         }
-        val connection = draft.copy(libraries = mergeLibraries(existing?.libraries.orEmpty(), libraries))
-        store(connection, signIn.token)
-        existing?.let { deleteCredential(it.credentialRef) }
-        return connection
     }
 
-    internal fun store(connection: ServerConnection, token: String) {
+    internal fun store(connection: ServerConnection, token: String): Unit = synchronized(lock) {
         ensureLoaded()
+        storeLoaded(connection, token)
+    }
+
+    private fun storeLoaded(connection: ServerConnection, token: String) {
         writeCredential(connection.credentialRef, token)
         saveConnections(
             _uiState.value.connections.filterNot { it.id == connection.id } + connection,
@@ -279,17 +386,19 @@ object ServerRepository {
         updateConnection(connectionId) { it.copy(enabled = enabled) }
     }
 
-    fun remove(connectionId: String) {
-        val connection = connection(connectionId) ?: return
-        val session = session(connectionId)
+    fun remove(connectionId: String): Unit = synchronized(lock) {
+        ensureLoaded()
+        val connection = _uiState.value.connections.firstOrNull { it.id == connectionId } ?: return@synchronized
+        val session = sessionLocked(connectionId)
+        val provider = provider(connection)
         saveConnections(_uiState.value.connections.filterNot { it.id == connectionId }, invalidate = true)
         deleteCredential(connection.credentialRef)
         setFailure(connectionId, null)
-        if (session != null) {
+        if (session != null && provider != null) {
             scope.launch {
                 withContext(NonCancellable) {
                     withTimeoutOrNull(5_000L) {
-                        runCatching { provider(connection)?.signOut(session) }
+                        if (mayRetirePlayback(session)) runCatching { provider.signOut(session) }
                     }
                 }
             }
@@ -313,8 +422,8 @@ object ServerRepository {
         )
     }
 
-    fun applySync(snapshot: ServerSyncSnapshot, servers: List<SyncedServer>, keys: Set<String>): Boolean {
-        if (loadedProfileId != snapshot.profileId || localVersion != snapshot.version) return false
+    fun applySync(snapshot: ServerSyncSnapshot, servers: List<SyncedServer>, keys: Set<String>): Boolean = synchronized(lock) {
+        if (loadedProfileId != snapshot.profileId || localVersion != snapshot.version) return@synchronized false
         val current = _uiState.value.connections
         val currentByKey = current.associateBy { serverKey(it.providerId, it.remoteServerId, it.remoteUserId) }
         val usedIds = mutableSetOf<String>()
@@ -346,7 +455,7 @@ object ServerRepository {
         syncState = ServerSyncState(pendingPush = false, syncedKeys = keys.toList())
         if (changed || connections != current) saveConnections(connections, invalidate = true, local = false)
         persistSyncState()
-        return true
+        true
     }
 
     fun markPushed(snapshot: ServerSyncSnapshot) {
@@ -358,9 +467,11 @@ object ServerRepository {
         persistSyncState()
     }
 
-    private fun load(profileId: Int) {
+    private fun load(profileId: Int): Unit = synchronized(lock) {
         generation++
-        synchronized(lock) { tokens.clear() }
+        tokens.clear()
+        playbackOwners.clear()
+        if (loadedProfileId != profileId) playbackProfileEpoch = Any()
         loadedProfileId = profileId
         syncState = readSyncState(profileId)
         ServerMatcher.shared.clear()
@@ -370,14 +481,14 @@ object ServerRepository {
         )
     }
 
-    private fun updateConnection(connectionId: String, transform: (ServerConnection) -> ServerConnection) {
+    private fun updateConnection(connectionId: String, transform: (ServerConnection) -> ServerConnection): Unit = synchronized(lock) {
         ensureLoaded()
         val connections = _uiState.value.connections.map { if (it.id == connectionId) transform(it) else it }
         saveConnections(connections, invalidate = true)
     }
 
-    private fun saveConnections(connections: List<ServerConnection>, invalidate: Boolean, local: Boolean = true) {
-        val profileId = loadedProfileId ?: return
+    private fun saveConnections(connections: List<ServerConnection>, invalidate: Boolean, local: Boolean = true): Unit = synchronized(lock) {
+        val profileId = loadedProfileId ?: return@synchronized
         if (local) {
             syncState = syncState.copy(pendingPush = true)
             localVersion++
@@ -391,7 +502,13 @@ object ServerRepository {
         }.onFailure { log.w(it) { "Unable to save server connections" } }
         if (invalidate) {
             generation++
+            val replacements = connections.associateBy { it.id }
+            _uiState.value.connections.forEach { old ->
+                if (replacements[old.id]?.samePlaybackAuthority(old) != true) {
+                    playbackOwners.remove(old.credentialRef)
+                }
             }
+        }
         _uiState.update { it.copy(connections = connections, revision = it.revision + 1) }
         if (local) _localChanges.tryEmit(profileId)
     }
@@ -429,13 +546,15 @@ object ServerRepository {
     private fun readCredential(ref: String): String? =
         runCatching { ServerStorage.read(credentialKey(ref)) }.getOrNull()
 
-    private fun writeCredential(ref: String, token: String) {
+    private fun writeCredential(ref: String, token: String) = synchronized(lock) {
         ServerStorage.write(credentialKey(ref), token)
-        synchronized(lock) { tokens[ref] = token }
+        tokens[ref] = token
+        playbackOwners.remove(ref)
     }
 
-    private fun deleteCredential(ref: String) {
-        synchronized(lock) { tokens.remove(ref) }
+    private fun deleteCredential(ref: String): Unit = synchronized(lock) {
+        tokens.remove(ref)
+        playbackOwners.remove(ref)
         runCatching { ServerStorage.write(credentialKey(ref), null) }
     }
 

@@ -12,7 +12,10 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
 /** Answers every request with the status and body [route] gives for it, and keeps the requests. */
-internal class SiloTestHttp(private val route: (HttpRequestData) -> Pair<Int, String>) {
+internal class SiloTestHttp(
+    private val route: (HttpRequestData) -> Pair<Int, String>,
+    private val beforeAnswer: suspend (HttpRequestData) -> Unit = {},
+) {
     private val lock = SynchronizedObject()
     private val recorded = mutableListOf<HttpRequestData>()
 
@@ -24,6 +27,7 @@ internal class SiloTestHttp(private val route: (HttpRequestData) -> Pair<Int, St
     val client = HttpClient(
         MockEngine { request ->
             synchronized(lock) { recorded += request }
+            beforeAnswer(request)
             val (status, body) = route(request)
             respond(
                 content = body,

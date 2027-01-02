@@ -56,10 +56,15 @@ data class ServerConnection(
         selectedLibraries.filter { it.holds(kind) }
 }
 
-class ServerSession(
+internal class ServerPlaybackOwner(val profileEpoch: Any)
+
+class ServerSession internal constructor(
     val connection: ServerConnection,
     val token: String,
+    internal val playbackOwner: ServerPlaybackOwner?,
 ) {
+    constructor(connection: ServerConnection, token: String) : this(connection, token, null)
+
     override fun toString(): String = "ServerSession(connection=${connection.id})"
 }
 

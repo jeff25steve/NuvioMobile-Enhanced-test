@@ -29,9 +29,18 @@ internal class FakeServerProvider(
     var titleLookup: (suspend (ServerLibrary, ServerTitleQuery) -> List<ServerIndexEntry>?)? = null
     val titleQueries = mutableListOf<ServerTitleQuery>()
     val episodes = mutableMapOf<Pair<Int, Int>, ServerEpisode>()
-    val reported = mutableListOf<ServerPlaybackEventType>()
+    private val reportedEvents = mutableListOf<ServerPlaybackEventType>()
+    val reported: List<ServerPlaybackEventType> get() = synchronized(lock) { reportedEvents.toList() }
+    private val abandoned = mutableListOf<ServerPlaybackSession>()
+    fun abandonedPlayback(playback: ServerPlaybackSession): Boolean = synchronized(lock) {
+        abandoned.any { it === playback }
+    }
+    override fun abandonPlayback(playback: ServerPlaybackSession) {
+        synchronized(lock) { abandoned += playback }
+    }
     private val playbackReports = mutableListOf<Pair<ServerPlaybackSession, ServerPlaybackEventType>>()
     val playbackRequests = mutableListOf<ServerPlaybackRequest>()
+    var beforePreparePlayback: (suspend (ServerPlaybackRequest) -> Unit)? = null
     val searches = mutableListOf<Pair<ServerMediaKind, List<String>>>()
     val playedChanges = mutableListOf<Pair<String, Boolean>>()
     val userStates = mutableMapOf<String, List<ServerUserState>>()
@@ -102,6 +111,7 @@ internal class FakeServerProvider(
 
     override suspend fun preparePlayback(session: ServerSession, request: ServerPlaybackRequest): ServerPlaybackSession {
         playbackRequests += request
+        beforePreparePlayback?.invoke(request)
         if (transcodes) {
             val audio = request.audioStreamIndex ?: 1
             val subtitle = request.subtitleStreamIndex
@@ -146,7 +156,7 @@ internal class FakeServerProvider(
 
     override suspend fun report(session: ServerSession, playback: ServerPlaybackSession, event: ServerPlaybackEvent) {
         synchronized(lock) {
-            reported += event.type
+            reportedEvents += event.type
             playbackReports += playback to event.type
         }
     }
