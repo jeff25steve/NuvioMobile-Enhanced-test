@@ -1,0 +1,309 @@
+{
+  "artifacts": {
+    "exo": {
+      "bytes": 2871013,
+      "expires_at": "2027-01-03T10:09:46Z",
+      "id": 18460130478,
+      "name": "nuvio-official-exoplayer-1.11.1",
+      "sha256": "27bfb7fd9fe0d45bdf40343f876a464ccc5b87491acd1ac583fa96f512a1a9fa"
+    },
+    "ui": {
+      "bytes": 316196,
+      "expires_at": "2027-01-03T10:09:44Z",
+      "id": 18459995921,
+      "name": "nuvio-patched-media3-ui-1.11.1",
+      "sha256": "bf66e03b4c2677b60d03d36d758803c927e8e16aa2efb3cf506c5add381b9826"
+    }
+  },
+  "attempt": 1,
+  "expected_base": "5e4281a4d2ae066d763f3e5fc5c0be261d0d69a5",
+  "expected_base_tree": "5299bfe541abe41c99779e9d6f7d9fa228283c02",
+  "expected_source_only_tree": "513c05df48a5a99bceb804b5c719cd4dbc978901",
+  "head": "dbdcbbbcf98515a31d8069f5a47dbe567d383bea",
+  "media_source_exact_delta": {
+    "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/audiosync/SubtitleAudioAligner.kt",
+    "post": [
+      "100644",
+      "eef7c0870318bd61d6ed851eaf04b97f9e2574fb"
+    ],
+    "pre": [
+      "100644",
+      "b3144cb89d46f7685a8f1d18179eb326db58eaa3"
+    ]
+  },
+  "media_source_tree": "05fd92f7d75665464f93df94ef952498f9aed981",
+  "repository_id": 1400738910,
+  "run": 53282284109,
+  "source_overlay": [
+    {
+      "bytes": 20679,
+      "path": "androidApp/build.gradle.kts",
+      "post": [
+        "100644",
+        "397b9baa2ad5c6110448299d965ee069ad040a35"
+      ],
+      "pre": [
+        "100644",
+        "7236e59cbfe3425a0784517a44b4d7f7db79da74"
+      ],
+      "sha256": "0c4c4cfa3e3feee8770b73c942fbc32d874c04bfd747b2d9b708e1767e422764"
+    },
+    {
+      "bytes": 8679,
+      "path": "buildSrc/src/main/kotlin/com/nuvio/build/AppVersionAbi.kt",
+      "post": [
+        "100644",
+        "eb89d9bb19bb2f7a9c6626611eabbe62b2d98cbf"
+      ],
+      "pre": [
+        "100644",
+        "9e1d41b7cf0d2717900bebc942094acffc3a5c25"
+      ],
+      "sha256": "99f737a4051717ff968c6ce78ef90756e6a8bc9fd3c8ccbe303d9ad0dfdaa00d"
+    },
+    {
+      "bytes": 26086,
+      "path": "buildSrc/src/main/kotlin/com/nuvio/build/RuntimeConfigAbi.kt",
+      "post": [
+        "100644",
+        "cd01d354e0611e0a1c0b366bc5bd9573339bfe7f"
+      ],
+      "pre": null,
+      "sha256": "15c656d82b493557c44efc0a9ef2f126357e1264a1d5814f0d6531a5c9f45174"
+    },
+    {
+      "bytes": 27823,
+      "path": "buildSrc/src/test/kotlin/com/nuvio/build/RuntimeConfigAbiTest.kt",
+      "post": [
+        "100644",
+        "2ff8e29d8660723f0168ae4770b407a0fc4e6d61"
+      ],
+      "pre": null,
+      "sha256": "a432cf413bee7fba5549af93ba7b360913ed8616ecf9ddedef64ce1246aa4215"
+    },
+    {
+      "bytes": 27427,
+      "path": "composeApp/build.gradle.kts",
+      "post": [
+        "100644",
+        "24b2a6306581489b8d809c6ca71560a39a286b22"
+      ],
+      "pre": [
+        "100644",
+        "0929f8848e2909e8ecdf29df35bf621289686951"
+      ],
+      "sha256": "c2f13e5b04a12aa1f45b3bf217ae57083d83f87d965f4ea9e666e0f0dd8664f5"
+    },
+    {
+      "bytes": 2231,
+      "path": "composeApp/src/androidHostTest/kotlin/com/nuvio/app/core/build/RuntimeConfigAbiHostTest.kt",
+      "post": [
+        "100644",
+        "6036d49acae1fe79fb4f380773f770918973040f"
+      ],
+      "pre": null,
+      "sha256": "6ddba2d10338f7d71b5bc16f1a2fa7dbe48e5aa629c3639be0f95fb55bb4d0c4"
+    },
+    {
+      "bytes": 207,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/core/diagnostics/SentryConfig.kt",
+      "post": [
+        "100644",
+        "dfa64cf0967cfe13b55a30694108a80d6b71e6fe"
+      ],
+      "pre": null,
+      "sha256": "8d5a11be479aff9b8401bc53ec015e021b2fa4f856a5c1bff16ef4c3a999c143"
+    },
+    {
+      "bytes": 395,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/core/network/SupabaseConfig.kt",
+      "post": [
+        "100644",
+        "9919479a4179aa5cf070fbb75dc07e128c3e81ce"
+      ],
+      "pre": null,
+      "sha256": "7634e791fd0ad2f4ee79a655b4caa9f1a2f1d6f1e73b7961a2dbb90c28d41654"
+    },
+    {
+      "bytes": 226,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/debrid/PremiumizeConfig.kt",
+      "post": [
+        "100644",
+        "c915a18e500204c6eab7410fafd2610ba34d0054"
+      ],
+      "pre": null,
+      "sha256": "ca81b850ce0ab0eb25fa2ccdf1c02582e1e32ea2965c4a7853dd20195b15dbaf"
+    },
+    {
+      "bytes": 519,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/details/ImdbEpisodeRatingsConfig.kt",
+      "post": [
+        "100644",
+        "a48b128a2590db5594fb550c2270d40081289781"
+      ],
+      "pre": null,
+      "sha256": "0b2f64ad5d2ca8b1129c17d7e7cb8fc2c2712aff6d98cecc7b938970e0e7f5b8"
+    },
+    {
+      "bytes": 221,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/mdblist/MdbListConfig.kt",
+      "post": [
+        "100644",
+        "6ad9041ad5ee2403d5486cd890418bfbd85fa504"
+      ],
+      "pre": null,
+      "sha256": "7d3d0f978eaba94ea2d3c103a2b5322a4a6870601ed3c18924513a875a0eb9d5"
+    },
+    {
+      "bytes": 213,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/skip/IntroDbConfig.kt",
+      "post": [
+        "100644",
+        "d8b978fe7e62b348ec4ecaa4d94c26a6426190df"
+      ],
+      "pre": null,
+      "sha256": "defe75b63a837992f69e31b70a8504126cfa8d3e346edfbf0dc824ef3026943b"
+    },
+    {
+      "bytes": 581,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/settings/CommunityConfig.kt",
+      "post": [
+        "100644",
+        "cd6d09f9d1cd0947d779dd8b1ec53bd34b9328e7"
+      ],
+      "pre": null,
+      "sha256": "5afcfebf292dd83216085d1574f8cb0f7ef76b9e656628b96df0c59cfcb82e19"
+    },
+    {
+      "bytes": 397,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/simkl/SimklConfig.kt",
+      "post": [
+        "100644",
+        "4123cac2f659ea247464b6b6d3aab9c13aa0ae99"
+      ],
+      "pre": null,
+      "sha256": "103b79b221521d068c5021bb26192ea4fc02663f2b618a560332fd70f9d0b2c0"
+    },
+    {
+      "bytes": 208,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/tmdb/TmdbConfig.kt",
+      "post": [
+        "100644",
+        "3ccba82eb3f5436c5d24800eb2e3d3fa95beda77"
+      ],
+      "pre": null,
+      "sha256": "6080302700ec2f64f86bea17df76c1573fb7622eb4671991dafa0fcdda0d819b"
+    },
+    {
+      "bytes": 310,
+      "path": "composeApp/src/androidMain/kotlin/com/nuvio/app/features/trakt/TraktConfig.kt",
+      "post": [
+        "100644",
+        "bef0e430b57e4d444af236118be5ed0b4cb44918"
+      ],
+      "pre": null,
+      "sha256": "0b90838cf6185f5d1529e04e696ef40022c3a2a8c83d0ad4a818ae75e20f8d00"
+    },
+    {
+      "bytes": 91,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/core/diagnostics/SentryConfig.kt",
+      "post": [
+        "100644",
+        "672283b7a8ceb045cb5162beefe8bcc91f5a4e1b"
+      ],
+      "pre": null,
+      "sha256": "f08984d4c79e3c9c9a17815cfbb8d2d98d4d84b46efb4a14f4a2cb518d248e5a"
+    },
+    {
+      "bytes": 143,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/core/network/SupabaseConfig.kt",
+      "post": [
+        "100644",
+        "857e5a7490f531b8bb349e5e6ca5e6cc2fd62b0b"
+      ],
+      "pre": null,
+      "sha256": "ca9a94a763b48843b5a2495c2e7aa2a93254f132e7ad8f9072107377eea67df7"
+    },
+    {
+      "bytes": 100,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/debrid/PremiumizeConfig.kt",
+      "post": [
+        "100644",
+        "46e23c41c9d8d6e31bc51d68601660d3ad0d522c"
+      ],
+      "pre": null,
+      "sha256": "97962d58f8e1edd030a122bccab3a961cc55c39e04c292bf78b9aa3fea29b174"
+    },
+    {
+      "bytes": 197,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/ImdbEpisodeRatingsConfig.kt",
+      "post": [
+        "100644",
+        "b8ef44cef33cd150d5c180a5f3dc9fbf86b1af8d"
+      ],
+      "pre": null,
+      "sha256": "a1bf92c261419ee16872c1bbf18ab81c4953d49d2c49339ded487e8cccdfc730"
+    },
+    {
+      "bytes": 98,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/mdblist/MdbListConfig.kt",
+      "post": [
+        "100644",
+        "3f9c90c2542d4d7119a37b3fd0c96bca943c68ad"
+      ],
+      "pre": null,
+      "sha256": "824af52f9d143b60452eda45cdd14ca3f691bf0701913819ae9d3247715bd545"
+    },
+    {
+      "bytes": 96,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/skip/IntroDbConfig.kt",
+      "post": [
+        "100644",
+        "107f60a1cd2617813f93652316c6f81fc8e5c2c8"
+      ],
+      "pre": null,
+      "sha256": "c98653ec7bb2c145eb1a76a28feac168316bf79f2eba982d792eb87c7f99194e"
+    },
+    {
+      "bytes": 217,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/CommunityConfig.kt",
+      "post": [
+        "100644",
+        "bc3f9ee4411f452325fedfd4c4c2dafae61cb39b"
+      ],
+      "pre": null,
+      "sha256": "5a55d5d567bbb8e2bad5e4e40824f24817d0953f7154aa44ecdb9b522d427ee9"
+    },
+    {
+      "bytes": 148,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/simkl/SimklConfig.kt",
+      "post": [
+        "100644",
+        "0545e9b2aa9344d2116fd9667bcde8b1c9e755aa"
+      ],
+      "pre": null,
+      "sha256": "4d1f2873d0b1f6b6595edb3f4d2c905c98df6504c6b8cf7b0e1718e3a4237d6c"
+    },
+    {
+      "bytes": 90,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/tmdb/TmdbConfig.kt",
+      "post": [
+        "100644",
+        "8d802e68a31701b8be21e40244f7e9f22fbe89f3"
+      ],
+      "pre": null,
+      "sha256": "c512b67f295f2b1017d8e3662eee340b5ad84b983e446d0daf74190f7cc2990a"
+    },
+    {
+      "bytes": 123,
+      "path": "composeApp/src/commonMain/kotlin/com/nuvio/app/features/trakt/TraktConfig.kt",
+      "post": [
+        "100644",
+        "56c6e1f8847b21fbb97feb87b295da70e6c3b964"
+      ],
+      "pre": null,
+      "sha256": "193c3085fdbb95c7dfe0c84943cd4db3b04357645642ae2c78a3c8c42ada8a56"
+    }
+  ],
+  "workflow_id": 418653248
+}

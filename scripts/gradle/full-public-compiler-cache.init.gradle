@@ -1,0 +1,102 @@
+// Protected manual experiment: sterile Full compiler producer and replay only.
+import groovy.json.JsonOutput
+if (gradle.parent == null) {
+  def mode = System.getProperty("nuvio.realCache.mode")
+  def rootText = System.getProperty("nuvio.realCache.root")
+  def cacheText = System.getProperty("nuvio.realCache.dir")
+  if (!rootText || !cacheText || !(mode in ["producer", "replay"]) ||
+      gradle.startParameter.dryRun || !gradle.startParameter.buildCacheEnabled ||
+      !gradle.startParameter.excludedTaskNames.isEmpty() ||
+      gradle.startParameter.taskNames != [":composeApp:compileAndroidMain"] ||
+      gradle.startParameter.projectProperties.get("nuvio.runtimeConfig.phase") != "producer" ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.compiler.generateCompilerRefIndex") ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.incremental") ||
+      gradle.startParameter.projectProperties.containsKey("kotlin.compiler.execution.strategy") ||
+      gradle.startParameter.projectProperties.get("nuvio.android.distribution") != "full" ||
+      gradle.startParameter.projectProperties.get("nuvio.ios.distribution") != "appstore" ||
+      System.getenv("GITHUB_ACTIONS") != "true") {
+    throw new GradleException("Select only the exact public Full compiler cache fixture")
+  }
+  def root = new File(rootText).canonicalFile
+  def cache = new File(cacheText).canonicalFile
+  def home = gradle.gradleUserHomeDir.canonicalFile
+  if (root.path != rootText || cache.path != cacheText || !cache.isDirectory() ||
+      cache.toPath().startsWith(root.toPath()) || cache.toPath().startsWith(home.toPath()) ||
+      !java.nio.file.Files.notExists(new File(root, "local.properties").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+    throw new GradleException("Invalid isolated public cache/root")
+  }
+  gradle.settingsEvaluated { settings ->
+    if (settings.rootProject.name != "Nuvio" || settings.settingsDir.canonicalFile != root) {
+      throw new GradleException("Not the isolated Full compiler checkout")
+    }
+    settings.buildCache.local {
+      directory = cache
+      enabled = true
+      push = mode == "producer"
+    }
+    if (settings.buildCache.remote != null) settings.buildCache.remote.enabled = false
+  }
+  gradle.taskGraph.whenReady { graph ->
+     def paths = graph.allTasks.collect { it.path }
+     def exact = [
+  ":composeApp:kmpPartiallyResolvedDependenciesChecker",
+  ":composeApp:checkKotlinGradlePluginConfigurationErrors",
+  ":composeApp:downloadAudioSyncRuntime",
+  ":composeApp:convertXmlValueResourcesForAndroidMain",
+  ":composeApp:copyNonXmlValueResourcesForAndroidMain",
+  ":composeApp:prepareComposeResourcesTaskForAndroidMain",
+  ":composeApp:generateResourceAccessorsForAndroidMain",
+  ":composeApp:convertXmlValueResourcesForCommonMain",
+  ":composeApp:copyNonXmlValueResourcesForCommonMain",
+  ":composeApp:prepareComposeResourcesTaskForCommonMain",
+  ":composeApp:generateResourceAccessorsForCommonMain",
+  ":composeApp:generateActualResourceCollectorsForAndroidMain",
+  ":composeApp:androidPreBuild",
+  ":composeApp:preAndroidMainBuild",
+  ":composeApp:generateAndroidMainEmptyResourceFiles",
+  ":composeApp:copyAndroidMainComposeResourcesToAndroidAssets",
+  ":composeApp:packageAndroidMainResources",
+  ":composeApp:parseAndroidMainLocalResources",
+  ":composeApp:generateAndroidMainRFile",
+  ":composeApp:generateAppVersionAbiStub",
+  ":composeApp:generateComposeResClass",
+  ":composeApp:generateExpectResourceCollectorsForCommonMain",
+  ":composeApp:generateRuntimeConfigAbiStub",
+  ":composeApp:compileAndroidMain"
+]
+     if (paths.size() != exact.size() || paths.toSet() != exact.toSet()) {
+       println("NUVIO_FULL20_CACHE_REJECTED_GRAPH=" + JsonOutput.toJson(paths))
+       throw new GradleException("Unexpected full20 actual producer graph")
+     }
+     def candidates = graph.allTasks.findAll { it.path == ":composeApp:compileAndroidMain" }
+     if (candidates.size() != 1) throw new GradleException("Unexpected compiler task identity")
+     def task = candidates[0]
+     if (task.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common'] != Boolean.FALSE)
+       throw new GradleException("Compiler reference index input not stock CI false")
+     if (task.inputs.properties['incrementalCompilationEnabled$kotlin_gradle_plugin_common'] != Boolean.TRUE)
+       throw new GradleException("Incremental compiler input not stock CI true")
+     println("NUVIO_STOCK_INCREMENTAL_ENABLED=true")
+     println("NUVIO_GENERATE_COMPILER_REF_INDEX=false")
+     println("NUVIO_FULL20_CACHE_GRAPH=" + JsonOutput.toJson(paths))
+  }
+  gradle.taskGraph.afterTask { task, state ->
+    if (task.path != ":composeApp:compileAndroidMain") return
+    if (state.failure != null) return // retain original task failure, auditor rejects unsuccessful build
+    def fresh = !state.skipped && state.didWork && state.failure == null
+    def hit = state.failure == null && state.skipMessage == "FROM-CACHE"
+    if ((mode == "replay" ? !hit : !fresh) || !task.hasProperty("destinationDirectory")) {
+      throw new GradleException("Wrong actual compiler cache outcome")
+    }
+    def destination = task.destinationDirectory.get().asFile.canonicalFile
+    def build = root.toPath().resolve("composeApp/build")
+    if (!destination.toPath().startsWith(build) || destination.toPath()==build)
+      throw new GradleException("Wrong actual compiler output root")
+    def declared = task.outputs.files.files.collect { x ->
+      def actual = x.canonicalFile
+      if (!actual.toPath().startsWith(build) || actual.toPath()==build)
+        throw new GradleException("Unexpected declared compiler output root")
+      root.toPath().relativize(actual.toPath()).toString()
+    }.sort()
+    println("NUVIO_FULL20_CACHE_COMPILE=" + JsonOutput.toJson([mode: mode, outcome: hit ? "FROM-CACHE" : "SUCCESS", destination: root.toPath().relativize(destination.toPath()).toString(), declaredOutputs: declared]))
+  }
+}
