@@ -1,0 +1,67 @@
+{
+  "exact_noncompiler_paths": [
+    {
+      "path": ".github/workflows/pr-full-debug-build.yml",
+      "post": [
+        "100644",
+        "98ba1ef84fdb5c17cfb3997a5a8f014d9f146b5a"
+      ],
+      "pre": [
+        "100644",
+        "1abc1273ebc78e841aa3686806e5f1815fa278d5"
+      ]
+    },
+    {
+      "path": "scripts/ci/verify-pr-apk-signing-group.py",
+      "post": [
+        "100644",
+        "0ffdd0f3f59f4cc435a1ab3736b2ccf9560a8c0e"
+      ],
+      "pre": null
+    },
+    {
+      "path": "scripts/tests/test-pr-parallel-profile-group.py",
+      "post": [
+        "100644",
+        "71964347f8ba1754a5aa57981b526157274cb4a0"
+      ],
+      "pre": null
+    },
+    {
+      "path": "scripts/tests/test-pr-required-apk-gate.py",
+      "post": [
+        "100644",
+        "46a456013543d88dee515c7c65ac6c025228cd50"
+      ],
+      "pre": [
+        "100644",
+        "3694f8b3599c39606cddba7c2806acb0cff7ebb7"
+      ]
+    },
+    {
+      "path": "scripts/tests/test-pr-validation-workflows.py",
+      "post": [
+        "100644",
+        "876a86bb2e83ce87760a47ef43cadc8a5e74abe0"
+      ],
+      "pre": [
+        "100644",
+        "524731c97414b73ca8fb9bbc449236e5d2a3a2c7"
+      ]
+    },
+    {
+      "path": "tools/media3/official-exoplayer/test-integration-contract.py",
+      "post": [
+        "100644",
+        "597763276058de185827da198b0dcc5cc6f06114"
+      ],
+      "pre": [
+        "100644",
+        "66c6ab1ffeaf5a872d6a534fba1d329aaaad0d76"
+      ]
+    }
+  ],
+  "expected_main": "dbdcbbbcf98515a31d8069f5a47dbe567d383bea",
+  "expected_main_tree": "05fd92f7d75665464f93df94ef952498f9aed981",
+  "expected_new_source_only_tree": "8a8a9612cad343561bc81af3f1eaa76d1de0bea9"
+}

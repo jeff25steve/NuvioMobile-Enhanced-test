@@ -1,0 +1,71 @@
+name: Research stock private compiler and synthetic host ABI A/B
+on:
+  push:
+    branches:
+      - research/full-public-private-stock-20270102
+permissions:
+  contents: read
+concurrency:
+  group: research-full-public-private-stock
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Fetch exact immutable compiler donor tree
+        run: git fetch --depth=1 --no-tags origin 6e227058585aada05353d37dfbed7bdd627c27e2
+      - name: Admit exact protected parent and unchanged compiler source inputs
+        run: python3 scripts/ci/verify-stage-b-admission.py parent --lock scripts/ci/private-stock-lock.json
+      - name: Test synthetic research contracts
+        run: |
+          python3 scripts/tests/test-private-stock-proof.py
+          PYTHONPATH=scripts/ci python3 scripts/tests/test_stage_b_contract.py
+  compare:
+    needs: preflight
+    if: needs.preflight.result == 'success' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/research/full-public-private-stock-20270102' && github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [transition, cold]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Admit prior exact public checkpoint metadata
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/verify-stage-b-admission.py artifact
+      - name: Checkout exact immutable public compiler source
+        uses: actions/checkout@v7
+        with:
+          ref: 6e227058585aada05353d37dfbed7bdd627c27e2
+          path: compiler-source
+          persist-credentials: false
+      - name: Download exact prior public checkpoint only
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 18459112803
+          run-id: 53280846383
+          repository: jeff25steve/NuvioMobile-Enhanced-test
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nuvio-stage-b/transport
+          digest-mismatch: error
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      - uses: ./compiler-source/.github/actions/android-java27
+      - name: Prove synthetic private compile without private build cache
+        env:
+          MODE: ${{ matrix.mode }}
+        run: python3 scripts/ci/private-stock-proof.py --mode "$MODE" --root compiler-source --scratch "$RUNNER_TEMP/nuvio-stage-b"
+      # No artifact upload, cache action, or raw log publication after transition.
