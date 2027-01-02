@@ -16,6 +16,7 @@ on:
       - 'androidApp/**'
       - 'baselineProfile/**'
       - 'composeApp/**'
+      - 'materialIconsSubset/**'
       - 'buildSrc/**'
       - 'native/**'
       - 'gradle/**'

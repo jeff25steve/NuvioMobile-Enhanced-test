@@ -1,0 +1,99 @@
+name: Screen stable icon module on actual cold Full Kotlin compiler
+
+# Isolated research only. Previous Full/Store strict APK pairs proved exact DEX,
+# but had one metadata entry difference and order-confounded timings. Before
+# another expensive minified pair, screen the largest cold compiler in both
+# orders. The full APK/host/profile oracle remains in the harness, and must be
+# restored and qualified before this draft can become eligible for integration.
+on:
+  push:
+    branches: [dot/ci-material-icon-production-qualification]
+    paths:
+      - '.github/workflows/qualify-icon-production-apk.yml'
+      - 'scripts/ci/qualify-icon-production-apk.py'
+      - 'scripts/ci/test-qualify-icon-production-apk.py'
+      - 'scripts/gradle/qualify-icon-production-graph.init.gradle'
+      - 'materialIconsSubset/**'
+      - 'buildSrc/src/main/java/com/nuvio/build/MaterialIconSourceExtractor.java'
+      - 'buildSrc/src/main/java/com/nuvio/build/ExtractMaterialIconSourcesTask.java'
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-icon-production-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screen:
+    name: Exact fresh Full source-module compiler screen (${{ matrix.first }} first)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/ci-material-icon-production-qualification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [original, candidate]
+    steps:
+      - name: Checkout the exact qualification candidate
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch immutable previously qualified comparison harness
+        run: git fetch --no-tags --depth=1 origin 200d1714261c2708c03229a88c8e386f341c9af6
+
+      - name: Verify the qualification harness
+        run: python3 scripts/ci/test-qualify-icon-production-apk.py
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install exact app and patched Media3 compile SDKs
+        run: sdkmanager --install "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "build-tools;37.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore dependency caches read-only
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      - name: Route Maven Central through existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
+
+      - name: Restore pinned Media3 UI candidate
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
+      - name: Prepare patched Media3 UI for the actual dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Set up Java 27 for Nuvio
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Verify all local harness contracts with actual Gradle
+        env:
+          NUVIO_GRAPH_TEST_GRADLE: ${{ github.workspace }}/gradlew
+        run: python3 scripts/ci/test-qualify-icon-production-apk.py
+
+      - name: Compare exact fresh Full compiler executions in balanced order
+        env:
+          FIRST: ${{ matrix.first }}
+        run: python3 scripts/ci/qualify-icon-production-apk.py --distribution full --screen-first "$FIRST"

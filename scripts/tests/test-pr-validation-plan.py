@@ -116,6 +116,20 @@ class ValidationPlanTests(unittest.TestCase):
                     self.assertTrue(all(planner.classify_paths([path], base_ref=base)[k]
                                         for k in planner.LANE_KEYS))
 
+    def test_icon_module_changes_retain_all_android_validation(self):
+        for path in ("materialIconsSubset/build.gradle.kts","materialIconsSubset/selected-icons.txt"):
+            plan=planner.classify_paths([path],base_ref="main-build-testing")
+            self.assertEqual(plan["mode"],"app-build",path)
+            self.assertEqual({lane for lane in planner.LANE_KEYS if not plan[lane]},
+                             {"run_media3_source_tests"},path)
+            for other in ("enhanced",""):
+                self.assertTrue(all(planner.classify_paths([path],base_ref=other)[lane]
+                                    for lane in planner.LANE_KEYS),path)
+        for paths in (["materialIconsSubset/new-input.txt"],
+                      ["materialIconsSubset/selected-icons.txt","tools/media3/patches/new.patch"]):
+            self.assertTrue(all(planner.classify_paths(paths,base_ref="main-build-testing")[lane]
+                                for lane in planner.LANE_KEYS),paths)
+
     def test_app_build_route_is_closed_to_every_other_input(self):
         app = "composeApp/build.gradle.kts"
         for other in (

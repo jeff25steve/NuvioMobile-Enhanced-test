@@ -66,6 +66,8 @@ APP_BUILD_INPUTS = {
     "androidApp/build.gradle.kts",
     "composeApp/build.gradle.kts",
     "baselineProfile/build.gradle.kts",
+    "materialIconsSubset/build.gradle.kts",
+    "materialIconsSubset/selected-icons.txt",
     "buildSrc/build.gradle.kts",
     "buildSrc/settings.gradle.kts",
     "buildSrc/src/main/kotlin/com/nuvio/build/KotlinStringLiteral.kt",
@@ -86,6 +88,8 @@ BUILD_CONFIG_FILES = {
 BUILD_CONFIG_PREFIXES = (
     "gradle/",
     "buildSrc/",
+    # The .txt selection manifest is a compiler input, never a documentation-only change.
+    "materialIconsSubset/",
     "native/",
     "androidApp/src/main/cpp/",
 )

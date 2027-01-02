@@ -116,6 +116,11 @@ android {
     sourceSets.getByName("main") {
         jniLibs.directories.add("build/generated/usenet/jniLibs")
         assets.directories.add("../native/usenet/licenses")
+        // Preserve the exact public upstream AndroidX icon version marker when the
+        // source subset supplies the identical selected 1.7.6 icon implementation.
+        if (providers.gradleProperty("nuvio.icon.subset").orElse("on").get() == "on") {
+            resources.directories.add("../materialIconsSubset/androidPackagingResources")
+        }
     }
 
     packaging {
