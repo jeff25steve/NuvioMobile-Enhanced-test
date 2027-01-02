@@ -71,13 +71,13 @@ private data class LoadedPluginState(
     val requiresMigration: Boolean,
 )
 
-actual object PluginRepository {
+object PluginRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("PluginRepository")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _uiState = MutableStateFlow(PluginsUiState())
-    actual val uiState: StateFlow<PluginsUiState> = _uiState.asStateFlow()
+    val uiState: StateFlow<PluginsUiState> = _uiState.asStateFlow()
 
     private var initialized = false
     private var currentProfileId = 1
@@ -91,7 +91,7 @@ actual object PluginRepository {
     private val persistenceLock = SynchronizedObject()
     private val persistedRevisionByProfile = mutableMapOf<Int, Long>()
 
-    actual fun initialize() {
+    fun initialize() {
         val operation = activateProfile(ProfileRepository.activeProfileId) ?: return
         val shouldRefreshStoredRepos = readIfCurrent(operation) {
             !initialized || currentProfileId != operation.profileId
@@ -114,7 +114,7 @@ actual object PluginRepository {
         }
     }
 
-    actual fun onProfileChanged(profileId: Int) {
+    fun onProfileChanged(profileId: Int) {
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
         if (profileOperationGate.current(effectiveProfileId) != null && initialized) return
 
@@ -127,7 +127,7 @@ actual object PluginRepository {
         }
     }
 
-    actual fun beginAccountCleanup() {
+    fun beginAccountCleanup() {
         profileOperationGate.beginAccountCleanup {
             cancelActiveRefreshes()
             cancelPushJobs()
@@ -141,11 +141,11 @@ actual object PluginRepository {
         }
     }
 
-    actual fun endAccountCleanup() {
+    fun endAccountCleanup() {
         profileOperationGate.endAccountCleanup()
     }
 
-    actual fun clearLocalState() {
+    fun clearLocalState() {
         profileOperationGate.invalidate(1) {
             cancelActiveRefreshes()
             cancelPushJobs()
@@ -159,7 +159,7 @@ actual object PluginRepository {
         }
     }
 
-    actual suspend fun pullFromServer(profileId: Int) {
+    suspend fun pullFromServer(profileId: Int) {
         val operation = activateProfile(profileId) ?: return
         ensureStateLoadedForProfile(operation.profileId, operation)
         if (!isCurrentOperation(operation)) return
@@ -231,7 +231,7 @@ actual object PluginRepository {
         }
     }
 
-    actual suspend fun addRepository(rawUrl: String): AddPluginRepositoryResult {
+    suspend fun addRepository(rawUrl: String): AddPluginRepositoryResult {
         initialize()
         val operation = currentProfileOperation()
             ?: throw CancellationException("Plugin profile changed before repository installation started")
@@ -277,7 +277,7 @@ actual object PluginRepository {
         }
     }
 
-    actual fun removeRepository(manifestUrl: String) {
+    fun removeRepository(manifestUrl: String) {
         initialize()
         val operation = currentProfileOperation() ?: return
         val client = SupabaseProvider.client
@@ -295,7 +295,7 @@ actual object PluginRepository {
         }
     }
 
-    actual fun refreshAll() {
+    fun refreshAll() {
         initialize()
         val operation = currentProfileOperation() ?: return
         val repositories = readIfCurrent(operation) { _uiState.value.repositories } ?: return
@@ -312,7 +312,7 @@ actual object PluginRepository {
         }
     }
 
-    actual fun refreshRepository(manifestUrl: String, pushAfterRefresh: Boolean) {
+    fun refreshRepository(manifestUrl: String, pushAfterRefresh: Boolean = false) {
         refreshRepositoryInternal(manifestUrl, pushAfterRefresh, ensureInitialized = true)
     }
 
@@ -393,7 +393,7 @@ actual object PluginRepository {
         if (scheduled) refreshJob?.start()
     }
 
-    actual fun toggleScraper(scraperId: String, enabled: Boolean) {
+    fun toggleScraper(scraperId: String, enabled: Boolean) {
         initialize()
         val operation = currentProfileOperation() ?: return
         runIfCurrent(operation) {
@@ -412,7 +412,7 @@ actual object PluginRepository {
         if (isCurrentOperation(operation)) persist(operation)
     }
 
-    actual fun setPluginsEnabled(enabled: Boolean) {
+    fun setPluginsEnabled(enabled: Boolean) {
         initialize()
         val operation = currentProfileOperation() ?: return
         runIfCurrent(operation) {
@@ -421,7 +421,7 @@ actual object PluginRepository {
         if (isCurrentOperation(operation)) persist(operation)
     }
 
-    actual fun setGroupStreamsByRepository(enabled: Boolean) {
+    fun setGroupStreamsByRepository(enabled: Boolean) {
         initialize()
         val operation = currentProfileOperation() ?: return
         runIfCurrent(operation) {
@@ -430,11 +430,11 @@ actual object PluginRepository {
         if (isCurrentOperation(operation)) persist(operation)
     }
 
-    actual fun setLocalPluginSearchPaused(paused: Boolean) {
+    fun setLocalPluginSearchPaused(paused: Boolean) {
         PluginRuntime.setSearchPaused(paused)
     }
 
-    actual fun getEnabledScrapersForType(type: String): List<PluginScraper> {
+    fun getEnabledScrapersForType(type: String): List<PluginScraper> {
         initialize()
         if (!_uiState.value.pluginsEnabled) return emptyList()
         return _uiState.value.scrapers.filter { scraper ->
@@ -442,7 +442,7 @@ actual object PluginRepository {
         }
     }
 
-    actual suspend fun testScraper(scraperId: String): Result<List<PluginRuntimeResult>> {
+    suspend fun testScraper(scraperId: String): Result<List<PluginRuntimeResult>> {
         initialize()
         val scraper = _uiState.value.scrapers.find { it.id == scraperId }
             ?: return Result.failure(IllegalArgumentException(getString(Res.string.plugins_error_provider_not_found)))
@@ -460,7 +460,7 @@ actual object PluginRepository {
         )
     }
 
-    actual suspend fun executeScraper(
+    suspend fun executeScraper(
         scraper: PluginScraper,
         tmdbId: String,
         mediaType: String,

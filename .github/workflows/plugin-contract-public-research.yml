@@ -1,0 +1,73 @@
+name: Plugin contract public compile research
+
+# Dedicated one-use research ref only; never runs on main or pull requests.
+on:
+  push:
+    branches:
+      - research/dot-plugin-contract-public-20270102
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-contract-public-research
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  public-plugin-contract:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.event_name == 'push' && github.ref == 'refs/heads/research/dot-plugin-contract-public-20270102'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact tested public research source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Admit exact source, sole parent and public producer environment
+        id: admission
+        run: |
+          set -euo pipefail
+          sha256sum --check <<'CHECKSUMS'
+          cef47a4fbb5414f96c652248d3688b171399d1efbe79ed1701f9f9c9a5a99486  scripts/ci/plugin-contract-public-probe/graph.init.gradle
+          5534dc378e6311e109292d1e8aee125d205c9068aa894aa9fd3826356ba0cf29  scripts/ci/plugin-contract-public-probe/run.py
+          f9dc9e22ead35468e78a09da9eb09f3322787d073c4a74813b8e36ec4cf6e3af  scripts/ci/plugin-contract-public-probe/test_run.py
+          CHECKSUMS
+          python3 scripts/ci/plugin-contract-public-probe/run.py --admit
+          python3 -m unittest discover -s scripts/ci/plugin-contract-public-probe -p 'test_run.py'
+
+      - name: Validate every checked-in Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up official Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install exact Android platform 37.1 and build tools
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
+          [[ -s "$ANDROID_HOME/platforms/android-37.1/android.jar" ]]
+          [[ -s "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]]
+
+      - name: Set up hash-verified official Temurin 27
+        uses: ./.github/actions/android-java27
+
+      - name: Qualify plugin DTO contract and unchanged trailer selector only
+        run: python3 scripts/ci/plugin-contract-public-probe/run.py --run
+
+      - name: Upload bounded public numeric and hash receipt
+        if: always() && steps.admission.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-contract-public-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plugin-contract-public-receipt.json
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,113 @@
+package com.nuvio.app.features.plugins
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class PluginManifest(
+    val name: String,
+    val version: String,
+    val description: String? = null,
+    val author: String? = null,
+    val scrapers: List<PluginManifestScraper> = emptyList(),
+)
+
+@Serializable
+data class PluginManifestScraper(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    val version: String,
+    val filename: String,
+    @SerialName("supportedTypes") val supportedTypes: List<String> = listOf("movie", "tv"),
+    val enabled: Boolean = true,
+    val hasSettings: Boolean = false,
+    val logo: String? = null,
+    @SerialName("contentLanguage") val contentLanguage: List<String>? = null,
+    @SerialName("supportedPlatforms") val supportedPlatforms: List<String>? = null,
+    @SerialName("disabledPlatforms") val disabledPlatforms: List<String>? = null,
+    val formats: List<String>? = null,
+    @SerialName("supportedFormats") val supportedFormats: List<String>? = null,
+    @SerialName("supportsExternalPlayer") val supportsExternalPlayer: Boolean? = null,
+    val limited: Boolean? = null,
+)
+
+data class PluginRepositoryItem(
+    val manifestUrl: String,
+    val name: String,
+    val description: String? = null,
+    val version: String? = null,
+    val scraperCount: Int = 0,
+    val lastUpdated: Long = 0L,
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+data class PluginScraper(
+    val id: String,
+    val repositoryUrl: String,
+    val name: String,
+    val description: String,
+    val version: String,
+    val filename: String,
+    val supportedTypes: List<String>,
+    val enabled: Boolean,
+    val manifestEnabled: Boolean,
+    val hasSettings: Boolean = false,
+    val logo: String? = null,
+    val contentLanguage: List<String> = emptyList(),
+    val formats: List<String>? = null,
+    val code: String,
+) {
+    fun supportsType(type: String): Boolean {
+        val normalizedType = normalizePluginMediaType(type)
+        return supportedTypes.map { normalizePluginMediaType(it) }.contains(normalizedType)
+    }
+}
+
+data class PluginRuntimeResult(
+    val title: String,
+    val name: String? = null,
+    val url: String,
+    val quality: String? = null,
+    val size: String? = null,
+    val language: String? = null,
+    val provider: String? = null,
+    val type: String? = null,
+    val seeders: Int? = null,
+    val peers: Int? = null,
+    val infoHash: String? = null,
+    val headers: Map<String, String>? = null,
+    val subtitles: List<PluginSubtitleResult>? = null,
+    val clearKeys: String? = null,
+) {
+    // Do not expose signed stream URLs, request headers or ClearKey material in diagnostics.
+    override fun toString(): String =
+        "PluginRuntimeResult(title=$title, name=$name, provider=$provider, type=$type, " +
+            "hasRequestHeaders=${!headers.isNullOrEmpty()}, hasClearKeys=${!clearKeys.isNullOrBlank()})"
+}
+
+@Serializable
+data class PluginSubtitleResult(
+    val url: String,
+    val language: String,
+    val name: String? = null,
+    val headers: Map<String, String>? = null
+) {
+    // Subtitle URLs and authorization headers can contain signed playback credentials.
+    override fun toString(): String =
+        "PluginSubtitleResult(language=$language, name=$name, hasUrl=${url.isNotBlank()}, " +
+            "hasHeaders=${!headers.isNullOrEmpty()})"
+}
+
+data class PluginsUiState(
+    val pluginsEnabled: Boolean = true,
+    val groupStreamsByRepository: Boolean = false,
+    val repositories: List<PluginRepositoryItem> = emptyList(),
+    val scrapers: List<PluginScraper> = emptyList(),
+)
+
+sealed interface AddPluginRepositoryResult {
+    data class Success(val repository: PluginRepositoryItem) : AddPluginRepositoryResult
+    data class Error(val message: String) : AddPluginRepositoryResult
+}

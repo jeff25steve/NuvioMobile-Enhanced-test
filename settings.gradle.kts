@@ -47,3 +47,7 @@ dependencyResolutionManagement {
 include(":composeApp")
 include(":androidApp")
 include(":baselineProfile")
+
+include(":distribution-contracts")
+include(":distribution-full")
+include(":distribution-store")

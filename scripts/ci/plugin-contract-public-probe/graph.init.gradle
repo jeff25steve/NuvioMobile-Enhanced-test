@@ -1,0 +1,172 @@
+// Public compiler research only; configuration cache is deliberately disabled.
+// No project property, environment value, classpath path or raw exception message is emitted.
+import org.gradle.api.GradleException
+import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.charset.StandardCharsets
+
+if (gradle.parent == null) {
+    def modules = [':distribution-contracts'] as Set
+    def compilerPrerequisites = [
+        'kmpPartiallyResolvedDependenciesChecker',
+        'checkKotlinCompilerVersion',
+        'checkKotlinGradlePluginConfigurationErrors',
+        'androidPreBuild',
+        'preAndroidMainBuild',
+        'generateAndroidMainEmptyResourceFiles',
+        'packageAndroidMainResources',
+        'parseAndroidMainLocalResources',
+        'generateAndroidMainRFile',
+        'compileAndroidMain',
+    ] as Set
+    def allowed = [
+        ':distribution-contracts': compilerPrerequisites + [
+            'generateDistributionSelectorAbi',
+        ],
+    ]
+    def required = [
+        ':distribution-contracts:compileAndroidMain',
+        ':distribution-contracts:generateDistributionSelectorAbi',
+    ] as Set
+
+    def hash = { String value ->
+        MessageDigest.getInstance('SHA-256').digest(value.getBytes(StandardCharsets.UTF_8)).encodeHex().toString()
+    }
+    def reject = { int reason, String identity ->
+        if (identity != null && identity.matches(':[a-zA-Z0-9_:-]{1,128}')) {
+            println("NUVIO_PUBLIC_REJECTED_HASH=" + hash(identity))
+        }
+        println("NUVIO_PUBLIC_GUARD=" + reason)
+        throw new GradleException("Public plugin contract compiler graph rejected (code " + reason + ")")
+    }
+    gradle.settingsEvaluated { settings ->
+        if (settings.rootProject.name == 'buildSrc') return
+        def start = gradle.startParameter
+        def requested = [
+            ':distribution-contracts:compileAndroidMain',
+            ':distribution-contracts:generateDistributionSelectorAbi',
+            ]
+        def expectedProperties = [
+            'nuvio.runtimeConfig.phase': 'producer',
+            'nuvio.android.distribution': 'playstore',
+            'nuvio.ios.distribution': 'appstore',
+            'kotlin.daemon.jvmargs': '-Xmx2g -Xms256m',
+        ]
+        def expectedCache = System.getenv('NUVIO_PUBLIC_PROJECT_CACHE_DIR')
+        if (settings.rootProject.name != 'Nuvio' || start.taskNames != requested
+                || !start.excludedTaskNames.isEmpty() || start.projectProperties != expectedProperties
+                || start.buildCacheEnabled || start.configurationCacheRequested
+                || !start.configureOnDemand || start.offline
+                || expectedCache == null || start.projectCacheDir == null
+                || start.projectCacheDir.canonicalFile != new File(expectedCache).canonicalFile) {
+            reject(4, null)
+        }
+    }
+    gradle.beforeProject { project ->
+        if (project.rootProject.name == 'buildSrc') return
+        if (project.path != ':' && !(project.path in modules)) reject(1, project.path)
+    }
+    gradle.taskGraph.whenReady { graph ->
+        if (gradle.rootProject.name == 'buildSrc') return
+        def paths = graph.allTasks.collect { it.path }
+        if (paths.size() != paths.toSet().size() || !(paths.toSet().containsAll(required))) reject(2, null)
+        graph.allTasks.each { task ->
+            if (!(task.project.path in modules) || !(task.name in allowed[task.project.path])) {
+                reject(3, task.path)
+            }
+        }
+        paths.sort().each { println("NUVIO_PLUGIN_PUBLIC_TASK=" + it) }
+    }
+
+    def causes = { Throwable failure ->
+        def seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>())
+        int count = 0
+        while (failure != null && seen.add(failure) && count++ < 10) {
+            def name = failure.class.name
+            if (name.matches('[A-Za-z0-9_.$]{1,180}')) {
+                println("NUVIO_PUBLIC_CAUSE_HASH=" + hash(name))
+                // Emit only bounded categories for useful public compiler causes.
+                def lower = name.toLowerCase(Locale.ROOT)
+                def code = 0
+                if (lower.contains('incompatiblecomposeruntime') || lower.contains('versionchecker')) code = 10
+                else if (lower.contains('classnotfound') || lower.contains('noclassdeffound')) code = 12
+                else if (lower.contains('nomatchingvariant') || lower.contains('ambiguousvariant')) code = 14
+                else if (lower.contains('resolveexception') || lower.contains('modulenotfound')) code = 15
+                else if (lower.contains('nosuchmethod') || lower.contains('scriptcompilation')) code = 17
+                else if (lower.contains('compilationerror') || lower.contains('frontendexception') || lower.contains('backendexception')) code = 18
+                else if (lower.contains('outofmemory') || lower.contains('daemondisappeared') || lower.contains('timeoutexception')) code = 19
+                if (code != 0) println("NUVIO_PUBLIC_CAUSE_CODE=" + code)
+            }
+            failure = failure.cause
+        }
+    }
+
+    gradle.taskGraph.afterTask { task, state ->
+        if (task.project.rootProject.name == 'buildSrc') return
+        if (state.failure != null) {
+            causes(state.failure)
+            return
+        }
+        def roles = [
+            ':distribution-contracts:compileAndroidMain': 'contracts',
+        ]
+        def role = roles[task.path]
+        if (role == null || gradle.startParameter.dryRun) return
+        if (state.skipped || !state.didWork) reject(5, task.path)
+
+        // Supported KGP compilation output API; never guess internal Gradle directories.
+        def compilation = task.project.extensions.getByName('kotlin')
+            .targets.getByName('android').compilations.getByName('main')
+        def entries = [:]
+        def moduleEntries = [:]
+        def owner = task.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+        long total = 0
+        int traversed = 0
+        compilation.output.classesDirs.files.each { dir ->
+            assert !Files.isSymbolicLink(dir.toPath())
+            if (!dir.exists()) return
+            assert dir.isDirectory()
+            assert dir.absoluteFile.toPath().normalize() == dir.canonicalFile.toPath()
+            assert dir.canonicalFile.toPath() != owner && dir.canonicalFile.toPath().startsWith(owner)
+            Files.walk(dir.toPath(), 24).withCloseable { paths ->
+                paths.forEach { path ->
+                    assert ++traversed <= 512 && !Files.isSymbolicLink(path)
+                    def relative = dir.toPath().relativize(path)
+                    if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                        assert relative.nameCount < 24
+                        return
+                    }
+                    assert Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                    def name = relative.toString().replace(File.separatorChar, '/' as char)
+                    long size = Files.size(path)
+                    total += size
+                    assert size > 0 && size <= 1024 * 1024 && total <= 4 * 1024 * 1024
+                    def digest = MessageDigest.getInstance('SHA-256')
+                    path.toFile().withInputStream { input ->
+                        byte[] buffer = new byte[16384]
+                        for (int n; (n = input.read(buffer)) != -1;) digest.update(buffer, 0, n)
+                    }
+                    if (name.endsWith('.class')) {
+                        assert name.matches('com/nuvio/app/features/(plugins|trailer)/[A-Za-z0-9_$]+\\.class')
+                        assert !entries.containsKey(name) && entries.size() < 64
+                        entries[name] = digest.digest().encodeHex().toString()
+                    } else {
+                        assert name.matches('META-INF/[A-Za-z0-9_.-]+\\.kotlin_module')
+                        assert moduleEntries.isEmpty()
+                        moduleEntries[name] = digest.digest().encodeHex().toString()
+                    }
+                }
+            }
+        }
+        assert !entries.isEmpty() && moduleEntries.size() == 1
+        entries.keySet().sort().each { name ->
+            println("NUVIO_PLUGIN_PUBLIC_CLASS=" + role + " " + name + " " + entries[name])
+        }
+        println("NUVIO_PLUGIN_PUBLIC_MODULE=" + moduleEntries.values().first())
+    }
+    gradle.buildFinished { result ->
+        // Root may not exist after a settings/early configuration failure.
+        if (result.failure != null) causes(result.failure)
+    }
+}

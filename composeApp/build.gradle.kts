@@ -1,15 +1,26 @@
 import com.nuvio.build.GenerateAppVersionAbiStub
 import com.nuvio.build.GenerateAppVersionBackend
+import com.nuvio.build.GenerateDistributionPolicyBackend
+import com.nuvio.build.resolvePolicySourceDistribution
 import com.nuvio.build.GenerateIosAppVersion
+import com.nuvio.build.GenerateIosRuntimeConfigs
+import com.nuvio.build.GenerateRuntimeConfigAbiStub
+import com.nuvio.build.GenerateRuntimeConfigBackend
 import com.nuvio.build.OutlineStringLayoutsTask
+import com.nuvio.build.RuntimeCacheFeatures
+import com.nuvio.build.isPublicNativeRuntimePhase
+import com.nuvio.build.WriteLegacyBenchmarkHostDistributions
 import com.nuvio.build.resolveAppVersion
-import com.nuvio.build.toKotlinStringLiteral
+import com.nuvio.build.readRuntimeBuildProperties
+import com.nuvio.build.selectRuntimeConfigPhase
+import com.nuvio.build.validatePublicNativeDistributions
+import com.nuvio.build.validateProducerDistributions
+import com.nuvio.build.validateRuntimeBuildRequest
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
@@ -17,182 +28,10 @@ import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
-import java.util.Properties
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-
-abstract class GenerateRuntimeConfigsTask : DefaultTask() {
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @get:InputFiles
-    abstract val localPropertiesFile: RegularFileProperty
-
-    @get:Input
-    abstract val supabaseUrl: Property<String>
-
-    @get:Input
-    abstract val supabaseAnonKey: Property<String>
-
-    @get:Input
-    abstract val supabaseFallbackUrl: Property<String>
-
-    @get:Input
-    abstract val sentryDsn: Property<String>
-
-    @get:Input
-    abstract val tmdbApiKey: Property<String>
-
-    @TaskAction
-    fun generate() {
-        val props = Properties()
-        localPropertiesFile.asFile.orNull?.takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
-
-        val outDir = outputDir.get().asFile
-        outDir.resolve("com/nuvio/app/core/network").apply {
-            mkdirs()
-            resolve("SupabaseConfig.kt").writeText(
-                """
-                |package com.nuvio.app.core.network
-                |
-                |object SupabaseConfig {
-                |    const val URL = ${supabaseUrl.get().toKotlinStringLiteral()}
-                |    const val ANON_KEY = ${supabaseAnonKey.get().toKotlinStringLiteral()}
-                |    const val FALLBACK_URL = ${supabaseFallbackUrl.get().toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/core/diagnostics").apply {
-            mkdirs()
-            resolve("SentryConfig.kt").writeText(
-                """
-                |package com.nuvio.app.core.diagnostics
-                |
-                |object SentryConfig {
-                |    const val DSN = ${sentryDsn.get().toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/tmdb").apply {
-            mkdirs()
-            resolve("TmdbConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.tmdb
-                |
-                |object TmdbConfig {
-                |    const val API_KEY = ${tmdbApiKey.get().toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/trakt").apply {
-            mkdirs()
-            resolve("TraktConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.trakt
-                |
-                |object TraktConfig {
-                |    const val CLIENT_ID = ${props.getProperty("TRAKT_CLIENT_ID", "").toKotlinStringLiteral()}
-                |    const val REDIRECT_URI = ${props.getProperty("TRAKT_REDIRECT_URI", "nuvio://auth/trakt").toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/simkl").apply {
-            mkdirs()
-            resolve("SimklConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.simkl
-                |
-                |object SimklConfig {
-                |    const val CLIENT_ID = ${props.getProperty("SIMKL_CLIENT_ID", "").toKotlinStringLiteral()}
-                |    const val REDIRECT_URI = ${props.getProperty("SIMKL_REDIRECT_URI", "nuvio://auth/simkl").toKotlinStringLiteral()}
-                |    const val APP_NAME = ${props.getProperty("SIMKL_APP_NAME", "nuvio").toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/mdblist").apply {
-            mkdirs()
-            resolve("MdbListConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.mdblist
-                |
-                |object MdbListConfig {
-                |    const val CLIENT_ID = ${props.getProperty("MDBLIST_CLIENT_ID", "").toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/player/skip").apply {
-            mkdirs()
-            resolve("IntroDbConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.player.skip
-                |
-                |object IntroDbConfig {
-                |    const val URL = ${props.getProperty("INTRODB_API_URL", "").toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/details").apply {
-            mkdirs()
-            resolve("ImdbEpisodeRatingsConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.details
-                |
-                |object ImdbEpisodeRatingsConfig {
-                |    const val IMDB_RATINGS_API_BASE_URL = ${props.getProperty("IMDB_RATINGS_API_BASE_URL", "").toKotlinStringLiteral()}
-                |    const val IMDB_TAPFRAME_API_BASE_URL = ${props.getProperty("IMDB_TAPFRAME_API_BASE_URL", "").toKotlinStringLiteral()}
-                |    const val OMDB_API_KEY = ${props.getProperty("OMDB_API_KEY", "").toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/debrid").apply {
-            mkdirs()
-            resolve("PremiumizeConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.debrid
-                |
-                |object PremiumizeConfig {
-                |    const val CLIENT_ID = ${props.getProperty("PREMIUMIZE_CLIENT_ID", "").toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/nuvio/app/features/settings").apply {
-            mkdirs()
-            resolve("CommunityConfig.kt").writeText(
-                """
-                |package com.nuvio.app.features.settings
-                |
-                |object CommunityConfig {
-                |    const val CONTRIBUTIONS_URL = ${props.getProperty("CONTRIBUTIONS_URL", "").toKotlinStringLiteral()}
-                |    const val SUPPORTERS_WALL_URL = ${props.getProperty("SUPPORTERS_WALL_URL", "https://nuvio.tv/api/supporters/wall").toKotlinStringLiteral()}
-                |    const val DONATIONS_BASE_URL = ${props.getProperty("DONATIONS_BASE_URL", "").toKotlinStringLiteral()}
-                |    const val DONATIONS_DONATE_URL = ${props.getProperty("DONATIONS_DONATE_URL", "").toKotlinStringLiteral()}
-                |}
-                """.trimMargin()
-            )
-        }
-    }
-}
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -208,10 +47,29 @@ compose.resources {
     generateResClass = always
 }
 
-val supabaseProps = Properties().apply {
-    val propsFile = rootProject.file("local.properties")
-    if (propsFile.exists()) propsFile.inputStream().use { load(it) }
+val githubActionsRuntime = System.getenv("GITHUB_ACTIONS") == "true"
+val runtimeConfigPhase = selectRuntimeConfigPhase(providers.gradleProperty("nuvio.runtimeConfig.phase").orNull, githubActionsRuntime)
+validateRuntimeBuildRequest(runtimeConfigPhase, githubActionsRuntime, gradle.startParameter.taskNames)
+objects.newInstance(RuntimeCacheFeatures::class.java).validate(
+    runtimeConfigPhase, gradle.startParameter.isBuildCacheEnabled,
+)
+if (isPublicNativeRuntimePhase(runtimeConfigPhase)) {
+    validatePublicNativeDistributions(
+        runtimeConfigPhase,
+        providers.gradleProperty("nuvio.android.distribution").orNull,
+        providers.gradleProperty("nuvio.ios.distribution").orNull,
+    )
 }
+if (runtimeConfigPhase == "producer") {
+    validateProducerDistributions(
+        providers.gradleProperty("nuvio.android.distribution").orNull,
+        providers.gradleProperty("nuvio.ios.distribution").orNull,
+    )
+}
+val supabaseProps = readRuntimeBuildProperties(
+    runtimeConfigPhase, rootProject.file("local.properties"), githubActionsRuntime,
+    System::getenv, { System.getenv().keys },
+)
 val appVersionConfigFile = rootProject.file("iosApp/Configuration/Version.xcconfig")
 val releaseAppVersion = resolveAppVersion(
     appVersionConfigFile,
@@ -239,8 +97,26 @@ val iosDistributionSourceDir = if (iosDistribution == "full") {
 val iosFrameworkBundleId = "com.nuvio.media"
 val nuvioEngineAppleFramework = rootProject.file("../nuvio-engine/platform/apple/NuvioEngine.xcframework")
 val fullCommonSourceDir = project.file("src/fullCommonMain/kotlin")
-// A new legacy root avoids stale generated AppVersionConfig.kt after migration.
-val generatedRuntimeConfigDir = layout.buildDirectory.dir("generated/runtime-config/legacy-kotlin")
+// Stable declarations are tracked sources. Private iOS actuals have a separate
+// root; neither the retired common generator nor its old files are compiled.
+val generatedIosRuntimeConfigDir = layout.buildDirectory.dir("generated/runtime-config-abi-v1/ios-kotlin")
+val generateRuntimeConfigAbiStub = tasks.register<GenerateRuntimeConfigAbiStub>("generateRuntimeConfigAbiStub") {
+    outputJar.set(layout.buildDirectory.file("generated/runtime-config-abi-v1/stub/backend.jar"))
+}
+val generateHostRuntimeConfigBackend = tasks.register<GenerateRuntimeConfigBackend>("generateHostRuntimeConfigBackend") {
+    privateBuildRoot.set(layout.buildDirectory)
+    localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
+    phase.set(runtimeConfigPhase)
+    role.set("host")
+    outputJar.set(layout.buildDirectory.file("generated/runtime-config-abi-v1/host/backend.jar"))
+}
+val generateIosRuntimeConfigs = tasks.register<GenerateIosRuntimeConfigs>("generateIosRuntimeConfigs") {
+    privateBuildRoot.set(layout.buildDirectory)
+    localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
+    phase.set(runtimeConfigPhase)
+    role.set("ios")
+    outputDir.set(generatedIosRuntimeConfigDir)
+}
 val generatedIosAppVersionDir = layout.buildDirectory.dir("generated/app-version-abi/ios-kotlin")
 val generateAppVersionAbiStub = tasks.register<GenerateAppVersionAbiStub>("generateAppVersionAbiStub") {
     outputJar.set(layout.buildDirectory.file("generated/app-version-abi/stub/backend.jar"))
@@ -257,73 +133,35 @@ val generateIosAppVersion = tasks.register<GenerateIosAppVersion>("generateIosAp
         it.file("com/nuvio/app/core/build/AppVersionConfig.kt")
     })
 }
-val requestedGradleTasks = gradle.startParameter.taskNames.map { taskName ->
-    taskName.substringAfterLast(':').lowercase()
-}
-val requestedAndroidDistributions = requestedGradleTasks.mapNotNull { taskName ->
-    when {
-        "playstore" in taskName -> "playstore"
-        "full" in taskName -> "full"
-        else -> null
-    }
-}.toSet()
-require(requestedAndroidDistributions.size <= 1) {
-    "Build Android full and playstore distributions separately, or set -Pnuvio.android.distribution=full|playstore."
-}
 val configuredAndroidDistribution = providers.gradleProperty("nuvio.android.distribution").orNull
     ?: supabaseProps.getProperty("NUVIO_ANDROID_DISTRIBUTION")
-val isAmbiguousAndroidPackageTask = requestedGradleTasks.any { taskName ->
-    taskName == "build" ||
-        taskName.startsWith("assemble") ||
-        taskName.startsWith("bundle")
-} && requestedAndroidDistributions.isEmpty()
-require(configuredAndroidDistribution != null || !isAmbiguousAndroidPackageTask) {
-    "Set -Pnuvio.android.distribution=full|playstore for aggregate Android assemble/bundle tasks."
-}
-val androidDistribution = (
-    configuredAndroidDistribution
-        ?: requestedAndroidDistributions.singleOrNull()
-        ?: "playstore"
-    ).trim().lowercase()
-require(androidDistribution == "playstore" || androidDistribution == "full") {
-    "nuvio.android.distribution must be 'playstore' or 'full'."
-}
+val androidDistribution = resolvePolicySourceDistribution(configuredAndroidDistribution, gradle.startParameter.taskNames)
 val androidDistributionSourceDir = if (androidDistribution == "full") {
     "src/androidFull/kotlin"
 } else {
     "src/androidPlaystore/kotlin"
 }
-val runtimeLocalProperties = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.exists()) {
-        file.inputStream().use(::load)
-    }
+
+// Compiler-visible policy is identical for both Android distributions.
+val generateDistributionPolicyAbiStub = tasks.register<GenerateDistributionPolicyBackend>("generateDistributionPolicyAbiStub") {
+    role.set("stub")
+    outputJar.set(layout.buildDirectory.file("generated/distribution-policy-abi/stub/backend.jar"))
+}
+val generateHostDistributionPolicyBackend = tasks.register<GenerateDistributionPolicyBackend>("generateHostDistributionPolicyBackend") {
+    role.set(androidDistribution)
+    outputJar.set(layout.buildDirectory.file("generated/distribution-policy-abi/host/$androidDistribution/backend.jar"))
 }
 
-fun runtimeConfigValue(key: String, fallback: String = ""): String =
-    runtimeLocalProperties.getProperty(key)?.trim()?.takeIf { it.isNotBlank() }
-        ?: providers.environmentVariable(key).orNull?.trim()?.takeIf { it.isNotBlank() }
-        ?: fallback
 
-fun runtimeConfigBoolean(key: String, default: Boolean): Boolean =
-    when (runtimeConfigValue(key).lowercase()) {
-        "1", "true", "yes", "y", "on" -> true
-        "0", "false", "no", "n", "off" -> false
-        else -> default
-    }
-
-val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generateRuntimeConfigs") {
-    outputDir.set(generatedRuntimeConfigDir)
-    localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
-    supabaseUrl.set(runtimeConfigValue("NUVIO_SUPABASE_URL"))
-    supabaseAnonKey.set(runtimeConfigValue("NUVIO_SUPABASE_ANON_KEY"))
-    supabaseFallbackUrl.set(runtimeConfigValue("NUVIO_SUPABASE_FALLBACK_URL"))
-    sentryDsn.set(runtimeConfigValue("SENTRY_DSN"))
-    tmdbApiKey.set(runtimeConfigValue("TMDB_API_KEY"))
-}
-
-tasks.withType<KotlinCompilationTask<*>>().configureEach {
-    dependsOn(generateRuntimeConfigs)
+// The legacy branch runner previously selected host distributions through these
+// exact resolvers with no explicit distribution task arguments. Emit only the
+// validated normalized labels so its separate synthetic host retains coverage.
+tasks.register<WriteLegacyBenchmarkHostDistributions>("writeLegacyBenchmarkHostDistributions") {
+    phase.set(runtimeConfigPhase)
+    privateBuildRoot.set(layout.buildDirectory)
+    selectedAndroidDistribution.set(androidDistribution)
+    selectedIosDistribution.set(iosDistribution)
+    outputFile.set(layout.buildDirectory.file("runtime-config-abi-v1/legacy-host-distributions.txt"))
 }
 
 composeCompiler {
@@ -454,9 +292,11 @@ kotlin {
 
             if (iosDistribution == "full") {
                 defaultSourceSet.kotlin.srcDir(fullCommonSourceDir)
+                defaultSourceSet.kotlin.srcDir(rootProject.file("distribution-full/src/sharedMain/kotlin"))
             }
             defaultSourceSet.kotlin.srcDir(project.file(iosDistributionSourceDir))
             defaultSourceSet.kotlin.srcDir(files(generatedIosAppVersionDir).builtBy(generateIosAppVersion))
+            defaultSourceSet.kotlin.srcDir(files(generatedIosRuntimeConfigDir).builtBy(generateIosRuntimeConfigs))
             defaultSourceSet.dependencies {
                 implementation(libs.ktor.client.darwin)
                 if (iosDistribution == "full") {
@@ -514,9 +354,7 @@ kotlin {
         matching { it.name.startsWith("ios") }.configureEach {
             languageSettings.optIn("kotlinx.cinterop.BetaInteropApi")
         }
-        val commonMain = getByName("commonMain") {
-            kotlin.srcDir(generatedRuntimeConfigDir)
-        }
+        val commonMain = getByName("commonMain")
         androidMain {
             kotlin.srcDir(project.file(androidDistributionSourceDir))
             if (androidDistribution == "full") {
@@ -525,6 +363,9 @@ kotlin {
 
             dependencies {
                 compileOnly(files(generateAppVersionAbiStub.flatMap { it.outputJar }).builtBy(generateAppVersionAbiStub))
+                compileOnly(files(generateDistributionPolicyAbiStub.flatMap { it.outputJar }).builtBy(generateDistributionPolicyAbiStub))
+                compileOnly(project(mapOf("path" to ":distribution-contracts", "configuration" to "distributionSelectorAbi")))
+                compileOnly(files(generateRuntimeConfigAbiStub.flatMap { it.outputJar }).builtBy(generateRuntimeConfigAbiStub))
                 implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))
                 implementation(libs.compose.uiToolingPreview)
                 implementation(libs.androidx.appcompat)
@@ -581,6 +422,9 @@ kotlin {
         val androidHostTest = getByName("androidHostTest") {
             dependencies {
                 runtimeOnly(files(generateHostAppVersionBackend.flatMap { it.outputJar }).builtBy(generateHostAppVersionBackend))
+                runtimeOnly(files(generateHostDistributionPolicyBackend.flatMap { it.outputJar }).builtBy(generateHostDistributionPolicyBackend))
+                runtimeOnly(project(if (androidDistribution == "full") ":distribution-full" else ":distribution-store"))
+                runtimeOnly(files(generateHostRuntimeConfigBackend.flatMap { it.outputJar }).builtBy(generateHostRuntimeConfigBackend))
                 implementation("org.robolectric:robolectric:4.18.1")
                 implementation("io.mockk:mockk:1.13.12")
                 implementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeLibraries.get()}")
@@ -594,6 +438,7 @@ kotlin {
             }
         }
         commonMain.dependencies {
+            api(project(":distribution-contracts"))
             implementation("io.coil-kt.coil3:coil-compose:${libs.versions.coil.get()}") {
                 exclude(group = "org.jetbrains.skiko", module = "skiko")
             }
@@ -643,6 +488,13 @@ kotlin {
     }
 }
 
+// Preserve the two moved Full trailer host test classes whenever this role is selected.
+if (androidDistribution == "full") {
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        if (name == "testAndroidHostTest") dependsOn(":distribution-full:testAndroidHostTest")
+    }
+}
+
 // Android qualification only. Leave the normal KMP source graph intact unless
 // explicitly testing the pinned Compose generator in an Android build.
 val stringLayouts = providers.gradleProperty("nuvio.android.stringLayouts").orElse("false").get()
@@ -680,8 +532,10 @@ if (stringLayouts != "false") {
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     if (name == "testAndroidHostTest") {
         // Test-only expected pair; never in the Android main compilation.
+        systemProperty("nuvio.test.runtimeConfigPhase", runtimeConfigPhase)
         systemProperty("nuvio.test.appVersionName", releaseAppVersionName)
         systemProperty("nuvio.test.appVersionCode", releaseAppVersionCode.toString())
+        systemProperty("nuvio.test.androidDistribution", androidDistribution)
         systemProperty(
             "robolectric.dependency.repo.url",
             "https://maven-central-eu.storage-download.googleapis.com/maven2/",

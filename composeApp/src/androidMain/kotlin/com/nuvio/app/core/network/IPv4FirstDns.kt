@@ -14,3 +14,5 @@ internal class IPv4FirstDns(private val delegate: Dns = NuvioDns) : Dns {
         return addresses.sortedBy { if (it is Inet4Address) 0 else 1 }
     }
 }
+/** Existing trailer network policy without exposing the underlying DNS authority. */
+fun trailerIpv4PreferredDns(): Dns = IPv4FirstDns()
