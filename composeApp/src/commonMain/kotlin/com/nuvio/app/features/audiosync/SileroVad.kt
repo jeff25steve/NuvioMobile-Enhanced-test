@@ -29,11 +29,13 @@ internal class SileroVad(private val weights: SileroVadWeights) {
     private val fft = Fft(STFT_SIZE)
     private val fftRe = DoubleArray(STFT_SIZE)
     private val fftIm = DoubleArray(STFT_SIZE)
+    private var lastEncoderWasPositiveZero = false
 
     fun reset() {
         context.fill(0f)
         lstmInput.fill(0f)
         cell.fill(0f)
+        lastEncoderWasPositiveZero = false
     }
 
     /** Returns the speech probability of [chunk] (exactly [CHUNK_SAMPLES] mono samples at 16 kHz). */
@@ -47,11 +49,17 @@ internal class SileroVad(private val weights: SileroVadWeights) {
         }
         chunk.copyInto(context, 0, offset + CHUNK_SAMPLES - CONTEXT_SAMPLES, offset + CHUNK_SAMPLES)
 
-        computeStftMagnitude()
-        conv1d(magnitude, STFT_BINS, STFT_FRAMES, weights.enc0Weight, weights.enc0Bias, 128, 1, enc0, column)
-        conv1d(enc0, 128, 4, weights.enc1Weight, weights.enc1Bias, 64, 2, enc1, column)
-        conv1d(enc1, 64, 2, weights.enc2Weight, weights.enc2Bias, 64, 2, enc2, column)
-        conv1d(enc2, 64, 1, weights.enc3Weight, weights.enc3Bias, 128, 1, enc3, column)
+        // The encoder has no recurrent state. Only reuse the immediately preceding
+        // encoder output for an exact all-positive-zero padded input, including
+        // the previous chunk's context and reflect pad. Negative zero is distinct.
+        // The LSTM and stream time still advance for every input chunk.
+        val positiveZero = padded.all { it.toRawBits() == 0 }
+        if (!positiveZero || !lastEncoderWasPositiveZero) {
+            lastEncoderWasPositiveZero = false // Never reuse a partially computed encoder.
+            computeStftMagnitude()
+            weights.encode(magnitude, STFT_BINS, STFT_FRAMES, enc0, enc1, enc2, enc3, column)
+            lastEncoderWasPositiveZero = positiveZero
+        }
         return lstmStep()
     }
 
@@ -147,7 +155,7 @@ internal class SileroVad(private val weights: SileroVadWeights) {
          * weights are [out][in][3]. Each output column is gathered once (im2col) so the inner loop is a
          * branch-free contiguous dot product.
          */
-        private fun conv1d(
+        internal fun conv1d(
             input: FloatArray,
             inChannels: Int,
             inLength: Int,
@@ -180,15 +188,15 @@ internal class SileroVad(private val weights: SileroVadWeights) {
     }
 }
 
-internal class SileroVadWeights(
-    val enc0Weight: FloatArray,
-    val enc0Bias: FloatArray,
-    val enc1Weight: FloatArray,
-    val enc1Bias: FloatArray,
-    val enc2Weight: FloatArray,
-    val enc2Bias: FloatArray,
-    val enc3Weight: FloatArray,
-    val enc3Bias: FloatArray,
+internal class SileroVadWeights private constructor(
+    private val enc0Weight: FloatArray,
+    private val enc0Bias: FloatArray,
+    private val enc1Weight: FloatArray,
+    private val enc1Bias: FloatArray,
+    private val enc2Weight: FloatArray,
+    private val enc2Bias: FloatArray,
+    private val enc3Weight: FloatArray,
+    private val enc3Bias: FloatArray,
     /** Row-major [4 * 128, 128 + 128]: input weights followed by recurrent weights, gate order i, f, g, o. */
     val lstmWeight: FloatArray,
     /** Sum of the input and recurrent LSTM biases. */
@@ -196,6 +204,24 @@ internal class SileroVadWeights(
     val decoderWeight: FloatArray,
     val decoderBias: Float,
 ) {
+    // Owned, unexposed encoder arrays are decoded by read(); callers cannot
+    // mutate them after construction or invalidate a per-VAD encoder result.
+    internal fun encode(
+        magnitude: FloatArray,
+        stftBins: Int,
+        stftFrames: Int,
+        enc0: FloatArray,
+        enc1: FloatArray,
+        enc2: FloatArray,
+        enc3: FloatArray,
+        column: FloatArray,
+    ) {
+        SileroVad.conv1d(magnitude, stftBins, stftFrames, enc0Weight, enc0Bias, 128, 1, enc0, column)
+        SileroVad.conv1d(enc0, 128, 4, enc1Weight, enc1Bias, 64, 2, enc1, column)
+        SileroVad.conv1d(enc1, 64, 2, enc2Weight, enc2Bias, 64, 2, enc2, column)
+        SileroVad.conv1d(enc2, 64, 1, enc3Weight, enc3Bias, 128, 1, enc3, column)
+    }
+
     companion object {
         private val MAGIC = "NSVAD16\u0000".encodeToByteArray()
 
