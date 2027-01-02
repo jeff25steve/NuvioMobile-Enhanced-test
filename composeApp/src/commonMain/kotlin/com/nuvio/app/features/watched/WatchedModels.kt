@@ -101,10 +101,36 @@ fun watchedItemKey(
     episodeNumber = episode,
 )
 
+// Shared, read-only sets retain the provider alias order for lookups and key projections.
+private val MovieAliases = buildSet {
+    add("movie")
+    add("film")
+}
+
+private val SeriesAliases = buildSet {
+    add("series")
+    add("show")
+    add("tv")
+    add("tvshow")
+    add("anime")
+}
+
 internal fun watchedItemTypeAliases(type: String): Set<String> = when (type.trim().lowercase()) {
-    "movie", "film" -> setOf("movie", "film")
-    "series", "show", "tv", "tvshow", "anime" -> setOf("series", "show", "tv", "tvshow", "anime")
+    in MovieAliases -> MovieAliases
+    in SeriesAliases -> SeriesAliases
     else -> setOf(type.trim())
+}
+
+internal fun String.isSeriesLikePosterType(): Boolean = trim().lowercase() in SeriesAliases
+
+/** For one-off badge checks, generate only the keys needed to reach the first match. */
+internal fun Set<String>.containsWatchedItem(
+    type: String,
+    id: String,
+    season: Int? = null,
+    episode: Int? = null,
+): Boolean = isNotEmpty() && watchedItemTypeAliases(type).any { alias ->
+    watchedItemKey(alias, id, season, episode) in this
 }
 
 internal fun watchedItemKeys(

@@ -275,18 +275,21 @@ object StreamBadgeMatcher {
     }
 
     fun badgeMatchCandidates(stream: StreamItem): List<String> {
-        val candidates = candidateSources(stream)
-            .filterNotNull()
-            .map { it.replace(WHITESPACE_PATTERN, " ").trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-
+        val candidates = normalizedCandidates(candidateSources(stream))
         return if (candidates.size <= 1) {
             candidates
         } else {
             candidates + candidates.joinToString(" ")
         }
     }
+
+    // Quality ranking needs the individual sources without the synthetic joined badge candidate.
+    internal fun normalizedCandidates(sources: List<String?>): List<String> =
+        sources
+            .filterNotNull()
+            .map { it.replace(WHITESPACE_PATTERN, " ").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
 
     /**
      * Joins everything [badgeMatchCandidates] reads from [stream], so streams with the same key
