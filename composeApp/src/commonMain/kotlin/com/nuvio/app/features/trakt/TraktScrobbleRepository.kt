@@ -274,22 +274,7 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
             "Content-Type" to "application/json",
         ) + headers
 
-        log.d {
-            buildString {
-                append("Trakt scrobble ")
-                append(action)
-                append(" request")
-                append('\n')
-                append("url=")
-                append(url)
-                append('\n')
-                append("headers=")
-                append(requestHeaders.redactedForLogs().formatForLog())
-                append('\n')
-                append("body=")
-                append(requestBody.ifBlank { "<empty>" })
-            }
-        }
+        log.d { "Trakt scrobble ${traktDiagnosticAction(action)} request" }
 
         val attempts = if (action == "stop") maxStopRetries + 1 else 1
         var wasSent = false
@@ -299,8 +284,8 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
                 http.send("POST", url, requestHeaders, requestBody)
             }.onFailure { error ->
                 if (error is CancellationException) throw error
-                log.w(error) {
-                    "Trakt scrobble $action transport failure on attempt $attempt/$attempts"
+                log.w {
+                    "Trakt scrobble ${traktDiagnosticAction(action)} transport failure on attempt $attempt/$attempts: ${traktDiagnosticFailureType(error)}"
                 }
             }.getOrNull()
 
@@ -312,27 +297,7 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
                 return false
             }
 
-            log.d {
-                buildString {
-                    append("Trakt scrobble ")
-                    append(action)
-                    append(" response")
-                    append('\n')
-                    append("status=")
-                    append(response.status)
-                    append(' ')
-                    append(response.statusText.ifBlank { "<no-status-text>" })
-                    append('\n')
-                    append("url=")
-                    append(response.url)
-                    append('\n')
-                    append("headers=")
-                    append(response.headers.formatForLog())
-                    append('\n')
-                    append("body=")
-                    append(response.body.ifBlank { "<empty>" })
-                }
-            }
+            log.d { "Trakt scrobble ${traktDiagnosticAction(action)} response status=${traktDiagnosticStatus(response.status)}" }
 
             if (response.status in 200..299 || response.status == 409) {
                 wasSent = true
@@ -349,7 +314,7 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
             }
 
             log.w {
-                "Failed Trakt scrobble $action: HTTP ${response.status} ${response.statusText.ifBlank { "<no-status-text>" }}"
+                "Failed Trakt scrobble ${traktDiagnosticAction(action)}: HTTP ${traktDiagnosticStatus(response.status)}"
             }
             return false
         }
@@ -368,7 +333,7 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
             runCatching { commitStop(item, resultAction, clampedProgress) }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
-                    log.w { "Failed to commit Trakt scrobble stop: ${error.message}" }
+                    log.w { "Failed to commit Trakt scrobble stop: ${traktDiagnosticFailureType(error)}" }
                 }
         }
         return true
@@ -460,30 +425,6 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
             return false
         }
         return isSameWindow && isSameProfile && isSameAction && isSameItem && isNearProgress
-    }
-
-    private fun Map<String, String>.redactedForLogs(): Map<String, String> =
-        entries.associate { (key, value) ->
-            key to when {
-                key.equals("authorization", ignoreCase = true) -> redactBearerValue(value)
-                key.equals("trakt-api-key", ignoreCase = true) -> "<redacted>"
-                else -> value
-            }
-        }
-
-    private fun Map<String, String>.formatForLog(): String =
-        entries
-            .sortedBy { it.key.lowercase() }
-            .joinToString(prefix = "{", postfix = "}") { (key, value) -> "$key=$value" }
-
-    private fun redactBearerValue(value: String): String {
-        val tokenPrefix = "Bearer "
-        if (!value.startsWith(tokenPrefix, ignoreCase = true)) return "<redacted>"
-        val token = value.removePrefix(tokenPrefix).trim()
-        if (token.isBlank()) return "Bearer <redacted>"
-        val prefix = token.take(6)
-        val suffix = token.takeLast(4)
-        return "Bearer ${prefix}...${suffix}"
     }
 
     private fun TraktExternalIds.toRequestBodyOrNull(): TraktIdsBody? {
