@@ -1,0 +1,163 @@
+name: Research isolated Full public compiler cache
+
+# One controlled research-branch push only. Ordinary Android qualification,
+# signing, host regression and APK publication remain in their existing workflows.
+on:
+  push:
+    branches:
+      - research/full-public-compiler-cache-20270102
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-full-public-compiler-cache
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tree: ${{ steps.source.outputs.tree }}
+    steps:
+      - name: Reject unsupported experiment target
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == jeff25steve/NuvioMobile-Enhanced-test &&
+             "$GITHUB_REF" == refs/heads/research/full-public-compiler-cache-20270102 &&
+             "$GITHUB_EVENT_NAME" == push ]]
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact protected source and local contracts
+        id: source
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          base=$(python3 -c 'import json; print(json.load(open("scripts/ci/public-full-research-lock.json"))["expected_base"])')
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p')" == "$base" ]]
+          [[ "$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code origin refs/heads/main-build-testing | cut -f1)" == "$base" ]]
+          test -z "$(git status --porcelain)"
+          test ! -e local.properties && test ! -L local.properties
+          python3 scripts/ci/public-full-source-admission.py --lock scripts/ci/public-full-research-lock.json
+          python3 scripts/tests/test-full-public-compiler-cache.py
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+
+  producer:
+    needs: preflight
+    if: needs.preflight.result == 'success' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/research/full-public-compiler-cache-20270102' && github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      ready: ${{ steps.compile.outputs.ready }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      proof_sha: ${{ steps.compile.outputs.proof_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download exact protected public Media3 artifacts
+        env:
+          PUBLIC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/download_public_media.py \
+            --lock scripts/ci/public-full-research-lock.json \
+            --temp "$RUNNER_TEMP"
+      - name: Admit exact public inputs, without source fallback
+        id: media
+        env:
+          EXPECTED_TREE: ${{ needs.preflight.outputs.tree }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/full-public-compiler-cache.py stage-media \
+            --tree "$EXPECTED_TREE" \
+            --scratch "$RUNNER_TEMP/nuvio-full-public-compiler" \
+            --ui "$RUNNER_TEMP/full-public-media3-ui.aar" \
+            --exo "$RUNNER_TEMP/full-public-official-exoplayer"
+      - name: Validate wrapper checksums
+        if: steps.media.outputs.ready == 'true'
+        uses: gradle/actions/wrapper-validation@v6
+      - name: Set up Android SDK
+        if: steps.media.outputs.ready == 'true'
+        uses: android-actions/setup-android@v4
+      - name: Install exact app compile SDK
+        if: steps.media.outputs.ready == 'true'
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Set up exact application Java
+        if: steps.media.outputs.ready == 'true'
+        uses: ./.github/actions/android-java27
+      - name: Execute exact public Full compiler task, seal opaque checkpoint
+        if: steps.media.outputs.ready == 'true'
+        id: compile
+        env:
+          EXPECTED_TREE: ${{ needs.preflight.outputs.tree }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/full-public-compiler-cache.py compile \
+            --mode producer --tree "$EXPECTED_TREE" \
+            --scratch "$RUNNER_TEMP/nuvio-full-public-compiler"
+      - name: Upload verified public checkpoint only
+        if: steps.compile.outputs.ready == 'true'
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-public-compiler-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nuvio-full-public-compiler/transport/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  replay:
+    needs: [preflight, producer]
+    if: needs.preflight.result == 'success' && needs.producer.result == 'success' && needs.producer.outputs.ready == 'true' && github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.ref == 'refs/heads/research/full-public-compiler-cache-20270102' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download exact same-run producer artifact
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.producer.outputs.artifact_id }}
+          path: ${{ runner.temp }}/nuvio-full-public-compiler/transport
+          digest-mismatch: error
+      - name: Verify same-run checkpoint before any compiler setup
+        env:
+          EXPECTED_TREE: ${{ needs.preflight.outputs.tree }}
+          EXPECTED_PROOF_SHA: ${{ needs.producer.outputs.proof_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/full-public-compiler-cache.py admit-replay \
+            --tree "$EXPECTED_TREE" \
+            --scratch "$RUNNER_TEMP/nuvio-full-public-compiler" \
+            --proof-sha "$EXPECTED_PROOF_SHA"
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: android-actions/setup-android@v4
+      - name: Install exact app compile SDK
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      - uses: ./.github/actions/android-java27
+      - name: Replay exact compiler key from read-only public checkpoint
+        env:
+          EXPECTED_TREE: ${{ needs.preflight.outputs.tree }}
+          EXPECTED_PROOF_SHA: ${{ needs.producer.outputs.proof_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/full-public-compiler-cache.py compile \
+            --mode replay --tree "$EXPECTED_TREE" \
+            --scratch "$RUNNER_TEMP/nuvio-full-public-compiler" \
+            --proof-sha "$EXPECTED_PROOF_SHA"

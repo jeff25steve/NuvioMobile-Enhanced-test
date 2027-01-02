@@ -10,6 +10,8 @@ import org.gradle.work.DisableCachingByDefault
 import java.io.File
 import java.io.OutputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
 import java.util.zip.CRC32
@@ -62,41 +64,69 @@ internal fun writeAppVersionBackendJar(
     output: File,
     temporaryDirectory: File,
 ) {
+    writeJavaAbiJar(
+        appVersionBackendSource(version), APP_VERSION_BACKEND_CLASS, output, temporaryDirectory,
+    )
+}
+
+// Both ABI families use one deterministic one-class archive writer.
+internal fun writeJavaAbiJar(
+    sourceText: String,
+    classPath: String,
+    output: File,
+    temporaryDirectory: File,
+    privateRoot: File? = null,
+) {
+    privateRoot?.let { preflightPrivateRuntimeBackend(it, output, temporaryDirectory) }
     // Each invocation owns only its fresh private subtree. No old classes can
     // survive a failed compile and no compiler diagnostics expose source text.
-    val work = Files.createTempDirectory(temporaryDirectory.toPath(), "app-version-abi-").toFile()
+    check(sourceText.all { it.code <= 0x7f }) { "Non-ASCII Java ABI source" }
+    val work = Files.createTempDirectory(temporaryDirectory.toPath(), "nuvio-abi-").toFile()
     try {
-        val source = work.resolve("AppVersionBackend.java")
-        source.writeText(appVersionBackendSource(version), Charsets.US_ASCII)
+        val source = work.resolve(classPath.substringAfterLast('/').removeSuffix(".class") + ".java")
+        privateRoot?.let { requirePrivateOutputPath(it, source) }
+        Files.writeString(
+            source.toPath(), sourceText, Charsets.US_ASCII,
+            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS,
+        )
         val classes = work.resolve("classes")
         check(classes.mkdir())
         val compiler = checkNotNull(ToolProvider.getSystemJavaCompiler()) {
-            "AppVersion ABI requires a JDK compiler"
+            "Runtime ABI requires a JDK compiler"
         }
         val compilerExit = compiler.run(
             null, OutputStream.nullOutputStream(), OutputStream.nullOutputStream(),
             "--release", "11", "-encoding", "US-ASCII", "-proc:none", "-g:none",
             "-d", classes.absolutePath, source.absolutePath,
         )
-        check(compilerExit == 0) { "AppVersion ABI backend compilation failed" }
+        check(compilerExit == 0) { "Runtime ABI backend compilation failed" }
         val inventory = classes.walkTopDown().filter(File::isFile).map {
             it.relativeTo(classes).invariantSeparatorsPath
         }.toList()
-        check(inventory == listOf(APP_VERSION_BACKEND_CLASS)) {
-            "Unexpected AppVersion ABI class inventory"
+        check(inventory == listOf(classPath)) {
+            "Unexpected runtime ABI class inventory"
         }
-        val bytes = classes.resolve(APP_VERSION_BACKEND_CLASS).readBytes()
+        val bytes = classes.resolve(classPath).readBytes()
         check(bytes.size >= 8 && bytes[0] == 0xca.toByte() && bytes[1] == 0xfe.toByte() &&
             bytes[2] == 0xba.toByte() && bytes[3] == 0xbe.toByte() &&
             bytes[6] == 0.toByte() && bytes[7] == 55.toByte()) {
-            "Unexpected AppVersion ABI class version"
+            "Unexpected runtime ABI class version"
         }
         val parent = checkNotNull(output.absoluteFile.parentFile)
-        check(parent.mkdirs() || parent.isDirectory)
-        val pending = Files.createTempFile(parent.toPath(), ".app-version-", ".jar")
+        if (privateRoot == null) {
+            check(parent.mkdirs() || parent.isDirectory)
+        } else {
+            requirePrivateOutputPath(privateRoot, parent)
+            Files.createDirectories(parent.toPath())
+            requirePrivateRegularFileOrAbsent(privateRoot, output)
+        }
+        val pending = Files.createTempFile(parent.toPath(), ".nuvio-abi-", ".jar")
         try {
-            ZipOutputStream(Files.newOutputStream(pending)).use { zip ->
-                val entry = ZipEntry(APP_VERSION_BACKEND_CLASS).apply {
+            ZipOutputStream(Files.newOutputStream(
+                pending, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
+                LinkOption.NOFOLLOW_LINKS,
+            )).use { zip ->
+                val entry = ZipEntry(classPath).apply {
                     method = ZipEntry.STORED
                     size = bytes.size.toLong()
                     compressedSize = size
@@ -108,6 +138,7 @@ internal fun writeAppVersionBackendJar(
                 zip.write(bytes)
                 zip.closeEntry()
             }
+            privateRoot?.let { requirePrivateRegularFileOrAbsent(it, output) }
             Files.move(
                 pending, output.toPath(), StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING,
@@ -116,7 +147,10 @@ internal fun writeAppVersionBackendJar(
             Files.deleteIfExists(pending)
         }
     } finally {
-        work.deleteRecursively()
+        // Files.walk without FOLLOW_LINKS never traverses an unexpected symlink.
+        Files.walk(work.toPath()).use { paths ->
+            paths.sorted(Comparator.reverseOrder()).forEach { path -> Files.deleteIfExists(path) }
+        }
     }
 }
 
