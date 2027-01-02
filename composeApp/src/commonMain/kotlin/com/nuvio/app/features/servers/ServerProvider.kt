@@ -39,6 +39,9 @@ interface ServerProvider {
 
     suspend fun report(session: ServerSession, playback: ServerPlaybackSession, event: ServerPlaybackEvent) = Unit
 
+    /** Release resources owned by this exact local play only. Never performs network I/O. */
+    fun abandonPlayback(playback: ServerPlaybackSession) = Unit
+
     suspend fun download(session: ServerSession, target: ServerPlaybackTarget): ServerDownload = unsupported()
 
     suspend fun signOut(session: ServerSession) = Unit

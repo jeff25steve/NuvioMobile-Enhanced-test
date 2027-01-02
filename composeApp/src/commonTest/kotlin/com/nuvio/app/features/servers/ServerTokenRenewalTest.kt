@@ -1,6 +1,7 @@
 package com.nuvio.app.features.servers
 
 import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -8,6 +9,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServerTokenRenewalTest {
@@ -152,28 +154,169 @@ class ServerTokenRenewalTest {
 
     @Test
     fun aPlayingReportOutlastsAServerListChange() = runTest {
-        install(RenewingProvider())
+        val provider = RenewingProvider()
+        install(provider)
         val started = assertNotNull(ServerRepository.session(CONNECTION))
         ServerRepository.remove(CONNECTION)
 
-        val token = ServerRepository.callForPlayback(started) { _, session -> session.token }
+        val token = ServerRepository.callForPlayback(started, provider, terminal = true) { _, session -> session.token }
 
         assertEquals("token-1", token)
     }
 
     @Test
     fun aPlayingReportRenewsOnceAfterAnExpiredToken() = runTest {
-        install(RenewingProvider())
+        val provider = RenewingProvider()
+        install(provider)
         val started = assertNotNull(ServerRepository.session(CONNECTION))
         var calls = 0
 
-        val token = ServerRepository.callForPlayback(started) { _, session ->
+        val token = ServerRepository.callForPlayback(started, provider) { _, session ->
             if (calls++ == 0) throw ServerException(ServerFailure.AUTH_REQUIRED)
             session.token
         }
 
         assertEquals(2, calls)
         assertEquals("token-2", token)
+    }
+
+    @Test
+    fun harmlessConnectionSettingsPreservePlaybackAndRenewal() = runTest {
+        val provider = RenewingProvider().apply { due = true }
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        ServerRepository.setCatalogMetadata(CONNECTION, true)
+        assertEquals("token-2", ServerRepository.callForPlayback(started, provider) { _, session -> session.token })
+        assertEquals(1, provider.renewals)
+    }
+
+    @Test
+    fun sameProviderReinstallDoesNotReviveOldPlaybackAuthority() = runTest {
+        val provider = RenewingProvider().apply { due = true }
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        install(provider) // exact logical registration, same token and credential reference
+        assertNull(ServerRepository.callForPlayback(started, provider) { _, _ -> error("stale playback dispatched") })
+        assertEquals("token-1", ServerRepository.callForPlayback(started, provider, terminal = true) { _, session -> session.token })
+        assertEquals(0, provider.renewals)
+    }
+
+    @Test
+    fun disableEnableDoesNotReviveOldPlaybackAuthority() = runTest {
+        val provider = RenewingProvider()
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        ServerRepository.setEnabled(CONNECTION, false)
+        ServerRepository.setEnabled(CONNECTION, true)
+        assertNull(ServerRepository.callForPlayback(started, provider) { _, _ -> error("stale playback dispatched") })
+        assertEquals("token-1", ServerRepository.callForPlayback(started, provider, terminal = true) { _, session -> session.token })
+        assertEquals(0, provider.renewals)
+    }
+
+    @Test
+    fun sameProfileReloadPermitsOnlyOriginalTerminalCleanup() = runTest {
+        val provider = RenewingProvider()
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        ServerRepository.onProfileChanged()
+        assertNull(ServerRepository.callForPlayback(started, provider) { _, _ -> error("stale playback dispatched") })
+        assertEquals("token-1", ServerRepository.callForPlayback(started, provider, terminal = true) { _, session -> session.token })
+        assertEquals(0, provider.renewals)
+    }
+
+    @Test
+    fun accountClearRevokesEvenOldTerminalCleanup() = runTest {
+        val provider = RenewingProvider()
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        ServerRepository.clearLocalState()
+        assertNull(ServerRepository.callForPlayback(started, provider, terminal = true) { _, _ -> error("revoked cleanup dispatched") })
+        assertEquals(0, provider.renewals)
+    }
+
+    @Test
+    fun renewalSuspendedAcrossReinstallCannotPersistOrDispatchWithReplacementOwner() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val provider = object : RenewingProvider() {
+            override fun renewalDue(session: ServerSession) = true
+            override suspend fun renewToken(session: ServerSession, failure: ServerException?): String {
+                entered.complete(Unit)
+                resume.await()
+                return "retired-token"
+            }
+        }
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        val operation = async {
+            ServerRepository.callForPlayback(started, provider) { _, _ -> error("stale playback dispatched") }
+        }
+        entered.await()
+        install(provider)
+        resume.complete(Unit)
+        assertNull(operation.await())
+        assertEquals("token-1", ServerRepository.session(CONNECTION)?.token)
+    }
+
+    @Test
+    fun externalEndpointAndTokenChangesNeverReviveOldPlayback() = runTest {
+        val provider = RenewingProvider()
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        val profile = ProfileRepository.activeProfileId
+        val initial = assertNotNull(ServerRepository.syncSnapshot(profile))
+        val original = initial.servers.single()
+        val changed = original.copy(address = "https://replacement.example", token = "replacement-token")
+        assertTrue(ServerRepository.applySync(initial, listOf(changed), listOf(changed.key).toSet()))
+        val next = assertNotNull(ServerRepository.syncSnapshot(profile))
+        assertTrue(ServerRepository.applySync(next, listOf(original), setOf(original.key)))
+        assertNull(ServerRepository.callForPlayback(started, provider) { _, _ -> error("stale playback dispatched") })
+        assertEquals("token-1", ServerRepository.callForPlayback(started, provider, terminal = true) { _, session ->
+            assertEquals("https://box.example", session.connection.address)
+            session.token
+        })
+        assertEquals(0, provider.renewals)
+    }
+
+    @Test
+    fun concurrentCurrentPlaybackCallsShareOneRenewal() = runTest {
+        val provider = RenewingProvider()
+        install(provider)
+        val started = assertNotNull(ServerRepository.session(CONNECTION))
+        val tokens = (1..5).map {
+            async {
+                ServerRepository.callForPlayback(started, provider) { _, session ->
+                    if (session.token == "token-1") throw ServerException(ServerFailure.AUTH_REQUIRED)
+                    session.token
+                }
+            }
+        }.awaitAll()
+        assertEquals(List(5) { "token-2" }, tokens)
+        assertEquals(1, provider.renewals)
+    }
+
+    @Test
+    fun initialRequestCannotDispatchAfterRenewalCrossesReplacement() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val provider = object : RenewingProvider() {
+            override fun renewalDue(session: ServerSession) = true
+            override suspend fun renewToken(session: ServerSession, failure: ServerException?): String {
+                entered.complete(Unit)
+                resume.await()
+                return "retired-token"
+            }
+        }
+        install(provider)
+        val operation = async {
+            runCatching { ServerRepository.call(CONNECTION) { _, _ -> error("stale request dispatched") } }
+                .exceptionOrNull()
+        }
+        entered.await()
+        install(provider)
+        resume.complete(Unit)
+        assertTrue(operation.await() is kotlinx.coroutines.CancellationException)
+        assertEquals("token-1", ServerRepository.session(CONNECTION)?.token)
     }
 
     @Test
