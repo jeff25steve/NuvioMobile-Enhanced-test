@@ -20,7 +20,6 @@ import androidx.media3.extractor.mkv.EbmlProcessor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.text.SubtitleTranscodingExtractorOutput
-import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
@@ -277,9 +276,19 @@ private class Matroska(private val attachments: (position: Long, length: Long?) 
     }
 
     private fun startTaking(size: Int, keep: Boolean) {
+        if (size < 0) throw ParserException.createForMalformedContainer("Bad block size", null)
+        // Read state must not be changed if the compressed allocation is rejected.
+        val data = if (keep) {
+            if (size.toLong() > blockMemoryHeadroom()) throw blockMemoryError()
+            try {
+                ByteArray(size)
+            } catch (_: OutOfMemoryError) {
+                throw blockMemoryError()
+            }
+        } else null
         takeSize = size
         taken = 0
-        takeData = if (keep) ByteArray(size) else null
+        takeData = data
     }
 
     /** The rest of the block being taken, inflated, or null once a skipped one is past. */
@@ -296,7 +305,15 @@ private class Matroska(private val attachments: (position: Long, length: Long?) 
     }
 
     /** The block with its frame inflated: its track number, timecode and flags, then the frame. */
-    private fun inflated(block: ByteArray): ByteArray {
+    private fun inflated(block: ByteArray): ByteArray = inflated(block, blockMemoryHeadroom() / 2)
+
+    /**
+     * The compressed input is already resident. Budget the expanded frame for both
+     * fixed chunks and its final contiguous copy, instead of growing a second
+     * whole-frame buffer geometrically. Runtime memory can still change concurrently.
+     */
+    private fun inflated(block: ByteArray, maxOutputBytes: Long): ByteArray {
+        if (block.isEmpty()) throw ParserException.createForMalformedContainer("Bad block header", null)
         val header = varintLength(block[0]) + 3
         if (header !in 4..11 || block.size < header) {
             throw ParserException.createForMalformedContainer("Bad block header", null)
@@ -304,25 +321,65 @@ private class Matroska(private val attachments: (position: Long, length: Long?) 
         if (block[header - 1].toInt() and LACING != 0) {
             throw ParserException.createForMalformedContainer("Laced zlib-compressed blocks not supported", null)
         }
-        val inflater = Inflater()
+        val limit = minOf(Int.MAX_VALUE.toLong(), maxOutputBytes)
+        if (header.toLong() > limit) throw blockMemoryError()
+        val inflater = try {
+            Inflater()
+        } catch (_: OutOfMemoryError) {
+            throw blockMemoryError()
+        }
         try {
             inflater.setInput(block, header, block.size - header)
-            val out = ByteArrayOutputStream(block.size * 4)
-            out.write(block, 0, header)
-            val chunk = ByteArray(8192)
+            val chunks = ArrayList<ByteArray>()
+            var chunk = ByteArray(8192)
+            var used = 0
+            var total = header
             while (!inflater.finished()) {
-                val read = inflater.inflate(chunk)
-                if (read == 0 && (inflater.needsInput() || inflater.needsDictionary())) {
-                    throw ParserException.createForMalformedContainer("Truncated zlib frame", null)
+                val inputBefore = inflater.bytesRead
+                val read = inflater.inflate(chunk, used, chunk.size - used)
+                if (read == 0) {
+                    if (inflater.finished()) break // including a valid empty frame or checksum-only progress
+                    if (inflater.needsInput() || inflater.needsDictionary() || inflater.bytesRead == inputBefore) {
+                        throw ParserException.createForMalformedContainer("Truncated zlib frame", null)
+                    }
+                    continue
                 }
-                out.write(chunk, 0, read)
+                if (read.toLong() > limit - total) throw blockMemoryError()
+                total += read
+                used += read
+                if (used == chunk.size) {
+                    chunks += chunk
+                    used = 0
+                    if (!inflater.finished()) chunk = ByteArray(8192)
+                }
             }
-            return out.toByteArray()
+            val out = ByteArray(total)
+            System.arraycopy(block, 0, out, 0, header)
+            var offset = header
+            for (fullChunk in chunks) {
+                System.arraycopy(fullChunk, 0, out, offset, fullChunk.size)
+                offset += fullChunk.size
+            }
+            System.arraycopy(chunk, 0, out, offset, used)
+            return out
         } catch (e: DataFormatException) {
             throw ParserException.createForMalformedContainer("Bad zlib frame", e)
+        } catch (_: OutOfMemoryError) {
+            throw blockMemoryError()
         } finally {
             inflater.end()
         }
+    }
+
+    private fun blockMemoryError(): ParserException =
+        ParserException.createForUnsupportedContainerFeature("Compressed Matroska block exceeds available memory")
+
+    private fun blockMemoryHeadroom(): Long {
+        val runtime = Runtime.getRuntime()
+        val max = runtime.maxMemory()
+        val used = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0L)
+        val reserve = maxOf(16L * 1024 * 1024, max / 8)
+        return (max - used - reserve).coerceAtLeast(0L)
     }
 
     /** The track number the block about to be read starts with. */
