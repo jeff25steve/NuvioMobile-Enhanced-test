@@ -335,6 +335,21 @@ class StringLayoutsTest {
     }
 
     @Test
+    fun publicResourceAccessorsRetainAllThreeLayoutModesAndExactVisibility() {
+        val source = collected()
+        val public = source.replace("internal val Res.string.", "public val Res.string.")
+        for ((indexed, packed) in listOf(false to false, true to false, true to true)) {
+            val internalOutput = outlineStringLayouts(source, indexed, packed)
+            val publicOutput = outlineStringLayouts(public, indexed, packed)
+            assertEquals(internalOutput.replace("internal val Res.string.", "public val Res.string."), publicOutput)
+            assertTrue("internal fun _collectCommonMainString0Resources" in publicOutput)
+            assertEquals(publicOutput, outlineStringLayouts(publicOutput, indexed, packed))
+        }
+        assertTrue("PageItems(Array(count)" in packed(public))
+        assertTrue("pageEntries" !in indexed(public.replace("public val Res.string.key2", "private val Res.string.key2")))
+    }
+
+    @Test
     fun shortWordLimitNeverWrapsOrReadsTheNextItem() {
         // With base 100, a delta of 5695 leaves room for sizes 0..39.
         for (size in listOf(39, 40)) {

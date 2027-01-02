@@ -1,0 +1,108 @@
+// Isolated research only. Exact public stock replay or known modular prep/fresh app graph.
+import groovy.json.JsonOutput
+if (gradle.parent == null) {
+  def phase=System.getProperty('nuvio.resourcePair.phase')
+  def rootText=System.getProperty('nuvio.resourcePair.root')
+  def projectText=System.getProperty('nuvio.resourcePair.project')
+  def reject={ String code -> println('RESOURCE_STAGE_REJECT='+code);throw new GradleException('Resource staged proof rejected') }
+  def start=gradle.startParameter
+  def app=':composeApp:compileAndroidMain'
+  def resource=':composeResources:compileAndroidMain'
+  if(!(phase in ['baseline','prep','compile']) || !rootText || !projectText ||
+    start.taskNames!=[app] || start.buildCacheEnabled!=(phase=='baseline') ||
+    (start.dryRun && phase!='prep') || start.configurationCacheRequested || start.offline || start.configureOnDemand ||
+    !start.excludedTaskNames.isEmpty() || start.projectCacheDir?.canonicalFile!=new File(projectText).canonicalFile ||
+    start.projectProperties!=['nuvio.runtimeConfig.phase':'producer','nuvio.android.distribution':'full','nuvio.ios.distribution':'appstore',
+      'kotlin.daemon.jvmargs':'-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'] || System.getenv('GITHUB_ACTIONS')!='true')reject('invocation')
+  def root=new File(rootText).canonicalFile
+  if(root.path!=rootText || !java.nio.file.Files.notExists(new File(root,'local.properties').toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))reject('context')
+  println('RESOURCE_STAGE=invocation')
+  gradle.settingsEvaluated { settings ->
+    if(settings.settingsDir.canonicalFile!=root || settings.rootProject.name!='Nuvio')reject('settings')
+    // Baseline must retain the immutable donor's existing read-only cache guard.
+    if(phase!='baseline')settings.buildCache.local { enabled=false;push=false }
+    if(settings.buildCache.remote!=null)settings.buildCache.remote.enabled=false
+    println('RESOURCE_STAGE=settings')
+  }
+  def appNames=['kmpPartiallyResolvedDependenciesChecker','checkKotlinGradlePluginConfigurationErrors','downloadAudioSyncRuntime','convertXmlValueResourcesForAndroidMain','copyNonXmlValueResourcesForAndroidMain','prepareComposeResourcesTaskForAndroidMain','generateResourceAccessorsForAndroidMain','convertXmlValueResourcesForCommonMain','copyNonXmlValueResourcesForCommonMain','prepareComposeResourcesTaskForCommonMain','generateResourceAccessorsForCommonMain','generateActualResourceCollectorsForAndroidMain','androidPreBuild','preAndroidMainBuild','generateAndroidMainEmptyResourceFiles','copyAndroidMainComposeResourcesToAndroidAssets','packageAndroidMainResources','parseAndroidMainLocalResources','generateAndroidMainRFile','generateAppVersionAbiStub','generateComposeResClass','generateExpectResourceCollectorsForCommonMain','generateRuntimeConfigAbiStub','compileAndroidMain']
+  def resNames=['kmpPartiallyResolvedDependenciesChecker','checkKotlinGradlePluginConfigurationErrors','convertXmlValueResourcesForAndroidMain','copyNonXmlValueResourcesForAndroidMain','prepareComposeResourcesTaskForAndroidMain','generateResourceAccessorsForAndroidMain','convertXmlValueResourcesForCommonMain','copyNonXmlValueResourcesForCommonMain','prepareComposeResourcesTaskForCommonMain','generateResourceAccessorsForCommonMain','generateActualResourceCollectorsForAndroidMain','androidPreBuild','preAndroidMainBuild','generateAndroidMainEmptyResourceFiles','copyAndroidMainComposeResourcesToAndroidAssets','packageAndroidMainResources','parseAndroidMainLocalResources','generateAndroidMainRFile','generateComposeResClass','generateExpectResourceCollectorsForCommonMain','compileAndroidMain','bundleAndroidMainClassesToCompileJar']
+  def expected=appNames.collect{':composeApp:'+it};if(phase!='baseline')expected.addAll(resNames.collect{':composeResources:'+it})
+  def argumentsWitness={ task ->
+    try {
+      def loader=task.class.classLoader
+      def contextClass=loader.loadClass('org.jetbrains.kotlin.gradle.plugin.KotlinCompilerArgumentsProducer$CreateCompilerArgumentsContext')
+      def compilerContext=contextClass.getField('Companion').get(null).getDefault()
+      def actualArgs=task.createCompilerArguments(compilerContext)
+      def converter=loader.loadClass('org.jetbrains.kotlin.compilerRunner.ArgumentUtils')
+      def commonArgs=loader.loadClass('org.jetbrains.kotlin.cli.common.arguments.CommonToolArguments')
+      def argv=converter.getMethod('convertArgumentsToStringList',commonArgs).invoke(null,actualArgs)
+      def existing=task.libraries.toList().findAll{it.exists()}.collect{it.absolutePath}
+      if(existing.isEmpty() || existing.size()>512 || argv.isEmpty() || argv.size()>24000 || argv.any{!(it instanceof String)||it.length()>4*1024*1024}) reject('argument_bound')
+      def i=argv.indexOf('-classpath')
+      if(i<0 || argv.count('-classpath')!=1 || argv[i+1].split(java.util.regex.Pattern.quote(File.pathSeparator)).toList()!=existing)reject('argument_classpath')
+      // This marker remains exclusively in a bounded local public build log; Python
+      // hashes source/plugin/classpath identities, never publishes absolute paths or argv.
+      println('RESOURCE_STAGE_ARGS='+JsonOutput.toJson(argv))
+    } catch(GradleException e) { throw e } catch(Exception captureFailure) {
+      def allowedCause=['ClassNotFoundException','NoSuchFieldException','NoSuchMethodException','InvocationTargetException','IllegalAccessException','MissingMethodException','MissingPropertyException','IllegalStateException','IllegalArgumentException','ClassCastException']
+      def causeName=captureFailure.class.simpleName
+      println('RESOURCE_STAGE_ARGUMENT_CAUSE='+(causeName in allowedCause ? causeName : 'other'))
+      reject('argument_capture')
+    }
+  }
+  gradle.taskGraph.whenReady { graph ->
+    def paths=graph.allTasks.collect{it.path}
+    if(paths.size()!=expected.size() || paths.toSet()!=expected.toSet())reject('graph')
+    def compilerPaths=[app];if(phase!='baseline')compilerPaths.add(resource)
+    compilerPaths.each { name ->
+      def compilerTask=graph.allTasks.find{it.path==name}
+      if(compilerTask==null || compilerTask.inputs.properties['incrementalCompilationEnabled$kotlin_gradle_plugin_common']!=Boolean.TRUE || compilerTask.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common']!=Boolean.FALSE)reject('compiler_inputs')
+    }
+    if(phase=='prep' && !start.dryRun) {
+      // Research-only deliberate non-validation. All exact prerequisite tasks remain in graph.
+      graph.allTasks.find{it.path==app}.enabled=false
+    }
+    println('RESOURCE_STAGE_GRAPH='+JsonOutput.toJson(paths))
+    println('RESOURCE_STAGE=graph')
+  }
+  def started=new java.util.concurrent.ConcurrentHashMap<String,Long>()
+  gradle.taskGraph.beforeTask { task ->
+    if(start.dryRun)return
+    started[task.path]=System.nanoTime()
+    if(task.path==app && phase!='prep')argumentsWitness(task)
+  }
+  gradle.taskGraph.afterTask { task,state ->
+    if(start.dryRun)return
+    def ts=started.remove(task.path);if(ts==null)reject('timing')
+    def outcome=state.failure!=null?'FAILED':(state.skipMessage in ['UP-TO-DATE','NO-SOURCE','FROM-CACHE','SKIPPED'])?state.skipMessage:state.skipped?'SKIPPED':state.didWork?'FRESH':'NO-WORK'
+    println('RESOURCE_STAGE_TASK='+JsonOutput.toJson([task:task.path,status:outcome,ms:Math.max(0L,(System.nanoTime()-ts).intdiv(1000000L))]))
+    if(task.path==app) {
+      if(phase=='prep') {
+        if(!state.skipped || state.didWork || state.failure!=null || outcome!='SKIPPED')reject('prep_app_outcome')
+        def prepOwner=task.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+        def prepOutputs=task.outputs.files.files.collect { it.canonicalFile.toPath() }
+        if(prepOutputs.isEmpty() || prepOutputs.size()>64 || prepOutputs.toSet().size()!=prepOutputs.size() || prepOutputs.any{it==prepOwner||!it.startsWith(prepOwner)})reject('prep_output_inventory')
+        prepOutputs.each { outputPath ->
+          if(java.nio.file.Files.exists(outputPath,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            def count=0
+            java.nio.file.Files.walk(outputPath).withCloseable { children ->
+              def childIter=children.iterator()
+              while(childIter.hasNext()) { def child=childIter.next();if(++count>1000 || !java.nio.file.Files.isDirectory(child,java.nio.file.LinkOption.NOFOLLOW_LINKS) || java.nio.file.Files.isSymbolicLink(child))reject('prep_output_inventory') }
+            }
+          }
+        }
+        println('RESOURCE_STAGE_PREP_OUTPUTS='+JsonOutput.toJson(prepOutputs.collect{root.toPath().relativize(it).toString()}.sort()))
+        argumentsWitness(task)
+        println('RESOURCE_STAGE_PREP_APP_SKIPPED=1')
+        return
+      }
+      if(phase=='baseline' ? outcome!='FROM-CACHE' : outcome!='FRESH')reject('app_outcome')
+    } else if(task.path==resource) {
+      if(phase=='prep' ? outcome!='FRESH' : outcome!='UP-TO-DATE')reject('resource_outcome')
+    } else return
+    def owner=task.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+    def dest=task.destinationDirectory.get().asFile.canonicalFile.toPath()
+    if(dest==owner || !dest.startsWith(owner))reject('output_path')
+    println('RESOURCE_STAGE_RESULT='+JsonOutput.toJson([task:task.path,destination:root.toPath().relativize(dest).toString()]))
+  }
+}
