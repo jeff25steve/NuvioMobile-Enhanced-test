@@ -61,6 +61,71 @@ class ValidationPlanTests(unittest.TestCase):
                           "androidApp/src/main/aidl/Service.aidl"):
             self.assertTrue(planner.classify_paths([path, sensitive], base_ref="main-build-testing")["run_playstore_debug"])
 
+    def test_compose_resource_module_preserves_original_routing(self):
+        # The producer is a separate project, but resource changes must be
+        # admitted with the same scope as before the physical move.
+        for source in ("commonMain", "iosMain"):
+            for resource in ("values/strings.xml", "drawable/picture.png", "files/vad.bin"):
+                for base in ("main-build-testing", "enhanced", ""):
+                    with self.subTest(source=source, resource=resource, base=base):
+                        old = f"composeApp/src/{source}/composeResources/{resource}"
+                        moved = f"composeApp/resources/src/{source}/composeResources/{resource}"
+                        original = planner.classify_paths([old], base_ref=base)
+                        current = planner.classify_paths([moved], base_ref=base)
+                        self.assertEqual({key: current[key] for key in planner.LANE_KEYS},
+                                         {key: original[key] for key in planner.LANE_KEYS})
+        for path in ("composeApp/resources/src/commonMain/kotlin/New.kt",
+                     "composeApp/resources/src/androidMain/AndroidManifest.xml",
+                     "composeApp/resources/unknown.conf"):
+            self.assertTrue(all(planner.classify_paths([path], base_ref="main-build-testing")[key]
+                                for key in planner.LANE_KEYS))
+        self.assertEqual(planner.classify_paths(["composeApp/resources/build.gradle.kts"],
+                                               base_ref="main-build-testing")["mode"], "app-build")
+
+    def test_compose_resource_module_source_boundary_contract(self):
+        producer = ROOT / "composeApp/resources"
+        consumer = ROOT / "composeApp"
+        build = (producer / "build.gradle.kts").read_text(encoding="utf-8")
+        consumer_build = (consumer / "build.gradle.kts").read_text(encoding="utf-8")
+        settings = (ROOT / "settings.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('include(":composeResources")', settings)
+        self.assertIn('project(":composeResources").projectDir = file("composeApp/resources")', settings)
+        for token in ('publicResClass = true', 'packageOfResClass = "nuvio.composeapp.generated.resources"',
+                      'generateResClass = always', 'androidResources.enable = true',
+                      'iosArm64()', 'iosSimulatorArm64()', 'JvmTarget.JVM_11',
+                      'api(libs.compose.components.resources)'):
+            self.assertIn(token, build)
+        self.assertIn('generateResClass = never', consumer_build)
+        self.assertIn('implementation(project(":composeResources"))', consumer_build)
+        for token in ("local.properties", "generateRuntimeConfigs", "nuvio.android.distribution", "nuvio.ios.distribution"):
+            self.assertNotIn(token, build)
+        # No app Kotlin in the resource module. The single pre-existing packed
+        # mode helper is part of the opt-in generator, not the normal source graph.
+        packed = producer / "src/packedStrings/kotlin/nuvio/composeapp/generated/resources/PageItems.kt"
+        self.assertEqual(list((producer / "src").rglob("*.kt")), [packed])
+        self.assertFalse((consumer / "src/packedStrings").exists())
+        for token in ('providers.gradleProperty("nuvio.android.stringLayouts").orElse("false")',
+                      'setOf("true", "indexed", "packed")', 'dependsOn("generateResourceAccessorsForCommonMain")',
+                      'indexed.set(stringLayouts != "true")', 'packed.set(stringLayouts == "packed")',
+                      'kotlin.setSrcDirs(listOf(retained, outlined.flatMap { it.destination }))',
+                      'if (stringLayouts == "packed") kotlin.srcDir("src/packedStrings/kotlin")'):
+            self.assertIn(token, build)
+        self.assertIn('require(configuredAndroidDistribution != null)', consumer_build)
+        self.assertIn('dependsOn(":composeResources:outlineAndroidStringLayouts")', consumer_build)
+        self.assertNotIn('dependsOn("generateResourceAccessorsForCommonMain")', consumer_build)
+        for source in ("commonMain", "iosMain"):
+            self.assertTrue((producer / "src" / source / "composeResources").is_dir())
+            self.assertFalse((consumer / "src" / source / "composeResources").exists())
+        # Existing Android host fixtures read the source files relative to the
+        # composeApp test working directory; no duplicate legacy resource tree.
+        for path in (consumer / "src/androidHostTest/kotlin").rglob("*.kt"):
+            self.assertNotIn('"src/commonMain/composeResources', path.read_text(encoding="utf-8"), str(path))
+        generator = (ROOT / "scripts/generate_app_icon_assets.py").read_text(encoding="utf-8")
+        self.assertIn("composeApp/resources/src/commonMain/composeResources/", generator)
+        self.assertNotIn("composeApp/src/commonMain/composeResources/", generator)
+        workflow = (ROOT / ".github/workflows/android-startup-profile-benchmark.yml").read_text(encoding="utf-8")
+        self.assertIn("'composeApp/**'", workflow)
+
     def test_explicit_store_change_keeps_shared_host_contracts(self):
         plan = planner.classify_paths(["composeApp/src/androidPlaystore/kotlin/Store.kt"], base_ref="main-build-testing")
         self.assertTrue(plan["run_playstore_debug"])

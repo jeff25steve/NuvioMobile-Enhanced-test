@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 @Config(sdk = [34], application = Application::class)
 class AudioSyncDecoderDiscontinuityTest {
     private val weights by lazy {
-        SileroVadWeights.read(File("src/commonMain/composeResources/files/silero_vad_v5_16k.bin").readBytes())
+        SileroVadWeights.read(File("resources/src/commonMain/composeResources/files/silero_vad_v5_16k.bin").readBytes())
     }
     private val pcm = FloatArray(SileroVad.CHUNK_SAMPLES) { index -> (index % 17) * 0.01f }
 
