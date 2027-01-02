@@ -117,7 +117,7 @@ internal fun PlayerScreenModalHosts(
     onSubmitIntroDismissed: () -> Unit,
     onSubmitIntroSuccess: () -> Unit,
     showStreamInfoModal: Boolean,
-    mediaInfoJson: String,
+    mediaInfoJson: () -> String,
     onStreamInfoModalDismissed: () -> Unit,
     supportsAssStyleCustomization: Boolean = false,
     supportsLetterboxTextSubtitles: Boolean = false,

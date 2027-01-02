@@ -59,24 +59,25 @@ import com.nuvio.app.core.ui.glass.liquidGlassShape
 @Composable
 internal fun PlaybackInfoModal(
     visible: Boolean,
-    mediaInfoJson: String,
+    mediaInfoJson: () -> String,
     selectedQualityVariant: PlayerQualityVariant? = null,
     selectedQualityIsAuto: Boolean = false,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val parsed = remember(mediaInfoJson) {
-        runCatching { Json.parseToJsonElement(mediaInfoJson).jsonObject }
-            .getOrNull()
-            ?.takeIf { it.isNotEmpty() }
-    }
-    val hasSelectedQuality = selectedQualityVariant != null
-
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(200)),
         exit = fadeOut(tween(200)),
     ) {
+        // The supplier and parser run only while the modal content is composed (including exit animation).
+        val currentMediaInfoJson = mediaInfoJson()
+        val parsed = remember(currentMediaInfoJson) {
+            runCatching { Json.parseToJsonElement(currentMediaInfoJson).jsonObject }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+        }
+        val hasSelectedQuality = selectedQualityVariant != null
         Box(
             modifier = modifier
                 .fillMaxSize()
