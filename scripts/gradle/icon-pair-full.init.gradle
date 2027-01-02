@@ -1,0 +1,114 @@
+// Research-only current Full paired icon qualification, independent cold task states.
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+if (gradle.parent == null) {
+  def mode=gradle.startParameter.projectProperties.get('nuvio.icon.subset')
+  def requested=[':androidApp:assembleFullBenchmarkRelease',':baselineProfile:assembleFullBenchmarkRelease']
+  def compile=':composeApp:compileAndroidMain'
+  def appCompile=':androidApp:compileFullBenchmarkReleaseKotlin'
+  def r8=':androidApp:minifyFullBenchmarkReleaseWithR8'
+  def moduleCompile=':materialIconsSubset:compileAndroidMain'
+  def extract=':materialIconsSubset:extractSelectedMaterialIcons'
+  if(!(mode in ['off','on']) || gradle.startParameter.taskNames!=requested ||
+     gradle.startParameter.buildCacheEnabled || !gradle.startParameter.excludedTaskNames.isEmpty() ||
+     gradle.startParameter.projectProperties.get('nuvio.android.distribution')!='full' ||
+     gradle.startParameter.projectProperties.get('nuvio.ios.distribution')!='appstore' ||
+     gradle.startParameter.projectProperties.containsKey('kotlin.compiler.generateCompilerRefIndex') ||
+     ['SENTRY_AUTH_TOKEN','SENTRY_ORG','SENTRY_PROJECT'].any { System.getenv(it)!=null })
+    throw new GradleException('Invalid icon paired build invocation')
+  gradle.settingsEvaluated { settings ->
+    if(settings.rootProject.name!='Nuvio')throw new GradleException('Invalid icon paired source')
+    settings.buildCache.local { enabled=false;push=false }
+    if(settings.buildCache.remote!=null)settings.buildCache.remote.enabled=false
+  }
+  def wanted=[compile,appCompile,r8,':androidApp:packageFullBenchmarkRelease',
+    ':baselineProfile:compileFullBenchmarkReleaseKotlin',':baselineProfile:packageFullBenchmarkRelease']
+  if(mode=='on')wanted.addAll([moduleCompile,extract])
+  def starts=new ConcurrentHashMap<String,Long>()
+  def composeCompileConfiguration=null
+  def allowedModule=System.getProperty('nuvio.icon.moduleTasks').split(',') as Set
+  def offGraph=System.getProperty('nuvio.icon.offGraph').split(',') as Set
+  gradle.taskGraph.whenReady { graph ->
+    def paths=graph.allTasks.collect { it.path }
+    def actual=paths as Set
+    if(paths.size()!=actual.size() || offGraph.size()!=147 || !actual.containsAll(offGraph) || !actual.containsAll(wanted))
+      throw new GradleException('Icon paired graph rejected')
+    def extra=actual-offGraph
+    if(mode=='off'? !extra.isEmpty() :
+      (extra.isEmpty() || extra.size()>32 || extra.any { !it.startsWith(':materialIconsSubset:') || !allowedModule.contains(it.substring(':materialIconsSubset:'.length())) }))
+      throw new GradleException('Icon paired graph role mismatch')
+    def sentry=graph.allTasks.find { it.path==r8 }.project.extensions.getByName('sentry')
+    if(!['autoUploadProguardMapping','uploadNativeSymbols','autoUploadNativeSymbols','includeNativeSources',
+      'includeSourceContext','autoUploadSourceContext','telemetry'].every { sentry."$it".get()==Boolean.FALSE } || sentry.authToken.isPresent())
+      throw new GradleException('Icon paired telemetry rejected')
+    def kt=graph.allTasks.find { it.path==compile }
+    // AGP 9.5.3 KMP createMainVariant/VariantDependencies uses the MAIN
+    // KotlinCompilation.compileDependencyConfigurationName. Resolve the real
+    // compilation whose provider owns this exact task, not a guessed source-set name.
+    def compilation=kt.project.extensions.getByName('kotlin').targets.getByName('android').compilations.getByName('main')
+    if(compilation.compileTaskProvider.name!='compileAndroidMain' ||
+       compilation.compileDependencyConfigurationName!='androidCompileClasspath')
+      throw new GradleException('Unexpected KMP Android MAIN compilation identity')
+    composeCompileConfiguration=kt.project.configurations.getByName(compilation.compileDependencyConfigurationName)
+    if(!composeCompileConfiguration.canBeResolved ||
+       composeCompileConfiguration.incoming.resolutionResult.allDependencies.any { it instanceof UnresolvedDependencyResult })
+      throw new GradleException('KMP Android MAIN compile configuration unresolved')
+    println('ICON_PAIR_COMPOSE_CONFIG=androidCompileClasspath')
+    if(kt.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common']!=Boolean.FALSE ||
+       kt.inputs.properties['incrementalCompilationEnabled$kotlin_gradle_plugin_common']!=Boolean.TRUE)
+      throw new GradleException('Stock Kotlin compiler inputs not admitted')
+    println('ICON_PAIR_GRAPH='+JsonOutput.toJson(paths.sort()))
+  }
+  gradle.taskGraph.beforeTask { task ->
+    if(!gradle.startParameter.dryRun && wanted.contains(task.path))starts[task.path]=System.nanoTime()
+  }
+  gradle.taskGraph.afterTask { task,state ->
+    if(gradle.startParameter.dryRun || !wanted.contains(task.path) || state.failure!=null)return
+    if(state.skipped || !state.didWork || !starts.containsKey(task.path))throw new GradleException('Required clean icon task not freshly executed')
+    def elapsed=(System.nanoTime()-starts.remove(task.path))/1_000_000L
+    def dest=null
+    if(task.path in [compile,appCompile,moduleCompile]) {
+      dest=task.destinationDirectory.get().asFile.canonicalFile
+      def owner=task.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+      if(!dest.toPath().startsWith(owner) || dest.toPath()==owner)throw new GradleException('Icon paired class output escaped')
+      dest=task.project.rootDir.canonicalFile.toPath().relativize(dest.toPath()).toString()
+    }
+    println('ICON_PAIR_TASK='+JsonOutput.toJson([task:task.path,executed:true,ms:elapsed as long,destination:dest]))
+  }
+  // The actual graph is already complete at this point, so graph proof does
+  // not inject a new Gradle task or force another app build.
+  gradle.buildFinished { result ->
+    if(result.failure!=null || gradle.startParameter.dryRun)return
+    def root=gradle.rootProject
+    def configs=['app-runtime':root.project(':androidApp').configurations.getByName('fullBenchmarkReleaseRuntimeClasspath'),
+      'compose-compile':composeCompileConfiguration]
+    def nodeRows=[:];def artifactRows=[:]
+    configs.each { role, cfg ->
+      if(!cfg.canBeResolved)throw new GradleException('Icon paired dependency configuration not resolvable')
+      def resolution=cfg.incoming.resolutionResult
+      if(resolution.allDependencies.any { it instanceof UnresolvedDependencyResult })throw new GradleException('Icon paired dependencies unresolved')
+      def coords={ identifier -> "${identifier.group}:${identifier.module}:${identifier.version}".toString() }
+      def nodes=resolution.allComponents.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }.collect(coords).toSet().sort()
+      if(nodes.isEmpty() || nodes.size()>2048)throw new GradleException('Icon paired graph bound')
+      nodeRows[role]=nodes
+      def artifactSet=cfg.incoming.artifactView { view -> view.componentFilter { it instanceof ModuleComponentIdentifier } }.artifacts
+      if(!artifactSet.failures.isEmpty() || artifactSet.artifacts.size()>4096)throw new GradleException('Icon paired artifact graph invalid')
+      def files=[:]
+      artifactSet.artifacts.each { item ->
+        def file=item.file
+        if(!file.isFile() || file.length()>512L*1024*1024 || file.length()<=0)throw new GradleException('Icon paired external artifact bound')
+        def key=coords(item.id.componentIdentifier)+'|'+file.name
+        if(files.containsKey(key))throw new GradleException('Duplicate icon paired external artifact')
+        def digest=MessageDigest.getInstance('SHA-256')
+        file.withInputStream { input -> byte[] data=new byte[65536];int n;while((n=input.read(data))!=-1)digest.update(data,0,n) }
+        files[key]=digest.digest().encodeHex().toString()
+      }
+      artifactRows[role]=files
+    }
+    println('ICON_PAIR_DEPENDENCIES='+JsonOutput.toJson(nodeRows))
+    println('ICON_PAIR_EXTERNAL_ARTIFACTS='+JsonOutput.toJson(artifactRows))
+  }
+}
