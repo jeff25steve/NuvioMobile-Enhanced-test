@@ -1,0 +1,31 @@
+name: Research isolated Material icon subset compiler
+on:
+  push:
+    branches: [research/material-icon-subset-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: research-material-icon-subset
+  cancel-in-progress: false
+jobs:
+  icon-only:
+    if: github.repository == 'jeff25steve/NuvioMobile-Enhanced-test' && github.event_name == 'push' && github.ref == 'refs/heads/research/material-icon-subset-20270102'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact source and no linked checkout
+        run: |
+          python3 scripts/ci/icon-subset-proof.py admit
+          python3 scripts/ci/icon-subset-proof.py self-test
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: android-actions/setup-android@v4
+      - name: Install exact app SDK
+        run: sdkmanager --install 'platforms;android-37.1' 'build-tools;36.0.0'
+      - uses: ./.github/actions/android-java27
+      - name: Isolated icon extraction and compiler proof
+        run: python3 scripts/ci/icon-subset-proof.py compile

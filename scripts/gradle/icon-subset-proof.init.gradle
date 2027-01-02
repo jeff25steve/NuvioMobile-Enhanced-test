@@ -1,0 +1,57 @@
+// Source-only opt-in research; no application, native, host, or APK tasks.
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+if (gradle.parent == null) {
+  def compile = ':materialIconsSubset:compileAndroidMain'
+  def extract = ':materialIconsSubset:extractSelectedMaterialIcons'
+  if (gradle.startParameter.taskNames != [compile] || gradle.startParameter.buildCacheEnabled ||
+      !gradle.startParameter.excludedTaskNames.isEmpty() ||
+      gradle.startParameter.projectProperties.get('nuvio.icon.subset') != 'on')
+    throw new GradleException('Wrong icon-only invocation')
+  gradle.beforeProject { p ->
+    if (!(p.path in [':', ':materialIconsSubset'])) throw new GradleException('Icon-only project rejection')
+  }
+  gradle.taskGraph.whenReady { graph ->
+    def paths=graph.allTasks.collect { it.path }
+    def allowed=['compileAndroidMain','extractSelectedMaterialIcons','kmpPartiallyResolvedDependenciesChecker',
+      'checkKotlinCompilerVersion','checkKotlinGradlePluginConfigurationErrors','androidPreBuild',
+      'preAndroidMainBuild','generateAndroidMainEmptyResourceFiles','packageAndroidMainResources',
+      'parseAndroidMainLocalResources','generateAndroidMainRFile'] as Set
+    if(paths.size()!=paths.toSet().size() || !paths.containsAll([compile,extract]) ||
+       paths.size()>32 || graph.allTasks.any { it.project.path!=':materialIconsSubset' || !allowed.contains(it.name) }) {
+      println('ICON_GUARD=GRAPH_REJECTED')
+      throw new GradleException('Icon-only graph rejection')
+    }
+    println('ICON_GRAPH='+JsonOutput.toJson(paths))
+  }
+  gradle.taskGraph.afterTask { task,state ->
+    if(gradle.startParameter.dryRun) return
+    def status=state.failure!=null?'FAILED':(state.skipMessage in ['UP-TO-DATE','NO-SOURCE','FROM-CACHE','SKIPPED'])?state.skipMessage:state.skipped?'SKIPPED':state.didWork?'FRESH':'NO-WORK'
+    println('ICON_STATUS='+JsonOutput.toJson([task:task.path,status:status]))
+    if(state.failure!=null || !(task.path in [compile,extract])) return
+    if(state.skipped || !state.didWork) {
+      println('ICON_GUARD=NOT_FRESH');throw new GradleException('Icon-only fresh result missing')
+    }
+    def owner=task.project.layout.buildDirectory.get().asFile.canonicalFile.toPath()
+    def outputs=task.outputs.files.files.collect { f ->
+      def actual=f.canonicalFile.toPath()
+      if(actual==owner || !actual.startsWith(owner)) {
+        println('ICON_GUARD=OUTPUT_ESCAPE');throw new GradleException('Icon-only output escaped')
+      }
+      owner.relativize(actual).toString()
+    }.sort()
+    def dest=(task.path==compile?task.destinationDirectory.get().asFile:task.outputDirectory.get().asFile).canonicalFile.toPath()
+    if(dest==owner || !dest.startsWith(owner)) {
+      println('ICON_GUARD=OUTPUT_ESCAPE');throw new GradleException('Icon-only destination escaped')
+    }
+    def archive=null
+    if(task.path==extract) {
+      def file=task.sourceArchive.get().asFile
+      if(!file.isFile() || file.length()>64L*1024*1024) throw new GradleException('Icon archive bound')
+      def md=MessageDigest.getInstance('SHA-256')
+      file.withInputStream { input -> byte[] data=new byte[65536];int n;while((n=input.read(data))!=-1)md.update(data,0,n) }
+      archive=md.digest().encodeHex().toString()
+    }
+    println('ICON_RESULT='+JsonOutput.toJson([task:task.path,destination:owner.relativize(dest).toString(),outputs:outputs,archive:archive]))
+  }
+}
