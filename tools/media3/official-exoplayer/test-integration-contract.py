@@ -57,7 +57,6 @@ class IntegrationContract(unittest.TestCase):
             "mobile-release.yml": ":androidApp:assembleFullRelease",
         }
         notice_counts = {
-            "pr-full-debug-build.yml": 4,
             "pr-playstore-debug-build.yml": 1,
             "android-startup-profile-benchmark-ci.yml": 1,
             "android-startup-profile-benchmark.yml": 1,
@@ -66,10 +65,38 @@ class IntegrationContract(unittest.TestCase):
         }
         for name, consumer in first_build.items():
             text = (WORKFLOWS / name).read_text()
-            self.assertEqual(1, text.count(ACTION), name)
-            self.assertLess(text.index(ACTION), text.index(consumer), name)
-            if name in notice_counts:
-                self.assertEqual(notice_counts[name], sum(run.count(NOTICE) for run in workflow_run_scripts(text)), name)
+            if name == "pr-full-debug-build.yml":
+                # The split profile job has its own checkout/repository and
+                # must prepare the same official artifact before compiling.
+                jobs = yaml.safe_load(text)["jobs"]
+                expected = {
+                    "full-debug-build": (consumer, 4),
+                    "split-profile-build": (":baselineProfile:assembleFullBenchmarkRelease", 2),
+                }
+                self.assertEqual(2, text.count(ACTION), name)
+                for job_id, job in jobs.items():
+                    steps = job.get("steps", [])
+                    prepare = [i for i, step in enumerate(steps) if step.get("uses") == ACTION]
+                    if job_id not in expected:
+                        self.assertEqual([], prepare, job_id)
+                        continue
+                    first_consumer, expected_notices = expected[job_id]
+                    builds = [i for i, step in enumerate(steps)
+                              if first_consumer in step.get("run", "")]
+                    self.assertEqual(1, len(prepare), job_id)
+                    self.assertTrue(builds, job_id)
+                    self.assertLess(prepare[0], min(builds), job_id)
+                    self.assertEqual(expected_notices,
+                                     sum(step.get("run", "").count(NOTICE) for step in steps),
+                                     job_id)
+                self.assertTrue(expected.keys() <= jobs.keys(), name)
+                self.assertEqual(sum(count for _, count in expected.values()),
+                                 sum(run.count(NOTICE) for run in workflow_run_scripts(text)), name)
+            else:
+                self.assertEqual(1, text.count(ACTION), name)
+                self.assertLess(text.index(ACTION), text.index(consumer), name)
+                if name in notice_counts:
+                    self.assertEqual(notice_counts[name], sum(run.count(NOTICE) for run in workflow_run_scripts(text)), name)
         for path in ("README.md", "docs/engineering/android-build-workflow-runbook-2026-11-26.md"):
             self.assertIn(PREPARE, read(path))
         for path in ("scripts/run-mobile.sh", "scripts/run-android-startup-profile-benchmark.sh"):
