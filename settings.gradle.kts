@@ -47,3 +47,10 @@ dependencyResolutionManagement {
 include(":composeApp")
 include(":androidApp")
 include(":baselineProfile")
+
+// Qualification only; default retains the original Extended dependency.
+val iconSubsetMode = providers.gradleProperty("nuvio.icon.subset").orElse("off").get()
+require(iconSubsetMode in setOf("on", "off")) { "Unknown Material icon subset mode" }
+if (iconSubsetMode == "on") {
+    include(":materialIconsSubset")
+}
