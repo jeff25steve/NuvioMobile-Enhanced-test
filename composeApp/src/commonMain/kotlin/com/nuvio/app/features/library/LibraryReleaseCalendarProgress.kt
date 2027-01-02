@@ -10,6 +10,21 @@ internal data class LibraryCalendarSeriesProgress(
 )
 
 /**
+ * StateFlow suppresses equal snapshots. Determine whether an emission is possible before
+ * resolving the full library and watch history to validate ownership. An empty success
+ * can still remove stale episodes, so it must go through the normal merge.
+ */
+internal inline fun LibraryReleaseCalendarCacheState.withSeriesProgress(
+    progress: LibraryCalendarSeriesProgress,
+    targetMonthKeys: Set<String>,
+    isCurrent: () -> Boolean,
+): LibraryReleaseCalendarCacheState {
+    val merged = mergeLibraryCalendarSeriesProgress(events, progress, targetMonthKeys)
+    if (merged == events || !isCurrent()) return this
+    return copy(events = merged)
+}
+
+/**
  * Replaces one series' episode rows only in the months being refreshed.
  *
  * Failed lookups retain their existing events. Successful empty lookups remove stale episode
