@@ -935,6 +935,11 @@ internal class NativeReadAheadDataSource(
                     }
                     break
                 }
+                // A positive-length DataReader read must make progress or return
+                // EOF. Do not spin on an invalid count or publish unwritten scratch bytes.
+                if (read !in 1..readLimit) {
+                    throw IOException("Invalid read-ahead upstream byte count")
+                }
                 var offset = 0
                 while (offset < read) {
                     var chunk = tail
