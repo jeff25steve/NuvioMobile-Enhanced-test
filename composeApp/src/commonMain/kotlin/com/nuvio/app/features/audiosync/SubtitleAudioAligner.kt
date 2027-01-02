@@ -476,19 +476,28 @@ internal object SubtitleAudioAligner {
         private fun computeCorrelations(track: SubtitleSpeechTrack, scales: List<Double>) {
             if (scales.isEmpty()) return
             val lagCount = maxLag - minLag + 1
+            // Only the final cross terms are retained. The two mask terms are needed for
+            // normalization of the current pair only: process each rate's parts in their
+            // original order, then reuse the pair of mask buffers from exact +0.0.
+            val pairCapacity = minOf(2, scales.size)
             val c1 = List(scales.size) { DoubleArray(lagCount) }
-            val cm = List(scales.size) { DoubleArray(lagCount) }
-            val cm2 = List(scales.size) { DoubleArray(lagCount) }
+            val cm = List(pairCapacity) { DoubleArray(lagCount) }
+            val cm2 = List(pairCapacity) { DoubleArray(lagCount) }
             val partCm = if (perWindowCenter) DoubleArray(lagCount) else null
             val partCm2 = if (perWindowCenter) DoubleArray(lagCount) else null
-            for (part in parts) {
-                // Only a pair of renderings is live at once, even for the full seven-rate search.
-                val pair = renderBuffers(part.gLength, minOf(2, scales.size))
-                val invPartKnown = 1.0 / part.knownCount
-                for (first in scales.indices step 2) {
-                    val last = minOf(first + 1, scales.lastIndex)
-                    for (j in first..last) {
-                        track.renderInto(pair[j - first], part.fromFrame - maxLag, scales[j])
+            for (first in scales.indices step 2) {
+                val rateCount = minOf(pairCapacity, scales.size - first)
+                if (first != 0) {
+                    for (j in 0 until rateCount) {
+                        cm[j].fill(0.0)
+                        cm2[j].fill(0.0)
+                    }
+                }
+                for (part in parts) {
+                    val pair = renderBuffers(part.gLength, rateCount)
+                    val invPartKnown = 1.0 / part.knownCount
+                    for (j in 0 until rateCount) {
+                        track.renderInto(pair[j], part.fromFrame - maxLag, scales[first + j])
                     }
                     val fft = part.fft
                     fun accumulateMasks(j: Int, fill: (DoubleArray, DoubleArray) -> Unit) {
@@ -503,43 +512,45 @@ internal object SubtitleAudioAligner {
                     }
                     if (fft == null && part.runs != null) {
                         val buffers = scratch(part.gLength + 1)
-                        for (j in first..last) {
-                            val g = pair[j - first]
-                            accumulateEdges(part.audioRe, g, lagCount, c1[j], buffers.a)
+                        for (j in 0 until rateCount) {
+                            val g = pair[j]
+                            accumulateEdges(part.audioRe, g, lagCount, c1[first + j], buffers.a)
                             accumulateMasks(j) { m, m2 -> accumulateWindowSums(g, part, lagCount, m, m2, buffers) }
                         }
                     } else if (fft == null) {
-                        for (j in first..last) {
-                            accumulateMasks(j) { m, m2 -> accumulateIntervalTerms(part, pair[j - first], lagCount, c1[j], m, m2) }
+                        for (j in 0 until rateCount) {
+                            accumulateMasks(j) { m, m2 -> accumulateIntervalTerms(part, pair[j], lagCount, c1[first + j], m, m2) }
                         }
                     } else if (part.runs != null) {
-                        val second = last.takeIf { it != first }
+                        val second = rateCount == 2
                         accumulateCrossTerms(
-                            part, pair[0], second?.let { pair[1] }, lagCount,
-                            c1[first], second?.let(c1::get), scratch(fft.size),
+                            part, pair[0], if (second) pair[1] else null, lagCount,
+                            c1[first], if (second) c1[first + 1] else null, scratch(fft.size),
                         )
                         // Reuse the inverse transform's storage for both prefix sums.
                         val prefix = scratch(maxOf(fft.size, part.gLength + 1))
-                        for (j in first..last) {
-                            accumulateMasks(j) { m, m2 -> accumulateWindowSums(pair[j - first], part, lagCount, m, m2, prefix) }
+                        for (j in 0 until rateCount) {
+                            accumulateMasks(j) { m, m2 -> accumulateWindowSums(pair[j], part, lagCount, m, m2, prefix) }
                         }
                     } else {
-                        for (j in first..last) {
-                            accumulateMasks(j) { m, m2 -> accumulateTerms(part, pair[j - first], lagCount, c1[j], m, m2, scratch(fft.size)) }
+                        for (j in 0 until rateCount) {
+                            accumulateMasks(j) { m, m2 -> accumulateTerms(part, pair[j], lagCount, c1[first + j], m, m2, scratch(fft.size)) }
                         }
                     }
                 }
-            }
-            for (j in scales.indices) {
-                val result = c1[j]
-                for (k in 0 until lagCount) {
-                    val variance = if (perWindowCenter) cm2[j][k] else cm2[j][k] - cm[j][k] * cm[j][k] / count
-                    result[k] = if (variance > 1e-6 * count && cm[j][k] > 0.5) {
-                        result[k] / (norm * sqrt(variance))
-                    } else Double.NaN
+                for (j in 0 until rateCount) {
+                    val result = c1[first + j]
+                    for (k in 0 until lagCount) {
+                        val variance = if (perWindowCenter) cm2[j][k] else cm2[j][k] - cm[j][k] * cm[j][k] / count
+                        result[k] = if (variance > 1e-6 * count && cm[j][k] > 0.5) {
+                            result[k] / (norm * sqrt(variance))
+                        } else Double.NaN
+                    }
                 }
-                correlations[track to scales[j]] = result
             }
+            // As before, publish no correlations until every requested rate has been
+            // computed. A failed computation must not change the rate pairing on retry.
+            for (j in scales.indices) correlations[track to scales[j]] = c1[j]
         }
 
         private fun addWindowVariance(
