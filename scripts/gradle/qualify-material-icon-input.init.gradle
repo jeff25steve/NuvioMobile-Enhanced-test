@@ -1,0 +1,28 @@
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Research only: resolve the owning Android app runtime artifact view without
+// executing the Android application compiler or exporting local file paths.
+gradle.projectsEvaluated {
+    // Gradle init scripts also execute in buildSrc and composite builds.
+    // Register the inventory only in the owning root containing androidApp.
+    def app = gradle.rootProject.findProject(':androidApp')
+    if (app == null) return
+    app.tasks.register('nuvioResolveMaterialIconInput') {
+        doLast {
+            def conf = app.configurations.getByName('playstoreBenchmarkReleaseRuntimeClasspath')
+            if (!conf.canBeResolved) throw new GradleException('Expected resolvable Store runtime graph')
+            def view = conf.incoming.artifactView { spec ->
+                spec.componentFilter { id -> id instanceof ModuleComponentIdentifier }
+            }
+            def rows = view.artifacts.artifacts.collect { artifact ->
+                def id = artifact.id.componentIdentifier
+                if (!(id instanceof ModuleComponentIdentifier)) throw new GradleException('Unexpected artifact component')
+                [coordinate: "${id.group}:${id.module}:${id.version}".toString(), path: artifact.file.absolutePath]
+            }.sort { a, b -> (a.coordinate <=> b.coordinate) ?: (a.path <=> b.path) }
+            def out = System.getenv('NUVIO_ICON_INPUT_FILE')
+            if (!out || new File(out).exists()) throw new GradleException('Missing fresh temporary inventory path')
+            new File(out).text = JsonOutput.toJson(rows)
+        }
+    }
+}
