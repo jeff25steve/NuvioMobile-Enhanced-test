@@ -366,14 +366,14 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         applyPreferredServerAudioTrack()
     }
 
-    LaunchedEffect(playbackSnapshot.isLoading, playerController, preferredAudioLanguageTargets) {
+    LaunchedEffect(playbackBindings.isLoading, playerController, preferredAudioLanguageTargets) {
         if (!playbackSnapshot.isLoading && playerController != null) {
             refreshTracks()
         }
     }
 
     LaunchedEffect(
-        playbackSnapshot.isLoading,
+        playbackBindings.isLoading,
         playerController,
         playerControllerSourceUrl,
         activeSourceUrl,
@@ -386,7 +386,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
 
     LaunchedEffect(
-        playbackSnapshot.chapters, chapters, activePlaybackKey, playbackSnapshotKey,
+        playbackBindings.chapters, chapters, activePlaybackKey, playbackSnapshotKey,
         playerSettingsUiState.androidExoChaptersEnabled,
     ) {
         adoptSnapshotChaptersIfNeeded()
@@ -394,7 +394,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     LaunchedEffect(
         playerController,
-        playbackSnapshot.isLoading,
+        playbackBindings.isLoading,
         preferredAudioSelectionApplied,
         preferredSubtitleSelectionApplied,
         trackPreferenceRestoreApplied,
@@ -443,8 +443,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         activeSourceUrl,
         activePlaybackSourceUrl,
         p2pResolvedSourceUrl,
-        playbackSnapshot.isLoading,
-        playbackSnapshot.durationMs,
+        playbackBindings.isLoading,
+        playbackBindings.durationMs,
         activeInitialPositionMs,
         activeInitialProgressFraction,
         initialSeekApplied,
@@ -702,7 +702,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         }
     }
 
-    LaunchedEffect(playbackSnapshot.isPlaying, parentalWarnings) {
+    LaunchedEffect(playbackBindings.isPlaying, parentalWarnings) {
         if (playbackSnapshot.isPlaying) {
             tryShowParentalGuide()
         }
@@ -777,8 +777,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
     }
 
     LaunchedEffect(
-        playbackSnapshot.positionMs, playbackSnapshot.durationMs, playbackSnapshot.isPlaying, skipIntervals,
-        playerSettingsUiState.autoSkipSegmentTypes,
+        skipPositionMs, playbackBindings.durationMs, playbackBindings.isPlaying, skipIntervals,
+        playerSettingsUiState.skipIntroOffsetSeconds, playerSettingsUiState.autoSkipSegmentTypes,
         playerSettingsUiState.skipIntroEnabled, isScrubbingTimeline, initialSeekApplied,
         lastManualSkipSeekPositions,
     ) {
@@ -945,7 +945,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         )
     }
 
-    LaunchedEffect(playbackSnapshot.isEnded) {
+    LaunchedEffect(playbackBindings.isEnded) {
         if (playbackSnapshot.isEnded && nextEpisodeCardDismissed &&
             playerSettingsUiState.streamAutoPlayNextEpisodeEnabled &&
             nextEpisodeInfo?.hasAired == true
@@ -956,7 +956,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
 
     LaunchedEffect(
         activePlaybackKey,
-        playbackSnapshot,
+        nextEpisodeSnapshot,
         playbackSnapshotKey,
         initialSeekApplied,
         isScrubbingTimeline,
@@ -1003,7 +1003,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         }
     }
 
-    LaunchedEffect(stillWatchingCountdown != null, playbackSnapshot.isPlaying, shouldPlay) {
+    LaunchedEffect(stillWatchingCountdown != null, playbackBindings.isPlaying, shouldPlay) {
         onStillWatchingPlaybackChanged(
             isPlaying = playbackSnapshot.isPlaying,
             playRequested = shouldPlay,
@@ -1026,26 +1026,25 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             .getOrNull()
     }
 
-    LaunchedEffect(
-        playbackSnapshot.positionMs,
-        playbackSnapshot.durationMs,
-        playbackSnapshot.isEnded,
-        playerMeta?.moreLikeThis,
-        playerMoreLikeThis,
-        watchedUiState.watchedKeys,
-        movieRecommendationDismissedStage,
-        playerSettingsUiState.movieRecommendationsEnabled,
-    ) {
-        if (!isMoviePlayback || !playerSettingsUiState.movieRecommendationsEnabled || movieRecommendationCandidates.isEmpty()) {
+    val stage = remember(this) {
+        derivedStateOf {
+            if (isMoviePlayback && playerSettingsUiState.movieRecommendationsEnabled &&
+                movieRecommendationCandidates.isNotEmpty()
+            ) {
+                PlayerNextEpisodeRules.movieRecommendationStage(
+                    positionMs = playbackSnapshot.positionMs,
+                    durationMs = playbackSnapshot.durationMs,
+                    isEnded = playbackSnapshot.isEnded,
+                )
+            } else null
+        }
+    }.value
+    LaunchedEffect(stage, movieRecommendationDismissedStage) {
+        if (stage == null) {
             showMovieRecommendationCard = false
             movieRecommendationStage = 0
             return@LaunchedEffect
         }
-        val stage = PlayerNextEpisodeRules.movieRecommendationStage(
-            positionMs = playbackSnapshot.positionMs,
-            durationMs = playbackSnapshot.durationMs,
-            isEnded = playbackSnapshot.isEnded,
-        )
         if (stage == 0 && movieRecommendationDismissedStage != 0) {
             movieRecommendationDismissedStage = 0
         }

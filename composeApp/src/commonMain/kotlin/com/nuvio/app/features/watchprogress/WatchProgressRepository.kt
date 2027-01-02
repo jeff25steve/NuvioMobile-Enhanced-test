@@ -288,10 +288,7 @@ object WatchProgressRepository {
             syncScope.launch {
                 provider.changes.collectLatest {
                     if (activeSource.providerId == provider.providerId) {
-                        publish()
-                        if (hasLoaded && !provider.providesCompleteMetadata) {
-                            resolveRemoteMetadata()
-                        }
+                        publish(resolveMetadata = hasLoaded && !provider.providesCompleteMetadata)
                     }
                 }
             }
@@ -404,8 +401,7 @@ object WatchProgressRepository {
             "Loaded watch progress for profile $profileId: entries=${localEntryCount()} " +
                 "deltaInitialized=$deltaInitialized cursor=$deltaCursorEventId lastPush=$lastSuccessfulPushEpochMs"
         }
-        publish()
-        resolveRemoteMetadata()
+        publish(resolveMetadata = true)
     }
 
     private fun activeOperationGeneration(profileId: Int): Long? {
@@ -470,10 +466,7 @@ object WatchProgressRepository {
         cancelMetadataResolution(resetProviderHistory = false)
         providerMetadataOverlay.clear()
         activeProgressProvider()?.onActivated() ?: run { hasLoadedNuvioRemoteProgress = false }
-        publish()
-        if (activeProgressProvider()?.providesCompleteMetadata != true) {
-            resolveRemoteMetadata()
-        }
+        publish(resolveMetadata = activeProgressProvider()?.providesCompleteMetadata != true)
     }
 
     internal suspend fun refreshForSource(
@@ -1057,13 +1050,14 @@ object WatchProgressRepository {
         }
     }
 
-    private fun resolveRemoteMetadata() {
-        val targetProfileId = currentProfileId
-        val targetGeneration = profileGeneration
-        val targetSource = activeSource
-        val missingMetadataEntries = currentEntries()
-            .filter(WatchProgressEntry::needsRemoteMetadataEnrichment)
-            .filterNot { entry -> isMetadataEnrichmentBackedOff(entry) }
+    private fun resolveRemoteMetadata(
+        targetProfileId: Int = currentProfileId,
+        targetGeneration: Long = profileGeneration,
+        targetSource: WatchProgressSource = activeSource,
+        missing: List<WatchProgressEntry> = currentEntries().filter(WatchProgressEntry::needsRemoteMetadataEnrichment),
+    ) {
+        if (!isActiveMetadataTarget(targetProfileId, targetGeneration, targetSource)) return
+        val missingMetadataEntries = missing.filterNot { entry -> isMetadataEnrichmentBackedOff(entry) }
         val entriesToResolve = missingMetadataEntries.continueWatchingEntries(
             limit = WATCH_PROGRESS_METADATA_RESOLUTION_LIMIT,
         )
@@ -1550,15 +1544,25 @@ object WatchProgressRepository {
         }
     }
 
-    private fun publish() {
-        val sortedEntries = sortWatchProgressSnapshot(currentEntries())
-        val providerSnapshot = activeProgressProvider()?.snapshot()
+    private fun publish(resolveMetadata: Boolean = false) {
+        val source = activeSource
+        val generation = profileGeneration
+        val profileId = currentProfileId
+        val read = readProgress(source)
+        // The metadata selector breaks ties in source order. Capture its inputs
+        // before sorting the same detached snapshot into display order.
+        val missing = if (resolveMetadata) read.entries.filter(WatchProgressEntry::needsRemoteMetadataEnrichment) else null
+        val sortedEntries = sortWatchProgressSnapshot(read.entries)
+        if (source != activeSource || generation != profileGeneration || profileId != currentProfileId) return
         _uiState.value = projectWatchProgressUiState(
-            source = activeSource,
+            source = source,
             entries = sortedEntries,
-            providerSnapshot = providerSnapshot,
+            providerSnapshot = read.providerSnapshot,
             hasLoadedNuvioRemoteProgress = hasLoadedNuvioRemoteProgress,
         )
+        if (!missing.isNullOrEmpty()) {
+            resolveRemoteMetadata(profileId, generation, source, missing)
+        }
     }
 
     private fun persist() {
@@ -1710,30 +1714,18 @@ object WatchProgressRepository {
             )
         }
 
-    private fun currentEntries(): MutableList<WatchProgressEntry> {
-        val providerEntries = activeProgressProvider()
-            ?.snapshot()
-            ?.entries
-            .orEmpty()
-        val projectedEntries = projectWatchProgressSourceEntries(
-            source = activeSource,
-            nuvioEntries = localEntriesSnapshot(),
-            providerEntries = providerEntries,
-        )
-        return if (activeSource.providerId == null) {
-            projectedEntries.filterNotTo(ArrayList(projectedEntries.size)) { it.isLiveTvEntry() }
-        } else {
-            providerMetadataOverlay.project(
-                source = activeSource,
-                entries = projectedEntries,
-                exclude = { it.isLiveTvEntry() },
-            )
-        }
-    }
+    private fun currentEntries(): MutableList<WatchProgressEntry> = readProgress(activeSource).entries
 
-    private fun localEntriesSnapshot(): List<WatchProgressEntry> =
+    private fun readProgress(source: WatchProgressSource): WatchProgressRead = readWatchProgress(
+        source = source,
+        overlay = providerMetadataOverlay,
+        localSnapshot = ::localEntriesSnapshot,
+        providerSnapshot = { TrackingProviderRegistry.progressProvider(it)?.snapshot() },
+    )
+
+    private fun localEntriesSnapshot(): MutableList<WatchProgressEntry> =
         synchronized(entriesLock) {
-            entriesByProgressKey.values.toList()
+            entriesByProgressKey.values.toMutableList()
         }
 
     private fun localEntry(progressKey: String): WatchProgressEntry? =

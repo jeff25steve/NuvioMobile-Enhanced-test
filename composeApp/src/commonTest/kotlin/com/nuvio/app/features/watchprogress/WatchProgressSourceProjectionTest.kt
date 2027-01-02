@@ -1,5 +1,6 @@
 package com.nuvio.app.features.watchprogress
 
+import com.nuvio.app.features.tracking.TrackingProgressSnapshot
 import com.nuvio.app.features.tracking.WatchProgressSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,13 +17,14 @@ class WatchProgressSourceProjectionTest {
         )
 
         listOf(WatchProgressSource.TRAKT, WatchProgressSource.SIMKL).forEach { source ->
-            val projected = projectWatchProgressSourceEntries(
+            val projected = readWatchProgress(
                 source = source,
-                nuvioEntries = nuvioEntries,
-                providerEntries = providerEntries,
+                overlay = ProviderProgressMetadataOverlay(),
+                localSnapshot = { nuvioEntries.toMutableList() },
+                providerSnapshot = { TrackingProgressSnapshot(entries = providerEntries) },
             )
 
-            assertEquals(providerEntries, projected)
+            assertEquals(providerEntries, projected.entries)
         }
     }
 
@@ -31,13 +33,42 @@ class WatchProgressSourceProjectionTest {
         val nuvioEntries = listOf(entry(parentMetaId = "nuvio"))
         val providerEntries = listOf(entry(parentMetaId = "provider"))
 
-        val projected = projectWatchProgressSourceEntries(
+        val projected = readWatchProgress(
             source = WatchProgressSource.NUVIO_SYNC,
-            nuvioEntries = nuvioEntries,
-            providerEntries = providerEntries,
+            overlay = ProviderProgressMetadataOverlay(),
+            localSnapshot = { nuvioEntries.toMutableList() },
+            providerSnapshot = { TrackingProgressSnapshot(entries = providerEntries) },
         )
 
-        assertEquals(nuvioEntries, projected)
+        assertEquals(nuvioEntries, projected.entries)
+    }
+
+    @Test
+    fun publicationTakesOnlyOneSnapshotAndNeverTouchesTheInactiveHistory() {
+        val older = entry("older", 1L)
+        val newer = entry("newer", 2L)
+        val incoming = listOf(older, newer, entry("tv").copy(providerAddonId = "live-tv"))
+        var reads = 0
+        val remote = readWatchProgress(
+            WatchProgressSource.TRAKT, ProviderProgressMetadataOverlay(),
+            localSnapshot = { error("copied inactive local history") },
+            providerSnapshot = {
+                reads++
+                TrackingProgressSnapshot(incoming, setOf("hidden$reads"), hasLoadedRemoteProgress = true)
+            },
+        )
+        assertEquals(listOf(older, newer), remote.entries)
+        assertEquals(setOf("hidden1"), remote.providerSnapshot?.hiddenContentIds)
+        assertEquals(listOf(newer, older), sortWatchProgressSnapshot(remote.entries))
+        assertEquals(older, incoming.first())
+        assertEquals(1, reads)
+        val local = readWatchProgress(
+            WatchProgressSource.NUVIO_SYNC, ProviderProgressMetadataOverlay(),
+            localSnapshot = { incoming.toMutableList() },
+            providerSnapshot = { error("read inactive provider") },
+        )
+        assertEquals(listOf(older, newer), local.entries)
+        assertEquals(null, local.providerSnapshot)
     }
 
     private fun entry(

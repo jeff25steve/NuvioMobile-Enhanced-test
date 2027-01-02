@@ -16,6 +16,8 @@ import com.nuvio.app.features.servers.ServerPlaybackTarget
 import com.nuvio.app.features.servers.ServerPlayerCapabilities
 import com.nuvio.app.features.servers.ServerSession
 import com.nuvio.app.features.servers.ServerTitleQuery
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -348,6 +350,64 @@ class SiloProviderTest {
         assertEquals(HttpMethod.Delete, stop.method)
         assertEquals("2", stopBody["sequence"]?.jsonPrimitive?.content)
         assertEquals("20.0", stopBody["position"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun abandonRetiredPlayIsLocalOnlyAndCannotDeleteReusedServerSession() = runTest {
+        val (silo, http) = provider(playbackRoute)
+        val old = silo.preparePlayback(session(), request)
+        val newest = silo.preparePlayback(session(), request)
+        assertEquals(old.playSessionId, newest.playSessionId)
+        val stop = ServerPlaybackEvent(ServerPlaybackEventType.STOP, 20_000L, isPaused = true)
+
+        val before = http.requests.size
+        silo.abandonPlayback(old)
+        silo.report(session(), old, stop)
+        assertEquals(before, http.requests.size)
+
+        silo.report(session(), newest, ServerPlaybackEvent(ServerPlaybackEventType.PROGRESS, 10_000L, isPaused = false))
+        silo.report(session(), newest, stop)
+        assertEquals(1, http.requests("/api/v2/playback/s1").count { it.method == HttpMethod.Delete })
+        assertEquals(1, http.requests("/api/v2/playback/s1/progress").size)
+    }
+
+    @Test
+    fun olderDelayedPrepareCannotDisplaceNewerReusedServerSession() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var starts = 0
+        val http = SiloTestHttp(playbackRoute) { request ->
+            if (request.url.encodedPath == "/api/v2/playback/start" && starts++ == 0) {
+                entered.complete(Unit)
+                resume.await()
+            }
+        }
+        val silo = SiloProvider(http.client, now = { clock }, deviceId = { "device-1" })
+        val older = async { silo.preparePlayback(session(), request) }
+        entered.await()
+        val newer = silo.preparePlayback(session(), request)
+        resume.complete(Unit)
+        val old = older.await()
+        assertEquals(newer.playSessionId, old.playSessionId)
+
+        val before = http.requests.size
+        val stop = ServerPlaybackEvent(ServerPlaybackEventType.STOP, 20_000L, isPaused = true)
+        silo.report(session(), old, stop)
+        silo.abandonPlayback(old)
+        assertEquals(before, http.requests.size)
+        silo.report(session(), newer, stop)
+        assertEquals(1, http.requests("/api/v2/playback/s1").count { it.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun revocationCanAbandonExactPlayWithoutRequestOrCredentials() = runTest {
+        val (silo, http) = provider(playbackRoute)
+        val playback = silo.preparePlayback(session(), request)
+        val before = http.requests.size
+        silo.abandonPlayback(playback)
+        silo.abandonPlayback(playback)
+        silo.report(session(), playback, ServerPlaybackEvent(ServerPlaybackEventType.STOP, 20_000L, isPaused = true))
+        assertEquals(before, http.requests.size)
     }
 
     @Test

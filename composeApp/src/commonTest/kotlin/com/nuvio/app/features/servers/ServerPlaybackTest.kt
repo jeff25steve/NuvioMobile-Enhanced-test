@@ -6,6 +6,8 @@ import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.streams.isSelectableForPlayback
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -160,6 +162,35 @@ class ServerPlaybackTest {
     }
 
     @Test
+    fun terminalReportNeverUsesReplacementProviderForReusedConnection() = runTest {
+        val originalProvider = FakeServerProvider()
+        val connection = installFakeServer(originalProvider)
+        val stream = ServerStreams.candidates(ServerItemRef(connection.id, "old-session")).single()
+        val originalUrl = assertNotNull(ServerPlayback.prepare(stream).playableDirectUrl)
+        val originalPlayback = assertNotNull(ServerPlayback.session(originalUrl))
+
+        // Keep the original queued STOP deterministic: retire only after the registry
+        // has been replaced with a different provider instance at the same connection ID.
+        val replacementProvider = FakeServerProvider()
+        installFakeServer(replacementProvider, connectionId = connection.id)
+        try {
+            ServerPlayback.stop(originalUrl)
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000L) {
+                    while (originalProvider.reportsFor(originalPlayback).isEmpty() &&
+                        replacementProvider.reportsFor(originalPlayback).isEmpty()
+                    ) delay(10)
+                }
+            }
+            assertEquals(listOf(ServerPlaybackEventType.STOP), originalProvider.reportsFor(originalPlayback))
+            assertTrue(replacementProvider.reportsFor(originalPlayback).isEmpty())
+            assertFalse(ServerPlayback.isServerSource(originalUrl))
+        } finally {
+            ServerPlayback.stop(originalUrl)
+        }
+    }
+
+    @Test
     fun preparingSameUrlRetiresOnlyOldUnstartedSession() = runTest {
         val provider = FakeServerProvider()
         val connection = installFakeServer(provider)
@@ -194,6 +225,109 @@ class ServerPlaybackTest {
         } finally {
             ServerPlayback.stop(url)
         }
+    }
+
+    @Test
+    fun preparingStartedSameUrlRetiresOnlyOldPlay() = runTest {
+        val provider = FakeServerProvider()
+        val connection = installFakeServer(provider)
+        val stream = ServerStreams.candidates(ServerItemRef(connection.id, "started-same-url")).single()
+        val url = assertNotNull(ServerPlayback.prepare(stream).playableDirectUrl)
+        val old = assertNotNull(ServerPlayback.session(url))
+        try {
+            ServerPlayback.onPlaybackSnapshot(url, 0, isPlaying = true, isLoading = false, isEnded = false)
+            assertEquals(url, ServerPlayback.prepare(stream).playableDirectUrl)
+            val replacement = assertNotNull(ServerPlayback.session(url))
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) { while (provider.reportsFor(old).size < 2) delay(10) }
+            }
+            assertEquals(listOf(ServerPlaybackEventType.START, ServerPlaybackEventType.STOP), provider.reportsFor(old))
+            assertTrue(provider.reportsFor(replacement).isEmpty())
+            assertNotSame(old, replacement)
+        } finally {
+            ServerPlayback.stop(url)
+        }
+    }
+
+    @Test
+    fun olderSuspendedPrepareCannotRetireNewerStartedSameUrl() = runTest {
+        val provider = FakeServerProvider()
+        val connection = installFakeServer(provider)
+        val stream = ServerStreams.candidates(ServerItemRef(connection.id, "prepare-owner")).single()
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var count = 0
+        provider.beforePreparePlayback = {
+            if (count++ == 0) {
+                entered.complete(Unit)
+                resume.await()
+            }
+        }
+        val pending = async { runCatching { ServerPlayback.prepare(stream) }.exceptionOrNull() }
+        entered.await()
+        val url = assertNotNull(ServerPlayback.prepare(stream).playableDirectUrl)
+        val newest = assertNotNull(ServerPlayback.session(url))
+        try {
+            ServerPlayback.onPlaybackSnapshot(url, 0, isPlaying = true, isLoading = false, isEnded = false)
+            resume.complete(Unit)
+            assertTrue(pending.await() is kotlinx.coroutines.CancellationException)
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) {
+                    while (provider.reportsFor(newest).isEmpty() ||
+                        provider.reported.count { it == ServerPlaybackEventType.STOP } < 1
+                    ) delay(10)
+                }
+            }
+            assertEquals(listOf(ServerPlaybackEventType.START), provider.reportsFor(newest))
+            assertTrue(ServerPlayback.session(url) === newest)
+        } finally {
+            resume.complete(Unit)
+            ServerPlayback.stop(url)
+        }
+    }
+
+    @Test
+    fun suspendedRestartCannotRetireAnotherPlayAtSameUrl() = runTest {
+        val provider = FakeServerProvider(transcodes = true)
+        val connection = installFakeServer(provider)
+        val stream = ServerStreams.candidates(ServerItemRef(connection.id, "restart-owner")).single()
+        val url = assertNotNull(ServerPlayback.prepare(stream).playableDirectUrl)
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        provider.beforePreparePlayback = { request ->
+            if (request.audioStreamIndex == 2) {
+                entered.complete(Unit)
+                resume.await()
+            }
+        }
+        try {
+            val pending = async { ServerPlayback.switchAudio(url, 2) }
+            entered.await()
+            ServerPlayback.stop(url)
+            assertEquals(url, ServerPlayback.prepare(stream).playableDirectUrl)
+            val replacement = assertNotNull(ServerPlayback.session(url))
+            resume.complete(Unit)
+            assertNull(pending.await())
+            assertTrue(ServerPlayback.session(url) === replacement)
+        } finally {
+            resume.complete(Unit)
+            ServerPlayback.stop(url)
+        }
+    }
+
+    @Test
+    fun revokedTerminalPlayReleasesOnlyLocalState() = runTest {
+        val provider = FakeServerProvider()
+        val connection = installFakeServer(provider)
+        val stream = ServerStreams.candidates(ServerItemRef(connection.id, "revoked")).single()
+        val url = assertNotNull(ServerPlayback.prepare(stream).playableDirectUrl)
+        val playback = assertNotNull(ServerPlayback.session(url))
+        ServerRepository.clearLocalState()
+        ServerPlayback.stop(url)
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (!provider.abandonedPlayback(playback)) delay(10) }
+        }
+        assertTrue(provider.reportsFor(playback).isEmpty())
     }
 
     @Test

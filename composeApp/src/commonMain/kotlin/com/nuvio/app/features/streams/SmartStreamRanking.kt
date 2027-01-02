@@ -122,7 +122,33 @@ internal class SmartAutoPlayPreview(
     }
 }
 
+/**
+ * A single visible picker, used serially on SmartStreamRanking.dispatcher.
+ * Reuse immutable provider lists only while results are still arriving.
+ */
+internal class SmartPickerCache {
+    data class Inputs(
+        val settings: SmartStreamSettings,
+        val target: SmartTarget,
+        val device: SmartDeviceProfile,
+        val runtime: Int,
+        val debridEnabled: Boolean,
+        val selectedFilter: String?,
+    )
+
+    class Group(
+        val rows: List<StreamItem>,
+        val kept: List<StreamItem>,
+        val ranked: List<SmartRankedStream>?,
+        val best: SmartRankedStream?,
+    )
+
+    var inputs: Inputs? = null
+    var groups: Map<String, Group> = emptyMap()
+}
+
 internal object SmartStreamRanking {
+    private const val MAX_PICKER_CACHE_ROWS = 3_000
     private const val BINGE_GROUP_BONUS = 25.0
     private const val HEAVY_4K_MBPS = 40.0
 
@@ -297,25 +323,24 @@ internal object SmartStreamRanking {
         return true
     }
 
+    // Kotlin's stable sort preserves current provider order on ties. Indices
+    // recorded before another provider arrived may no longer be global offsets.
     private fun sort(ranked: MutableList<SmartRankedStream>, mode: SmartSortMode) = when (mode) {
         SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
-            ranked.sortWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
+            ranked.sortWith(compareByDescending<SmartRankedStream> { it.score })
         SmartSortMode.HIGHEST_QUALITY -> ranked.sortWith(
             compareByDescending<SmartRankedStream> { it.info.resolution?.lines ?: 0 }
                 .thenByDescending { it.info.hdr?.rank ?: 0 }
                 .thenByDescending { it.info.source?.rank ?: 0 }
-                .thenByDescending { it.info.sizeBytes ?: 0L }
-                .thenBy { it.index },
+                .thenByDescending { it.info.sizeBytes ?: 0L },
         )
         SmartSortMode.SMALLEST_FILE -> ranked.sortWith(
             compareBy<SmartRankedStream> { it.info.sizeBytes ?: Long.MAX_VALUE }
-                .thenByDescending { it.score }
-                .thenBy { it.index },
+                .thenByDescending { it.score },
         )
         SmartSortMode.LARGEST_FILE -> ranked.sortWith(
             compareByDescending<SmartRankedStream> { it.info.sizeBytes ?: -1L }
-                .thenByDescending { it.score }
-                .thenBy { it.index },
+                .thenByDescending { it.score },
         )
     }
 
@@ -437,52 +462,75 @@ internal object SmartStreamRanking {
         debridEnabled: Boolean,
         isEpisode: Boolean,
         runtimeMinutes: Int? = null,
+        cache: SmartPickerCache? = null,
     ): SmartStreamsResult {
         val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
         val target = target(device, settings)
         val filters = settings.filters
         val ranked = if (settings.sortMode == SmartSortMode.ADDON_ORDER) null else mutableListOf<SmartRankedStream>()
         var top: SmartRankedStream? = null
-        fun consider(candidate: SmartRankedStream) {
-            val current = top
+        fun better(current: SmartRankedStream?, candidate: SmartRankedStream): SmartRankedStream {
+            if (current == null) return candidate
             // First wins ties, and low quality is only a fallback.
-            val better = when {
-                current == null -> true
-                current.info.isLowQuality != candidate.info.isLowQuality -> current.info.isLowQuality
-                else -> candidate.score.compareTo(current.score) > 0
-            }
-            if (better) top = candidate
+            val wins = if (current.info.isLowQuality != candidate.info.isLowQuality) current.info.isLowQuality
+                else candidate.score.compareTo(current.score) > 0
+            return if (wins) candidate else current
         }
 
-        // Without text search the list and Best Match share one quality lookup and score per row.
         val shared = listState === allState
+        val inputs = if (shared && cache != null) {
+            SmartPickerCache.Inputs(settings, target, device, runtime, debridEnabled, listState.selectedFilter)
+        } else null
+        val previous = if (cache != null && inputs != null && cache.inputs == inputs) cache.groups else emptyMap()
+        val next = if (inputs != null && listState.isAnyLoading &&
+            listState.groups.sumOf { it.streams.size } <= MAX_PICKER_CACHE_ROWS
+        ) HashMap<String, SmartPickerCache.Group>(listState.groups.size) else null
         var total = 0
         var shown = 0
         var changed = false
         val filteredGroups = listState.groups.map { group ->
             val selected = listState.selectedFilter == null || listState.selectedFilter == group.addonId
-            if (selected) total += group.streams.size
-            val kept = group.streams.filter { stream ->
-                val info = SmartStreamQuality.cached(stream)
-                if (!matches(info, filters)) return@filter false
-                if (selected) {
-                    val eligible = shared && stream.isSelectableForPlayback(debridEnabled)
-                    if (ranked != null || eligible) {
-                        val row = SmartRankedStream(stream, info, score(info, device, target, runtime), shown)
-                        ranked?.add(row)
-                        if (eligible) consider(row)
-                    }
-                    shown++
-                }
-                true
-            }
-            if (kept.size == group.streams.size) {
-                group
+            val rows = group.streams
+            if (rows.isEmpty()) return@map group
+            if (selected) total += rows.size
+            val old = previous[group.addonId]
+            val kept: List<StreamItem>
+            if (old != null && old.rows === rows) {
+                kept = old.kept
+                old.ranked?.let { ranked?.addAll(it) }
+                old.best?.let { top = better(top, it) }
+                next?.put(group.addonId, old)
             } else {
+                val start = shown
+                var winner: SmartRankedStream? = null
+                val matching = rows.filter { stream ->
+                    val info = SmartStreamQuality.cached(stream)
+                    if (!matches(info, filters)) return@filter false
+                    if (selected) {
+                        val eligible = shared && stream.isSelectableForPlayback(debridEnabled)
+                        if (ranked != null || eligible) {
+                            val row = SmartRankedStream(stream, info, score(info, device, target, runtime), ranked?.size ?: start)
+                            ranked?.add(row)
+                            if (eligible) winner = better(winner, row)
+                        }
+                    }
+                    true
+                }
+                kept = if (matching.size == rows.size) rows else matching
+                winner?.let { top = better(top, it) }
+                if (next != null) {
+                    val scores = if (selected && ranked != null) ranked.subList(start, ranked.size).toList() else null
+                    next[group.addonId] = SmartPickerCache.Group(rows, kept, scores, winner)
+                }
+            }
+            if (selected) shown += kept.size
+            if (kept === rows) group else {
                 changed = true
                 group.copy(streams = kept)
             }
         }
+        cache?.inputs = if (next == null) null else inputs
+        cache?.groups = next.orEmpty()
         val filteredState = if (changed) listState.copy(groups = filteredGroups) else listState
 
         // Free-text search narrows only the displayed list, never the provider's Best Match.
@@ -492,7 +540,7 @@ internal object SmartStreamRanking {
                     if (!stream.isSelectableForPlayback(debridEnabled)) continue
                     val info = SmartStreamQuality.cached(stream)
                     if (matches(info, filters)) {
-                        consider(SmartRankedStream(stream, info, score(info, device, target, runtime), index))
+                        top = better(top, SmartRankedStream(stream, info, score(info, device, target, runtime), index))
                     }
                 }
             }
