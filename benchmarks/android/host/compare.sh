@@ -68,7 +68,13 @@ for arm in A B; do
         else
             cp "$dir/BeforePicker.kt" "$tmp/$arm/"
         fi
+        # These APIs can land independently in the integration branch.
         if grep -q 'fun forEpisodeMapping(' "$tmp/$arm/HomeNextUpHistory.kt"; then
+            cp "$dir/CurrentMapping.kt" "$tmp/$arm/"
+        else
+            cp "$dir/BeforeMapping.kt" "$tmp/$arm/"
+        fi
+        if grep -q 'fun readWatchProgress(' "$tmp/$arm/WatchProgressSourceProjection.kt"; then
             cp "$dir/CurrentHome.kt" "$tmp/$arm/"
         else
             cp "$dir/BeforeHome.kt" "$tmp/$arm/"

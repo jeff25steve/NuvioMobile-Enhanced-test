@@ -1,6 +1,5 @@
 package com.nuvio.bench
 
-import com.nuvio.app.features.home.HomeNextUpHistory
 import com.nuvio.app.features.watchprogress.*
 
 // Mirror the old provider-change path through currentEntries, publish and
@@ -17,8 +16,3 @@ internal fun HomeFixture.publish() = run {
     val missing = current().filter(WatchProgressEntry::needsRemoteMetadataEnrichment)
     Triple(entries, missing, snapshot)
 }
-
-@Suppress("UNUSED_PARAMETER")
-internal fun HomeFixture.mappingInput(
-    history: HomeNextUpHistory, entries: List<WatchProgressEntry>, id: String,
-) = entries
