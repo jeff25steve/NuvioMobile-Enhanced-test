@@ -1,0 +1,88 @@
+// Dry-only research graph task. No production changes; no R8/native/sign/package/host execution.
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.nio.charset.StandardCharsets
+if(gradle.parent==null) {
+  def custom=':androidApp:assembleResearchClassClosureFullBenchmarkRelease'
+  def classTaskName='assembleResearchClassClosureFullBenchmarkRelease'
+  def r8Path=':androidApp:minifyFullBenchmarkReleaseWithR8'
+  def compilePath=':composeApp:compileAndroidMain'
+  def rootText=System.getProperty('nuvio.package.root')
+  def projectText=System.getProperty('nuvio.package.project')
+  def contractText=System.getProperty('nuvio.classProducer.contract')
+  def reject={ String code -> println('NUVIO_CLASS_DRY_REJECT='+code);throw new GradleException('Synthetic class producer dry graph rejected') }
+  def start=gradle.startParameter
+  if(!rootText || !projectText || !contractText || !start.dryRun || start.buildCacheEnabled || start.configurationCacheRequested || start.offline || start.configureOnDemand ||
+    start.taskNames!=[custom] || !start.excludedTaskNames.isEmpty() || start.projectCacheDir?.canonicalFile!=new File(projectText).canonicalFile ||
+    start.projectProperties!=['nuvio.runtimeConfig.phase':'private','nuvio.android.distribution':'full','nuvio.ios.distribution':'appstore','kotlin.daemon.jvmargs':'-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC'] || System.getenv('GITHUB_ACTIONS')!='true') reject('invocation')
+  def root=new File(rootText).canonicalFile
+  if(root.path!=rootText || !new File(root,'local.properties').isFile() || ['SENTRY_AUTH_TOKEN','SENTRY_ORG','SENTRY_PROJECT'].any { System.getenv(it)!=null }) reject('context')
+  def contract=new JsonSlurper().parseText(contractText)
+  if(contract.keySet()!=['full','direct','required','allowed'].toSet() || contract.full.size()!=148 || contract.full.toSet().size()!=148 || contract.direct.size()!=4 ||
+    !contract.required.containsAll(contract.direct) || !contract.allowed.containsAll(contract.required) || !contract.allowed.contains(custom) ||
+    !contract.full.containsAll(contract.allowed.findAll { it!=custom }) || contract.allowed.toSet().size()!=contract.allowed.size() || contract.required.toSet().size()!=contract.required.size()) reject('context')
+  println('NUVIO_CLASS_DRY_STAGE=invocation')
+  gradle.settingsEvaluated { settings ->
+    if(settings.rootProject.name!='Nuvio' || settings.settingsDir.canonicalFile!=root) reject('source')
+    settings.buildCache.local { enabled=false; push=false }
+    if(settings.buildCache.remote!=null) settings.buildCache.remote.enabled=false
+    println('NUVIO_CLASS_DRY_STAGE=settings')
+  }
+  // Register before project evaluation/task selection, defer R8 provider creation to Gradle's task-dependency query.
+  gradle.beforeProject { appProject ->
+    if(appProject.path==':androidApp') {
+      try {
+        appProject.tasks.register(classTaskName) {
+          dependsOn(appProject.provider { appProject.tasks.named('minifyFullBenchmarkReleaseWithR8').get().classes })
+          doLast { reject('execution_forbidden') }
+        }
+      } catch(Exception ignored) { reject('registration') }
+      println('NUVIO_CLASS_DRY_STAGE=registered')
+    }
+  }
+  gradle.taskGraph.whenReady { graph ->
+    def r8Task
+    try { r8Task=gradle.rootProject.project(':androidApp').tasks.named('minifyFullBenchmarkReleaseWithR8').get() } catch(Exception ignored) { reject('provider_type') }
+    if(r8Task==null || r8Task.path!=r8Path) reject('provider_type')
+    def ancestry=[];def c=r8Task.class
+    while(c!=null){ ancestry.add(c.name);c=c.superclass }
+    if(!ancestry.contains('com.android.build.gradle.internal.tasks.BaseR8Task') || !ancestry.contains('com.android.build.gradle.internal.tasks.R8Task') || r8Task.shrinkingWithDynamicFeatures.get()!=Boolean.FALSE) reject('provider_type')
+    def depPaths
+    try { depPaths=r8Task.classes.buildDependencies.getDependencies(r8Task).collect { it.path }.sort() } catch(Exception ignored) { reject('provider_dependencies') }
+    if(depPaths.size()>148 || depPaths.toSet().size()!=depPaths.size() || !contract.full.containsAll(depPaths)) reject('provider_dependencies')
+    println('NUVIO_CLASS_DRY_DIRECT='+depPaths.collect { contract.full.indexOf(it) }.sort().join(','))
+    if(depPaths!=contract.direct) reject('direct_delta')
+    println('NUVIO_CLASS_DRY_STAGE=provider')
+    def audio=graph.allTasks.find { it.path==':composeApp:downloadAudioSyncRuntime' }
+    try {
+      if(audio==null || audio.version.get()!='2.0.4' || audio.artifactName.get()!='sherpa-onnx-static-link-onnxruntime-2.0.4.aar' ||
+        audio.sha256.get()!='0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087' ||
+        audio.outputFile.get().asFile.canonicalFile!=new File(root,'composeApp/build/audio-sync/sherpa-onnx-static-link-onnxruntime-2.0.4.aar').canonicalFile) reject('audio_runtime_pin')
+    } catch(GradleException e) { throw e } catch(Exception ignored) { reject('audio_runtime_pin') }
+    try {
+      def sentry=r8Task.project.extensions.getByName('sentry')
+      if(!['autoUploadProguardMapping','uploadNativeSymbols','autoUploadNativeSymbols','includeNativeSources','includeSourceContext','autoUploadSourceContext','telemetry'].every { sentry."$it".get()==Boolean.FALSE } || sentry.authToken.isPresent()) reject('sentry_policy')
+    } catch(GradleException e) { throw e } catch(Exception ignored) { reject('sentry_policy') }
+    println('NUVIO_CLASS_DRY_STAGE=policy')
+    def paths=graph.allTasks.collect { it.path }.sort()
+    if(paths.size()>180 || paths.toSet().size()!=paths.size() || !paths.contains(custom)) reject('graph_inventory')
+    def actual=paths.findAll { it!=custom && contract.full.contains(it) }.collect { contract.full.indexOf(it) }.sort()
+    def missing=(contract.required-paths).findAll { it!=custom }.collect { contract.full.indexOf(it) }.sort()
+    def extras=(paths-contract.allowed)
+    def known=extras.findAll { contract.full.contains(it) }.collect { contract.full.indexOf(it) }.sort()
+    def unknown=extras.findAll { !contract.full.contains(it) }
+    println('NUVIO_CLASS_DRY_ACTUAL='+actual.join(','))
+    println('NUVIO_CLASS_DRY_MISSING='+missing.join(','))
+    println('NUVIO_CLASS_DRY_EXTRA_KNOWN='+known.join(','))
+    if(unknown.size()>32) reject('graph_inventory')
+    unknown.each { x ->
+      if(!(x==~ /:[A-Za-z0-9_:\-\[\]]{1,160}/)) reject('graph_inventory')
+      println('NUVIO_CLASS_DRY_EXTRA_UNKNOWN='+MessageDigest.getInstance('SHA-256').digest(x.getBytes(StandardCharsets.UTF_8)).encodeHex().toString())
+    }
+    if(missing || extras) reject('graph_delta')
+    println('NUVIO_CLASS_DRY_STAGE=graph')
+    def task=graph.allTasks.find { it.path==compilePath }
+    if(task==null || task.inputs.properties['generateCompilerRefIndex$kotlin_gradle_plugin_common']!=Boolean.FALSE || task.inputs.properties['incrementalCompilationEnabled$kotlin_gradle_plugin_common']!=Boolean.TRUE) reject('compiler_inputs')
+    println('NUVIO_CLASS_DRY_STAGE=compiler_inputs')
+  }
+}
