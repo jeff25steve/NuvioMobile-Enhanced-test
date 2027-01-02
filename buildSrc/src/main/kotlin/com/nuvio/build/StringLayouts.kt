@@ -128,8 +128,16 @@ private fun compactCollector(
     val keys = StringBuilder()
     for ((slot, call) in calls.withIndex()) {
         if (!contentHash.matches(lines.getOrNull(cursor++) ?: return null)) return null
-        val property = "internal val Res.string.${call.key}:"
-        when (lines.getOrNull(cursor++)) {
+        // The stock public resource module changes only accessor visibility;
+        // the pinned Compose generator keeps its per-page collector internal.
+        val declaration = lines.getOrNull(cursor++) ?: return null
+        val visibility = when {
+            declaration.startsWith("internal val ") -> "internal"
+            declaration.startsWith("public val ") -> "public"
+            else -> return null
+        }
+        val property = "$visibility val Res.string.${call.key}:"
+        when (declaration) {
             "$property StringResource by lazy {" -> Unit
             "$property StringResource by" -> if (!consume("    lazy {")) return null
             "$property StringResource" -> if (!consume("    by lazy {")) return null

@@ -45,5 +45,7 @@ dependencyResolutionManagement {
 }
 
 include(":composeApp")
+include(":composeResources")
+project(":composeResources").projectDir = file("composeApp/resources")
 include(":androidApp")
 include(":baselineProfile")
