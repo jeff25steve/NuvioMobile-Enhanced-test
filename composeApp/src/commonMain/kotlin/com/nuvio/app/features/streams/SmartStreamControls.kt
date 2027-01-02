@@ -93,6 +93,7 @@ internal fun rememberSmartStreams(
     DisposableEffect(Unit) {
         onDispose { SmartStreamSettingsRepository.onStreamsScreenClosed() }
     }
+    val pickerCache = remember(allState.requestToken) { SmartPickerCache() }
     val result by produceState<SmartStreamsResult?>(
         initialValue = null,
         listState, allState, settings, device, debridEnabled, isEpisode, runtimeMinutes,
@@ -106,6 +107,7 @@ internal fun rememberSmartStreams(
                 debridEnabled = debridEnabled,
                 isEpisode = isEpisode,
                 runtimeMinutes = runtimeMinutes,
+                cache = pickerCache,
             )
         }
     }
